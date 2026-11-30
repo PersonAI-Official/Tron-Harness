@@ -67,6 +67,46 @@ const planCommandToken = "/plan";
  */
 const planCommandPattern = /(^|[^A-Za-z0-9_./\\-])\/plan(?![A-Za-z0-9_./\\-])/i;
 
+interface ExternalStatusNotice {
+  status: "retry_scheduled" | "step_failed";
+  message?: string;
+  attempt?: number;
+  retryAfterMs?: number;
+}
+
+function parseExternalStatusPayload(raw: string): ExternalStatusNotice | { clear: true } | null {
+  let status = raw.trim();
+  let detail: Record<string, unknown> | undefined;
+  if (status.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(status) as { status?: unknown; detail?: unknown };
+      if (typeof parsed.status === "string") status = parsed.status;
+      if (parsed.detail && typeof parsed.detail === "object") {
+        detail = parsed.detail as Record<string, unknown>;
+      }
+    } catch {
+      return null;
+    }
+  }
+  if (status === "retry_scheduled" || status === "step_failed") {
+    const message = typeof detail?.message === "string" && detail.message.trim()
+      ? detail.message.trim()
+      : typeof detail?.type === "string" && detail.type.trim()
+        ? detail.type.trim()
+        : undefined;
+    return {
+      status,
+      message,
+      attempt: typeof detail?.attempt === "number" ? detail.attempt : undefined,
+      retryAfterMs: typeof detail?.retryAfterMs === "number" ? detail.retryAfterMs : undefined,
+    };
+  }
+  if (status === "step_start" || status === "step_finish") {
+    return { clear: true };
+  }
+  return null;
+}
+
 function extractPlanCommand(text: string): { content: string; requested: boolean } {
   const match = planCommandPattern.exec(text);
   if (!match) return { content: text, requested: false };
@@ -126,11 +166,13 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
   const metricsRequestRef = useRef(0);
   const wasRunActiveRef = useRef(false);
   const [metricsRunSessionCode, setMetricsRunSessionCode] = useState<string | null>(null);
+  const [externalStatus, setExternalStatus] = useState<ExternalStatusNotice | null>(null);
   const metricsRefreshKey = useChatContextRefreshInterval(activeSessionCode ?? "", Boolean(activeSessionCode && metricsRunSessionCode === activeSessionCode));
   useEffect(() => {
     setActiveSessionCode(initialSession?.sessionCode ?? null);
     setActiveSession(initialSession ?? null);
     setContextOpen(false);
+    setExternalStatus(null);
   }, [initialSession?.sessionCode]);
   const refreshComposerMetrics = useCallback(async (sessionCode: string) => {
     const request = ++metricsRequestRef.current;
@@ -207,9 +249,48 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
   const identityCode = agentIdentity?.agentCode;
   const identityName = agentIdentity?.name;
   const identitySessionId = initialSession?.sessionCode;
-  const uiAdapter = useMemo(() => createAgentUiAdapter(adapter, config,
+  const baseUiAdapter = useMemo(() => createAgentUiAdapter(adapter, config,
     identityCode && identityName ? { agentCode: identityCode, name: identityName, sessionId: identitySessionId } : undefined),
     [adapter, config.workspaceCode, config.appCode, config.taskCode, config.agentCode, identityCode, identityName, identitySessionId]);
+  const observeExternalEvent = useCallback((event: Ui.ChatAguiStreamEvent) => {
+    const type = typeof event.type === "string" ? event.type.toUpperCase() : "";
+    if (type === "TEXT_MESSAGE_CONTENT" || type === "RUN_FINISHED" || type === "RUN_ERROR") {
+      setExternalStatus(null);
+      return;
+    }
+    if (type !== "CUSTOM" || !("name" in event) || event.name !== "framework.external_agent") {
+      return;
+    }
+    const value = "value" in event && event.value && typeof event.value === "object"
+      ? (event.value as Record<string, unknown>)
+      : null;
+    if (typeof value?.Status !== "string") return;
+    const parsed = parseExternalStatusPayload(value.Status);
+    if (!parsed) return;
+    setExternalStatus("clear" in parsed ? null : parsed);
+  }, []);
+  const uiAdapter = useMemo<Ui.ChatAdapter>(() => {
+    const wrapHandlers = (events?: Ui.ChatStreamHandlers): Ui.ChatStreamHandlers | undefined => {
+      if (!events) return undefined;
+      return {
+        ...events,
+        onAguiEvent: (event) => {
+          observeExternalEvent(event);
+          events.onAguiEvent?.(event);
+        },
+      };
+    };
+    return {
+      ...baseUiAdapter,
+      streamMessage: (s, i, events, signal) => baseUiAdapter.streamMessage(s, i, wrapHandlers(events), signal),
+      answerUserInputRequestStream: baseUiAdapter.answerUserInputRequestStream
+        ? (s, id, i, events, signal) => baseUiAdapter.answerUserInputRequestStream!(s, id, i, wrapHandlers(events), signal)
+        : undefined,
+      sendA2uiActionStream: baseUiAdapter.sendA2uiActionStream
+        ? (s, i, events, signal) => baseUiAdapter.sendA2uiActionStream!(s, i, wrapHandlers(events), signal)
+        : undefined,
+    };
+  }, [baseUiAdapter, observeExternalEvent]);
   const session = useMemo(() => initialSession ? toUiSession(initialSession,
     initialSession.agentCode === identityCode ? identityName : undefined) : initialSession, [initialSession, identityCode, identityName]);
   const attachments = useMemo(() => pendingAttachments?.map(toUiAttachment), [pendingAttachments]);
@@ -265,6 +346,7 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
       }));
     }
     setMetricsRunSessionCode(value.active ? value.sessionId ?? null : null);
+    if (!value.active) setExternalStatus(null);
     if (wasRunActiveRef.current && !value.active && value.sessionId) {
       void refreshComposerMetrics(value.sessionId);
     }
@@ -313,12 +395,34 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
     };
     return input ? toUiInput(input) : null;
   }, [changeDraft, createSendInput, config.appCode, config.taskCode, config.agentCode, onPlanCommand, onPendingAttachmentsChange]);
+  const externalStatusNotice = useMemo(() => {
+    if (!externalStatus) return null;
+    const headline = externalStatus.status === "retry_scheduled"
+      ? (externalStatus.attempt
+        ? t("chat.workRail.externalStatus.retryScheduledWithAttempt", { attempt: externalStatus.attempt })
+        : t("chat.workRail.externalStatus.retryScheduled"))
+      : t("chat.workRail.externalStatus.stepFailed");
+    const delayLabel = externalStatus.status === "retry_scheduled" && externalStatus.retryAfterMs && externalStatus.retryAfterMs > 0
+      ? t("chat.workRail.externalStatus.retryInSeconds", { seconds: Math.max(1, Math.ceil(externalStatus.retryAfterMs / 1000)) })
+      : null;
+    const detailText = [delayLabel, externalStatus.message].filter(Boolean).join(" · ");
+    return (
+      <div
+        role="status"
+        className="mx-1 mb-1.5 flex items-center gap-2 rounded-md border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] px-2.5 py-1.5 text-xs text-[var(--color-on-surface-variant)]"
+      >
+        <span className="font-medium text-[var(--color-on-surface)]">{headline}</span>
+        {detailText ? <span className="truncate">{detailText}</span> : null}
+      </div>
+    );
+  }, [externalStatus, t]);
   return <>{turnDeletion.dialog}
     {activeSession && tabVisible && (!config.floating || !props.windowState || (props.windowState.open && !props.windowState.collapsed)) && <SudoPasswordDialog
       key={activeSession.sessionCode} sessionCode={activeSession.sessionCode}
       workspaceCode={activeSession.workspaceCode ?? config.workspaceCode ?? ""}
       assistantCode={activeSession.ownerAssistantCode ?? undefined} knowledgeBaseId={knowledgeBaseId} />}
     <ChatRuntimeWindow {...props} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
+    composerTop={(props.composerTop || externalStatusNotice) ? <>{props.composerTop}{externalStatusNotice}</> : undefined}
     onArtifactPreview={handleArtifactPreview}
     draft={draft} onDraftChange={changeDraft} composerRef={setComposerRef}
     renderAttachmentControl={props.renderAttachmentControl ?? ((control) => <ChatAttachmentButton {...control} />)}

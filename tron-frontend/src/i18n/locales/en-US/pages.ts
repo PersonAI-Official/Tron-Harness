@@ -1935,6 +1935,12 @@ export const pages = {
       askedQuestions: "Asked {{count}} questions",
       waitingForAnswer: "Waiting for your answer",
       skipped: "Skipped",
+      externalStatus: {
+        retryScheduled: "Retrying external agent",
+        retryScheduledWithAttempt: "Retrying external agent (attempt {{attempt}})",
+        retryInSeconds: "in {{seconds}}s",
+        stepFailed: "External agent step failed",
+      },
     },
     management: {
       deleteTurn: {

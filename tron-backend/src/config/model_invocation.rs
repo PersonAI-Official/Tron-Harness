@@ -56,6 +56,26 @@ impl EmbeddingInvocationConfig {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct OpenCodeInvocationConfig {
+    pub agent: Option<String>,
+    pub auto_approve: bool,
+    pub startup_timeout_seconds: u64,
+    pub idle_timeout_seconds: u64,
+}
+
+impl Default for OpenCodeInvocationConfig {
+    fn default() -> Self {
+        Self {
+            agent: Some("build".into()),
+            auto_approve: true,
+            startup_timeout_seconds: 20,
+            idle_timeout_seconds: 600,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct ModelInvocationConfig {
     pub default_output_tokens: u32,
     pub text: ModelInvocationTimeouts,
@@ -64,6 +84,7 @@ pub struct ModelInvocationConfig {
     pub verification: ModelInvocationTimeouts,
     pub agent_run_timeout_seconds: u64,
     pub external_agent: ModelInvocationTimeouts,
+    pub opencode: OpenCodeInvocationConfig,
 }
 
 impl Default for ModelInvocationConfig {
@@ -88,6 +109,7 @@ impl Default for ModelInvocationConfig {
                 call_timeout_seconds: 3600,
                 operation_timeout_seconds: 3600,
             },
+            opencode: OpenCodeInvocationConfig::default(),
         }
     }
 }
@@ -113,6 +135,12 @@ impl ModelInvocationConfig {
         }
         if self.agent_run_timeout_seconds == 0 {
             return Err("agentRunTimeoutSeconds must be greater than zero".into());
+        }
+        if self.opencode.startup_timeout_seconds == 0 || self.opencode.idle_timeout_seconds == 0 {
+            return Err(
+                "opencode startupTimeoutSeconds and idleTimeoutSeconds must be greater than zero"
+                    .into(),
+            );
         }
         if tokio::time::Instant::now()
             .checked_add(std::time::Duration::from_secs(
@@ -140,6 +168,16 @@ pub(super) struct ModelInvocationFileConfig {
     // budget. Ignore it so the new three-day default takes effect.
     agent_step_timeout_seconds: Option<u64>,
     external_agent: Option<TimeoutFileConfig>,
+    opencode: Option<OpenCodeInvocationFileConfig>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OpenCodeInvocationFileConfig {
+    agent: Option<String>,
+    auto_approve: Option<bool>,
+    startup_timeout_seconds: Option<u64>,
+    idle_timeout_seconds: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -188,6 +226,20 @@ impl ModelInvocationConfig {
         let _ = file.agent_model_timeout_seconds;
         if let Some(value) = file.agent_run_timeout_seconds {
             self.agent_run_timeout_seconds = value;
+        }
+        if let Some(value) = file.opencode {
+            if let Some(v) = value.agent {
+                self.opencode.agent = Some(v).filter(|s| !s.trim().is_empty());
+            }
+            if let Some(v) = value.auto_approve {
+                self.opencode.auto_approve = v;
+            }
+            if let Some(v) = value.startup_timeout_seconds {
+                self.opencode.startup_timeout_seconds = v;
+            }
+            if let Some(v) = value.idle_timeout_seconds {
+                self.opencode.idle_timeout_seconds = v;
+            }
         }
         if let Some(value) = file.embedding {
             if let Some(v) = value.call_timeout_seconds {

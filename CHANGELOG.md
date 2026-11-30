@@ -16,6 +16,13 @@
 图片使用 Markdown 的 HTTPS 直链，例如 ![功能演示](https://example.com/demo.gif)。
 远程图片需联网，不随日志正文打包。 -->
 
+## [1.1.2] - 2026-11-30
+
+### 修复与改进
+
+- 将 OpenCode 外部智能体从 `opencode run` 迁移至服务端协议（`opencode serve` + SSE 事件流），错误可秒级返回结构化原因（如认证失败并提示对应环境变量名、模型不可用等），不再受子进程挂起阻塞至超时。
+- OpenCode 调用默认指定 `build` agent，支持在 `modelInvocation.opencode` 中配置默认 agent、自动批准策略、启动握手超时及空闲超时；并在对话界面实时展示重试计划与单步失败状态。
+
 ## [1.1.1] - 2026-11-25
 
 ### 修复

@@ -8,6 +8,9 @@ pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> Stri
     if let Some(message) = context_budget_message(detail, locale) {
         return message;
     }
+    if let Some(message) = external_agent_rejection_message(detail, locale) {
+        return message;
+    }
     if is_incomplete_model_transport(detail) {
         return t!("error.chat.model_transport_incomplete", locale = locale).into_owned();
     }
@@ -88,7 +91,9 @@ pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> Stri
         | "CHAT_STEER_REQUEST_INVALID" => t!("error.chat.request_invalid", locale = locale),
         "AGENT_MODEL_REQUIRED" => t!("error.chat.model_required", locale = locale),
         "AGENT_RUN_STOPPED" | "CANCELLED" => t!("error.chat.run_stopped", locale = locale),
-        "AGENT_RUNTIME_FAILED" => t!("error.chat.runtime_failed", locale = locale),
+        "AGENT_RUNTIME_FAILED" | "AGENT_RUN_FAILED" => {
+            t!("error.chat.runtime_failed", locale = locale)
+        }
         "VARIABLE_RUNTIME_SECRET_DELIVERY_UNTRUSTED" => {
             t!("error.chat.secret_delivery_untrusted", locale = locale)
         }
@@ -200,6 +205,30 @@ pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> Stri
         tracing::debug!(code, detail, "chat error diagnostic");
     }
     translated.into_owned()
+}
+
+fn external_agent_rejection_message(detail: &str, locale: SupportedLocale) -> Option<String> {
+    let trimmed = detail.trim();
+    let trimmed = trimmed.strip_prefix("run failed: ").unwrap_or(trimmed).trim();
+    let (kind, reason) = trimmed
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once("] "))
+        .or_else(|| {
+            trimmed
+                .strip_prefix("external agent rejected (")
+                .and_then(|rest| rest.split_once("): "))
+        })?;
+    let kind = kind.trim();
+    let reason = reason.trim();
+    if kind.is_empty() || kind.contains(char::is_whitespace) || reason.is_empty() {
+        return None;
+    }
+    Some(t!(
+        "error.chat.external_agent_rejected",
+        locale = locale,
+        kind = kind,
+        reason = reason
+    ))
 }
 
 fn is_incomplete_model_transport(detail: &str) -> bool {

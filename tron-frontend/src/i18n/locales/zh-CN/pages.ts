@@ -1865,6 +1865,12 @@ export const pages = {
       askedQuestions: "已询问 {{count}} 个问题",
       waitingForAnswer: "等待你的回答",
       skipped: "已跳过",
+      externalStatus: {
+        retryScheduled: "外部智能体正在重试",
+        retryScheduledWithAttempt: "外部智能体正在进行第 {{attempt}} 次重试",
+        retryInSeconds: "{{seconds}} 秒后重试",
+        stepFailed: "外部智能体单步执行失败",
+      },
     },
     management: {
       deleteTurn: {

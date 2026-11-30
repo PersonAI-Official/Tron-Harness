@@ -279,6 +279,20 @@ impl FrameworkHost {
             .unwrap_or_default()
     }
 
+    pub(crate) fn opencode_options(&self) -> eliteforge_agent_capability_external::OpenCodeOptions {
+        let config = self.invocation_config().opencode;
+        eliteforge_agent_capability_external::OpenCodeOptions {
+            agent: config
+                .agent
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty()),
+            auto_approve: config.auto_approve,
+            startup_timeout: Duration::from_secs(config.startup_timeout_seconds),
+            idle_timeout: Duration::from_secs(config.idle_timeout_seconds),
+            extra_env: Vec::new(),
+        }
+    }
+
     /// Drain owned runs and command processes before shutting down a profile.
     pub fn pty(&self) -> eliteforge_agent_capability_tools::PtyService {
         self.0.pty.clone()

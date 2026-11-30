@@ -171,6 +171,10 @@ error.chat.runtime_failed:
   en: "The agent could not complete this run. Check the run logs before retrying."
   zh-CN: "智能体执行失败，请检查运行日志后重试。"
 
+error.chat.external_agent_rejected:
+  en: "External agent rejected (%{kind}): %{reason}"
+  zh-CN: "外部智能体拒绝执行（%{kind}）：%{reason}"
+
 error.chat.secret_delivery_untrusted:
   en: "This runtime is not trusted to receive secret variables. Check variable permissions."
   zh-CN: "当前运行环境未获准接收敏感变量，请检查变量授权。"

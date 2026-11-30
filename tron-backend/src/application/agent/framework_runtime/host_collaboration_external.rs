@@ -70,13 +70,16 @@ impl FrameworkHost {
             RuntimeAdapterSelection::OpenCodeRun {
                 command_name,
                 working_directory,
-            } => Arc::new(SystemCliRuntime::new(
-                RuntimeAdapterKey::OpenCodeRun,
-                RuntimeCapabilities::system_cli(),
-                SystemAgentCliKind::OpenCode,
-                command_name,
-                working_directory,
-            )),
+            } => Arc::new(
+                SystemCliRuntime::new(
+                    RuntimeAdapterKey::OpenCodeRun,
+                    RuntimeCapabilities::system_cli(),
+                    SystemAgentCliKind::OpenCode,
+                    command_name,
+                    working_directory,
+                )
+                .with_opencode_options(Some(self.opencode_options())),
+            ),
             _ => return Err(failure("unsupported external collaboration runtime")),
         };
         let execution = super::super::super::external::ExternalExecution {

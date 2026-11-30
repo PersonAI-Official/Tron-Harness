@@ -20,6 +20,13 @@ commits with that version number and the release-notes feature.
 Use direct HTTPS image URLs in Markdown, e.g. ![Feature demo](https://example.com/demo.gif).
 Remote images require a network connection and are not bundled with the text. -->
 
+## [1.1.2] - 2026-11-30
+
+### Fixes & Improvements
+
+- Migrated the OpenCode external agent transport from `opencode run` to the v2 server protocol (`opencode serve` with SSE event streaming), returning structured errors (such as provider auth failures with declared environment variable names and unavailable model routes) in seconds instead of hanging until timeout.
+- Defaulted OpenCode sessions in Tron to the `build` agent, added `modelInvocation.opencode` configuration for agent selection, auto-approval, startup timeout, and idle timeout, and surfaced `retry_scheduled` and `step_failed` status notices in the chat UI.
+
 ## [1.1.1] - 2026-11-25
 
 ### Fixes

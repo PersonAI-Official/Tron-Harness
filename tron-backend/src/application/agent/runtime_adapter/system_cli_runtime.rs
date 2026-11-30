@@ -16,6 +16,7 @@ pub struct SystemCliRuntime {
     kind: SystemAgentCliKind,
     working_directory: Option<String>,
     dsh_workspace: Option<eliteforge_agent_capability_external::DshWorkspaceOptions>,
+    opencode_options: Option<eliteforge_agent_capability_external::OpenCodeOptions>,
 }
 impl SystemCliRuntime {
     pub fn new(
@@ -32,6 +33,7 @@ impl SystemCliRuntime {
             command_name: command_name.into(),
             working_directory,
             dsh_workspace: None,
+            opencode_options: None,
         }
     }
     pub(crate) fn with_dsh_workspace(
@@ -39,6 +41,13 @@ impl SystemCliRuntime {
         workspace: Option<eliteforge_agent_capability_external::DshWorkspaceOptions>,
     ) -> Self {
         self.dsh_workspace = workspace;
+        self
+    }
+    pub(crate) fn with_opencode_options(
+        mut self,
+        options: Option<eliteforge_agent_capability_external::OpenCodeOptions>,
+    ) -> Self {
+        self.opencode_options = options;
         self
     }
     async fn invoke(
@@ -111,6 +120,12 @@ impl SystemCliRuntime {
             provider_profile: Some("desktop".into()),
             workspace: self.dsh_workspace.clone(),
         })
+        .with_opencode_options(self.opencode_options.clone().unwrap_or_else(|| {
+            eliteforge_agent_capability_external::OpenCodeOptions {
+                agent: Some("build".into()),
+                ..Default::default()
+            }
+        }))
         .with_fast_mode(context.system_agent_fast_mode)
         .invoke(request, sink)
         .await

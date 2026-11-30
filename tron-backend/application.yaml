@@ -70,6 +70,11 @@ modelInvocation:
   externalAgent:
     callTimeoutSeconds: 3600
     operationTimeoutSeconds: 3600
+  opencode:
+    agent: build
+    autoApprove: true
+    startupTimeoutSeconds: 20
+    idleTimeoutSeconds: 600
 
 # Minimum relevance, not a request to fill the result limit. null disables a gate.
 # Vector cosine similarity: 0..1. Rerank scores use the selected model's scale.

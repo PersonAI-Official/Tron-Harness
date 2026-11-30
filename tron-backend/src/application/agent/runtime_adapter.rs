@@ -383,13 +383,20 @@ impl AgentRuntimeRegistry {
             RuntimeAdapterSelection::OpenCodeRun {
                 command_name,
                 working_directory,
-            } => Arc::new(SystemCliRuntime::new(
-                RuntimeAdapterKey::OpenCodeRun,
-                RuntimeCapabilities::system_cli(),
-                SystemAgentCliKind::OpenCode,
-                command_name,
-                working_directory,
-            )),
+            } => Arc::new(
+                SystemCliRuntime::new(
+                    RuntimeAdapterKey::OpenCodeRun,
+                    RuntimeCapabilities::system_cli(),
+                    SystemAgentCliKind::OpenCode,
+                    command_name,
+                    working_directory,
+                )
+                .with_opencode_options(
+                    self.framework_host
+                        .as_ref()
+                        .map(|host| host.opencode_options()),
+                ),
+            ),
             RuntimeAdapterSelection::CodexAppServer {
                 endpoint,
                 working_directory,

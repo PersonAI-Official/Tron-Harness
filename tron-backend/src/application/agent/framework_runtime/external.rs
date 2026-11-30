@@ -176,7 +176,7 @@ impl fw::ExternalAgent for HostExternalAgent {
             Err(AgentInvocationError::PromptRequired) => Err(fw::AgentError::ExternalNotStarted(
                 "prompt is required".into(),
             )),
-            Err(error) => Err(fw::AgentError::Run(format!("{error:?}"))),
+            Err(error) => Err(fw::AgentError::Run(error.message())),
         };
         *execution
             .result
@@ -198,9 +198,16 @@ fn observation_event(
         "external_ApprovalObserved" => Some(fw::ExternalAgentEvent::Approval {
             detail: value["detail"].clone(),
         }),
-        "external_Status" => Some(fw::ExternalAgentEvent::Status(
-            value["delta"].as_str().unwrap_or_default().into(),
-        )),
+        "external_Status" => {
+            let delta = value["delta"].as_str().unwrap_or_default();
+            let detail = &value["detail"];
+            let status = if !detail.is_null() {
+                serde_json::json!({"status": delta, "detail": detail}).to_string()
+            } else {
+                delta.to_owned()
+            };
+            Some(fw::ExternalAgentEvent::Status(status))
+        }
         _ => None,
     }
 }
