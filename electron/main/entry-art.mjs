@@ -110,10 +110,11 @@ export function mountEntryArtwork(canvas, { animated = true } = {}) {
   function resize() {
     width = innerWidth;
     height = innerHeight;
-    const ratio = Math.min(devicePixelRatio || 1, 1.5);
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    // Render the background canvas at 1x to reduce startup memory/fill-rate peak;
+    // DOM text and buttons still render at native display resolution.
+    canvas.width = Math.max(1, Math.round(width));
+    canvas.height = Math.max(1, Math.round(height));
+    context.setTransform(1, 0, 0, 1, 0, 0);
     refreshPalette();
     resume();
   }
