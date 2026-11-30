@@ -196,7 +196,7 @@ Tron Harness 采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.
 
 ## 致谢
 
-特别感谢 **[OpenAI Codex](https://github.com/openai/codex)** 和 **[DeepSeek Harness](https://www.deepseek.com/en/harness/)**。**Tron Harness 整个项目都是和 Agent 一起完成的**，从想法讨论、架构设计，到代码实现、问题排查和文档编写，Agents 把想象变成了现实。
+特别感谢 **[OpenAI Codex](https://github.com/openai/codex)**、**[DeepSeek Harness](https://www.deepseek.com/en/harness/)** 和 **[Antigravity](https://antigravity.google/)**。**Tron Harness 整个项目都是和 Agent 一起完成的**，从想法讨论、架构设计，到代码实现、问题排查和文档编写，Agents 把想象变成了现实。
 
 希望Tron-Harness能成为你的伙伴、同事与知己一起把想法做出来。  
 
@@ -275,3 +275,13 @@ Tron Harness 采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.
 </details>
 
 感谢清单未逐一列出的间接依赖、开发工具与社区贡献。所有第三方组件和资源均遵循各自的许可证与版权声明。
+
+## 捐赠者
+
+感谢每一位支持本项目的朋友！捐赠时请记得写上备注，方便将您列入下方的捐赠者名单中。
+
+<img src="docs/wechat-pay.png" alt="微信收款码" width="200">
+
+| 捐赠者 | 金额 |
+| --- | --- |
+| Jiayuan | $20 |

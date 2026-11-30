@@ -196,7 +196,7 @@ Tron Harness is licensed under the [GNU Affero General Public License v3.0](LICE
 
 ## Acknowledgements
 
-Special thanks to **[OpenAI Codex](https://github.com/openai/codex)** and **[DeepSeek Harness](https://www.deepseek.com/en/harness/)**. **The entire Tron Harness project was built together with agents.** From discussing ideas and designing the architecture to writing code, troubleshooting, and authoring documentation, agents turned imagination into reality.
+Special thanks to **[OpenAI Codex](https://github.com/openai/codex)**, **[DeepSeek Harness](https://www.deepseek.com/en/harness/)**, and **[Antigravity](https://antigravity.google/)**. **The entire Tron Harness project was built together with agents.** From discussing ideas and designing the architecture to writing code, troubleshooting, and authoring documentation, agents turned imagination into reality.
 
 We hope Tron Harness becomes your partner, colleague, and confidant, and that together you bring your ideas to life.
 
@@ -275,3 +275,13 @@ Thanks to the [dbx](https://github.com/t8y2/dbx) project. Tron's capability pack
 </details>
 
 Thanks also to the transitive dependencies, development tools, and community contributions not listed here. All third-party components and assets remain subject to their respective licenses and copyright notices.
+
+## Donors
+
+Thank you to everyone who supports this project! Please remember to include a note when donating so we can list you in the donors table below.
+
+<img src="docs/wechat-pay.png" alt="WeChat Pay QR Code" width="200">
+
+| Donor | Amount |
+| --- | --- |
+| Jiayuan | $20 |
