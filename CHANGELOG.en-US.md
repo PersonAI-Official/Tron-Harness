@@ -20,6 +20,14 @@ commits with that version number and the release-notes feature.
 Use direct HTTPS image URLs in Markdown, e.g. ![Feature demo](https://example.com/demo.gif).
 Remote images require a network connection and are not bundled with the text. -->
 
+## [1.1.3] - 2026-11-30
+
+### Fixes & Improvements
+
+- Fixed the `dsh` external agent failure (`ctx.agents.roots is not a function`) on `dsh v0.2.3+` by checking `origin` and `parentSession` to identify root agents during workspace binding.
+- Improved the model selector pill hover tooltip responsiveness in the chat composer using the UI Tooltip component with a short hover delay.
+- Fixed clicking "View trace" in run failure notices triggering a full-page reload and redirecting to the sign-in/profile selection page; it now navigates via React Router in-app.
+
 ## [1.1.2] - 2026-11-30
 
 ### Fixes & Improvements

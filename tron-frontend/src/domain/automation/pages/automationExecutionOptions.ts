@@ -1,10 +1,11 @@
 import { refreshWorkspaceSystemAgentModels } from "@/domain/agent/api/agentManagementApi";
 import { refreshWorkspaceSystemAgentModelsMock } from "@/domain/agent/mock";
-import type {
-  SystemAgentModelCacheState,
-  SystemAgentModelRecord,
-  WorkspaceInternalAgentRecord,
-  WorkspaceSystemAgentRecord,
+import {
+  systemAgentModelPresentation,
+  type SystemAgentModelCacheState,
+  type SystemAgentModelRecord,
+  type WorkspaceInternalAgentRecord,
+  type WorkspaceSystemAgentRecord,
 } from "@/domain/agent/model";
 import type {
   ModelSelection,
@@ -167,13 +168,25 @@ export function automationModelOptionsForAgent(
 
   return agent.models
     .filter((model) => model.modelId.trim().length > 0)
-    .map((model) => ({
-      label: model.displayName || model.modelId,
-      displayName: model.displayName || model.modelId,
-      modelCode: model.modelId,
-      modelName: model.modelId,
-      optionCode: systemAutomationModelOptionCode(agent.agentCode, model.modelId),
-    }));
+    .map((model) => {
+      const presentation = systemAgentModelPresentation(model);
+      return {
+        accessPlatform: presentation.accessPlatform,
+        label: presentation.accessPlatform
+          ? `${presentation.accessPlatform} / ${presentation.displayName}`
+          : presentation.displayName,
+        displayName: presentation.displayName,
+        modelCode: model.modelId,
+        modelName: model.modelId,
+        optionCode: systemAutomationModelOptionCode(agent.agentCode, model.modelId),
+        vendor: presentation.accessPlatform,
+      };
+    })
+    .sort((left, right) => (
+      (left.accessPlatform ?? "").localeCompare(right.accessPlatform ?? "")
+      || (left.displayName ?? left.label).localeCompare(right.displayName ?? right.label)
+      || (left.modelName ?? "").localeCompare(right.modelName ?? "")
+    ));
 }
 
 export function automationModelCodeFromOption(

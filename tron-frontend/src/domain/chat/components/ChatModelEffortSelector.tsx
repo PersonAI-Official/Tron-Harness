@@ -22,6 +22,16 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  countNormalizedDisplayNames,
+  duplicateModelDisambiguator,
+  formatModelOptionTitle,
+} from "@/domain/agent/model";
 import type { ModelSelection, ReasoningEffort } from "@/domain/model/model";
 import { cn } from "@/shared/lib/utils";
 
@@ -148,6 +158,21 @@ export function ChatModelEffortSelector({
     : selectedModel
       ? modelDisplayName(selectedModel)
       : emptyLabel;
+  const selectedModelProvider = !loading && selectedModel && !isPersonAiAutoModel(selectedModel)
+    ? selectedModel.accessPlatform?.trim() || null
+    : null;
+  const duplicateDisplayNames = useMemo(
+    () => countNormalizedDisplayNames(
+      models.filter((model) => model.enabled && !isPersonAiAutoModel(model)),
+      (model) => model.displayName,
+    ),
+    [models],
+  );
+  const hasDuplicateSelectedDisplayName = Boolean(
+    selectedModelProvider
+      && selectedModel
+      && (duplicateDisplayNames.get(selectedModel.displayName.trim().toLowerCase()) ?? 0) > 1,
+  );
 
   const steps = useMemo<EffortStep[]>(() => {
     if (!effortOptions.length) return [];
@@ -202,8 +227,28 @@ export function ChatModelEffortSelector({
     }));
   }, [filteredModels, t]);
 
-  const modelTitle = (model: ChatModelEffortModel) => (
-    [modelDisplayName(model), model.upstreamVendorName].filter(Boolean).join("\n")
+  const modelTitle = (model: ChatModelEffortModel) => formatModelOptionTitle({
+    displayName: modelDisplayName(model),
+    accessPlatform: model.accessPlatform,
+    modelName: model.modelName,
+    upstreamVendorName: model.upstreamVendorName,
+  });
+  const groupDuplicateNames = useMemo(() => {
+    const countsByGroup = new Map<string, Map<string, number>>();
+    for (const group of groupedModels) {
+      countsByGroup.set(
+        group.key,
+        countNormalizedDisplayNames(group.models, (model) => modelDisplayName(model)),
+      );
+    }
+    return countsByGroup;
+  }, [groupedModels]);
+  const modelDisambiguator = (groupKey: string, model: ChatModelEffortModel) => (
+    duplicateModelDisambiguator(
+      modelDisplayName(model),
+      model.modelName,
+      groupDuplicateNames.get(groupKey),
+    )
   );
   const outputMultiplier = (model: ChatModelEffortModel) => {
     if (model.providerCode !== "PersonAi" || isPersonAiAutoModel(model)) return null;
@@ -245,7 +290,13 @@ export function ChatModelEffortSelector({
     setOpen(false);
   }
 
-  const triggerTitle = `${selectedModelLabel} · ${effortLabel}`;
+  const triggerModelLabel = hasDuplicateSelectedDisplayName && selectedModelProvider
+    ? `${selectedModelProvider} / ${selectedModelLabel}`
+    : selectedModelLabel;
+  const triggerTooltipModel = selectedModelProvider
+    ? `${selectedModelProvider} / ${selectedModelLabel}`
+    : selectedModelLabel;
+  const triggerTitle = hasSlider ? `${triggerTooltipModel} · ${effortLabel}` : triggerTooltipModel;
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
@@ -254,24 +305,41 @@ export function ChatModelEffortSelector({
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger
-        aria-label={t("chat.management.modelSelector.triggerAria", {
-          model: selectedModelLabel,
-          effort: effortLabel,
-        })}
-        className="inline-flex h-8 min-w-0 max-w-[15rem] flex-none items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 text-xs text-[var(--color-on-surface-variant)] transition hover:bg-[var(--color-hover-surface)] hover:text-[var(--color-on-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)] disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-[var(--color-hover-surface)] data-popup-open:text-[var(--color-on-surface)]"
-        disabled={disabled}
-        title={triggerTitle}
+      <Tooltip
+        onOpenChange={(nextOpen, details) => {
+          if (open && nextOpen) {
+            details.cancel();
+          }
+        }}
       >
-        <span className="min-w-0 truncate font-medium">{selectedModelLabel}</span>
-        {hasSlider ? (
-          <>
-            <span aria-hidden="true" className="flex-none text-[var(--color-outline)]">·</span>
-            <span className="flex-none text-[var(--color-on-surface-variant)]">{effortLabel}</span>
-          </>
+        <TooltipTrigger
+          delay={80}
+          render={
+            <PopoverTrigger
+              aria-label={t("chat.management.modelSelector.triggerAria", {
+                model: triggerTooltipModel,
+                effort: effortLabel,
+              })}
+              className="inline-flex h-8 min-w-0 max-w-[15rem] flex-none items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 text-xs text-[var(--color-on-surface-variant)] transition hover:bg-[var(--color-hover-surface)] hover:text-[var(--color-on-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)] disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-[var(--color-hover-surface)] data-popup-open:text-[var(--color-on-surface)]"
+              disabled={disabled}
+            />
+          }
+        >
+          <span className="min-w-0 truncate font-medium">{triggerModelLabel}</span>
+          {hasSlider ? (
+            <>
+              <span aria-hidden="true" className="flex-none text-[var(--color-outline)]">·</span>
+              <span className="flex-none text-[var(--color-on-surface-variant)]">{effortLabel}</span>
+            </>
+          ) : null}
+          <ChevronDown aria-hidden="true" className="size-3.5 flex-none opacity-60" />
+        </TooltipTrigger>
+        {!open ? (
+          <TooltipContent side="top" sideOffset={8} className="max-w-sm break-words">
+            {triggerTitle}
+          </TooltipContent>
         ) : null}
-        <ChevronDown aria-hidden="true" className="size-3.5 flex-none opacity-60" />
-      </PopoverTrigger>
+      </Tooltip>
       <PopoverContent
         align="start"
         aria-label={t("chat.management.modelSelector.panelAria")}
@@ -335,6 +403,9 @@ export function ChatModelEffortSelector({
             >
               <span className="min-w-0 flex-1 truncate">
                 <span className="sr-only">{t("chat.management.modelSelector.currentModel")}</span>
+                {selectedModelProvider ? (
+                  <span className="text-[var(--color-on-surface-variant)]">{selectedModelProvider} / </span>
+                ) : null}
                 <span className="font-medium text-[var(--color-on-surface)]">{selectedModelLabel}</span>
               </span>
               <span className="flex-none text-[10px]">
@@ -381,7 +452,9 @@ export function ChatModelEffortSelector({
                 onChange={(event) => setSearchQuery(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key !== "Enter") return;
-                  const firstModel = filteredModels.find((model) => model.enabled);
+                  const firstModel = autoModels[0]
+                    ?? groupedModels[0]?.models[0]
+                    ?? filteredModels.find((model) => model.enabled);
                   if (!firstModel) return;
                   event.preventDefault();
                   handleSelectModel(firstModel.optionCode);
@@ -412,6 +485,7 @@ export function ChatModelEffortSelector({
                       {group.models.map((model) => (
                         <ModelRadioRow
                           checked={model.optionCode === selectedModelCode}
+                          disambiguator={modelDisambiguator(group.key, model)}
                           groupName={radioGroupName}
                           key={model.optionCode}
                           label={modelDisplayName(model)}
@@ -442,6 +516,7 @@ export function ChatModelEffortSelector({
 
 function ModelRadioRow({
   checked,
+  disambiguator = null,
   groupName,
   label,
   multiplier,
@@ -449,6 +524,7 @@ function ModelRadioRow({
   title,
 }: {
   checked: boolean;
+  disambiguator?: string | null;
   groupName: string;
   label: string;
   multiplier: string | null;
@@ -470,7 +546,14 @@ function ModelRadioRow({
         onChange={onSelect}
         type="radio"
       />
-      <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+      <span className="min-w-0 flex-1 truncate font-medium">
+        {label}
+        {disambiguator ? (
+          <span className="ml-1.5 font-normal text-[var(--color-on-surface-variant)]">
+            ({disambiguator})
+          </span>
+        ) : null}
+      </span>
       {multiplier ? (
         <span className="flex-none font-mono text-[10px] text-[var(--color-on-surface-variant)]">
           {multiplier}×

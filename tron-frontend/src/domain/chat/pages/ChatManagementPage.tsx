@@ -67,11 +67,12 @@ import {
   listWorkspaceSystemAgentsMock,
   refreshWorkspaceSystemAgentModelsMock,
 } from "@/domain/agent/mock";
-import type {
-  SystemAgentModelCacheState,
-  SystemAgentModelRecord,
-  WorkspaceInternalAgentRecord,
-  WorkspaceSystemAgentRecord,
+import {
+  systemAgentModelPresentation,
+  type SystemAgentModelCacheState,
+  type SystemAgentModelRecord,
+  type WorkspaceInternalAgentRecord,
+  type WorkspaceSystemAgentRecord,
 } from "@/domain/agent/model";
 import { fetchModelSelectOptions } from "@/domain/model/api";
 import { autoModelRoutes } from "@/domain/model/constants/autoModelRoutes";
@@ -1102,28 +1103,37 @@ function modelsForAgent(models: ModelSelectOption[], selectedAgent: ChatAgentOpt
     ), ...fixedModels];
   }
 
-  return selectedAgent.models.map((model) => ({
-    accessPlatform: null,
-    cacheHitCoefficient: null,
-    contextWindowTokens: model.contextWindowTokens ?? null,
-    defaultReasoningEffort: null,
-    displayName: model.displayName || model.modelId,
-    enabled: true,
-    inputCoefficient: null,
-    isDefault: false,
-    modelCode: null,
-    modelName: model.modelId,
-    modelSelection: null,
-    optionCode: `system:${selectedAgent.agentCode}:${model.modelId}`,
-    providerCode: null,
-    remoteStatus: null,
-    qualityType: null,
-    source: "system-agent" as const,
-    supportedReasoningEfforts: model.supportedReasoningEfforts ?? [],
-    upstreamVendorName: null,
-    outputCoefficient: null,
-    vendor: null,
-  }));
+  return selectedAgent.models
+    .map((model) => {
+      const presentation = systemAgentModelPresentation(model);
+      return {
+        accessPlatform: presentation.accessPlatform,
+        cacheHitCoefficient: null,
+        contextWindowTokens: model.contextWindowTokens ?? null,
+        defaultReasoningEffort: null,
+        displayName: presentation.displayName,
+        enabled: true,
+        inputCoefficient: null,
+        isDefault: false,
+        modelCode: null,
+        modelName: model.modelId,
+        modelSelection: null,
+        optionCode: `system:${selectedAgent.agentCode}:${model.modelId}`,
+        providerCode: null,
+        remoteStatus: null,
+        qualityType: null,
+        source: "system-agent" as const,
+        supportedReasoningEfforts: model.supportedReasoningEfforts ?? [],
+        upstreamVendorName: null,
+        outputCoefficient: null,
+        vendor: presentation.accessPlatform,
+      };
+    })
+    .sort((left, right) => (
+      (left.accessPlatform ?? "").localeCompare(right.accessPlatform ?? "")
+      || left.displayName.localeCompare(right.displayName)
+      || left.modelName.localeCompare(right.modelName)
+    ));
 }
 
 function autoChatModelOption(

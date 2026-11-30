@@ -117,6 +117,43 @@ export default function AppRoutePage() {
   useChatSessionLifecycle();
   const { pathname, search, key: locationKey } = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    // @personai/agent-ui-chat-react renders a plain <a href> inside diagnostic
+    // notices; route same-origin trace links via React Router so a full reload
+    // does not clear in-memory session consent and bounce to /profiles.
+    const handleDiagnosticNavigation = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest(".ef-chat__run-notice-diagnostic a[href]");
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      if (anchor.target && anchor.target !== "_self") return;
+      if (anchor.hasAttribute("download")) return;
+      const rawHref = anchor.getAttribute("href")?.trim();
+      if (!rawHref) return;
+      if (rawHref.startsWith("/") && !rawHref.startsWith("//")) {
+        event.preventDefault();
+        navigate(rawHref);
+        return;
+      }
+      const url = new URL(anchor.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      event.preventDefault();
+      navigate(`${url.pathname}${url.search}${url.hash}`);
+    };
+    document.addEventListener("click", handleDiagnosticNavigation);
+    return () => document.removeEventListener("click", handleDiagnosticNavigation);
+  }, [navigate]);
   const { t } = useTranslation();
   const observabilityWorkspace = pathname.startsWith("/settings/observability/") ? new URLSearchParams(search).get("workspaceCode") : null;
   const scopedSettingsNavigation = useMemo(() => settingsNavigation.map((group) => group.groupKey === "observability" && observabilityWorkspace

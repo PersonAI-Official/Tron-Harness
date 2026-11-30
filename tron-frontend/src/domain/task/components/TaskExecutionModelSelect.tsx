@@ -14,6 +14,11 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  countNormalizedDisplayNames,
+  duplicateModelDisambiguator,
+  formatModelOptionTitle,
+} from "@/domain/agent/model";
 import type { AutomationModelOption } from "@/domain/automation/pages/automationExecutionOptions";
 
 function normalizedSearchValue(value: string) {
@@ -117,9 +122,25 @@ export function TaskExecutionModelSelect({
       )),
     }));
   }, [filteredModels, t]);
+  const groupDuplicateNames = useMemo(() => {
+    const countsByGroup = new Map<string, Map<string, number>>();
+    for (const group of groupedModels) {
+      countsByGroup.set(
+        group.key,
+        countNormalizedDisplayNames(group.models, (model) => model.displayName ?? model.label),
+      );
+    }
+    return countsByGroup;
+  }, [groupedModels]);
+  const selectedModelDisplay = selectedModel?.displayName ?? selectedModel?.label ?? emptyLabel;
+  const selectedModelProvider = !loading && selectedModel && !selectedModel.automatic
+    ? selectedModel.accessPlatform?.trim() || null
+    : null;
   const selectedModelLabel = loading
     ? loadingLabel
-    : selectedModel?.displayName ?? selectedModel?.label ?? emptyLabel;
+    : selectedModelProvider
+      ? `${selectedModelProvider} / ${selectedModelDisplay}`
+      : selectedModelDisplay;
 
   useEffect(() => {
     if (!open) {
@@ -135,9 +156,17 @@ export function TaskExecutionModelSelect({
     setOpen(false);
   }
 
-  function renderModelOption(model: AutomationModelOption) {
+  function renderModelOption(model: AutomationModelOption, groupKey?: string) {
     const displayName = model.displayName ?? model.label;
-    const title = [displayName, model.modelName, model.upstreamVendorName].filter(Boolean).join("\n");
+    const disambiguator = groupKey
+      ? duplicateModelDisambiguator(displayName, model.modelName, groupDuplicateNames.get(groupKey))
+      : null;
+    const title = formatModelOptionTitle({
+      displayName,
+      accessPlatform: model.accessPlatform,
+      modelName: model.modelName,
+      upstreamVendorName: model.upstreamVendorName,
+    });
     const multiplier = model.providerCode === "PersonAi" && !model.automatic
       ? formatMultiplier(model.outputCoefficient)
       : null;
@@ -149,7 +178,14 @@ export function TaskExecutionModelSelect({
         value={model.optionCode}
       >
         <span className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="min-w-0 flex-1 truncate font-medium">{displayName}</span>
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {displayName}
+            {disambiguator ? (
+              <span className="ml-1.5 font-normal text-[var(--color-on-surface-variant)]">
+                ({disambiguator})
+              </span>
+            ) : null}
+          </span>
           {multiplier ? (
             <span className="shrink-0 font-mono text-[10px] text-[var(--color-on-surface-variant)]">
               {multiplier}×
@@ -189,7 +225,9 @@ export function TaskExecutionModelSelect({
               onKeyDown={(event) => {
                 event.stopPropagation();
                 if (event.key !== "Enter") return;
-                const firstModel = filteredModels[0];
+                const firstModel = autoModels[0]
+                  ?? groupedModels[0]?.models[0]
+                  ?? filteredModels[0];
                 if (!firstModel) return;
                 event.preventDefault();
                 selectModel(firstModel.optionCode);
@@ -198,13 +236,13 @@ export function TaskExecutionModelSelect({
           </div>
           {filteredModels.length ? (
             <DropdownMenuRadioGroup value={value} onValueChange={selectModel}>
-              {autoModels.map(renderModelOption)}
+              {autoModels.map((model) => renderModelOption(model))}
               {groupedModels.map((group) => (
                 <div key={group.key} className="mb-1 last:mb-0">
                   <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-on-surface-variant)]">
                     {group.label}
                   </p>
-                  {group.models.map(renderModelOption)}
+                  {group.models.map((model) => renderModelOption(model, group.key))}
                 </div>
               ))}
             </DropdownMenuRadioGroup>
