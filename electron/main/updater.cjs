@@ -4,6 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFile, spawn: defaultSpawn } = require("node:child_process");
 const { finished } = require("node:stream/promises");
+const { promisify } = require("node:util");
 const { DEFAULT_PERSON_AI_SERVER_BASE_URL } = require("./helpers.cjs");
 
 const PRODUCT_CODE = "tron";
