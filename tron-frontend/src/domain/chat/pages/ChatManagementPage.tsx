@@ -57,9 +57,22 @@ import { useAuthSession } from "@/domain/auth";
 import { useTranslation } from "react-i18next";
 import { useTabStore } from "@/store/tabStore";
 import { INTERNAL_AGENT_REGISTRY_CHANGED_EVENT } from "@/domain/agent/model";
-import { fetchWorkspaceInternalAgents, fetchWorkspaceSystemAgents } from "@/domain/agent/api";
-import { listWorkspaceInternalAgentsMock, listWorkspaceSystemAgentsMock } from "@/domain/agent/mock";
-import type { SystemAgentModelRecord, WorkspaceInternalAgentRecord, WorkspaceSystemAgentRecord } from "@/domain/agent/model";
+import {
+  fetchWorkspaceInternalAgents,
+  fetchWorkspaceSystemAgents,
+  refreshWorkspaceSystemAgentModels,
+} from "@/domain/agent/api";
+import {
+  listWorkspaceInternalAgentsMock,
+  listWorkspaceSystemAgentsMock,
+  refreshWorkspaceSystemAgentModelsMock,
+} from "@/domain/agent/mock";
+import type {
+  SystemAgentModelCacheState,
+  SystemAgentModelRecord,
+  WorkspaceInternalAgentRecord,
+  WorkspaceSystemAgentRecord,
+} from "@/domain/agent/model";
 import { fetchModelSelectOptions } from "@/domain/model/api";
 import { autoModelRoutes } from "@/domain/model/constants/autoModelRoutes";
 import { applyCurrentLocaleHeader } from "@/i18n";
@@ -1002,7 +1015,9 @@ interface ChatRightPanelSnapshot {
 
 interface ChatAgentOption {
   agentCode: string;
+  baseAgentCode?: string | null;
   description: string;
+  modelCacheState?: SystemAgentModelCacheState;
   models: SystemAgentModelRecord[];
   name: string;
   kind: "internal" | "system";
@@ -1028,7 +1043,9 @@ function availableChatAgents(internalRecords: WorkspaceInternalAgentRecord[], sy
     .filter((record) => record.available && record.enabled)
     .map((record) => ({
       agentCode: record.agentCode,
+      baseAgentCode: record.baseAgentCode ?? null,
       description: record.description,
+      modelCacheState: record.modelCacheState ?? "MISSING",
       models: record.models,
       name: record.name,
       kind: "system" as const,
@@ -2610,6 +2627,7 @@ export function ChatManagementPage() {
   const [selectedAgentCode, setSelectedAgentCode] = useState(mainChatAgentOption.agentCode);
   const agentSelectionSessionRef = useRef("");
   const [agentsLoading, setAgentsLoading] = useState(false);
+  const [systemModelsRefreshingCode, setSystemModelsRefreshingCode] = useState("");
   const compactingSessionCode = runtimeRunState?.active && runtimeRunState.operationKind === "ContextCompaction" ? runtimeRunState.sessionCode : "";
   const [goalActionSessionCode, setGoalActionSessionCode] = useState("");
   const [pendingAttachmentsBySessionCode, setPendingAttachmentsBySessionCode] = useState<
@@ -3374,14 +3392,19 @@ export function ChatManagementPage() {
         />
         <ChatModelEffortSelector
           defaultEffort={selectedModelDefaultReasoningEffort}
-          disabled={modelsLoading || agentScopedModels.length === 0}
+          disabled={selectedAgent?.kind === "system" ? false : (modelsLoading || agentScopedModels.length === 0)}
           effort={selectedReasoningEffort}
           effortOptions={selectedReasoningEffortOptions}
           emptyLabel={modelEmptyLabel}
-          loading={modelsLoading}
+          loading={modelsLoading || (selectedAgent?.kind === "system" && systemModelsRefreshingCode === selectedAgent.agentCode)}
           models={agentScopedModels}
+          onOpenChange={handleModelSelectorOpenChange}
+          onRefreshModels={selectedAgent?.kind === "system"
+            ? () => { void ensureSystemAgentModels(selectedAgent.agentCode, true); }
+            : undefined}
           onSelectEffort={setSelectedReasoningEffort}
           onSelectModel={handleModelSelect}
+          refreshingModels={Boolean(selectedAgent?.kind === "system" && systemModelsRefreshingCode === selectedAgent.agentCode)}
           selectedModelCode={selectedModelCode}
         />
     </fieldset>
@@ -3406,6 +3429,7 @@ export function ChatManagementPage() {
     selectedModelDefaultReasoningEffort,
     selectedReasoningEffort,
     selectedReasoningEffortOptions,
+    systemModelsRefreshingCode,
     t,
   ]);
   const formatAnnotationCount = useCallback(
@@ -3424,8 +3448,59 @@ export function ChatManagementPage() {
     rightPanelLabel: t("chat.shortTermMemory.workspaceTab"),
   });
 
+  const ensureSystemAgentModels = useCallback(async (agentCode: string, force: boolean) => {
+    if (!activeWorkspaceCode) return;
+    const target = chatAgents.find((agent) => agent.agentCode === agentCode);
+    if (!target || target.kind !== "system") return;
+    if (!force && target.modelCacheState === "READY" && target.models.length > 0) return;
+    setSystemModelsRefreshingCode(agentCode);
+    try {
+      const result = getServiceDataSource("agent") === "api"
+        ? await refreshWorkspaceSystemAgentModels(activeWorkspaceCode, agentCode, force)
+        : refreshWorkspaceSystemAgentModelsMock(activeWorkspaceCode, agentCode);
+      const updated = result.agent;
+      const baseCode = updated.baseAgentCode ?? updated.agentCode;
+      setChatAgents((current) => current.map((agent) => {
+        if (agent.kind !== "system") return agent;
+        if (agent.agentCode === updated.agentCode) {
+          return {
+            ...agent,
+            models: updated.models,
+            modelCacheState: updated.modelCacheState ?? "READY",
+          };
+        }
+        if ((agent.baseAgentCode ?? agent.agentCode) === baseCode && !agent.baseAgentCode && !updated.baseAgentCode) {
+          return {
+            ...agent,
+            models: updated.models,
+            modelCacheState: updated.modelCacheState ?? "READY",
+          };
+        }
+        return agent;
+      }));
+      if (result.refreshError) {
+        toast.error(result.refreshError);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("chat.management.modelSelector.refreshModelsFailed"));
+    } finally {
+      setSystemModelsRefreshingCode((current) => (current === agentCode ? "" : current));
+    }
+  }, [activeWorkspaceCode, chatAgents, t, toast]);
+
+  function handleModelSelectorOpenChange(open: boolean) {
+    if (!open || !selectedAgent || selectedAgent.kind !== "system") return;
+    if (selectedAgent.modelCacheState !== "READY" || selectedAgent.models.length === 0) {
+      void ensureSystemAgentModels(selectedAgent.agentCode, false);
+    }
+  }
+
   function handleAgentSelect(agentCode: string) {
     setSelectedAgentCode(agentCode);
+    const targetAgent = chatAgents.find((agent) => agent.agentCode === agentCode);
+    if (targetAgent?.kind === "system" && (targetAgent.modelCacheState !== "READY" || targetAgent.models.length === 0)) {
+      void ensureSystemAgentModels(agentCode, false);
+    }
     if (!activeSession) return;
     const nextSession = {
       ...activeSession,

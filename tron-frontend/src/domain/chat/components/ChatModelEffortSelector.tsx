@@ -1,6 +1,7 @@
 import {
   Check,
   ChevronDown,
+  RefreshCw,
   RotateCcw,
   Search,
 } from "lucide-react";
@@ -54,8 +55,11 @@ interface ChatModelEffortSelectorProps {
   emptyLabel: string;
   loading: boolean;
   models: ChatModelEffortModel[];
+  onOpenChange?: (open: boolean) => void;
+  onRefreshModels?: () => void;
   onSelectEffort: (effort: ReasoningEffort | null) => void;
   onSelectModel: (modelCode: string) => void;
+  refreshingModels?: boolean;
   selectedModelCode: string;
 }
 
@@ -118,8 +122,11 @@ export function ChatModelEffortSelector({
   emptyLabel,
   loading,
   models,
+  onOpenChange,
+  onRefreshModels,
   onSelectEffort,
   onSelectModel,
+  refreshingModels = false,
   selectedModelCode,
 }: ChatModelEffortSelectorProps) {
   const { t } = useTranslation("pages");
@@ -208,13 +215,13 @@ export function ChatModelEffortSelector({
       setSearchQuery("");
       return;
     }
-    setModelsOpen(false);
+    setModelsOpen(models.length === 0 && Boolean(onRefreshModels));
     if (!hasSlider) return;
     const frame = window.requestAnimationFrame(() => {
       document.getElementById(sliderId)?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [hasSlider, open, sliderId]);
+  }, [hasSlider, models.length, onRefreshModels, open, sliderId]);
 
   useEffect(() => {
     if (!modelsOpen) return;
@@ -240,8 +247,13 @@ export function ChatModelEffortSelector({
 
   const triggerTitle = `${selectedModelLabel} · ${effortLabel}`;
 
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    onOpenChange?.(nextOpen);
+  }
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         aria-label={t("chat.management.modelSelector.triggerAria", {
           model: selectedModelLabel,
@@ -314,29 +326,45 @@ export function ChatModelEffortSelector({
             </p>
           )}
 
-          <button
-            aria-expanded={modelsOpen}
-            className={cn(
-              "flex w-full min-w-0 items-center gap-1.5 rounded-md border border-[var(--color-outline-variant)] px-2 py-1.5 text-left text-xs text-[var(--color-on-surface-variant)] transition hover:bg-[var(--color-hover-surface)] hover:text-[var(--color-on-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]",
-              hasSlider ? "mt-3" : "mt-1",
-            )}
-            onClick={() => setModelsOpen((current) => !current)}
-            type="button"
-          >
-            <span className="min-w-0 flex-1 truncate">
-              <span className="sr-only">{t("chat.management.modelSelector.currentModel")}</span>
-              <span className="font-medium text-[var(--color-on-surface)]">{selectedModelLabel}</span>
-            </span>
-            <span className="flex-none text-[10px]">
-              {modelsOpen
-                ? t("chat.management.modelSelector.hideModels")
-                : t("chat.management.modelSelector.changeModel")}
-            </span>
-            <ChevronDown
-              aria-hidden="true"
-              className={cn("size-3.5 flex-none transition-transform", modelsOpen && "rotate-180")}
-            />
-          </button>
+          <div className={cn("flex items-center gap-1.5", hasSlider ? "mt-3" : "mt-1")}>
+            <button
+              aria-expanded={modelsOpen}
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-[var(--color-outline-variant)] px-2 py-1.5 text-left text-xs text-[var(--color-on-surface-variant)] transition hover:bg-[var(--color-hover-surface)] hover:text-[var(--color-on-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]"
+              onClick={() => setModelsOpen((current) => !current)}
+              type="button"
+            >
+              <span className="min-w-0 flex-1 truncate">
+                <span className="sr-only">{t("chat.management.modelSelector.currentModel")}</span>
+                <span className="font-medium text-[var(--color-on-surface)]">{selectedModelLabel}</span>
+              </span>
+              <span className="flex-none text-[10px]">
+                {modelsOpen
+                  ? t("chat.management.modelSelector.hideModels")
+                  : t("chat.management.modelSelector.changeModel")}
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className={cn("size-3.5 flex-none transition-transform", modelsOpen && "rotate-180")}
+              />
+            </button>
+            {onRefreshModels ? (
+              <button
+                aria-label={t("chat.management.modelSelector.refreshModels")}
+                className="inline-flex size-8 flex-none items-center justify-center rounded-md border border-[var(--color-outline-variant)] text-[var(--color-on-surface-variant)] transition hover:bg-[var(--color-hover-surface)] hover:text-[var(--color-on-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)] disabled:pointer-events-none disabled:opacity-50"
+                disabled={refreshingModels}
+                onClick={onRefreshModels}
+                title={refreshingModels
+                  ? t("chat.management.modelSelector.refreshingModels")
+                  : t("chat.management.modelSelector.refreshModels")}
+                type="button"
+              >
+                <RefreshCw
+                  aria-hidden="true"
+                  className={cn("size-3.5", refreshingModels && "animate-spin")}
+                />
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {modelsOpen ? (
@@ -397,7 +425,11 @@ export function ChatModelEffortSelector({
                 </div>
               ) : (
                 <p className="px-2 py-2 text-xs text-[var(--color-on-surface-variant)]">
-                  {t("chat.management.modelSelector.noMatch", { query: searchQuery.trim() })}
+                  {searchQuery.trim()
+                    ? t("chat.management.modelSelector.noMatch", { query: searchQuery.trim() })
+                    : refreshingModels
+                      ? t("chat.management.modelSelector.refreshingModels")
+                      : emptyLabel}
                 </p>
               )}
             </div>

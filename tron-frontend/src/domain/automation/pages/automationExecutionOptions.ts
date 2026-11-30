@@ -1,4 +1,7 @@
+import { refreshWorkspaceSystemAgentModels } from "@/domain/agent/api/agentManagementApi";
+import { refreshWorkspaceSystemAgentModelsMock } from "@/domain/agent/mock";
 import type {
+  SystemAgentModelCacheState,
   SystemAgentModelRecord,
   WorkspaceInternalAgentRecord,
   WorkspaceSystemAgentRecord,
@@ -11,7 +14,9 @@ import type {
 
 export interface AutomationAgentOption {
   agentCode: string;
+  baseAgentCode?: string | null;
   description: string;
+  modelCacheState?: SystemAgentModelCacheState;
   models: SystemAgentModelRecord[];
   modelOptionSource?: "workspace" | "agent";
   name: string;
@@ -65,13 +70,62 @@ export function availableAutomationAgents(
     .filter((agent) => agent.enabled && agent.available && agent.status === "Enabled")
     .map((agent) => ({
       agentCode: agent.agentCode,
+      baseAgentCode: agent.baseAgentCode ?? null,
       description: agent.description,
+      modelCacheState: agent.modelCacheState ?? "MISSING",
       models: agent.models,
       modelOptionSource: "agent" as const,
       name: agent.name,
     }));
 
   return [...availableInternalAgents, ...availableSystemAgents];
+}
+
+export async function ensureSystemExecutionAgentModels({
+  workspaceCode,
+  agent,
+  dataSource,
+  force = false,
+  onUpdated,
+  onError,
+}: {
+  workspaceCode: string;
+  agent: AutomationAgentOption | undefined;
+  dataSource: "api" | "mock";
+  force?: boolean;
+  onUpdated: (updater: (current: AutomationAgentOption[]) => AutomationAgentOption[]) => void;
+  onError: (message: string) => void;
+}) {
+  if (!workspaceCode || !agent || agent.modelOptionSource !== "agent") return;
+  if (!force && agent.modelCacheState === "READY" && agent.models.length > 0) return;
+  try {
+    const result = dataSource === "api"
+      ? await refreshWorkspaceSystemAgentModels(workspaceCode, agent.agentCode, force)
+      : refreshWorkspaceSystemAgentModelsMock(workspaceCode, agent.agentCode);
+    const updated = result.agent;
+    const baseCode = updated.baseAgentCode ?? updated.agentCode;
+    onUpdated((current) => current.map((item) => {
+      if (item.modelOptionSource !== "agent") return item;
+      if (item.agentCode === updated.agentCode) {
+        return {
+          ...item,
+          models: updated.models,
+          modelCacheState: updated.modelCacheState ?? "READY",
+        };
+      }
+      if ((item.baseAgentCode ?? item.agentCode) === baseCode && !item.baseAgentCode && !updated.baseAgentCode) {
+        return {
+          ...item,
+          models: updated.models,
+          modelCacheState: updated.modelCacheState ?? "READY",
+        };
+      }
+      return item;
+    }));
+    if (result.refreshError) onError(result.refreshError);
+  } catch (error) {
+    onError(error instanceof Error ? error.message : "Could not refresh system-agent models");
+  }
 }
 
 export function automationModelOptionsForAgent(

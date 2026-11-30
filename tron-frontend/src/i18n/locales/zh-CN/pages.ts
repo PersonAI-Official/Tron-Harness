@@ -1911,6 +1911,9 @@ export const pages = {
         changeModel: "更换模型",
         hideModels: "收起",
         currentModel: "当前模型",
+        refreshModels: "刷新模型",
+        refreshingModels: "刷新模型中...",
+        refreshModelsFailed: "模型列表刷新失败",
         resetEffort: "恢复默认智力程度",
         resetEffortAria: "恢复默认智力程度",
         sliderLow: "更快",
@@ -2878,10 +2881,13 @@ export const pages = {
     actions: {
       scan: "扫描",
       scanning: "扫描中...",
+      refreshModels: "刷新模型",
+      refreshingModels: "刷新中...",
     },
     errors: {
       load: "无法加载智能体管理数据",
       scan: "系统智能体扫描失败",
+      refreshModels: "系统智能体模型列表刷新失败",
       toggle: "系统智能体策略更新失败",
     },
     messages: {

@@ -70,6 +70,7 @@ import {
   automationModelCodeFromOption,
   automationModelOptionsForAgent,
   availableAutomationAgents,
+  ensureSystemExecutionAgentModels,
   mainAutomationAgentOption,
   optionCodeForAutomationModel,
 } from "@/domain/automation/pages/automationExecutionOptions";
@@ -145,6 +146,7 @@ export function TaskDetailsPage() {
   const [selectedModelOptionCode, setSelectedModelOptionCode] = useState(optionCodeForAutomationModel(task.agentCode || mainAutomationAgentOption.agentCode, task.modelCode ?? null));
   const [workspaceModelOptions, setWorkspaceModelOptions] = useState<Awaited<ReturnType<typeof fetchModelSelectOptions>>>(() => []);
   const [executionOptionsLoading, setExecutionOptionsLoading] = useState(false);
+  const [systemModelsLoading, setSystemModelsLoading] = useState(false);
   const [executing, setExecuting] = useState(false);
   const [lifecyclePending, setLifecyclePending] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -751,7 +753,20 @@ export function TaskDetailsPage() {
                   loadingLabel={pageT("values.loadingAgents", "Loading agents...")}
                   options={executionAgentSelectOptions}
                   value={selectedAgentCode}
-                  onChange={setSelectedAgentCode}
+                  onChange={(value) => {
+                    setSelectedAgentCode(value);
+                    const target = agentOptions.find((agent) => agent.agentCode === value);
+                    if (target?.modelOptionSource === "agent" && (target.modelCacheState !== "READY" || target.models.length === 0)) {
+                      setSystemModelsLoading(true);
+                      void ensureSystemExecutionAgentModels({
+                        workspaceCode: task.workspaceCode,
+                        agent: target,
+                        dataSource: getServiceDataSource("agent"),
+                        onUpdated: setAgentOptions,
+                        onError: (message) => toast.error(message),
+                      }).finally(() => setSystemModelsLoading(false));
+                    }
+                  }}
                 />
               ) : (
                 <ReadValue>{executionAgentLabel}</ReadValue>
@@ -762,8 +777,8 @@ export function TaskDetailsPage() {
                 <TaskExecutionModelSelect
                   ariaLabel={pageT("aria.executionModel", "Task execution model")}
                   emptyLabel={pageT("values.noModels", "No executable models")}
-                  disabled={executionOptionsLoading || !visibleModelOptions.length}
-                  loading={executionOptionsLoading}
+                  disabled={executionOptionsLoading || systemModelsLoading || !visibleModelOptions.length}
+                  loading={executionOptionsLoading || systemModelsLoading}
                   loadingLabel={pageT("values.loadingModels", "Loading models...")}
                   options={visibleModelOptions}
                   value={selectedModelOptionCode}

@@ -33,6 +33,7 @@ mod run_executor;
 mod runtime;
 mod runtime_adapter;
 mod runtime_capability;
+mod system_agent_model_cache;
 mod system_agent_model_probe;
 mod tool_catalog;
 pub(crate) mod tool_framework;
@@ -62,8 +63,9 @@ pub(crate) use invocation::{
 };
 pub use management::{
     AgentManagementRepository, AgentManagementService, CreateWorkspaceInternalAgentCommand,
-    ResolvedAgentRuntime, UpdateWorkspaceInternalAgentDefinitionCommand,
-    UpdateWorkspaceInternalAgentMcpPolicyCommand, UpdateWorkspaceInternalAgentPolicyCommand,
+    RefreshSystemAgentModelsOutcome, ResolvedAgentRuntime,
+    UpdateWorkspaceInternalAgentDefinitionCommand, UpdateWorkspaceInternalAgentMcpPolicyCommand,
+    UpdateWorkspaceInternalAgentPolicyCommand,
 };
 pub use orchestrator::AgentOrchestrator;
 pub(crate) use orchestrator::{AgentOrchestrationRun, AgentRunExecutionMetadata};

@@ -32,6 +32,7 @@ import {
   automationModelCodeFromOption,
   automationModelOptionsForAgent,
   availableAutomationAgents,
+  ensureSystemExecutionAgentModels,
   mainAutomationAgentOption,
   type AutomationAgentOption,
 } from "./automationExecutionOptions";
@@ -65,6 +66,7 @@ export function CreateAutomationPage() {
   const [selectedAgentCode, setSelectedAgentCode] = useState(mainAutomationAgentOption.agentCode);
   const [selectedModelOptionCode, setSelectedModelOptionCode] = useState("");
   const [executionOptionsLoading, setExecutionOptionsLoading] = useState(false);
+  const [systemModelsLoading, setSystemModelsLoading] = useState(false);
 
   const selectedAgent = useMemo(
     () => agentOptions.find((agent) => agent.agentCode === selectedAgentCode) ?? mainAutomationAgentOption,
@@ -232,6 +234,17 @@ export function CreateAutomationPage() {
                 onChange={(value) => {
                   setSelectedAgentCode(value);
                   setSelectedModelOptionCode("");
+                  const target = agentOptions.find((agent) => agent.agentCode === value);
+                  if (target?.modelOptionSource === "agent" && (target.modelCacheState !== "READY" || target.models.length === 0)) {
+                    setSystemModelsLoading(true);
+                    void ensureSystemExecutionAgentModels({
+                      workspaceCode: activeWorkspaceCode,
+                      agent: target,
+                      dataSource,
+                      onUpdated: setAgentOptions,
+                      onError: (message) => toast.error(message),
+                    }).finally(() => setSystemModelsLoading(false));
+                  }
                 }}
               />
             </Field>
@@ -239,8 +252,8 @@ export function CreateAutomationPage() {
               <OptionSelect
                 ariaLabel={pageT("aria.executionModel", "Automation execution model")}
                 emptyLabel={pageT("values.noModels", "No executable models")}
-                disabled={executionOptionsLoading || !activeWorkspaceCode || !modelOptions.length}
-                loading={executionOptionsLoading}
+                disabled={executionOptionsLoading || systemModelsLoading || !activeWorkspaceCode || !modelOptions.length}
+                loading={executionOptionsLoading || systemModelsLoading}
                 loadingLabel={pageT("values.loadingModels", "Loading models...")}
                 options={executionModelSelectOptions}
                 value={selectedModelOptionCode}

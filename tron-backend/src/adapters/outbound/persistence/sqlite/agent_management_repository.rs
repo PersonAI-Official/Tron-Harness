@@ -7,9 +7,10 @@ use crate::{
     application::agent::AgentManagementRepository,
     domain::agent::{
         AgentManagementError, ManagedAgentSource, PlatformInternalAgentConfig,
-        SystemAgentRegistryEntry, WorkspaceInternalAgentDefinition,
-        WorkspaceInternalAgentMcpServerAssignment, WorkspaceInternalAgentPolicy,
-        WorkspaceInternalAgentToolAssignment, WorkspaceSystemAgentPolicy,
+        SystemAgentModelCacheRecord, SystemAgentModelRecord, SystemAgentRegistryEntry,
+        WorkspaceInternalAgentDefinition, WorkspaceInternalAgentMcpServerAssignment,
+        WorkspaceInternalAgentPolicy, WorkspaceInternalAgentToolAssignment,
+        WorkspaceSystemAgentPolicy,
     },
     shared::time::{
         option_timestamp_from_millis, option_timestamp_to_millis, timestamp_from_millis,
@@ -733,6 +734,128 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
             .map_err(storage_error)?;
         transaction.commit().map_err(storage_error)?;
         Ok(deleted > 0)
+    }
+
+    fn get_system_agent_model_cache(
+        &mut self,
+        agent_code: &str,
+        config_identity: &str,
+    ) -> Result<Option<SystemAgentModelCacheRecord>, AgentManagementError> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT agent_code, config_identity, models_json, cli_version, external_cache_identity, binary_signature, fetched_at, updated_at
+                 FROM system_agent_model_caches
+                 WHERE agent_code = ?1 AND config_identity = ?2",
+            )
+            .map_err(storage_error)?;
+        let mut rows = statement
+            .query(params![agent_code, config_identity])
+            .map_err(storage_error)?;
+        let Some(row) = rows.next().map_err(storage_error)? else {
+            return Ok(None);
+        };
+        let models_json: String = row.get(2).map_err(storage_error)?;
+        let models: Vec<SystemAgentModelRecord> =
+            serde_json::from_str(&models_json).map_err(|_| AgentManagementError::StorageFailure)?;
+        Ok(Some(SystemAgentModelCacheRecord {
+            agent_code: row.get(0).map_err(storage_error)?,
+            config_identity: row.get(1).map_err(storage_error)?,
+            models,
+            cli_version: row.get(3).map_err(storage_error)?,
+            external_cache_identity: row.get(4).map_err(storage_error)?,
+            binary_signature: row.get(5).map_err(storage_error)?,
+            fetched_at: row.get(6).map_err(storage_error)?,
+            updated_at: row.get(7).map_err(storage_error)?,
+        }))
+    }
+
+    fn upsert_system_agent_model_cache(
+        &mut self,
+        record: &SystemAgentModelCacheRecord,
+    ) -> Result<(), AgentManagementError> {
+        let models_json =
+            serde_json::to_string(&record.models).map_err(|_| AgentManagementError::StorageFailure)?;
+        self.connection
+            .execute(
+                "INSERT INTO system_agent_model_caches (
+                    agent_code,
+                    config_identity,
+                    models_json,
+                    cli_version,
+                    external_cache_identity,
+                    binary_signature,
+                    fetched_at,
+                    updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(agent_code, config_identity) DO UPDATE SET
+                    models_json = excluded.models_json,
+                    cli_version = COALESCE(excluded.cli_version, system_agent_model_caches.cli_version),
+                    external_cache_identity = COALESCE(excluded.external_cache_identity, system_agent_model_caches.external_cache_identity),
+                    binary_signature = COALESCE(excluded.binary_signature, system_agent_model_caches.binary_signature),
+                    fetched_at = excluded.fetched_at,
+                    updated_at = excluded.updated_at",
+                params![
+                    record.agent_code,
+                    record.config_identity,
+                    models_json,
+                    record.cli_version,
+                    record.external_cache_identity,
+                    record.binary_signature,
+                    record.fetched_at,
+                    record.updated_at,
+                ],
+            )
+            .map_err(storage_error)?;
+        Ok(())
+    }
+
+    fn find_system_agent_cli_version_by_signature(
+        &mut self,
+        agent_code: &str,
+        binary_signature: &str,
+    ) -> Result<Option<String>, AgentManagementError> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT cli_version
+                 FROM system_agent_model_caches
+                 WHERE agent_code = ?1 AND binary_signature = ?2 AND cli_version IS NOT NULL
+                 ORDER BY updated_at DESC
+                 LIMIT 1",
+            )
+            .map_err(storage_error)?;
+        let mut rows = statement
+            .query(params![agent_code, binary_signature])
+            .map_err(storage_error)?;
+        rows.next()
+            .map_err(storage_error)?
+            .map(|row| row.get::<_, String>(0).map_err(storage_error))
+            .transpose()
+    }
+
+    fn find_system_agent_config_by_external_identity(
+        &mut self,
+        agent_code: &str,
+        external_cache_identity: &str,
+    ) -> Result<Option<String>, AgentManagementError> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT config_identity
+                 FROM system_agent_model_caches
+                 WHERE agent_code = ?1 AND external_cache_identity = ?2
+                 ORDER BY updated_at DESC
+                 LIMIT 1",
+            )
+            .map_err(storage_error)?;
+        let mut rows = statement
+            .query(params![agent_code, external_cache_identity])
+            .map_err(storage_error)?;
+        rows.next()
+            .map_err(storage_error)?
+            .map(|row| row.get::<_, String>(0).map_err(storage_error))
+            .transpose()
     }
 
     fn list_workspace_system_policies(
@@ -1506,6 +1629,67 @@ impl AgentManagementRepository for SqliteAgentManagementRepository {
         self.connection.call(
             move |connection| {
                 SqliteAgentManagementRepositorySql { connection }.delete_system_agent(&agent_code)
+            },
+            || storage_error(rusqlite::Error::InvalidQuery),
+        )
+    }
+    fn get_system_agent_model_cache(
+        &mut self,
+        agent_code: &str,
+        config_identity: &str,
+    ) -> Result<Option<SystemAgentModelCacheRecord>, AgentManagementError> {
+        let agent_code = agent_code.to_owned();
+        let config_identity = config_identity.to_owned();
+        self.connection.call(
+            move |connection| {
+                SqliteAgentManagementRepositorySql { connection }
+                    .get_system_agent_model_cache(&agent_code, &config_identity)
+            },
+            || storage_error(rusqlite::Error::InvalidQuery),
+        )
+    }
+    fn upsert_system_agent_model_cache(
+        &mut self,
+        record: &SystemAgentModelCacheRecord,
+    ) -> Result<(), AgentManagementError> {
+        let record = record.to_owned();
+        self.connection.call(
+            move |connection| {
+                SqliteAgentManagementRepositorySql { connection }
+                    .upsert_system_agent_model_cache(&record)
+            },
+            || storage_error(rusqlite::Error::InvalidQuery),
+        )
+    }
+    fn find_system_agent_cli_version_by_signature(
+        &mut self,
+        agent_code: &str,
+        binary_signature: &str,
+    ) -> Result<Option<String>, AgentManagementError> {
+        let agent_code = agent_code.to_owned();
+        let binary_signature = binary_signature.to_owned();
+        self.connection.call(
+            move |connection| {
+                SqliteAgentManagementRepositorySql { connection }
+                    .find_system_agent_cli_version_by_signature(&agent_code, &binary_signature)
+            },
+            || storage_error(rusqlite::Error::InvalidQuery),
+        )
+    }
+    fn find_system_agent_config_by_external_identity(
+        &mut self,
+        agent_code: &str,
+        external_cache_identity: &str,
+    ) -> Result<Option<String>, AgentManagementError> {
+        let agent_code = agent_code.to_owned();
+        let external_cache_identity = external_cache_identity.to_owned();
+        self.connection.call(
+            move |connection| {
+                SqliteAgentManagementRepositorySql { connection }
+                    .find_system_agent_config_by_external_identity(
+                        &agent_code,
+                        &external_cache_identity,
+                    )
             },
             || storage_error(rusqlite::Error::InvalidQuery),
         )

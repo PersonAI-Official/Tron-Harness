@@ -113,7 +113,7 @@ impl AgentManagementService {
             .base_agent_code
             .as_deref()
             .unwrap_or(&entry.agent_code);
-        let models = self.system_agent_models(base);
+        let models = self.system_agent_models_for_base(base);
         if entry.runtime_type == AgentRuntimeType::DshHeadless
             && !models.iter().any(|record| {
                 record.model_id == model.trim()

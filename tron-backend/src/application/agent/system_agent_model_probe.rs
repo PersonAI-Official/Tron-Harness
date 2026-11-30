@@ -1,8 +1,17 @@
-use std::{path::Path, process::Command};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use serde_json::Value;
 
 use crate::domain::agent::SystemAgentModelRecord;
+
+#[derive(Debug, Clone)]
+pub(super) struct ProbedSystemAgentModels {
+    pub models: Vec<SystemAgentModelRecord>,
+    pub cli_version: Option<String>,
+}
 
 pub(super) trait SystemCommandProbe: Send + Sync {
     fn is_available(&self, command_name: &str) -> Result<bool, String>;
@@ -10,7 +19,7 @@ pub(super) trait SystemCommandProbe: Send + Sync {
         &self,
         agent_code: &str,
         command_name: &str,
-    ) -> Result<Vec<SystemAgentModelRecord>, String>;
+    ) -> Result<ProbedSystemAgentModels, String>;
 }
 
 #[derive(Debug, Clone, Default)]
@@ -18,42 +27,21 @@ pub(super) struct ProcessSystemCommandProbe;
 
 impl SystemCommandProbe for ProcessSystemCommandProbe {
     fn is_available(&self, command_name: &str) -> Result<bool, String> {
-        let command_name = command_name.trim();
-        if command_name.is_empty() {
-            return Ok(false);
-        }
-        if command_name.contains(std::path::MAIN_SEPARATOR) {
-            let path = Path::new(command_name);
-            if !path.is_file() {
-                return Ok(false);
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                return path
-                    .metadata()
-                    .map(|metadata| metadata.permissions().mode() & 0o111 != 0)
-                    .map_err(|e| e.to_string());
-            }
-            #[cfg(not(unix))]
-            return Ok(true);
-        }
-        let output = Command::new(command_discovery_command())
-            .arg(command_name)
-            .output()
-            .map_err(|error| error.to_string())?;
-        Ok(output.status.success())
+        Ok(resolve_executable_path(command_name).is_some())
     }
 
     fn list_models(
         &self,
         agent_code: &str,
         command_name: &str,
-    ) -> Result<Vec<SystemAgentModelRecord>, String> {
+    ) -> Result<ProbedSystemAgentModels, String> {
         let agent_code = agent_code.trim().to_ascii_lowercase();
         let command_name = command_name.trim();
         if command_name.is_empty() {
-            return Ok(Vec::new());
+            return Ok(ProbedSystemAgentModels {
+                models: Vec::new(),
+                cli_version: None,
+            });
         }
         if agent_code == "dsh" {
             let catalog = eliteforge_agent_capability_external::DshModelProbe::discover_blocking(
@@ -68,7 +56,7 @@ impl SystemCommandProbe for ProcessSystemCommandProbe {
             if catalog.models.is_empty() && !catalog.errors.is_empty() {
                 return Err(catalog.errors.join("; "));
             }
-            return Ok(catalog
+            let models = catalog
                 .models
                 .into_iter()
                 .map(|m| SystemAgentModelRecord {
@@ -88,11 +76,19 @@ impl SystemCommandProbe for ProcessSystemCommandProbe {
                         })
                         .collect(),
                 })
-                .collect());
+                .collect();
+            return Ok(ProbedSystemAgentModels {
+                models: deduplicate_models(models),
+                cli_version: None,
+            });
         }
+
         let command_plans = command_plans_for_agent(&agent_code);
         if command_plans.is_empty() {
-            return Ok(Vec::new());
+            return Ok(ProbedSystemAgentModels {
+                models: Vec::new(),
+                cli_version: None,
+            });
         }
 
         let mut failures = Vec::new();
@@ -110,12 +106,28 @@ impl SystemCommandProbe for ProcessSystemCommandProbe {
             let stdout = String::from_utf8_lossy(&output.stdout).to_string();
             let models = parse_system_agent_models_output(&stdout);
             if !models.is_empty() {
-                return Ok(models);
+                let cli_version = if agent_code == "codex" {
+                    probe_cli_version(command_name)
+                } else {
+                    None
+                };
+                return Ok(ProbedSystemAgentModels {
+                    models,
+                    cli_version,
+                });
             }
         }
 
         if failures.is_empty() {
-            Ok(Vec::new())
+            let cli_version = if agent_code == "codex" {
+                probe_cli_version(command_name)
+            } else {
+                None
+            };
+            Ok(ProbedSystemAgentModels {
+                models: Vec::new(),
+                cli_version,
+            })
         } else {
             Err(format!(
                 "model listing commands returned no usable output: {}",
@@ -125,14 +137,88 @@ impl SystemCommandProbe for ProcessSystemCommandProbe {
     }
 }
 
-#[cfg(target_os = "windows")]
-const fn command_discovery_command() -> &'static str {
-    "where"
+pub(super) fn resolve_executable_path(command_name: &str) -> Option<PathBuf> {
+    let command_name = command_name.trim();
+    if command_name.is_empty() {
+        return None;
+    }
+    if command_name.contains(std::path::MAIN_SEPARATOR) || command_name.contains('/') {
+        let path = Path::new(command_name);
+        return is_executable_file(path).then(|| path.to_path_buf());
+    }
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        #[cfg(windows)]
+        {
+            let direct = dir.join(command_name);
+            if is_executable_file(&direct) {
+                return Some(direct);
+            }
+            let pathext =
+                std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+            for ext in pathext.split(';').filter(|ext| !ext.trim().is_empty()) {
+                let ext = ext.trim();
+                let candidate = dir.join(format!("{command_name}{ext}"));
+                if is_executable_file(&candidate) {
+                    return Some(candidate);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let candidate = dir.join(command_name);
+            if is_executable_file(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }
 
-#[cfg(not(target_os = "windows"))]
-const fn command_discovery_command() -> &'static str {
-    "which"
+fn is_executable_file(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata()
+            .map(|metadata| metadata.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn probe_cli_version(command_name: &str) -> Option<String> {
+    let output = Command::new(command_name)
+        .arg("--version")
+        .env("NO_COLOR", "1")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    extract_semver_token(&stdout)
+}
+
+pub(super) fn extract_semver_token(text: &str) -> Option<String> {
+    for token in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-')) {
+        let candidate = token.trim().trim_start_matches('v');
+        if candidate.is_empty() {
+            continue;
+        }
+        if semver::Version::parse(candidate).is_ok() {
+            return Some(candidate.to_string());
+        }
+    }
+    None
 }
 
 fn command_plans_for_agent(agent_code: &str) -> Vec<Vec<&'static str>> {
@@ -144,15 +230,15 @@ fn command_plans_for_agent(agent_code: &str) -> Vec<Vec<&'static str>> {
             vec!["models"],
         ],
         "opencode" => vec![
+            vec!["models"],
             vec!["models", "--format", "json"],
             vec!["models", "--json"],
-            vec!["models"],
         ],
         _ => Vec::new(),
     }
 }
 
-fn parse_system_agent_models_output(output: &str) -> Vec<SystemAgentModelRecord> {
+pub(super) fn parse_system_agent_models_output(output: &str) -> Vec<SystemAgentModelRecord> {
     let trimmed = output.trim();
     if trimmed.is_empty() {
         return Vec::new();
@@ -177,7 +263,11 @@ fn parse_system_agent_models_output(output: &str) -> Vec<SystemAgentModelRecord>
             }
             continue;
         }
-        if line.starts_with('[') || line.starts_with("model") || line.starts_with("id") {
+        if line.starts_with('[')
+            || line.eq_ignore_ascii_case("model")
+            || line.eq_ignore_ascii_case("models")
+            || line.eq_ignore_ascii_case("id")
+        {
             continue;
         }
         records.push(SystemAgentModelRecord {
@@ -190,11 +280,18 @@ fn parse_system_agent_models_output(output: &str) -> Vec<SystemAgentModelRecord>
     deduplicate_models(records)
 }
 
-fn parse_models_from_json_value(value: &Value) -> Vec<SystemAgentModelRecord> {
+pub(super) fn parse_models_from_json_value(value: &Value) -> Vec<SystemAgentModelRecord> {
+    parse_models_from_json_value_with_version(value, None)
+}
+
+pub(super) fn parse_models_from_json_value_with_version(
+    value: &Value,
+    cli_version: Option<&semver::Version>,
+) -> Vec<SystemAgentModelRecord> {
     match value {
         Value::Array(items) => items
             .iter()
-            .flat_map(parse_models_from_json_value)
+            .flat_map(|item| parse_models_from_json_value_with_version(item, cli_version))
             .collect(),
         Value::Object(object) => {
             if let Some(list) = object
@@ -203,7 +300,11 @@ fn parse_models_from_json_value(value: &Value) -> Vec<SystemAgentModelRecord> {
                 .or_else(|| object.get("items"))
                 .or_else(|| object.get("records"))
             {
-                return parse_models_from_json_value(list);
+                return parse_models_from_json_value_with_version(list, cli_version);
+            }
+
+            if !is_model_visible(object, cli_version) {
+                return Vec::new();
             }
 
             let model_id = object
@@ -257,6 +358,28 @@ fn parse_models_from_json_value(value: &Value) -> Vec<SystemAgentModelRecord> {
     }
 }
 
+fn is_model_visible(
+    object: &serde_json::Map<String, Value>,
+    cli_version: Option<&semver::Version>,
+) -> bool {
+    if let Some(visibility) = object.get("visibility").and_then(Value::as_str)
+        && !visibility.trim().eq_ignore_ascii_case("list")
+    {
+        return false;
+    }
+    if let Some(current_version) = cli_version
+        && let Some(min_version_str) = object
+            .get("minimal_client_version")
+            .or_else(|| object.get("minimalClientVersion"))
+            .and_then(Value::as_str)
+        && let Ok(min_version) = semver::Version::parse(min_version_str.trim().trim_start_matches('v'))
+        && current_version < &min_version
+    {
+        return false;
+    }
+    true
+}
+
 fn parse_context_window_tokens_from_object(object: &serde_json::Map<String, Value>) -> Option<u32> {
     let top_level = [
         "contextWindowTokens",
@@ -306,7 +429,7 @@ fn parse_u32_value(value: &Value) -> Option<u32> {
     }
 }
 
-fn deduplicate_models(models: Vec<SystemAgentModelRecord>) -> Vec<SystemAgentModelRecord> {
+pub(super) fn deduplicate_models(models: Vec<SystemAgentModelRecord>) -> Vec<SystemAgentModelRecord> {
     let mut seen = std::collections::BTreeSet::<String>::new();
     let mut deduplicated = Vec::new();
     for model in models {

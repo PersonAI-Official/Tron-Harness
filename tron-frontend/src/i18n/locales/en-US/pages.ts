@@ -1981,6 +1981,9 @@ export const pages = {
         changeModel: "Change model",
         hideModels: "Hide",
         currentModel: "Current model",
+        refreshModels: "Refresh models",
+        refreshingModels: "Refreshing models...",
+        refreshModelsFailed: "Could not refresh models",
         resetEffort: "Reset intelligence level",
         resetEffortAria: "Reset intelligence level",
         sliderLow: "Faster",
@@ -2963,10 +2966,13 @@ export const pages = {
     actions: {
       scan: "Scan",
       scanning: "Scanning...",
+      refreshModels: "Refresh models",
+      refreshingModels: "Refreshing...",
     },
     errors: {
       load: "Agent management data could not be loaded",
       scan: "System-agent scan failed",
+      refreshModels: "Could not refresh system-agent models",
       toggle: "System-agent policy update failed",
     },
     messages: {

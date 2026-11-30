@@ -698,6 +698,44 @@ export function rescanPlatformSystemAgentsMock() {
   } satisfies PlatformSystemAgentRescanResult;
 }
 
+export function refreshPlatformSystemAgentModelsMock(agentCode: string) {
+  const record = systemAgentRegistry.find((item) => item.agentCode === agentCode);
+  if (!record) {
+    throw new Error(`System agent ${agentCode} was not found.`);
+  }
+  return {
+    agent: {
+      ...cloneSystemAgentRecord(buildPlatformRecord(record)),
+      modelCacheState: "READY" as const,
+      modelsUpdatedAt: record.lastScannedAt,
+      lastError: null,
+    },
+    refreshed: true,
+    usedCache: false,
+    cacheHit: false,
+    refreshError: null,
+  };
+}
+
+export function refreshWorkspaceSystemAgentModelsMock(workspaceCode: string, agentCode: string) {
+  const record = systemAgentRegistry.find((item) => item.agentCode === agentCode);
+  if (!record) {
+    throw new Error(`System agent ${agentCode} was not found.`);
+  }
+  return {
+    agent: {
+      ...cloneWorkspaceSystemRecord(workspaceCode, record),
+      modelCacheState: "READY" as const,
+      modelsUpdatedAt: record.lastScannedAt,
+      lastError: null,
+    },
+    refreshed: true,
+    usedCache: false,
+    cacheHit: false,
+    refreshError: null,
+  };
+}
+
 export function setPlatformSystemAgentEnabledMock(agentCode: string, enabled: boolean) {
   const record = systemAgentRegistry.find((item) => item.agentCode === agentCode);
   if (!record) {

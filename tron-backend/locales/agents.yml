@@ -848,3 +848,7 @@ capabilities.queue.uninstalled_title:
 capabilities.queue.uninstalled_body:
   en: "Uninstalled %{name} from the capability task queue."
   zh-CN: "已从能力任务队列卸载 %{name}。"
+
+agents.system_agent.model_refresh_failed:
+  en: "Failed to refresh models for %{name}: %{detail}"
+  zh-CN: "刷新 %{name} 模型列表失败：%{detail}"

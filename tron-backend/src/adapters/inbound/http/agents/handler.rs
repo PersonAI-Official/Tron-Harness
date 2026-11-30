@@ -26,9 +26,9 @@ use super::error_mapper::{
     agent_management_error_response,
 };
 use super::request::{
-    ListToolsQuery, ReplaceInternalAgentMcpServerAssignmentsRequest,
-    ReplaceInternalAgentToolAssignmentsRequest, UpdateInternalAgentMcpPolicyRequest,
-    UpdateInternalAgentPolicyRequest,
+    ListToolsQuery, RefreshSystemAgentModelsRequest,
+    ReplaceInternalAgentMcpServerAssignmentsRequest, ReplaceInternalAgentToolAssignmentsRequest,
+    UpdateInternalAgentMcpPolicyRequest, UpdateInternalAgentPolicyRequest,
 };
 
 pub async fn create_agent_run(
@@ -476,13 +476,96 @@ pub async fn rescan_platform_system_agents(
     State(agent_management): State<AgentManagementService>,
     _auth: RequestAuthContext,
 ) -> Response {
-    let result = tokio::task::spawn_blocking(move || agent_management.rescan_system_agents())
-        .await
-        .unwrap_or(Err(
-            crate::domain::agent::AgentManagementError::StorageFailure,
-        ));
-    match result {
+    match agent_management.rescan_system_agents().await {
         Ok(result) => Json(ApiResponse::success(result)).into_response(),
+        Err(error) => agent_management_error_response(error),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RefreshPlatformSystemAgentModelsResponse {
+    agent: crate::domain::agent::ManagedSystemAgentRecord,
+    refreshed: bool,
+    used_cache: bool,
+    cache_hit: bool,
+    refresh_error: Option<String>,
+}
+
+pub async fn refresh_platform_system_agent_models(
+    State(agent_management): State<AgentManagementService>,
+    auth: RequestAuthContext,
+    Path(agent_code): Path<String>,
+    request: Option<Json<RefreshSystemAgentModelsRequest>>,
+) -> Response {
+    let force = request.map(|Json(body)| body.force).unwrap_or(true);
+    match agent_management
+        .refresh_platform_system_agent_models(&agent_code, force)
+        .await
+    {
+        Ok(outcome) => {
+            let refresh_error = outcome.refresh_error.map(|detail| {
+                tron_i18n::t!(
+                    "agents.system_agent.model_refresh_failed",
+                    locale = &auth.locale,
+                    name = &outcome.agent.name,
+                    detail = &detail
+                )
+            });
+            Json(ApiResponse::success(RefreshPlatformSystemAgentModelsResponse {
+                agent: outcome.agent,
+                refreshed: outcome.refreshed,
+                used_cache: outcome.used_cache,
+                cache_hit: outcome.cache_hit,
+                refresh_error,
+            }))
+            .into_response()
+        }
+        Err(error) => agent_management_error_response(error),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RefreshWorkspaceSystemAgentModelsResponse {
+    agent: crate::domain::agent::ManagedSystemAgentRecord,
+    refreshed: bool,
+    used_cache: bool,
+    cache_hit: bool,
+    refresh_error: Option<String>,
+}
+
+pub async fn refresh_workspace_system_agent_models(
+    State(agent_management): State<AgentManagementService>,
+    auth: RequestAuthContext,
+    Path((workspace_code, agent_code)): Path<(String, String)>,
+    request: Option<Json<RefreshSystemAgentModelsRequest>>,
+) -> Response {
+    let force = request.map(|Json(body)| body.force).unwrap_or(true);
+    match agent_management
+        .refresh_workspace_system_agent_models(&workspace_code, &agent_code, force)
+        .await
+    {
+        Ok(outcome) => {
+            let refresh_error = outcome.refresh_error.map(|detail| {
+                tron_i18n::t!(
+                    "agents.system_agent.model_refresh_failed",
+                    locale = &auth.locale,
+                    name = &outcome.agent.name,
+                    detail = &detail
+                )
+            });
+            Json(ApiResponse::success(
+                RefreshWorkspaceSystemAgentModelsResponse {
+                    agent: outcome.agent,
+                    refreshed: outcome.refreshed,
+                    used_cache: outcome.used_cache,
+                    cache_hit: outcome.cache_hit,
+                    refresh_error,
+                },
+            ))
+            .into_response()
+        }
         Err(error) => agent_management_error_response(error),
     }
 }

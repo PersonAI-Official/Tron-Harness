@@ -249,6 +249,28 @@ pub struct SystemAgentRegistryEntry {
     pub last_error: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SystemAgentModelCacheState {
+    Ready,
+    Stale,
+    #[default]
+    Missing,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemAgentModelCacheRecord {
+    pub agent_code: String,
+    pub config_identity: String,
+    pub models: Vec<SystemAgentModelRecord>,
+    pub cli_version: Option<String>,
+    pub external_cache_identity: Option<String>,
+    pub binary_signature: Option<String>,
+    pub fetched_at: i64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedSystemAgentRecord {
@@ -274,6 +296,10 @@ pub struct ManagedSystemAgentRecord {
     pub available: bool,
     #[serde(default)]
     pub models: Vec<SystemAgentModelRecord>,
+    #[serde(default)]
+    pub model_cache_state: SystemAgentModelCacheState,
+    #[serde(default)]
+    pub models_updated_at: Option<String>,
     pub last_scanned_at: Option<String>,
     pub last_seen_at: Option<String>,
     pub last_error: Option<String>,

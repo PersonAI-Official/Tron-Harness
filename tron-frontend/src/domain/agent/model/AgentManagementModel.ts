@@ -1,5 +1,6 @@
 import type { ReasoningEffort } from "@/domain/model/model/ModelRegistryModel";
 export type AgentStatus = "Enabled" | "Disabled" | "Unavailable";
+export type SystemAgentModelCacheState = "READY" | "STALE" | "MISSING";
 
 export type ToolAssignmentMode = "all_platform_tools" | "selected_tools" | "all_read_only_tools" | "selected_categories";
 export type WorkspaceInternalAgentPolicySource =
@@ -33,7 +34,10 @@ interface SystemAgentBaseRecord {
   enabled: boolean;
   available: boolean;
   models: SystemAgentModelRecord[];
+  modelCacheState?: SystemAgentModelCacheState;
+  modelsUpdatedAt?: string | null;
   lastScannedAt: string | null;
+  lastError?: string | null;
 }
 
 export interface PlatformSystemAgentRecord extends SystemAgentBaseRecord {}
@@ -54,6 +58,22 @@ export interface PlatformSystemAgentRescanResult {
   availableCount: number;
   unavailableCount: number;
   records: PlatformSystemAgentRecord[];
+}
+
+export interface RefreshPlatformSystemAgentModelsResult {
+  agent: PlatformSystemAgentRecord;
+  refreshed: boolean;
+  usedCache: boolean;
+  cacheHit: boolean;
+  refreshError: string | null;
+}
+
+export interface RefreshWorkspaceSystemAgentModelsResult {
+  agent: WorkspaceSystemAgentRecord;
+  refreshed: boolean;
+  usedCache: boolean;
+  cacheHit: boolean;
+  refreshError: string | null;
 }
 
 export interface WorkspaceSystemAgentRecord extends SystemAgentBaseRecord {

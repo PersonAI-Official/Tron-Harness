@@ -20,6 +20,7 @@ use std::{
 use super::{
     BusinessToolCatalog,
     runtime_capability::{build_runtime_capabilities, find_runtime_capability},
+    system_agent_model_cache::ModelRefreshCoordinator,
     system_agent_model_probe::{ProcessSystemCommandProbe, SystemCommandProbe},
 };
 
@@ -33,7 +34,8 @@ use crate::{
             AgentManagementError, AgentRuntimeType, InternalAgentPolicySource,
             InternalAgentToolPolicy, ManagedAgentSource, ManagedAgentType,
             ManagedSystemAgentRecord, McpAccessMode, PlatformInternalAgentConfig,
-            RuntimeAdapterCapabilityRecord, SystemAgentModelRecord, SystemAgentRegistryEntry,
+            RuntimeAdapterCapabilityRecord, SystemAgentModelCacheRecord,
+            SystemAgentModelCacheState, SystemAgentModelRecord, SystemAgentRegistryEntry,
             SystemAgentStatus, SystemAgentSyncResult, ToolAssignmentMode, ToolCatalogRecord,
             ToolDomainRecord, WorkspaceInternalAgentDefinition,
             WorkspaceInternalAgentMcpServerAssignment, WorkspaceInternalAgentPolicy,
@@ -259,6 +261,25 @@ pub trait AgentManagementRepository: Send {
         self.upsert_system_agent(agent)
     }
     fn delete_system_agent(&mut self, agent_code: &str) -> Result<bool, AgentManagementError>;
+    fn get_system_agent_model_cache(
+        &mut self,
+        agent_code: &str,
+        config_identity: &str,
+    ) -> Result<Option<SystemAgentModelCacheRecord>, AgentManagementError>;
+    fn upsert_system_agent_model_cache(
+        &mut self,
+        record: &SystemAgentModelCacheRecord,
+    ) -> Result<(), AgentManagementError>;
+    fn find_system_agent_cli_version_by_signature(
+        &mut self,
+        agent_code: &str,
+        binary_signature: &str,
+    ) -> Result<Option<String>, AgentManagementError>;
+    fn find_system_agent_config_by_external_identity(
+        &mut self,
+        agent_code: &str,
+        external_cache_identity: &str,
+    ) -> Result<Option<String>, AgentManagementError>;
     fn list_workspace_system_policies(
         &mut self,
         workspace_code: Option<&str>,
@@ -324,6 +345,22 @@ struct SupportedSystemAgentDefinition {
     command_name: String,
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct CachedModelCatalogEntry {
+    pub models: Vec<SystemAgentModelRecord>,
+    pub model_cache_state: SystemAgentModelCacheState,
+    pub models_updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RefreshSystemAgentModelsOutcome {
+    pub agent: ManagedSystemAgentRecord,
+    pub refreshed: bool,
+    pub used_cache: bool,
+    pub cache_hit: bool,
+    pub refresh_error: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct AgentManagementService {
     repository: Arc<Mutex<Box<dyn AgentManagementRepository>>>,
@@ -333,7 +370,8 @@ pub struct AgentManagementService {
     workspaces: WorkspaceService,
     supported_agents: Vec<SupportedSystemAgentDefinition>,
     probe: Arc<dyn SystemCommandProbe>,
-    model_catalog: Arc<Mutex<HashMap<String, Vec<SystemAgentModelRecord>>>>,
+    model_catalog: Arc<Mutex<HashMap<(String, String), CachedModelCatalogEntry>>>,
+    refresh_coordinator: Arc<ModelRefreshCoordinator>,
 }
 
 impl AgentManagementService {
@@ -363,13 +401,14 @@ impl AgentManagementService {
             supported_agents,
             probe,
             model_catalog: Arc::new(Mutex::new(HashMap::new())),
+            refresh_coordinator: Arc::new(ModelRefreshCoordinator::default()),
             mcp: Default::default(),
             capabilities: Default::default(),
         }
     }
 
     pub fn bootstrap_registry(&self) -> Result<SystemAgentSyncResult, AgentManagementError> {
-        self.rescan_system_agents()
+        self.bootstrap_system_agents()
     }
 
     pub fn list_tool_domains(&self, locale: &str) -> Vec<ToolDomainRecord> {
@@ -578,20 +617,35 @@ impl AgentManagementService {
             .expect("agent management repository mutex poisoned")
     }
 
-    fn system_agent_models(&self, agent_code: &str) -> Vec<SystemAgentModelRecord> {
+    fn cached_model_catalog_entry(
+        &self,
+        agent_code: &str,
+        config_identity: &str,
+    ) -> Option<CachedModelCatalogEntry> {
         self.model_catalog
             .lock()
             .expect("agent management model catalog mutex poisoned")
-            .get(agent_code)
+            .get(&(agent_code.to_string(), config_identity.to_string()))
             .cloned()
-            .unwrap_or_default()
     }
 
-    fn set_system_agent_models(&self, agent_code: &str, models: Vec<SystemAgentModelRecord>) {
+    fn set_cached_model_catalog_entry(
+        &self,
+        agent_code: &str,
+        config_identity: &str,
+        entry: CachedModelCatalogEntry,
+    ) {
         self.model_catalog
             .lock()
             .expect("agent management model catalog mutex poisoned")
-            .insert(agent_code.to_string(), models);
+            .insert((agent_code.to_string(), config_identity.to_string()), entry);
+    }
+
+    fn clear_cached_model_catalog_for_agent(&self, agent_code: &str) {
+        self.model_catalog
+            .lock()
+            .expect("agent management model catalog mutex poisoned")
+            .retain(|(code, _), _| code != agent_code);
     }
 }
 

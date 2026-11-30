@@ -64,6 +64,7 @@ import {
   automationModelCodeFromOption,
   automationModelOptionsForAgent,
   availableAutomationAgents,
+  ensureSystemExecutionAgentModels,
   mainAutomationAgentOption,
   optionCodeForAutomationModel,
   type AutomationAgentOption,
@@ -112,6 +113,7 @@ export function AutomationDetailsPage() {
   const [selectedAgentCode, setSelectedAgentCode] = useState(automation.agentCode || mainAutomationAgentOption.agentCode);
   const [selectedModelOptionCode, setSelectedModelOptionCode] = useState(optionCodeForAutomationModel(automation.agentCode, automation.modelCode));
   const [executionOptionsLoading, setExecutionOptionsLoading] = useState(false);
+  const [systemModelsLoading, setSystemModelsLoading] = useState(false);
   const automationRef = useRef(automation);
   automationRef.current = automation;
   const archived = automation.status === "Archived" || Boolean(automation.archivedAt);
@@ -510,6 +512,17 @@ export function AutomationDetailsPage() {
                 onChange={(value) => {
                   setSelectedAgentCode(value);
                   setSelectedModelOptionCode("");
+                  const target = agentOptions.find((agent) => agent.agentCode === value);
+                  if (target?.modelOptionSource === "agent" && (target.modelCacheState !== "READY" || target.models.length === 0)) {
+                    setSystemModelsLoading(true);
+                    void ensureSystemExecutionAgentModels({
+                      workspaceCode: automation.workspaceCode.trim(),
+                      agent: target,
+                      dataSource,
+                      onUpdated: setAgentOptions,
+                      onError: (message) => toast.error(message),
+                    }).finally(() => setSystemModelsLoading(false));
+                  }
                 }}
               />
             </Field>
@@ -517,8 +530,8 @@ export function AutomationDetailsPage() {
               <OptionSelect
                 ariaLabel={pt("Automation execution model")}
                 emptyLabel={pt("No executable models")}
-                disabled={!editing || archived || executionOptionsLoading || !visibleModelOptions.length}
-                loading={executionOptionsLoading}
+                disabled={!editing || archived || executionOptionsLoading || systemModelsLoading || !visibleModelOptions.length}
+                loading={executionOptionsLoading || systemModelsLoading}
                 loadingLabel={pt("Loading models...")}
                 options={executionModelSelectOptions}
                 value={selectedModelOptionCode}

@@ -1,6 +1,20 @@
 use std::collections::{HashMap, HashSet};
 
+use super::super::system_agent_model_cache::{
+    CodexDiskCacheStatus, ConfigIdentityInfo, RefreshTicket, read_codex_disk_cache,
+    read_codex_disk_cache_identity, resolve_config_identity,
+};
+use super::super::system_agent_model_probe::resolve_executable_path;
 use super::*;
+
+const CODEX_SQLITE_CACHE_TTL_MS: i64 = 24 * 60 * 60 * 1000;
+
+struct BaseRefreshOutcome {
+    refreshed: bool,
+    used_cache: bool,
+    cache_hit: bool,
+    refresh_error: Option<String>,
+}
 
 pub(super) fn supported_system_agents_from_config(
     config: &SystemAgentConfig,
@@ -42,21 +56,119 @@ impl AgentManagementService {
         Ok(entries
             .into_iter()
             .map(|entry| {
-                managed_system_record(
-                    &entry,
-                    None,
-                    self.system_agent_models(
-                        entry
-                            .base_agent_code
-                            .as_deref()
-                            .unwrap_or(&entry.agent_code),
-                    ),
-                )
+                let catalog = self.resolve_entry_model_catalog(&entry);
+                managed_system_record(&entry, None, catalog)
             })
             .collect())
     }
 
-    pub fn rescan_system_agents(&self) -> Result<SystemAgentSyncResult, AgentManagementError> {
+    pub(super) fn bootstrap_system_agents(&self) -> Result<SystemAgentSyncResult, AgentManagementError> {
+        let (available_count, unavailable_count) = self.sync_system_agent_availability(false)?;
+        for supported in &self.supported_agents {
+            let _ = self.resolve_cached_model_catalog(&supported.agent_code, &supported.command_name);
+        }
+        let records = self.list_platform_system_agents()?;
+        Ok(SystemAgentSyncResult {
+            scanned_count: self.supported_agents.len(),
+            available_count,
+            unavailable_count,
+            records,
+        })
+    }
+
+    pub async fn rescan_system_agents(&self) -> Result<SystemAgentSyncResult, AgentManagementError> {
+        let (available_count, unavailable_count) = self.sync_system_agent_availability(true)?;
+        let available_agents = self
+            .repository()
+            .list_system_agents()?
+            .into_iter()
+            .filter(|entry| entry.base_agent_code.is_none() && entry.available)
+            .collect::<Vec<_>>();
+
+        let refreshes = available_agents
+            .into_iter()
+            .map(|entry| async move {
+                let _ = self
+                    .refresh_base_agent_models(&entry.agent_code, &entry.command_name, true)
+                    .await;
+            });
+        futures_util::future::join_all(refreshes).await;
+
+        let records = self.list_platform_system_agents()?;
+        Ok(SystemAgentSyncResult {
+            scanned_count: self.supported_agents.len(),
+            available_count,
+            unavailable_count,
+            records,
+        })
+    }
+
+    pub async fn refresh_platform_system_agent_models(
+        &self,
+        agent_code: &str,
+        force: bool,
+    ) -> Result<RefreshSystemAgentModelsOutcome, AgentManagementError> {
+        let entry = self.required_system_agent(agent_code)?;
+        if !entry.available || entry.command_name.trim().is_empty() {
+            return Err(AgentManagementError::SystemAgentUnavailable);
+        }
+        let base_code = entry
+            .base_agent_code
+            .as_deref()
+            .unwrap_or(&entry.agent_code)
+            .to_string();
+        let command_name = self.command_name_for_base(&base_code, &entry.command_name);
+        let outcome = self
+            .refresh_base_agent_models(&base_code, &command_name, force)
+            .await?;
+        let refreshed_entry = self.required_system_agent(agent_code)?;
+        let catalog = self.resolve_entry_model_catalog(&refreshed_entry);
+        Ok(RefreshSystemAgentModelsOutcome {
+            agent: managed_system_record(&refreshed_entry, None, catalog),
+            refreshed: outcome.refreshed,
+            used_cache: outcome.used_cache,
+            cache_hit: outcome.cache_hit,
+            refresh_error: outcome.refresh_error,
+        })
+    }
+
+    pub async fn refresh_workspace_system_agent_models(
+        &self,
+        workspace_code: &str,
+        agent_code: &str,
+        force: bool,
+    ) -> Result<RefreshSystemAgentModelsOutcome, AgentManagementError> {
+        self.active_workspace_detail(workspace_code)?;
+        let entry = self.required_system_agent(agent_code)?;
+        if !entry.available || entry.command_name.trim().is_empty() {
+            return Err(AgentManagementError::SystemAgentUnavailable);
+        }
+        if !self.agent_assigned(agent_code, workspace_code)? {
+            return Err(AgentManagementError::SystemAgentUnavailable);
+        }
+        let base_code = entry
+            .base_agent_code
+            .as_deref()
+            .unwrap_or(&entry.agent_code)
+            .to_string();
+        let command_name = self.command_name_for_base(&base_code, &entry.command_name);
+        let outcome = self
+            .refresh_base_agent_models(&base_code, &command_name, force)
+            .await?;
+        let refreshed_entry = self.required_system_agent(agent_code)?;
+        Ok(RefreshSystemAgentModelsOutcome {
+            agent: self.workspace_system_agent_record(workspace_code, &refreshed_entry),
+            refreshed: outcome.refreshed,
+            used_cache: outcome.used_cache,
+            cache_hit: outcome.cache_hit,
+            refresh_error: outcome.refresh_error,
+        })
+    }
+
+    fn sync_system_agent_availability(
+        &self,
+        clear_previous_error: bool,
+    ) -> Result<(usize, usize), AgentManagementError> {
         let existing = self
             .repository()
             .list_system_agents()?
@@ -72,36 +184,28 @@ impl AgentManagementService {
         for supported in &self.supported_agents {
             let existing_entry = existing.get(&supported.agent_code);
             let availability = self.probe.is_available(&supported.command_name);
-            let mut last_error = None;
             let (available, availability_error) = match availability {
                 Ok(true) => (true, None),
                 Ok(false) => (false, None),
                 Err(message) => (false, Some(message)),
             };
-            if let Some(error) = availability_error {
-                last_error = Some(error);
-            }
             if !available {
                 unavailable_count += 1;
-                self.set_system_agent_models(&supported.agent_code, Vec::new());
+                self.clear_cached_model_catalog_for_agent(&supported.agent_code);
                 self.repository()
                     .delete_system_agent(&supported.agent_code)?;
                 continue;
             }
 
-            let models = match self
-                .probe
-                .list_models(&supported.agent_code, &supported.command_name)
-            {
-                Ok(models) => models,
-                Err(error) => {
-                    last_error = Some(error);
-                    Vec::new()
-                }
-            };
-            self.set_system_agent_models(&supported.agent_code, models);
             available_count += 1;
             discovered_agent_codes.insert(supported.agent_code.clone());
+            let last_error = if clear_previous_error {
+                availability_error
+            } else {
+                availability_error.or_else(|| {
+                    existing_entry.and_then(|entry| entry.last_error.clone())
+                })
+            };
             let entry = SystemAgentRegistryEntry {
                 fast_mode: existing_entry.is_some_and(|entry| entry.fast_mode),
                 reasoning_effort: existing_entry.and_then(|entry| entry.reasoning_effort),
@@ -126,7 +230,7 @@ impl AgentManagementService {
         }
 
         let mut repository = self.repository();
-        let mut refreshed = repository
+        let refreshed = repository
             .list_system_agents()?
             .into_iter()
             .map(|entry| (entry.agent_code.clone(), entry))
@@ -150,25 +254,321 @@ impl AgentManagementService {
                     entry.last_seen_at = Some(now.clone());
                 }
                 repository.upsert_system_agent(&entry)?;
-                refreshed.insert(agent_code.clone(), entry);
                 continue;
             }
             if !discovered_agent_codes.contains(agent_code) {
-                self.set_system_agent_models(agent_code, Vec::new());
+                self.clear_cached_model_catalog_for_agent(agent_code);
                 repository.delete_system_agent(agent_code)?;
-                refreshed.remove(agent_code);
             }
         }
+        Ok((available_count, unavailable_count))
+    }
 
-        drop(repository);
+    async fn refresh_base_agent_models(
+        &self,
+        base_code: &str,
+        command_name: &str,
+        force: bool,
+    ) -> Result<BaseRefreshOutcome, AgentManagementError> {
+        let identity_info = resolve_config_identity(base_code, command_name);
+        let current_cache = self.resolve_cached_model_catalog(base_code, command_name);
+        if !force
+            && current_cache.model_cache_state == SystemAgentModelCacheState::Ready
+            && !current_cache.models.is_empty()
+        {
+            return Ok(BaseRefreshOutcome {
+                refreshed: false,
+                used_cache: true,
+                cache_hit: true,
+                refresh_error: None,
+            });
+        }
 
-        let records = self.list_platform_system_agents()?;
-        Ok(SystemAgentSyncResult {
-            scanned_count: self.supported_agents.len(),
-            available_count,
-            unavailable_count,
-            records,
-        })
+        match self
+            .refresh_coordinator
+            .acquire(base_code, &identity_info.config_identity)
+        {
+            RefreshTicket::Follower(mut rx) => {
+                let probe_result = loop {
+                    if let Some(result) = rx.borrow().clone() {
+                        break result;
+                    }
+                    if rx.changed().await.is_err() {
+                        break Err("model refresh channel closed".to_string());
+                    }
+                };
+                let preserved = self.resolve_cached_model_catalog(base_code, command_name);
+                match probe_result {
+                    Ok(_) => Ok(BaseRefreshOutcome {
+                        refreshed: true,
+                        used_cache: false,
+                        cache_hit: false,
+                        refresh_error: None,
+                    }),
+                    Err(error) => Ok(BaseRefreshOutcome {
+                        refreshed: false,
+                        used_cache: !preserved.models.is_empty(),
+                        cache_hit: false,
+                        refresh_error: Some(error),
+                    }),
+                }
+            }
+            RefreshTicket::Leader(guard) => {
+                let probe = Arc::clone(&self.probe);
+                let probe_code = base_code.to_string();
+                let probe_cmd = command_name.to_string();
+                let probe_result =
+                    tokio::task::spawn_blocking(move || probe.list_models(&probe_code, &probe_cmd))
+                        .await
+                        .map_err(|error| format!("model probe task failed: {error}"))
+                        .and_then(|inner| inner);
+
+                match probe_result {
+                    Ok(probed) => {
+                        let now_ms = chrono::Utc::now().timestamp_millis();
+                        let now_ts = crate::shared::time::timestamp_from_millis(now_ms);
+                        let external_cache_identity = if base_code == "codex" {
+                            read_codex_disk_cache_identity()
+                        } else {
+                            None
+                        };
+                        let cache_record = SystemAgentModelCacheRecord {
+                            agent_code: base_code.to_string(),
+                            config_identity: identity_info.config_identity.clone(),
+                            models: probed.models.clone(),
+                            cli_version: probed
+                                .cli_version
+                                .clone()
+                                .or(identity_info.static_cli_version.clone()),
+                            external_cache_identity,
+                            binary_signature: identity_info.binary_signature.clone(),
+                            fetched_at: now_ms,
+                            updated_at: now_ms,
+                        };
+                        self.repository()
+                            .upsert_system_agent_model_cache(&cache_record)?;
+                        self.set_cached_model_catalog_entry(
+                            base_code,
+                            &identity_info.config_identity,
+                            CachedModelCatalogEntry {
+                                models: probed.models.clone(),
+                                model_cache_state: SystemAgentModelCacheState::Ready,
+                                models_updated_at: Some(now_ts.clone()),
+                            },
+                        );
+                        self.record_base_agent_probe_status(base_code, &now_ts, None)?;
+                        guard.finish(Ok(probed.models));
+                        Ok(BaseRefreshOutcome {
+                            refreshed: true,
+                            used_cache: false,
+                            cache_hit: false,
+                            refresh_error: None,
+                        })
+                    }
+                    Err(error) => {
+                        let now_ts = current_timestamp();
+                        let _ = self.record_base_agent_probe_status(
+                            base_code,
+                            &now_ts,
+                            Some(error.clone()),
+                        );
+                        let preserved = self.resolve_cached_model_catalog(base_code, command_name);
+                        guard.finish(Err(error.clone()));
+                        Ok(BaseRefreshOutcome {
+                            refreshed: false,
+                            used_cache: !preserved.models.is_empty(),
+                            cache_hit: false,
+                            refresh_error: Some(error),
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    fn record_base_agent_probe_status(
+        &self,
+        base_code: &str,
+        scanned_at: &str,
+        last_error: Option<String>,
+    ) -> Result<(), AgentManagementError> {
+        let mut repository = self.repository();
+        let entries = repository.list_system_agents()?;
+        for mut entry in entries {
+            let is_target = entry.agent_code == base_code
+                || entry.base_agent_code.as_deref() == Some(base_code);
+            if !is_target {
+                continue;
+            }
+            entry.last_scanned_at = Some(scanned_at.to_string());
+            if last_error.is_none() {
+                entry.last_seen_at = Some(scanned_at.to_string());
+            }
+            entry.last_error = last_error.clone();
+            repository.upsert_system_agent(&entry)?;
+        }
+        Ok(())
+    }
+
+    fn command_name_for_base(&self, base_code: &str, fallback: &str) -> String {
+        self.supported_agents
+            .iter()
+            .find(|agent| agent.agent_code == base_code)
+            .map(|agent| agent.command_name.clone())
+            .filter(|cmd| !cmd.trim().is_empty())
+            .unwrap_or_else(|| fallback.to_string())
+    }
+
+    pub(super) fn resolve_entry_model_catalog(
+        &self,
+        entry: &SystemAgentRegistryEntry,
+    ) -> CachedModelCatalogEntry {
+        let base_code = entry
+            .base_agent_code
+            .as_deref()
+            .unwrap_or(&entry.agent_code);
+        let command_name = self.command_name_for_base(base_code, &entry.command_name);
+        self.resolve_cached_model_catalog(base_code, &command_name)
+    }
+
+    pub(super) fn system_agent_models_for_base(&self, base_code: &str) -> Vec<SystemAgentModelRecord> {
+        let command_name = self.command_name_for_base(base_code, base_code);
+        self.resolve_cached_model_catalog(base_code, &command_name)
+            .models
+    }
+
+    fn resolve_cached_model_catalog(
+        &self,
+        base_code: &str,
+        command_name: &str,
+    ) -> CachedModelCatalogEntry {
+        let normalized_code = base_code.trim().to_ascii_lowercase();
+        let identity_info = resolve_config_identity(&normalized_code, command_name);
+        if normalized_code == "codex" {
+            return self.resolve_codex_model_catalog(&identity_info);
+        }
+
+        if let Some(entry) =
+            self.cached_model_catalog_entry(&normalized_code, &identity_info.config_identity)
+        {
+            return entry;
+        }
+
+        let db_cache = self
+            .repository()
+            .get_system_agent_model_cache(&normalized_code, &identity_info.config_identity)
+            .ok()
+            .flatten();
+        if let Some(cache) = db_cache {
+            let catalog_entry = CachedModelCatalogEntry {
+                models: cache.models,
+                model_cache_state: SystemAgentModelCacheState::Ready,
+                models_updated_at: Some(crate::shared::time::timestamp_from_millis(
+                    cache.fetched_at,
+                )),
+            };
+            self.set_cached_model_catalog_entry(
+                &normalized_code,
+                &identity_info.config_identity,
+                catalog_entry.clone(),
+            );
+            return catalog_entry;
+        }
+
+        CachedModelCatalogEntry {
+            models: Vec::new(),
+            model_cache_state: SystemAgentModelCacheState::Missing,
+            models_updated_at: None,
+        }
+    }
+
+    fn resolve_codex_model_catalog(
+        &self,
+        identity_info: &ConfigIdentityInfo,
+    ) -> CachedModelCatalogEntry {
+        let (recorded_cli_version, db_cache) = {
+            let mut repo = self.repository();
+            let cli_version = identity_info
+                .binary_signature
+                .as_deref()
+                .and_then(|sig| {
+                    repo.find_system_agent_cli_version_by_signature("codex", sig)
+                        .ok()
+                        .flatten()
+                });
+            let db_cache = repo
+                .get_system_agent_model_cache("codex", &identity_info.config_identity)
+                .ok()
+                .flatten();
+            (cli_version, db_cache)
+        };
+
+        let recorded_external_identity = db_cache
+            .as_ref()
+            .and_then(|cache| cache.external_cache_identity.as_deref());
+        let disk_status = read_codex_disk_cache(
+            identity_info,
+            recorded_cli_version.as_deref(),
+            recorded_external_identity,
+            |external_id| {
+                self.repository()
+                    .find_system_agent_config_by_external_identity("codex", external_id)
+                    .ok()
+                    .flatten()
+            },
+        );
+        if let CodexDiskCacheStatus::Hit(hit) = disk_status {
+            let entry = CachedModelCatalogEntry {
+                models: hit.models,
+                model_cache_state: SystemAgentModelCacheState::Ready,
+                models_updated_at: Some(crate::shared::time::timestamp_from_millis(
+                    hit.fetched_at_ms,
+                )),
+            };
+            self.set_cached_model_catalog_entry(
+                "codex",
+                &identity_info.config_identity,
+                entry.clone(),
+            );
+            return entry;
+        }
+
+        if let Some(cache) = db_cache {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let same_binary = identity_info.binary_signature.is_none()
+                || cache.binary_signature == identity_info.binary_signature;
+            let fresh = now_ms.saturating_sub(cache.fetched_at) <= CODEX_SQLITE_CACHE_TTL_MS;
+            let state = if same_binary && fresh && !cache.models.is_empty() {
+                SystemAgentModelCacheState::Ready
+            } else {
+                SystemAgentModelCacheState::Stale
+            };
+            let entry = CachedModelCatalogEntry {
+                models: cache.models,
+                model_cache_state: state,
+                models_updated_at: Some(crate::shared::time::timestamp_from_millis(
+                    cache.fetched_at,
+                )),
+            };
+            self.set_cached_model_catalog_entry(
+                "codex",
+                &identity_info.config_identity,
+                entry.clone(),
+            );
+            return entry;
+        }
+
+        if let Some(entry) =
+            self.cached_model_catalog_entry("codex", &identity_info.config_identity)
+        {
+            return entry;
+        }
+
+        CachedModelCatalogEntry {
+            models: Vec::new(),
+            model_cache_state: SystemAgentModelCacheState::Missing,
+            models_updated_at: None,
+        }
     }
 
     pub fn list_runtime_capabilities(
@@ -196,16 +596,8 @@ impl AgentManagementService {
         }
         entry.enabled = true;
         self.repository().upsert_system_agent(&entry)?;
-        Ok(managed_system_record(
-            &entry,
-            None,
-            self.system_agent_models(
-                entry
-                    .base_agent_code
-                    .as_deref()
-                    .unwrap_or(&entry.agent_code),
-            ),
-        ))
+        let catalog = self.resolve_entry_model_catalog(&entry);
+        Ok(managed_system_record(&entry, None, catalog))
     }
 
     pub fn disable_platform_system_agent(
@@ -218,16 +610,8 @@ impl AgentManagementService {
         }
         entry.enabled = false;
         self.repository().upsert_system_agent(&entry)?;
-        Ok(managed_system_record(
-            &entry,
-            None,
-            self.system_agent_models(
-                entry
-                    .base_agent_code
-                    .as_deref()
-                    .unwrap_or(&entry.agent_code),
-            ),
-        ))
+        let catalog = self.resolve_entry_model_catalog(&entry);
+        Ok(managed_system_record(&entry, None, catalog))
     }
 
     pub fn list_workspace_system_agents(
@@ -261,16 +645,8 @@ impl AgentManagementService {
                 let disabled = policies
                     .get(entry.agent_code.as_str())
                     .is_some_and(|policy| !policy.enabled);
-                managed_system_record(
-                    &entry,
-                    Some(disabled),
-                    self.system_agent_models(
-                        entry
-                            .base_agent_code
-                            .as_deref()
-                            .unwrap_or(&entry.agent_code),
-                    ),
-                )
+                let catalog = self.resolve_entry_model_catalog(&entry);
+                managed_system_record(&entry, Some(disabled), catalog)
             })
             .collect())
     }
@@ -384,16 +760,8 @@ impl AgentManagementService {
                     .find(|policy| policy.agent_code == entry.agent_code)
             })
             .is_some_and(|policy| !policy.enabled);
-        managed_system_record(
-            entry,
-            Some(disabled),
-            self.system_agent_models(
-                entry
-                    .base_agent_code
-                    .as_deref()
-                    .unwrap_or(&entry.agent_code),
-            ),
-        )
+        let catalog = self.resolve_entry_model_catalog(entry);
+        managed_system_record(entry, Some(disabled), catalog)
     }
 
     pub(super) fn required_system_agent(
@@ -411,8 +779,9 @@ impl AgentManagementService {
 fn managed_system_record(
     entry: &SystemAgentRegistryEntry,
     workspace_disabled_override: Option<bool>,
-    mut models: Vec<SystemAgentModelRecord>,
+    catalog: CachedModelCatalogEntry,
 ) -> ManagedSystemAgentRecord {
+    let mut models = catalog.models;
     if let Some(model_id) = entry.model_id.as_deref() {
         models.retain(|model| model.model_id == model_id);
         if models.is_empty() {
@@ -451,6 +820,8 @@ fn managed_system_record(
         enabled: effective_enabled,
         available: entry.available,
         models,
+        model_cache_state: catalog.model_cache_state,
+        models_updated_at: catalog.models_updated_at,
         last_scanned_at: entry.last_scanned_at.clone(),
         last_seen_at: entry.last_seen_at.clone(),
         last_error: entry.last_error.clone(),
@@ -461,18 +832,8 @@ fn resolve_dsh_command(command: &str) -> String {
     if command != "dsh" {
         return command.into();
     }
-    if let Ok(output) = std::process::Command::new(if cfg!(windows) { "where" } else { "which" })
-        .arg(command)
-        .output()
-    {
-        if output.status.success() {
-            if let Some(path) = String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .find(|path| !path.trim().is_empty())
-            {
-                return path.trim().into();
-            }
-        }
+    if let Some(path) = resolve_executable_path(command) {
+        return path.to_string_lossy().into_owned();
     }
     #[cfg(target_os = "macos")]
     {

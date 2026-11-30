@@ -3,8 +3,9 @@ import { AgentDescriptionField } from "./AgentDescriptionField";
 import type { ReasoningEffort } from "@/domain/model/model/ModelRegistryModel";
 import { AgentActivationSwitch } from "./AgentActivationSwitch";
 import { useToast } from "@/components/ui/toast";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { RefreshCw } from "lucide-react";
 import { Field, SelectInput, TextInput } from "@/components/forms";
 import { SelectItem } from "@/components/ui/select";
 import { Combobox, ComboboxInput, ComboboxPopup, ComboboxList, ComboboxItem, ComboboxEmpty } from "@/components/ui/combobox";
@@ -14,9 +15,10 @@ import { InfoTooltip } from "@/components/info-tooltip";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { PlatformSystemAgentRecord, SystemAgentProfilePayload } from "../model";
 
-export function SystemAgentProfileDialog({ agents, record, onSave, onClose }: {
+export function SystemAgentProfileDialog({ agents, record, onRefreshModels, onSave, onClose }: {
   agents: PlatformSystemAgentRecord[];
   record?: PlatformSystemAgentRecord;
+  onRefreshModels?: (agentCode: string, force: boolean) => Promise<PlatformSystemAgentRecord | null>;
   onSave: (payload: SystemAgentProfilePayload & { enabled: boolean }) => Promise<void>;
   onClose: () => void;
 }) {
@@ -35,6 +37,8 @@ export function SystemAgentProfileDialog({ agents, record, onSave, onClose }: {
   const [enabled, setEnabled] = useState(record?.enabled ?? true);
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [refreshingModels, setRefreshingModels] = useState(false);
+  const autoRefreshedBasesRef = useRef<Set<string>>(new Set());
   const base = bases.find((agent) => agent.agentCode === baseAgentCode);
   const isCodex = baseAgentCode === "codex";
   const codeValid = /^[a-z][a-z0-9_-]{0,63}$/.test(agentCode);
@@ -42,6 +46,26 @@ export function SystemAgentProfileDialog({ agents, record, onSave, onClose }: {
   const selectedModel = base?.models.find((model) => model.modelId === modelId.trim());
   const effortOptions: ReasoningEffort[] = selectedModel?.supportedReasoningEfforts?.length
     ? selectedModel.supportedReasoningEfforts : baseAgentCode === "dsh" ? [] : ["None", "Minimal", "Low", "Medium", "High", "XHigh", "Max", "Ultra"];
+
+  async function refreshModels(targetBaseCode: string, force: boolean) {
+    if (!onRefreshModels || !targetBaseCode) return;
+    setRefreshingModels(true);
+    try {
+      await onRefreshModels(targetBaseCode, force);
+    } finally {
+      setRefreshingModels(false);
+    }
+  }
+
+  useEffect(() => {
+    if (isBase || !baseAgentCode || !onRefreshModels) return;
+    const targetBase = bases.find((agent) => agent.agentCode === baseAgentCode);
+    if (!targetBase) return;
+    if (targetBase.modelCacheState === "READY" && targetBase.models.length > 0) return;
+    if (autoRefreshedBasesRef.current.has(baseAgentCode)) return;
+    autoRefreshedBasesRef.current.add(baseAgentCode);
+    void refreshModels(baseAgentCode, false);
+  }, [baseAgentCode, isBase]);
   async function save() {
     if (busy || !codeValid || !name.trim() || !modelValid || !baseAgentCode) return;
     setBusy(true);
@@ -70,34 +94,57 @@ export function SystemAgentProfileDialog({ agents, record, onSave, onClose }: {
           <TextInput value={agentCode} disabled={busy} maxLength={64} onChange={(event) => setCode(event.target.value)} />
         </Field> : null}
         {!isBase && <Field label={text("model")} required>
-          <Combobox
-            items={base?.models.map((model) => model.modelId) ?? []}
-            value={modelId || null}
-            inputValue={modelId}
-            disabled={busy}
-            onValueChange={(value) => { if (value !== null) { setModel(value); setEffort("Default"); } }}
-            onInputValueChange={(value, details) => {
-              if (["input-change", "input-clear", "clear-press"].includes(details.reason)) {
-                setModel(value); setEffort("Default");
-              }
-            }}
-          >
-            <ComboboxInput aria-label={text("model")} maxLength={256} placeholder={text("modelPlaceholder")} autoComplete="off" spellCheck={false} />
-            <ComboboxPopup className="w-(--anchor-width)">
-              <ComboboxEmpty>{text("customModelHelp")}</ComboboxEmpty>
-              <ComboboxList>
-                {(id: string) => {
-                  const model = base?.models.find((item) => item.modelId === id);
-                  return <ComboboxItem key={id} value={id}>
-                    <div className="min-w-0 py-1">
-                      <div className="break-all text-sm">{id}</div>
-                      {model?.displayName !== id && <div className="truncate text-xs text-[var(--color-on-surface-variant)]">{model?.displayName}</div>}
-                    </div>
-                  </ComboboxItem>;
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <Combobox
+                items={base?.models.map((model) => model.modelId) ?? []}
+                value={modelId || null}
+                inputValue={modelId}
+                disabled={busy}
+                onValueChange={(value) => { if (value !== null) { setModel(value); setEffort("Default"); } }}
+                onInputValueChange={(value, details) => {
+                  if (["input-change", "input-clear", "clear-press"].includes(details.reason)) {
+                    setModel(value); setEffort("Default");
+                  }
                 }}
-              </ComboboxList>
-            </ComboboxPopup>
-          </Combobox>
+              >
+                <ComboboxInput
+                  aria-label={text("model")}
+                  maxLength={256}
+                  placeholder={refreshingModels ? t("pages:settingsAgents.actions.refreshingModels") : text("modelPlaceholder")}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <ComboboxPopup className="w-(--anchor-width)">
+                  <ComboboxEmpty>{refreshingModels ? t("pages:settingsAgents.actions.refreshingModels") : text("customModelHelp")}</ComboboxEmpty>
+                  <ComboboxList>
+                    {(id: string) => {
+                      const model = base?.models.find((item) => item.modelId === id);
+                      return <ComboboxItem key={id} value={id}>
+                        <div className="min-w-0 py-1">
+                          <div className="break-all text-sm">{id}</div>
+                          {model?.displayName !== id && <div className="truncate text-xs text-[var(--color-on-surface-variant)]">{model?.displayName}</div>}
+                        </div>
+                      </ComboboxItem>;
+                    }}
+                  </ComboboxList>
+                </ComboboxPopup>
+              </Combobox>
+            </div>
+            {onRefreshModels && baseAgentCode ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={t("pages:settingsAgents.actions.refreshModels")}
+                title={t("pages:settingsAgents.actions.refreshModels")}
+                disabled={busy || refreshingModels}
+                onClick={() => void refreshModels(baseAgentCode, true)}
+              >
+                <RefreshCw aria-hidden="true" className={refreshingModels ? "size-4 animate-spin" : "size-4"} />
+              </Button>
+            ) : null}
+          </div>
           {["opencode", "dsh"].includes(baseAgentCode) ? <p className="text-xs text-[var(--color-on-surface-variant)]">{text(baseAgentCode === "dsh" ? "dshModelHelp" : "openCodeModelHelp")}</p> : null}
         </Field>}
         {!isBase && <Field label={t("common:reasoningEffort.chatLabel")}>

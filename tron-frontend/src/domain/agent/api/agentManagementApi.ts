@@ -5,9 +5,12 @@ import type {
   NativeToolSchemeRecord,
   PlatformToolRecord,
   ToolCatalogDomainRecord,
+  SystemAgentModelCacheState,
   SystemAgentModelRecord,
   PlatformSystemAgentRecord,
   PlatformSystemAgentRescanResult,
+  RefreshPlatformSystemAgentModelsResult,
+  RefreshWorkspaceSystemAgentModelsResult,
   WorkspaceSystemAgentRecord,
   WorkspaceInternalAgentMcpPolicyPayload,
   WorkspaceInternalAgentPolicyPayload,
@@ -70,7 +73,10 @@ interface ManagedSystemAgentRecordApi {
   enabled: boolean;
   available: boolean;
   models?: SystemAgentModelRecord[] | null;
+  modelCacheState?: SystemAgentModelCacheState | null;
+  modelsUpdatedAt?: string | null;
   lastScannedAt: string | null;
+  lastError?: string | null;
   inheritedFrom?: string | null;
   platformEnabled?: boolean;
   workspaceOverrideDisabled?: boolean;
@@ -132,13 +138,23 @@ function normalizeAgentModels(models: ManagedSystemAgentRecordApi["models"]) {
       supportedReasoningEfforts: model.supportedReasoningEfforts,
       displayName: model.displayName,
       modelId: model.modelId,
+      contextWindowTokens: model.contextWindowTokens ?? null,
     }))
     .filter((model) => model.modelId?.trim().length > 0)
     .map((model) => ({
       supportedReasoningEfforts: model.supportedReasoningEfforts,
       displayName: model.displayName?.trim() || model.modelId.trim(),
       modelId: model.modelId.trim(),
+      contextWindowTokens: model.contextWindowTokens,
     }));
+}
+
+interface RefreshSystemAgentModelsResultApi {
+  agent: ManagedSystemAgentRecordApi;
+  refreshed: boolean;
+  usedCache: boolean;
+  cacheHit: boolean;
+  refreshError?: string | null;
 }
 
 interface PlatformSystemAgentRescanResultApi {
@@ -332,7 +348,10 @@ function normalizePlatformSystemAgentRecord(
     description: record.description,
     enabled: record.enabled,
     lastScannedAt: record.lastScannedAt,
+    lastError: record.lastError ?? null,
     models: normalizeAgentModels(record.models),
+    modelCacheState: record.modelCacheState ?? "MISSING",
+    modelsUpdatedAt: record.modelsUpdatedAt ?? null,
     name: record.name,
     source: normalizeAgentSource(record.source),
     status: normalizeAgentStatus(record.status),
@@ -355,7 +374,10 @@ function normalizeWorkspaceSystemAgentRecord(
     inheritedFrom: (record.inheritedFrom ??
       "Platform") as WorkspaceSystemAgentRecord["inheritedFrom"],
     lastScannedAt: record.lastScannedAt,
+    lastError: record.lastError ?? null,
     models: normalizeAgentModels(record.models),
+    modelCacheState: record.modelCacheState ?? "MISSING",
+    modelsUpdatedAt: record.modelsUpdatedAt ?? null,
     name: record.name,
     platformEnabled: record.platformEnabled ?? record.enabled,
     source: normalizeAgentSource(record.source),
@@ -393,6 +415,74 @@ export function rescanPlatformSystemAgents() {
       records: result.records.map(normalizePlatformSystemAgentRecord),
     })
   );
+}
+
+const inFlightPlatformModelRefreshes = new Map<string, Promise<RefreshPlatformSystemAgentModelsResult>>();
+const inFlightWorkspaceModelRefreshes = new Map<string, Promise<RefreshWorkspaceSystemAgentModelsResult>>();
+
+export function refreshPlatformSystemAgentModels(
+  agentCode: string,
+  force = true,
+  signal?: AbortSignal,
+) {
+  const key = `${agentCode}:${force}`;
+  if (!signal) {
+    const existing = inFlightPlatformModelRefreshes.get(key);
+    if (existing) return existing;
+  }
+  const request = requestApi<RefreshSystemAgentModelsResultApi>(
+    agentApiEndpoints.refreshPlatformSystemAgentModels,
+    {
+      pathParams: { agentCode },
+      body: { force },
+      signal,
+    }
+  )
+    .then((result): RefreshPlatformSystemAgentModelsResult => ({
+      agent: normalizePlatformSystemAgentRecord(result.agent),
+      refreshed: result.refreshed,
+      usedCache: result.usedCache,
+      cacheHit: result.cacheHit,
+      refreshError: result.refreshError ?? null,
+    }))
+    .finally(() => {
+      if (!signal) inFlightPlatformModelRefreshes.delete(key);
+    });
+  if (!signal) inFlightPlatformModelRefreshes.set(key, request);
+  return request;
+}
+
+export function refreshWorkspaceSystemAgentModels(
+  workspaceCode: string,
+  agentCode: string,
+  force = true,
+  signal?: AbortSignal,
+) {
+  const key = `${workspaceCode}:${agentCode}:${force}`;
+  if (!signal) {
+    const existing = inFlightWorkspaceModelRefreshes.get(key);
+    if (existing) return existing;
+  }
+  const request = requestApi<RefreshSystemAgentModelsResultApi>(
+    agentApiEndpoints.refreshWorkspaceSystemAgentModels,
+    {
+      pathParams: { workspaceCode, agentCode },
+      body: { force },
+      signal,
+    }
+  )
+    .then((result): RefreshWorkspaceSystemAgentModelsResult => ({
+      agent: normalizeWorkspaceSystemAgentRecord(result.agent),
+      refreshed: result.refreshed,
+      usedCache: result.usedCache,
+      cacheHit: result.cacheHit,
+      refreshError: result.refreshError ?? null,
+    }))
+    .finally(() => {
+      if (!signal) inFlightWorkspaceModelRefreshes.delete(key);
+    });
+  if (!signal) inFlightWorkspaceModelRefreshes.set(key, request);
+  return request;
 }
 
 export function enablePlatformSystemAgent(agentCode: string) {

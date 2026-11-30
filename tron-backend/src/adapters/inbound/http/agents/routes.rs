@@ -14,7 +14,8 @@ use super::handler::{
     get_workspace_internal_agent, list_agent_runs, list_agui_stream_events,
     list_agui_stream_protocol_events, list_platform_system_agents, list_runtime_capabilities,
     list_tool_categories, list_tool_domains, list_tools, list_workspace_internal_agents,
-    list_workspace_system_agents, replace_native_tool_config,
+    list_workspace_system_agents, refresh_platform_system_agent_models,
+    refresh_workspace_system_agent_models, replace_native_tool_config,
     replace_workspace_internal_agent_mcp_server_assignments,
     replace_workspace_internal_agent_tool_assignments, rescan_platform_system_agents,
     reset_workspace_internal_agent_policy, update_agent_native_scheme,
@@ -48,6 +49,10 @@ pub fn routes() -> Router<AppState> {
             post(rescan_platform_system_agents),
         )
         .route(
+            "/api/v1/agents/registry/system/{agent_code}/models/refresh",
+            post(refresh_platform_system_agent_models),
+        )
+        .route(
             "/api/v1/agents/registry/system/{agent_code}/enable",
             post(enable_platform_system_agent),
         )
@@ -63,6 +68,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/agents/workspaces/{workspace_code}/system",
             get(list_workspace_system_agents),
+        )
+        .route(
+            "/api/v1/agents/workspaces/{workspace_code}/system/{agent_code}/models/refresh",
+            post(refresh_workspace_system_agent_models),
         )
         .route(
             "/api/v1/agents/workspaces/{workspace_code}/system/{agent_code}/enable",

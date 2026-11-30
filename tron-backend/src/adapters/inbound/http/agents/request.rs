@@ -49,3 +49,14 @@ pub struct ReplaceNativeToolConfigRequest {
 pub struct UpdateAgentNativeSchemeRequest {
     pub scheme_code: Option<String>,
 }
+
+const fn default_refresh_force() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RefreshSystemAgentModelsRequest {
+    #[serde(default = "default_refresh_force")]
+    pub force: bool,
+}

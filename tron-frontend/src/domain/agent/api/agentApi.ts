@@ -13,9 +13,13 @@ export const agentApiEndpoints = {
   updatePlatformSystemAgent: "PUT /api/v1/agents/registry/system/{agentCode}",
   deletePlatformSystemAgent: "DELETE /api/v1/agents/registry/system/{agentCode}",
   rescanPlatformSystemAgents: "POST /api/v1/agents/registry/system/rescan",
+  refreshPlatformSystemAgentModels:
+    "POST /api/v1/agents/registry/system/{agentCode}/models/refresh",
   enablePlatformSystemAgent: "POST /api/v1/agents/registry/system/{agentCode}/enable",
   disablePlatformSystemAgent: "POST /api/v1/agents/registry/system/{agentCode}/disable",
   listWorkspaceSystemAgents: "GET /api/v1/agents/workspaces/{workspaceCode}/system",
+  refreshWorkspaceSystemAgentModels:
+    "POST /api/v1/agents/workspaces/{workspaceCode}/system/{agentCode}/models/refresh",
   enableWorkspaceSystemAgent: "POST /api/v1/agents/workspaces/{workspaceCode}/system/{agentCode}/enable",
   disableWorkspaceSystemAgent: "POST /api/v1/agents/workspaces/{workspaceCode}/system/{agentCode}/disable",
   listWorkspaceInternalAgents: "GET /api/v1/agents/workspaces/{workspaceCode}/internal",
