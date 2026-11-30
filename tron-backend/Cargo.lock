@@ -1083,30 +1083,7 @@ dependencies = [
 name = "crab-serverapi"
 version = "0.4.0"
 source = "git+https://gitee.com/person-ai/person-ai-index-rust-sdk.git?rev=d29d8ad#d29d8ad892c7ef5302dc8bd3e96da42bd688693e"
-dependencies = [
- "aes-gcm 0.10.3",
- "async-trait",
- "base64 0.22.1",
- "futures-util",
- "rand 0.8.7",
- "regex",
- "reqwest 0.12.28",
- "rsa 0.9.10",
- "rustls",
- "rustls-native-certs",
- "serde",
- "serde_json",
- "sha1 0.10.7",
- "sha2 0.10.9",
- "sm3",
- "thiserror 2.0.20",
- "tokio",
- "tokio-tungstenite 0.24.0",
- "tokio-util",
- "tracing",
- "url",
- "uuid",
-]
+replace = "crab-serverapi 0.4.0 (git+https://gitee.com/person-ai/person-ai-index-rust-sdk.git?rev=e79efd048a7dcf84f91f6efae04537316d2e6646)"
 
 [[package]]
 name = "crab-serverapi"
@@ -1843,16 +1820,16 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-auto-routing"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "eliteforge-agent-core",
 ]
 
 [[package]]
 name = "eliteforge-agent-capability-chunking"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "eliteforge-agent-core",
  "serde_json",
@@ -1860,16 +1837,16 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-development"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "eliteforge-agent-core",
 ]
 
 [[package]]
 name = "eliteforge-agent-capability-external"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "eliteforge-agent-core",
  "eliteforge-agent-framework",
@@ -1878,8 +1855,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-macros"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1889,8 +1866,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-personai"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1910,8 +1887,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-remote-access"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1921,8 +1898,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-runtime"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1949,8 +1926,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-tools"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "eliteforge-agent-core",
  "eliteforge-agent-official-plugin-tools-agents",
@@ -1961,8 +1938,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-connector"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1975,8 +1952,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-context"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1993,8 +1970,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-context-contracts"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -2007,8 +1984,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-core"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-capability-macros",
@@ -2026,8 +2003,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-framework"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-capability-runtime",
@@ -2046,8 +2023,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-memory"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-context",
@@ -2060,8 +2037,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-a2ui"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -2072,8 +2049,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-agent-external"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -2088,8 +2065,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-agui"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "ag-ui",
  "async-trait",
@@ -2103,8 +2080,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-connector-gitee"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2115,8 +2092,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-connector-github"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-connector",
@@ -2126,8 +2103,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-connector-gitlab"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-connector",
@@ -2137,8 +2114,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-model-genai"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -2151,8 +2128,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-model-http"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2173,8 +2150,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-otel"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -2191,8 +2168,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-otel-collector"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "axum",
@@ -2209,8 +2186,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-skills"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -2223,8 +2200,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-storage-local"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "cap-fs-ext",
@@ -2248,8 +2225,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-agents"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -2260,8 +2237,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-discovery"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -2271,8 +2248,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-human"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -2282,8 +2259,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-local"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2307,8 +2284,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-mcp"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -2326,8 +2303,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-media"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2342,8 +2319,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-web"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -2356,8 +2333,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-plugin-core"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "futures",
@@ -2367,8 +2344,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-remote-protocol"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -2382,8 +2359,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-remote-rpc"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "eliteforge-agent-remote-protocol",
@@ -2396,8 +2373,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-remote-server"
-version = "1.0.1"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.1#ff6d2f9dc0e04525f4960cbee9ab88b97452e741"
+version = "1.0.2"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.2#273ab078f2ad1b0d2ae53def3b0c0d1ae967e4e6"
 dependencies = [
  "async-trait",
  "axum",
