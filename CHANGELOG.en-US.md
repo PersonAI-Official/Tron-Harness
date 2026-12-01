@@ -22,19 +22,18 @@ Remote images require a network connection and are not bundled with the text. --
 
 ## [1.1.2] - 2026-12-01
 
-### Features & Improvements
+### Observability
 
-- Added Observability Collection & Storage Settings: independently toggle trace and metric collection/reporting (both disabled by default) and configure retention days, max trace records, and max disk budget with automatic cleanup and space reclamation.
-- Added a running background commands control in the chat UI to inspect and stop active background commands, and removed the deprecated `command_exec_read` tool.
-- Added content-deduplicated storage (`context_snapshot_blobs`) for short-term memory snapshots to reduce database overhead for repeated message and tool payloads.
+- Added the Observability Collection & Storage Settings dialog: independently toggle trace and metric collection and reporting (both disabled by default), and configure retention days, max retained traces, and max disk limit with automatic cleanup and space reclamation when limits are exceeded.
 
-### Fixes & Improvements
+### Agents & Chat
 
-- Migrated the OpenCode external agent transport from `opencode run` to the v2 server protocol (`opencode serve` with SSE event streaming), returning structured errors (such as provider auth failures with declared environment variable names and unavailable model routes) in seconds instead of hanging until timeout.
-- Defaulted OpenCode sessions in Tron to the `build` agent, added `modelInvocation.opencode` configuration for agent selection, auto-approval, startup timeout, and idle timeout, and surfaced `retry_scheduled` and `step_failed` status notices in the chat UI.
-- Fixed the `dsh` external agent failure (`ctx.agents.roots is not a function`) on `dsh v0.2.3+` by checking `origin` and `parentSession` to identify root agents during workspace binding.
-- Improved the model selector pill hover tooltip responsiveness in the chat composer using the UI Tooltip component with a short hover delay.
-- Fixed clicking "View trace" in run failure notices triggering a full-page reload and redirecting to the sign-in/profile selection page; it now navigates via React Router in-app.
+- **OpenCode migrated to v2 serve protocol**: Migrated the OpenCode external agent from `opencode run` to the server protocol (`opencode serve` + SSE event streaming), returning structured error reasons in seconds (such as authentication failures with the corresponding environment variable name or unavailable models), with the `build` agent and auto-approval policy enabled by default.
+- **Compatible with dsh v0.2.3+**: Fixed an issue where `dsh` external agent calls failed with `ctx.agents.roots is not a function`.
+- Added support for **viewing running background commands** on the session details page.
+- Improved hover tooltip responsiveness for the model selector in the chat composer.
+- Fixed clicking "View trace" in run failure notice cards triggering a full-page reload and redirecting back to the sign-in page.
+- Short-term memory performance optimization: reduced database interactions and storage usage.
 
 ## [1.1.1] - 2026-11-25
 
