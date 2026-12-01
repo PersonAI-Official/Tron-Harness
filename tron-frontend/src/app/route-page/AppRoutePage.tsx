@@ -272,23 +272,36 @@ export default function AppRoutePage() {
             .getState()
             .tabs.find((tab) => tab.activeNav === sessionActiveNav)
         : undefined;
+      const exactNavItem = resolveActiveItem(pathname);
       const navItem =
-        resolveActiveItem(pathname) ??
+        exactNavItem ??
         resolveActiveItemByLabel(resolved.route.activeNav);
+      const topicActiveNav =
+        resolved.route.pageId === "topics.detail"
+          ? `topic:${pathname}`
+          : undefined;
+      const existingTopicTab = topicActiveNav
+        ? useTabStore
+            .getState()
+            .tabs.find((tab) => tab.activeNav === topicActiveNav)
+        : undefined;
+      const hasResolvedTopicTitle =
+        Boolean(existingTopicTab && !existingTopicTab.titleTranslationKey && existingTopicTab.title);
       const titleTranslationKey = chatDraftCode && !requestedSessionCode
         ? "shell:chatSidebar.newChat"
-        : sessionActiveNav
+        : sessionActiveNav || hasResolvedTopicTitle
         ? undefined
-        : navItem?.translationKey ?? resolved.route.titleTranslationKey;
+        : exactNavItem?.translationKey ?? resolved.route.titleTranslationKey ?? navItem?.translationKey;
       const tabTitle = chatDraftCode && !requestedSessionCode
         ? t("shell:chatSidebar.newChat")
         : sessionActiveNav
         ? existingSessionTab?.title ?? "New chat"
+        : hasResolvedTopicTitle
+        ? existingTopicTab!.title
         : titleTranslationKey
           ? t(titleTranslationKey)
           : resolved.route.title;
-      const activeNav = sessionActiveNav ?? (resolved.route.pageId === "topics.detail"
-        ? `topic:${pathname}` : resolved.route.activeNav);
+      const activeNav = sessionActiveNav ?? topicActiveNav ?? resolved.route.activeNav;
 
       // Stateful detail pages react to their query themselves. Replacing their
       // cache entry on every version change races with that page-level reload.

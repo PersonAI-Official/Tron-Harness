@@ -314,6 +314,83 @@ fn assistant_notification_get_definition() -> ToolCatalogDefinition {
         schema("agent.toolCatalog.tools.assistant.notification_get.description", json!([{"notificationId":"work-change:change-id"}]),
             json!({"type":"object","required":["notificationId"],"properties":{"notificationId":{"type":"string","minLength":1}},"additionalProperties":false})))
 }
+
+fn assistant_workspace_task_inspect_definition() -> ToolCatalogDefinition {
+    definition(
+        "assistant.workspace_task_inspect",
+        "assistant_work",
+        ToolOperationKind::Query,
+        schema(
+            "agent.toolCatalog.tools.assistant.workspace_task_inspect.description",
+            json!([{"taskCode":"TSK-1","historyLimit":12}]),
+            json!({
+                "type": "object",
+                "required": ["taskCode"],
+                "properties": {
+                    "taskCode": { "type": "string", "minLength": 1 },
+                    "historyLimit": { "type": "integer", "minimum": 1, "maximum": 50 }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn assistant_workspace_task_execute_definition() -> ToolCatalogDefinition {
+    definition(
+        "assistant.workspace_task_execute",
+        "assistant_work",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.assistant.workspace_task_execute.description",
+            json!([{"taskCode":"TSK-1"}]),
+            json!({
+                "type": "object",
+                "required": ["taskCode"],
+                "properties": {
+                    "taskCode": { "type": "string", "minLength": 1 }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn assistant_workspace_task_resume_definition() -> ToolCatalogDefinition {
+    definition(
+        "assistant.workspace_task_resume",
+        "assistant_work",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.assistant.workspace_task_resume.description",
+            json!([
+                {"taskCode":"TSK-1","message":"Continue executing this task and update its status when complete."},
+                {"taskCode":"TSK-1","answers":[{"interactionId":"interaction-id","value":{"answer":"Proceed"}}]}
+            ]),
+            json!({
+                "type": "object",
+                "required": ["taskCode"],
+                "properties": {
+                    "taskCode": { "type": "string", "minLength": 1 },
+                    "message": { "type": "string", "minLength": 1, "maxLength": 16000 },
+                    "answers": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["interactionId", "value"],
+                            "properties": {
+                                "interactionId": { "type": "string", "minLength": 1 },
+                                "value": {}
+                            },
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
 fn task_get_definition() -> ToolCatalogDefinition {
     task_code_definition("task.get", ToolOperationKind::Query)
 }

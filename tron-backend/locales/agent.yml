@@ -360,6 +360,38 @@ agent_runtime.assistant.stale_task_reminder_skipped:
   en: "The task was adjusted, so the stale reminder was skipped"
   zh-CN: "任务已调整，旧提醒已跳过"
 
+agent_runtime.assistant.heartbeat.builtin_platform_check_name:
+  en: "Tron Harness platform data check"
+  zh-CN: "Tron Harness 平台数据检测"
+
+agent_runtime.assistant.heartbeat.builtin_platform_check_triggered:
+  en: "Detected %{count} platform item(s) requiring attention"
+  zh-CN: "检测到 %{count} 项需要处理的平台事项"
+
+agent_runtime.assistant.heartbeat.not_woken_idle:
+  en: "Platform data check completed; no actionable items found"
+  zh-CN: "已完成平台数据检测，暂无待处理事项"
+
+agent_runtime.assistant.heartbeat.not_woken_unchanged:
+  en: "Platform data check completed; no new changes since last wakeup"
+  zh-CN: "已完成平台数据检测，待处理事项无新增变化"
+
+agent_runtime.assistant.heartbeat.check_failed:
+  en: "Heartbeat pre-check failed: %{reason}"
+  zh-CN: "心跳前置检测异常：%{reason}"
+
+agent_runtime.assistant.heartbeat.check_failed_notice_title:
+  en: "%{assistant} heartbeat check failed"
+  zh-CN: "%{assistant} 心跳前置检测异常"
+
+agent_runtime.assistant.heartbeat.check_failed_notice_body:
+  en: "The built-in check \"%{check}\" failed and did not wake the heartbeat session. Reason: %{reason}"
+  zh-CN: "内置检测项「%{check}」执行异常，本次未唤醒心跳会话。原因：%{reason}"
+
+agent_runtime.assistant.heartbeat.workspace_task_resume_prompt:
+  en: "The previous execution of this task did not finish closing the task. Inspect the current workspace and previous progress, recover from any interruption or error, continue executing until complete, and update the task status accordingly."
+  zh-CN: "此任务上一次执行尚未闭环完成。请检查当前进展和中断/异常原因，主动恢复并继续推进任务执行，完成后及时更新任务状态与结果。"
+
 agent_runtime.message.sender.system_heartbeat:
   en: "System heartbeat"
   zh-CN: "系统心跳"

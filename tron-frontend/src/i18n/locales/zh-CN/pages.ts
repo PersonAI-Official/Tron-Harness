@@ -218,6 +218,7 @@ export const pages = {
   "costWarning": "PersonAI 会持续在后台工作。心跳、任务和派发工作会增加积分消耗。",
   "backgroundEnabled": "启用后台运行",
   "heartbeatMinutes": "心跳间隔（分钟）",
+  "heartbeatMinutesHelp": "每次心跳会先执行内置的 Tron Harness 平台数据检测，仅在发现需要处理的事项时唤醒心跳会话。",
   "autoApprove": "自动批准并安装 Skill",
   "autoApproveHelp": "通过验证的 Skill 将自动批准并安装，仍需完成相同的验证检查。",
   "deleteConfirm": "删除 {{name}}？后台调度将停止。",
@@ -282,6 +283,7 @@ export const pages = {
     "Queued": "等待运行",
     "Running": "运行中",
     "Completed": "已完成",
+    "Skipped": "未唤醒",
     "Failed": "失败",
     "AwaitingInput": "等待输入"
   },

@@ -1,8 +1,10 @@
 //! PersonAI orchestration ports; the host retains execution independently of UI streams.
+pub(crate) mod heartbeat_gate;
 mod notification_tools;
 pub(crate) mod soul;
 mod tools;
 mod work_changes;
+pub mod workspace_tasks;
 use crate::application::agent::{
     AgentManagementService, CreateWorkspaceInternalAgentCommand,
     UpdateWorkspaceInternalAgentDefinitionCommand,
@@ -12,6 +14,7 @@ use crate::domain::assistant::*;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 pub use tools::register_assistant_tools;
+pub use workspace_tasks::register_workspace_task_tools;
 
 pub trait AssistantRepository: Send {
     fn soul(&mut self, _code: &str) -> Result<AssistantSoul, AssistantError> {
@@ -186,6 +189,28 @@ pub trait AssistantRepository: Send {
     }
     fn delete_archived_notification(&mut self, id: &str) -> Result<(), AssistantError>;
     fn delete_archived_notifications(&mut self) -> Result<usize, AssistantError>;
+    fn resolve_notification(&mut self, _id: &str, _now: i64) -> Result<(), AssistantError> {
+        Ok(())
+    }
+    fn list_heartbeat_check_states(
+        &mut self,
+        _assistant_code: &str,
+    ) -> Result<Vec<AssistantHeartbeatCheckState>, AssistantError> {
+        Ok(Vec::new())
+    }
+    fn get_heartbeat_check_state(
+        &mut self,
+        _assistant_code: &str,
+        _check_id: &str,
+    ) -> Result<Option<AssistantHeartbeatCheckState>, AssistantError> {
+        Ok(None)
+    }
+    fn save_heartbeat_check_state(
+        &mut self,
+        _state: &AssistantHeartbeatCheckState,
+    ) -> Result<(), AssistantError> {
+        Ok(())
+    }
 }
 #[derive(Debug, Clone)]
 pub struct CreateAssistantCommand {
@@ -643,10 +668,42 @@ impl AssistantService {
     pub fn delete_archived_notifications(&self) -> Result<usize, AssistantError> {
         self.repo()?.delete_archived_notifications()
     }
+    pub fn resolve_notification(&self, id: &str, now: i64) -> Result<(), AssistantError> {
+        self.repo()?.resolve_notification(id, now)
+    }
+    pub fn pending_work_changes(
+        &self,
+        assistant: &str,
+    ) -> Result<Vec<AssistantWorkChange>, AssistantError> {
+        self.repo()?.pending_work_changes(assistant)
+    }
+    pub fn list_heartbeat_check_states(
+        &self,
+        assistant_code: &str,
+    ) -> Result<Vec<AssistantHeartbeatCheckState>, AssistantError> {
+        self.get(assistant_code)?;
+        self.repo()?.list_heartbeat_check_states(assistant_code)
+    }
+    pub fn get_heartbeat_check_state(
+        &self,
+        assistant_code: &str,
+        check_id: &str,
+    ) -> Result<Option<AssistantHeartbeatCheckState>, AssistantError> {
+        self.repo()?
+            .get_heartbeat_check_state(assistant_code, check_id)
+    }
+    pub fn save_heartbeat_check_state(
+        &self,
+        state: &AssistantHeartbeatCheckState,
+    ) -> Result<(), AssistantError> {
+        self.repo()?.save_heartbeat_check_state(state)
+    }
 }
 
 mod runtime;
-pub use runtime::{AssistantDispatcher, AssistantExecutionOutcome, AssistantExecutor};
+pub use runtime::{
+    AssistantDispatcher, AssistantExecutionOutcome, AssistantExecutor, EventPreparation,
+};
 
 mod errors;
 pub use errors::{ApplicationErrorDescriptor, error_descriptor};

@@ -1,8 +1,11 @@
 use crate::{
-    app::AppState,
+    app::{AppState, assistant_heartbeat_check::BuiltinTronPlatformChecker},
     application::{
         agent::AgentInvocationService,
-        assistant::{AssistantExecutionOutcome, AssistantExecutor},
+        assistant::{
+            AssistantExecutionOutcome, AssistantExecutor, EventPreparation,
+            heartbeat_gate::{HeartbeatCheckContext, HeartbeatGateOutcome, HeartbeatGatePipeline},
+        },
     },
     domain::{agent::AgentCollaborationOwner, assistant::*},
 };
@@ -36,6 +39,53 @@ impl AssistantExecutor for PlatformAssistantExecutor {
             .active()
             .map(|profile| profile.is_some())
             .map_err(|error| AssistantError::Runtime(error.to_string()))
+    }
+
+    async fn prepare_event(
+        &self,
+        event: &mut AssistantEvent,
+    ) -> Result<EventPreparation, AssistantError> {
+        if event.source != AssistantEventSource::Heartbeat {
+            return Ok(EventPreparation::Proceed);
+        }
+        let assistant = self.state.assistants.get(&event.assistant_code)?;
+        if assistant.kind == AssistantKind::Memory {
+            return Ok(EventPreparation::Proceed);
+        }
+        let profile = self
+            .state
+            .profiles
+            .current_context()
+            .map_err(|error| AssistantError::Runtime(error.to_string()))?;
+        let locale = crate::shared::locale::SupportedLocale::from_raw(
+            event.payload["locale"].as_str().unwrap_or("zh-CN"),
+        )
+        .as_str()
+        .to_owned();
+        let pipeline = HeartbeatGatePipeline::new(
+            self.state.assistants.clone(),
+            vec![Arc::new(BuiltinTronPlatformChecker::new(self.state.clone()))],
+        );
+        let context = HeartbeatCheckContext {
+            assistant_code: assistant.assistant_code,
+            is_main: assistant.is_main,
+            user_code: profile.person_ai_user_id,
+            locale,
+            now_ms: chrono::Utc::now().timestamp_millis(),
+        };
+        match pipeline.evaluate(&context).await? {
+            HeartbeatGateOutcome::Skip { summary } => Ok(EventPreparation::Skip { summary }),
+            HeartbeatGateOutcome::Fail { reason } => Ok(EventPreparation::Fail { reason }),
+            HeartbeatGateOutcome::Trigger { checks_payload } => {
+                if !event.payload.is_object() {
+                    event.payload = serde_json::json!({});
+                }
+                if let Some(map) = event.payload.as_object_mut() {
+                    map.insert("heartbeatChecks".into(), checks_payload);
+                }
+                Ok(EventPreparation::Proceed)
+            }
+        }
     }
 
     async fn recover(

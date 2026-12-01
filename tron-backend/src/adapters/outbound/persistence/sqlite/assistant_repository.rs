@@ -121,7 +121,7 @@ fn prune_completed_heartbeat_events(
     connection
         .execute(
             "DELETE FROM assistant_events
-             WHERE source='Heartbeat' AND status IN ('Completed','Failed')
+             WHERE source='Heartbeat' AND status IN ('Completed','Failed','Skipped')
                AND (?1 IS NULL OR assistant_code=?1)
                AND EXISTS (
                    SELECT 1 FROM assistant_events newer
@@ -224,6 +224,7 @@ impl AssistantRepository for SqliteAssistantRepository {
             }
             super::agent_management_repository::delete_platform_internal_agent_records(&tx, &code)
                 .map_err(storage)?;
+            tx.execute("DELETE FROM assistant_heartbeat_check_states WHERE assistant_code=?1", [&code]).map_err(storage)?;
             tx.execute("DELETE FROM assistant_events WHERE assistant_code=?1", [&code]).map_err(storage)?;
             tx.execute("DELETE FROM assistant_sessions WHERE assistant_code=?1", [&code]).map_err(storage)?;
             tx.execute("DELETE FROM assistant_souls WHERE assistant_code=?1", [&code]).map_err(storage)?;
@@ -412,7 +413,7 @@ impl AssistantRepository for SqliteAssistantRepository {
     ) -> Result<(), AssistantError> {
         let (id, token, result) = (id.to_owned(), token.to_owned(), result.to_owned());
         self.call(move|c|{let tx=business_transaction(c,rusqlite::TransactionBehavior::Immediate).map_err(storage)?;let json:Option<String>=tx.query_row("SELECT record_json FROM assistant_events WHERE event_id=?1 AND lease_token=?2 AND status='Running' AND lease_until>=?3",params![id,token,now],|r|r.get(0)).optional().map_err(storage)?;let mut e:AssistantEvent=decode(json.ok_or(AssistantError::Conflict)?)?;e.status=status;e.result=Some(result);e.lease_until=None;e.lease_token=None;if tx.execute("UPDATE assistant_events SET status=?3,lease_until=NULL,lease_token=NULL,record_json=?4 WHERE event_id=?1 AND lease_token=?2",params![id,token,format!("{status:?}"),encode(&e)?]).map_err(storage)?!=1{return Err(AssistantError::Conflict)}
-if e.source == AssistantEventSource::Heartbeat && matches!(status, AssistantEventStatus::Completed | AssistantEventStatus::Failed) { prune_completed_heartbeat_events(&tx, Some(&e.assistant_code))?; }
+if e.source == AssistantEventSource::Heartbeat && matches!(status, AssistantEventStatus::Completed | AssistantEventStatus::Failed | AssistantEventStatus::Skipped) { prune_completed_heartbeat_events(&tx, Some(&e.assistant_code))?; }
 tx.commit().map_err(storage)})
     }
     fn attach_session(
@@ -828,4 +829,138 @@ tx.commit().map_err(storage)})
             Ok(deleted)
         })
     }
+    fn resolve_notification(&mut self, id: &str, now: i64) -> Result<(), AssistantError> {
+        let id = id.to_owned();
+        self.call(move |connection| {
+            let tx = business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
+                .map_err(storage)?;
+            let persisted: Option<String> = tx
+                .query_row(
+                    "SELECT record_json FROM platform_notifications WHERE notification_id=?1",
+                    [&id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(storage)?;
+            if let Some(json) = persisted {
+                let mut current: PlatformNotification = decode(json)?;
+                if current.resolved_at.is_none() {
+                    current.resolved_at = Some(now);
+                    tx.execute(
+                        "UPDATE platform_notifications SET record_json=?2 WHERE notification_id=?1",
+                        params![current.id, encode(&current)?],
+                    )
+                    .map_err(storage)?;
+                }
+            }
+            tx.commit().map_err(storage)
+        })
+    }
+    fn list_heartbeat_check_states(
+        &mut self,
+        assistant_code: &str,
+    ) -> Result<Vec<AssistantHeartbeatCheckState>, AssistantError> {
+        let assistant_code = assistant_code.to_owned();
+        self.call(move |connection| {
+            let mut query = connection
+                .prepare(
+                    "SELECT assistant_code, check_id, last_checked_at, last_outcome, last_duration_ms, last_summary, last_error, last_triggered_fingerprint, last_error_fingerprint, active_error_notification_id, consecutive_failures, updated_at
+                     FROM assistant_heartbeat_check_states
+                     WHERE assistant_code=?1
+                     ORDER BY check_id",
+                )
+                .map_err(storage)?;
+            query
+                .query_map([assistant_code], row_to_heartbeat_check_state)
+                .map_err(storage)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(storage)
+        })
+    }
+    fn get_heartbeat_check_state(
+        &mut self,
+        assistant_code: &str,
+        check_id: &str,
+    ) -> Result<Option<AssistantHeartbeatCheckState>, AssistantError> {
+        let (assistant_code, check_id) = (assistant_code.to_owned(), check_id.to_owned());
+        self.call(move |connection| {
+            connection
+                .query_row(
+                    "SELECT assistant_code, check_id, last_checked_at, last_outcome, last_duration_ms, last_summary, last_error, last_triggered_fingerprint, last_error_fingerprint, active_error_notification_id, consecutive_failures, updated_at
+                     FROM assistant_heartbeat_check_states
+                     WHERE assistant_code=?1 AND check_id=?2",
+                    params![assistant_code, check_id],
+                    row_to_heartbeat_check_state,
+                )
+                .optional()
+                .map_err(storage)
+        })
+    }
+    fn save_heartbeat_check_state(
+        &mut self,
+        state: &AssistantHeartbeatCheckState,
+    ) -> Result<(), AssistantError> {
+        let state = state.clone();
+        self.call(move |connection| {
+            let tx = business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
+                .map_err(storage)?;
+            tx.execute(
+                "INSERT INTO assistant_heartbeat_check_states (
+                     assistant_code, check_id, last_checked_at, last_outcome, last_duration_ms,
+                     last_summary, last_error, last_triggered_fingerprint, last_error_fingerprint,
+                     active_error_notification_id, consecutive_failures, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 ON CONFLICT(assistant_code, check_id) DO UPDATE SET
+                     last_checked_at = excluded.last_checked_at,
+                     last_outcome = excluded.last_outcome,
+                     last_duration_ms = excluded.last_duration_ms,
+                     last_summary = excluded.last_summary,
+                     last_error = excluded.last_error,
+                     last_triggered_fingerprint = excluded.last_triggered_fingerprint,
+                     last_error_fingerprint = excluded.last_error_fingerprint,
+                     active_error_notification_id = excluded.active_error_notification_id,
+                     consecutive_failures = excluded.consecutive_failures,
+                     updated_at = excluded.updated_at",
+                params![
+                    state.assistant_code,
+                    state.check_id,
+                    state.last_checked_at,
+                    state.last_outcome.map(HeartbeatCheckOutcome::as_storage_str),
+                    state.last_duration_ms,
+                    state.last_summary,
+                    state.last_error,
+                    state.last_triggered_fingerprint,
+                    state.last_error_fingerprint,
+                    state.active_error_notification_id,
+                    i64::from(state.consecutive_failures),
+                    state.updated_at,
+                ],
+            )
+            .map_err(storage)?;
+            tx.commit().map_err(storage)
+        })
+    }
+}
+
+fn row_to_heartbeat_check_state(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<AssistantHeartbeatCheckState> {
+    let outcome: Option<String> = row.get(3)?;
+    let failures: i64 = row.get(10)?;
+    Ok(AssistantHeartbeatCheckState {
+        assistant_code: row.get(0)?,
+        check_id: row.get(1)?,
+        last_checked_at: row.get(2)?,
+        last_outcome: outcome
+            .as_deref()
+            .and_then(HeartbeatCheckOutcome::from_storage_str),
+        last_duration_ms: row.get(4)?,
+        last_summary: row.get(5)?,
+        last_error: row.get(6)?,
+        last_triggered_fingerprint: row.get(7)?,
+        last_error_fingerprint: row.get(8)?,
+        active_error_notification_id: row.get(9)?,
+        consecutive_failures: u32::try_from(failures.max(0)).unwrap_or(u32::MAX),
+        updated_at: row.get(11)?,
+    })
 }

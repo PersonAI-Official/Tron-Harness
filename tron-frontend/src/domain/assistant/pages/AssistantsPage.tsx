@@ -318,18 +318,30 @@ export function AssistantsPage() {
                         {date(event.createdAt)}
                       </p>
                       {event.result ? (
-                        <details className="mt-2 text-sm">
-                          <summary className="cursor-pointer text-[var(--color-on-surface-variant)]">
-                            {t("assistant.viewResult")}
-                          </summary>
-                          <p className="mt-2 whitespace-pre-wrap break-words">
+                        event.status === "Failed" ? (
+                          <p className="mt-2 whitespace-pre-wrap break-words text-sm text-[var(--color-error)]">
                             {event.result}
                           </p>
-                        </details>
+                        ) : (
+                          <details className="mt-2 text-sm">
+                            <summary className="cursor-pointer text-[var(--color-on-surface-variant)]">
+                              {t("assistant.viewResult")}
+                            </summary>
+                            <p className="mt-2 whitespace-pre-wrap break-words">
+                              {event.result}
+                            </p>
+                          </details>
+                        )
                       ) : null}
                     </div>
                     <Badge
-                      variant={event.status === "Failed" ? "error" : "outline"}
+                      variant={
+                        event.status === "Failed"
+                          ? "error"
+                          : event.status === "Skipped"
+                            ? "secondary"
+                            : "outline"
+                      }
                     >
                       {t(`assistant.eventStatuses.${event.status}`, {
                         defaultValue: event.status,

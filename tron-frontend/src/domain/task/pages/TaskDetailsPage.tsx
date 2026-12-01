@@ -1,6 +1,6 @@
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Archive, Maximize2, RotateCcw, Trash2, X } from "lucide-react";
+import { Maximize2, RotateCcw, X } from "lucide-react";
 import { useLocaleFormatters } from "@/shared/hooks/useLocaleFormatters";
 import {
   useCallback,
@@ -151,7 +151,7 @@ export function TaskDetailsPage() {
   const [lifecyclePending, setLifecyclePending] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [selectedAppCodes, setSelectedAppCodes] = useState(task.appCodes);
-  const [childTitle, setChildTitle] = useState("Follow-up subtask");
+  const [childTitle, setChildTitle] = useState("");
   const [descriptionFullscreenOpen, setDescriptionFullscreenOpen] = useState(false);
   const [executionResultFullscreenOpen, setExecutionResultFullscreenOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -673,12 +673,10 @@ export function TaskDetailsPage() {
               </Button>
             ) : (
               <Button size="lg" variant="outline" disabled={lifecyclePending} onClick={() => void handleArchive()}>
-                <Archive size={14} aria-hidden="true" />
                 {t("pages:tasks.detail.actions.archive", "Archive")}
               </Button>
             )}
             <Button size="lg" variant="destructive" disabled={lifecyclePending} onClick={() => setDeleteConfirmOpen(true)}>
-              <Trash2 size={14} aria-hidden="true" />
               {t("pages:tasks.detail.actions.delete", "Delete")}
             </Button>
           </>

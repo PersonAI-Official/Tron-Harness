@@ -63,3 +63,21 @@ CREATE TABLE IF NOT EXISTS platform_observability_settings (
     config_json TEXT NOT NULL CHECK(json_valid(config_json)),
     updated_at  INTEGER NOT NULL
 );
+
+-- tron:migration:0017_assistant_heartbeat_check_states
+-- Persist per-check heartbeat gate state (trigger dedup fingerprint and active error incident).
+CREATE TABLE IF NOT EXISTS assistant_heartbeat_check_states (
+    assistant_code               TEXT NOT NULL REFERENCES assistants(assistant_code) ON DELETE CASCADE,
+    check_id                     TEXT NOT NULL,
+    last_checked_at              INTEGER,
+    last_outcome                 TEXT,
+    last_duration_ms             INTEGER,
+    last_summary                 TEXT,
+    last_error                   TEXT,
+    last_triggered_fingerprint   TEXT,
+    last_error_fingerprint       TEXT,
+    active_error_notification_id TEXT,
+    consecutive_failures         INTEGER NOT NULL DEFAULT 0,
+    updated_at                   INTEGER NOT NULL,
+    PRIMARY KEY (assistant_code, check_id)
+);

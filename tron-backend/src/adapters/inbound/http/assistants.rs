@@ -36,6 +36,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/assistants/{code}/events", get(events))
         .route(
+            "/api/v1/assistants/{code}/heartbeat-checks",
+            get(heartbeat_checks),
+        )
+        .route(
             "/api/v1/assistants/{code}/tasks/{task_code}/cancel",
             post(cancel_task),
         )
@@ -492,6 +496,71 @@ async fn events(
             })
             .collect(),
     )))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListAssistantHeartbeatCheckResponse {
+    check_id: String,
+    name: String,
+    builtin: bool,
+    last_checked_at: Option<i64>,
+    last_outcome: Option<HeartbeatCheckOutcome>,
+    last_duration_ms: Option<i64>,
+    last_summary: Option<String>,
+    last_error: Option<String>,
+    consecutive_failures: u32,
+}
+
+async fn heartbeat_checks(
+    State(s): State<AppState>,
+    auth: RequestAuthContext,
+    Path(code): Path<String>,
+) -> Result<Json<ApiResponse<Vec<ListAssistantHeartbeatCheckResponse>>>, AssistantApiError> {
+    let assistant = s.assistants.get(&code)?;
+    if assistant.kind == AssistantKind::Memory {
+        return Ok(Json(ApiResponse::protocol_success(Vec::new())));
+    }
+    let mut states = s
+        .assistants
+        .list_heartbeat_check_states(&code)?
+        .into_iter()
+        .map(|state| (state.check_id.clone(), state))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let builtin_state = states.remove(BUILTIN_PLATFORM_CHECK_ID);
+    let builtin_name = tron_i18n::t!(
+        "agent_runtime.assistant.heartbeat.builtin_platform_check_name",
+        locale = &auth.locale
+    )
+    .into_owned();
+    let mut records = vec![ListAssistantHeartbeatCheckResponse {
+        check_id: BUILTIN_PLATFORM_CHECK_ID.into(),
+        name: builtin_name,
+        builtin: true,
+        last_checked_at: builtin_state.as_ref().and_then(|s| s.last_checked_at),
+        last_outcome: builtin_state.as_ref().and_then(|s| s.last_outcome),
+        last_duration_ms: builtin_state.as_ref().and_then(|s| s.last_duration_ms),
+        last_summary: builtin_state.as_ref().and_then(|s| s.last_summary.clone()),
+        last_error: builtin_state.as_ref().and_then(|s| s.last_error.clone()),
+        consecutive_failures: builtin_state
+            .as_ref()
+            .map(|s| s.consecutive_failures)
+            .unwrap_or(0),
+    }];
+    for (check_id, state) in states {
+        records.push(ListAssistantHeartbeatCheckResponse {
+            name: check_id.clone(),
+            check_id,
+            builtin: false,
+            last_checked_at: state.last_checked_at,
+            last_outcome: state.last_outcome,
+            last_duration_ms: state.last_duration_ms,
+            last_summary: state.last_summary,
+            last_error: state.last_error,
+            consecutive_failures: state.consecutive_failures,
+        });
+    }
+    Ok(Json(ApiResponse::protocol_success(records)))
 }
 
 async fn cancel_task(

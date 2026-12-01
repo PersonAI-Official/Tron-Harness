@@ -669,6 +669,42 @@ agent.toolCatalog.tools.assistant.work_change.sampleResultSummary:
   en: "Returns durable work changes and their resolution/delivery receipts."
   zh-CN: "返回持久化事项变化及解决、通知投递记录。"
 
+agent.toolCatalog.tools.assistant.workspace_task_inspect.name:
+  en: "Inspect workspace task session"
+  zh-CN: "查看工作区任务与会话"
+
+agent.toolCatalog.tools.assistant.workspace_task_inspect.description:
+  en: "Inspect an authorized workspace task's details, recent execution records, live run status, pending interactions, and recent task session history to determine whether it is stalled, waiting for input, failed, or ready to progress."
+  zh-CN: "查看授权工作区任务的详情、最近执行记录、实时运行状态、待处理交互及任务会话历史，判断任务是否卡住、等待输入、失败或需要继续推进。"
+
+agent.toolCatalog.tools.assistant.workspace_task_inspect.sampleResultSummary:
+  en: "Returns task metadata, execution history, session run status, pending interactions, and recent messages."
+  zh-CN: "返回任务元数据、执行记录、会话运行状态、待处理交互和最近消息。"
+
+agent.toolCatalog.tools.assistant.workspace_task_execute.name:
+  en: "Execute workspace task"
+  zh-CN: "触发执行工作区任务"
+
+agent.toolCatalog.tools.assistant.workspace_task_execute.description:
+  en: "Start background execution for an authorized not-started (or unstarted-session) workspace task using its configured workspace agent and execution prompt. Fails if the task is closed, archived, or already actively running."
+  zh-CN: "使用任务配置的工作区 Agent 与执行提示词，为授权工作区内未开始（或尚无执行会话）的任务启动后台执行。任务已关闭、已归档或正在运行时将返回错误。"
+
+agent.toolCatalog.tools.assistant.workspace_task_execute.sampleResultSummary:
+  en: "Returns the created task sessionCode and submitted runCode."
+  zh-CN: "返回新创建的任务会话 sessionCode 和提交的 runCode。"
+
+agent.toolCatalog.tools.assistant.workspace_task_resume.name:
+  en: "Resume workspace task session"
+  zh-CN: "恢复并推进工作区任务会话"
+
+agent.toolCatalog.tools.assistant.workspace_task_resume.description:
+  en: "Resume or continue an authorized workspace task's existing execution session in the background after it stalled, failed, paused for input, or stopped before closing the task. Provide message for recovery/follow-up guidance and/or answers to resolve pending interactions."
+  zh-CN: "当授权工作区任务的执行会话卡住、失败、等待输入或在任务关闭前停滞时，在原任务会话中后台恢复并继续推进执行。可传入恢复指引 message 和/或待处理交互的回答 answers。"
+
+agent.toolCatalog.tools.assistant.workspace_task_resume.sampleResultSummary:
+  en: "Returns the resumed sessionCode and newly submitted runCode."
+  zh-CN: "返回恢复的任务会话 sessionCode 与新提交的 runCode。"
+
 agent.toolCatalog.tools.automation.common.params.agentCode:
   en: "Agent code used to execute the automation. Defaults to main-agent."
   zh-CN: "执行该自动化的 Agent 编码，默认 main-agent。"

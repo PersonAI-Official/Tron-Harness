@@ -5,11 +5,25 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+pub enum EventPreparation {
+    Proceed,
+    Skip { summary: String },
+    Fail { reason: String },
+}
+
 #[async_trait::async_trait]
 pub trait AssistantExecutor: Send + Sync {
     /// Leave events queued until the host has the context required to execute them.
     fn is_ready(&self) -> Result<bool, AssistantError> {
         Ok(true)
+    }
+
+    /// Optional deterministic pre-check run before any session is created.
+    async fn prepare_event(
+        &self,
+        _event: &mut AssistantEvent,
+    ) -> Result<EventPreparation, AssistantError> {
+        Ok(EventPreparation::Proceed)
     }
 
     async fn execute(
@@ -90,6 +104,70 @@ impl AssistantDispatcher {
         self.service.claim(now, 90_000)
     }
     async fn execute_claimed(&self, mut event: AssistantEvent) {
+        if event.session_code.is_none() {
+            let lease_event = event.clone();
+            let prepared = {
+                let prepare = self.executor.prepare_event(&mut event);
+                tokio::pin!(prepare);
+                let mut renew = tokio::time::interval(std::time::Duration::from_secs(20));
+                renew.tick().await;
+                loop {
+                    tokio::select! {
+                        result = &mut prepare => break result,
+                        _ = renew.tick() => {
+                            if let Err(error) = self.service.renew(&lease_event, chrono::Utc::now().timestamp_millis(), 90_000) {
+                                tracing::error!("PersonAI event lease could not renew during pre-check: {error}");
+                            }
+                        }
+                    }
+                }
+            };
+            match prepared {
+                Ok(EventPreparation::Proceed) => {}
+                Ok(EventPreparation::Skip { summary }) => {
+                    if let Err(error) = self.service.finish(
+                        &event,
+                        AssistantEventStatus::Skipped,
+                        &summary,
+                        chrono::Utc::now().timestamp_millis(),
+                    ) {
+                        tracing::error!("PersonAI skipped completion fence: {error}");
+                    }
+                    return;
+                }
+                Ok(EventPreparation::Fail { reason }) => {
+                    if let Err(error) = self.service.finish(
+                        &event,
+                        AssistantEventStatus::Failed,
+                        &reason,
+                        chrono::Utc::now().timestamp_millis(),
+                    ) {
+                        tracing::error!("PersonAI pre-check failure fence: {error}");
+                    }
+                    return;
+                }
+                Err(AssistantError::ExecutionBusy) => {
+                    if let Err(error) =
+                        self.service
+                            .defer_busy(&event, chrono::Utc::now().timestamp_millis(), 5_000)
+                    {
+                        tracing::error!(%error, "PersonAI busy pre-check could not be deferred");
+                    }
+                    return;
+                }
+                Err(error) => {
+                    if let Err(finish_error) = self.service.finish(
+                        &event,
+                        AssistantEventStatus::Failed,
+                        &error.to_string(),
+                        chrono::Utc::now().timestamp_millis(),
+                    ) {
+                        tracing::error!("PersonAI pre-check error fence: {finish_error}");
+                    }
+                    return;
+                }
+            }
+        }
         let session = match event
             .session_code
             .as_deref()

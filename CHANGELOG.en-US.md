@@ -20,20 +20,30 @@ commits with that version number and the release-notes feature.
 Use direct HTTPS image URLs in Markdown, e.g. ![Feature demo](https://example.com/demo.gif).
 Remote images require a network connection and are not bundled with the text. -->
 
-## [1.1.2] - 2026-12-01
+## [1.1.2] - 2026-12-02
 
 ### Observability
 
 - Added the Observability Collection & Storage Settings dialog: independently toggle trace and metric collection and reporting (both disabled by default), and configure retention days, max retained traces, and max disk limit with automatic cleanup and space reclamation when limits are exceeded.
 
+### PersonAI
+
+- **Reduced heartbeat token consumption**: Fixed pre-checks to run via scripts, waking up PersonAI only when conditions are met.
+
 ### Agents & Chat
 
 - **OpenCode migrated to v2 serve protocol**: Migrated the OpenCode external agent from `opencode run` to the server protocol (`opencode serve` + SSE event streaming), returning structured error reasons in seconds (such as authentication failures with the corresponding environment variable name or unavailable models), with the `build` agent and auto-approval policy enabled by default.
 - **Compatible with dsh v0.2.3+**: Fixed an issue where `dsh` external agent calls failed with `ctx.agents.roots is not a function`.
-- Added support for **viewing running background commands** on the session details page.
+- Added support for **viewing and stopping running background commands** on the session details page.
 - Improved hover tooltip responsiveness for the model selector in the chat composer.
 - Fixed clicking "View trace" in run failure notice cards triggering a full-page reload and redirecting back to the sign-in page.
 - Short-term memory performance optimization: reduced database interactions and storage usage.
+- **Right-click context menu in the session list**, with only the **Archive** button shown on each session item by default.
+- Fixed an issue where multiple links could not be added to a topic.
+
+### Tool Execution
+
+- Optimized the asynchronous mechanism for long-running tasks to prevent agents from repeatedly polling script execution status and rapidly exhausting context and tokens.
 
 ## [1.1.1] - 2026-11-25
 

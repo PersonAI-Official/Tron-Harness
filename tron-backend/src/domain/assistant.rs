@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const HEARTBEAT_HISTORY_LIMIT: usize = 20;
+pub const BUILTIN_PLATFORM_CHECK_ID: &str = "builtin.tron-platform";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AssistantKind {
@@ -56,8 +57,68 @@ pub enum AssistantEventStatus {
     Queued,
     Running,
     Completed,
+    Skipped,
     Failed,
     AwaitingInput,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HeartbeatCheckOutcome {
+    Idle,
+    IdleDuplicate,
+    Triggered,
+    Error,
+}
+
+impl HeartbeatCheckOutcome {
+    pub fn as_storage_str(self) -> &'static str {
+        match self {
+            Self::Idle => "Idle",
+            Self::IdleDuplicate => "IdleDuplicate",
+            Self::Triggered => "Triggered",
+            Self::Error => "Error",
+        }
+    }
+
+    pub fn from_storage_str(raw: &str) -> Option<Self> {
+        match raw {
+            "Idle" => Some(Self::Idle),
+            "IdleDuplicate" => Some(Self::IdleDuplicate),
+            "Triggered" => Some(Self::Triggered),
+            "Error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantHeartbeatCheckState {
+    pub assistant_code: String,
+    pub check_id: String,
+    pub last_checked_at: Option<i64>,
+    pub last_outcome: Option<HeartbeatCheckOutcome>,
+    pub last_duration_ms: Option<i64>,
+    pub last_summary: Option<String>,
+    pub last_error: Option<String>,
+    pub last_triggered_fingerprint: Option<String>,
+    pub last_error_fingerprint: Option<String>,
+    pub active_error_notification_id: Option<String>,
+    pub consecutive_failures: u32,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeartbeatCheckFinding {
+    pub kind: String,
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

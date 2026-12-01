@@ -218,6 +218,7 @@ export const pages = {
   "costWarning": "PersonAI continues working in the background. Heartbeats, tasks and delegated work consume additional points.",
   "backgroundEnabled": "Background operation",
   "heartbeatMinutes": "Heartbeat interval (minutes)",
+  "heartbeatMinutesHelp": "Each heartbeat runs the built-in Tron Harness platform data check first and only wakes a heartbeat session when actionable items are found.",
   "autoApprove": "Automatically approve and install Skills",
   "autoApproveHelp": "Validated Skills will be approved and installed automatically. The same validation checks apply.",
   "deleteConfirm": "Delete {{name}}? Its background scheduling will stop.",
@@ -282,6 +283,7 @@ export const pages = {
     "Queued": "Queued",
     "Running": "Running",
     "Completed": "Completed",
+    "Skipped": "Not woken",
     "Failed": "Failed",
     "AwaitingInput": "Waiting for input"
   },

@@ -260,7 +260,14 @@ export function AssistantEditorDialog({
                     onCheckedChange={(value) => field("enabled", value)}
                   />
                 </div>
-                <Field label={t("assistant.heartbeatMinutes")}>
+                <Field
+                  label={t("assistant.heartbeatMinutes")}
+                  hint={
+                    draft.kind !== "Memory"
+                      ? t("assistant.heartbeatMinutesHelp")
+                      : undefined
+                  }
+                >
                   <TextInput
                     type="text"
                     inputMode="numeric"

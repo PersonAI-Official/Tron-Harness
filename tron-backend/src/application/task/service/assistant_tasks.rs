@@ -62,6 +62,85 @@ impl TaskService {
         Ok(())
     }
 
+    pub fn open_workspace_tasks(
+        &self,
+        workspace_codes: &[String],
+    ) -> Result<Vec<TaskDetail>, TaskError> {
+        if workspace_codes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let allowed: std::collections::BTreeSet<&str> =
+            workspace_codes.iter().map(String::as_str).collect();
+        let all = self.all_tasks()?;
+        let hierarchy = TaskHierarchy::new(&all);
+        let selected = all
+            .iter()
+            .filter(|task| {
+                task.owner_assistant_code.is_none()
+                    && task.archived_at.is_none()
+                    && task.status != crate::domain::task::CLOSED_STATUS_CODE
+                    && task
+                        .workspace_code
+                        .as_deref()
+                        .is_some_and(|code| allowed.contains(code))
+            })
+            .collect::<Vec<_>>();
+        let codes = selected
+            .iter()
+            .map(|task| task.task_code.clone())
+            .collect::<Vec<_>>();
+        let mut relations = self
+            .repository
+            .lock()
+            .expect("task repository mutex poisoned")
+            .relations(&codes)?;
+        selected
+            .into_iter()
+            .map(|task| {
+                self.detail_with_relations(
+                    task.clone(),
+                    &hierarchy,
+                    relations.remove(&task.task_code).unwrap_or_default(),
+                )
+            })
+            .collect()
+    }
+
+    pub fn open_assistant_tasks(
+        &self,
+        assistant_code: &str,
+    ) -> Result<Vec<TaskDetail>, TaskError> {
+        let all = self.all_tasks()?;
+        let hierarchy = TaskHierarchy::new(&all);
+        let selected = all
+            .iter()
+            .filter(|task| {
+                task.owner_assistant_code.as_deref() == Some(assistant_code)
+                    && task.archived_at.is_none()
+                    && task.status != crate::domain::task::CLOSED_STATUS_CODE
+            })
+            .collect::<Vec<_>>();
+        let codes = selected
+            .iter()
+            .map(|task| task.task_code.clone())
+            .collect::<Vec<_>>();
+        let mut relations = self
+            .repository
+            .lock()
+            .expect("task repository mutex poisoned")
+            .relations(&codes)?;
+        selected
+            .into_iter()
+            .map(|task| {
+                self.detail_with_relations(
+                    task.clone(),
+                    &hierarchy,
+                    relations.remove(&task.task_code).unwrap_or_default(),
+                )
+            })
+            .collect()
+    }
+
     pub fn due_assistant_tasks(&self, now_ms: i64) -> Result<Vec<TaskDetail>, TaskError> {
         let all = self.all_tasks()?;
         let hierarchy = TaskHierarchy::new(&all);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ExternalLink, FolderDown, Unlink } from "lucide-react";
 
@@ -15,6 +15,7 @@ import { TopicReferencePicker } from "../components/TopicReferencePicker";
 import { TopicCheckoutDialog } from "../components/TopicCheckoutDialog";
 import { useTopicNotes } from "../hooks/useTopicNotes";
 import { useAuthStore } from "@/store/authStore";
+import { useTabStore } from "@/store/tabStore";
 
 export function TopicPage() {
   const { projectCode = "" } = useParams();
@@ -24,6 +25,7 @@ export function TopicPage() {
 
 function TopicDetail({ projectCode, userCode }: { projectCode: string; userCode: string }) {
   const { t } = useTranslation("shell");
+  const { pathname } = useLocation();
   const toast = useToast();
   const [project, setProject] = useState<ProjectRecord | null>(null);
   const { memo, notes, phase, loadError, editor } = useTopicNotes(projectCode, userCode);
@@ -53,6 +55,18 @@ function TopicDetail({ projectCode, userCode }: { projectCode: string; userCode:
     });
     return () => controller.abort();
   }, [projectCode, revision]);
+
+  useEffect(() => {
+    if (!project?.name) return;
+    const tabStore = useTabStore.getState();
+    const topicTab = tabStore.getAllTabs().find((tab) => tab.activeNav === `topic:${pathname}`);
+    if (topicTab && (topicTab.title !== project.name || topicTab.titleTranslationKey)) {
+      tabStore.updateTab(topicTab.id, {
+        title: project.name,
+        titleTranslationKey: undefined,
+      });
+    }
+  }, [pathname, project?.name]);
 
   useEffect(() => {
     const changed = (event: Event) => {

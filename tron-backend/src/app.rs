@@ -3,12 +3,14 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
+mod assistant_heartbeat_check;
 mod assistant_runner;
 mod automation_runner;
 mod capability_queue_runner;
 mod routing;
 mod startup;
 mod state_extractors;
+mod workspace_task_ops;
 
 use axum::{Router, routing::get};
 use socketioxide::SocketIo;
@@ -192,6 +194,14 @@ impl AppState {
 
     pub(crate) fn global() -> Option<&'static AppState> {
         GLOBAL_APP_STATE.get()
+    }
+
+    pub(super) fn downgrade(&self) -> std::sync::Weak<AppStateInner> {
+        Arc::downgrade(&self.0)
+    }
+
+    pub(super) fn upgrade(weak: &std::sync::Weak<AppStateInner>) -> Option<Self> {
+        weak.upgrade().map(Self)
     }
 
     /// Whether the dedicated remote listener finished binding at startup.
@@ -825,6 +835,11 @@ impl AppState {
             resources,
             workspaces,
         }));
+        crate::application::assistant::register_workspace_task_tools(
+            state.agent_tool_registry.as_ref(),
+            Arc::new(workspace_task_ops::PlatformWorkspaceTaskOps::new(&state)),
+        )
+        .expect("PersonAI workspace task tools should register");
         Self::install_global(&state);
         Ok(state)
     }
