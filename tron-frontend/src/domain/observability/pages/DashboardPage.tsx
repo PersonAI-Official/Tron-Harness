@@ -18,6 +18,7 @@ import {
 } from "@/shared";
 import { useObservabilityDashboard } from "../hooks/useObservability";
 import { CollectorConfigButton } from "../components/CollectorConfigButton";
+import { ObservabilitySettingsDialog } from "../components/ObservabilitySettingsDialog";
 import { ServiceTopology } from "../components/ServiceTopology";
 import {
   formatTraceDuration,
@@ -102,6 +103,7 @@ export function DashboardPage() {
                 {formatDateTime(data.sampledAt, { timeStyle: "medium" })}
               </time>
             )}
+            <ObservabilitySettingsDialog />
             <CollectorConfigButton />
             <Button variant="outline" disabled={reset.isPending} onClick={() => setResetOpen(true)}>{t("resetStatistics")}</Button>
             <Button

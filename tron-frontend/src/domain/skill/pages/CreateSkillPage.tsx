@@ -104,7 +104,7 @@ function SearchInput({
           ))}
         </SelectInput>
       </Field>
-      <Field label>
+      <Field label className="flex-1 max-w-[520px]">
         <SearchField
           ariaLabel={
             mode === "repo" ? "Repository source" : "Search skills marketplace"

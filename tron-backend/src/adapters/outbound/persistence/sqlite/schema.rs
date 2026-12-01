@@ -9,7 +9,7 @@ const BUSINESS_MIGRATIONS: &[&str] = &[
     include_str!("../../../../../migrations/0002_post_1_0_2.sql"),
     include_str!("../../../../../migrations/0010_task_execution_records.sql"),
     include_str!("../../../../../migrations/0011_automation_concurrency_mode.sql"),
-    include_str!("../../../../../migrations/0012_system_agent_model_caches.sql"),
+    include_str!("../../../../../migrations/0012_1_1_2.sql"),
 ];
 const MIGRATION_SECTION: &str = "-- tron:migration:";
 
@@ -122,4 +122,86 @@ fn apply_business_migrations(connection: &Connection) -> rusqlite::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_0015_cleans_discovered_and_assigned_command_exec_read() {
+        let conn = Connection::open_in_memory().expect("open in-memory db");
+        initialize_business(&conn).expect("init fresh business schema");
+        conn.execute_batch(
+            "DELETE FROM tron_schema_initialized WHERE scope = '0015_remove_discovered_command_exec_read';
+             INSERT INTO platform_discovered_tools (tool_code, config_json)
+             VALUES ('bash.task_read', '{\"toolCode\":\"bash.task_read\",\"toolName\":\"command_exec_read\"}');
+             INSERT INTO workspace_internal_agent_tool_assignments (workspace_code, agent_code, tool_code, created_at, updated_at)
+             VALUES ('ws-1', 'explore-agent', 'bash.task_read', 1, 1);
+             INSERT INTO platform_tool_permissions (tool_code, config_json)
+             VALUES ('bash.task_read', '{\"toolCode\":\"bash.task_read\",\"permission\":\"Auto\"}');",
+        )
+        .expect("seed legacy rows");
+
+        initialize_business(&conn).expect("re-run migrations");
+
+        let discovered: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM platform_discovered_tools WHERE tool_code = 'bash.task_read'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let assigned: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM workspace_internal_agent_tool_assignments WHERE tool_code = 'bash.task_read'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let perms: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM platform_tool_permissions WHERE tool_code = 'bash.task_read'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!((discovered, assigned, perms), (0, 0, 0));
+    }
+
+    #[test]
+    fn migration_1_1_2_creates_tables_and_records_all_sections() {
+        let conn = Connection::open_in_memory().expect("open in-memory db");
+        initialize_business(&conn).expect("init business schema");
+        for table in [
+            "system_agent_model_caches",
+            "context_snapshot_blobs",
+            "platform_observability_settings",
+        ] {
+            let exists: i64 = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                    [table],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(exists, 1, "missing table {table}");
+        }
+        for scope in [
+            "0012_system_agent_model_caches",
+            "0013_context_snapshot_blobs",
+            "0014_remove_command_exec_read",
+            "0015_remove_discovered_command_exec_read",
+            "0016_observability_settings",
+        ] {
+            let recorded: i64 = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM tron_schema_initialized WHERE scope = ?1)",
+                    [scope],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(recorded, 1, "missing migration marker {scope}");
+        }
+    }
 }

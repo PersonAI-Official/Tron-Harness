@@ -314,6 +314,23 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
         self.connection.execute("INSERT INTO platform_discovered_tools VALUES(?1,?2) ON CONFLICT(tool_code) DO UPDATE SET config_json=excluded.config_json WHERE config_json<>excluded.config_json",params![tool.tool_code,json]).map_err(storage_error)?;
         Ok(())
     }
+    fn forget_discovered_tools(
+        &mut self,
+        tool_codes: &[String],
+    ) -> Result<(), AgentManagementError> {
+        if tool_codes.is_empty() {
+            return Ok(());
+        }
+        let json =
+            serde_json::to_string(tool_codes).map_err(|_| AgentManagementError::StorageFailure)?;
+        self.connection
+            .execute(
+                "DELETE FROM platform_discovered_tools WHERE tool_code IN (SELECT value FROM json_each(?1))",
+                [json],
+            )
+            .map_err(storage_error)?;
+        Ok(())
+    }
 
     fn agent_workspace_grants(
         &mut self,
@@ -1397,6 +1414,18 @@ impl AgentManagementRepository for SqliteAgentManagementRepository {
             connection.execute("INSERT INTO platform_discovered_tools(tool_code,config_json) SELECT json_extract(value,'$.toolCode'),value FROM json_each(?1) WHERE 1 ON CONFLICT(tool_code) DO UPDATE SET config_json=excluded.config_json WHERE config_json<>excluded.config_json", [json]).map_err(storage_error)?;
             Ok(())
         }, || AgentManagementError::StorageFailure)
+    }
+    fn forget_discovered_tools(
+        &mut self,
+        tool_codes: &[String],
+    ) -> Result<(), AgentManagementError> {
+        let tool_codes = tool_codes.to_vec();
+        self.connection.call(
+            move |connection| {
+                SqliteAgentManagementRepositorySql { connection }.forget_discovered_tools(&tool_codes)
+            },
+            || storage_error(rusqlite::Error::InvalidQuery),
+        )
     }
     fn remember_discovered_tool(
         &mut self,

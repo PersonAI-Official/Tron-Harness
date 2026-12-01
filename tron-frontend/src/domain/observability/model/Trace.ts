@@ -134,3 +134,18 @@ export interface ObservabilityDashboard {
   metricPointCount: number;
   processes: ServiceProcess[];
 }
+
+export interface ObservabilitySettings {
+  tracesEnabled: boolean;
+  metricsEnabled: boolean;
+  traceRetentionDays: number;
+  metricRetentionDays: number;
+  maxTraceRecords: number;
+  maxDiskMb: number;
+  telemetryDbBytes: number;
+}
+
+export type UpdateObservabilitySettingsPayload = Omit<
+  ObservabilitySettings,
+  "telemetryDbBytes"
+>;

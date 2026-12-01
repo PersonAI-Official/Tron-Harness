@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Plus, Trash2 } from "lucide-react";
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
+import { InfoTooltip } from "@/components/info-tooltip/InfoTooltip";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -18,6 +20,17 @@ import { listConnections, searchRepositories, type ConnectorRecord, type Connect
 import { TopicFileResourcePicker } from "./TopicFileResourcePicker";
 
 type Mode = TopicReferenceKind;
+
+type LinkDraft = {
+  id: string;
+  url: string;
+  label: string;
+  invalid: boolean;
+};
+
+function createLinkDraft(url = "", label = ""): LinkDraft {
+  return { id: crypto.randomUUID(), url, label, invalid: false };
+}
 
 function normalizeTopicLink(value: string): string | null {
   const address = value.trim();
@@ -49,12 +62,11 @@ export function TopicReferencePicker({ open, onOpenChange, projectCode, workspac
   const [connectionCode, setConnectionCode] = useState("");
   const [repositories, setRepositories] = useState<ConnectorRepository[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [link, setLink] = useState("");
-  const [linkLabel, setLinkLabel] = useState("");
-  const [linkInvalid, setLinkInvalid] = useState(false);
+  const [linkRows, setLinkRows] = useState<LinkDraft[]>(() => [createLinkDraft()]);
   const [pending, setPending] = useState(false);
   useEffect(() => {
     if (!open) return;
+    setLinkRows([createLinkDraft()]);
     refreshDirectories();
     let live = true;
     listConnections().then((values) => {
@@ -73,18 +85,91 @@ export function TopicReferencePicker({ open, onOpenChange, projectCode, workspac
     finally { setPending(false); }
   }
 
-  function addLink() {
+  function updateLinkRow(id: string, patch: Partial<LinkDraft>) {
+    setLinkRows((rows) => rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  }
+
+  function removeLinkRow(id: string) {
+    setLinkRows((rows) => (rows.length > 1 ? rows.filter((row) => row.id !== id) : [createLinkDraft()]));
+  }
+
+  function handleLinkPaste(id: string, event: React.ClipboardEvent<HTMLInputElement>) {
+    const pasted = event.clipboardData.getData("text");
+    if (!/[\r\n]/.test(pasted)) return;
+    const lines = pasted
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length <= 1) return;
+    event.preventDefault();
+    setLinkRows((rows) => {
+      const index = rows.findIndex((row) => row.id === id);
+      if (index < 0) return rows;
+      const current = rows[index];
+      const replacement = lines.map((line, offset) =>
+        createLinkDraft(line, offset === 0 ? current.label : ""),
+      );
+      return [...rows.slice(0, index), ...replacement, ...rows.slice(index + 1)];
+    });
+  }
+
+  async function addLinks() {
     if (pending) return;
-    const url = normalizeTopicLink(link);
-    if (!url) {
-      setLinkInvalid(true);
+    const active = linkRows.filter((row) => row.url.trim() || row.label.trim());
+    if (!active.length) return;
+
+    const prepared: Array<{ id: string; url: string; label: string }> = [];
+    const invalidIds = new Set<string>();
+    const seenUrls = new Set<string>();
+    for (const row of active) {
+      const url = normalizeTopicLink(row.url);
+      if (!url) {
+        invalidIds.add(row.id);
+        continue;
+      }
+      if (seenUrls.has(url)) continue;
+      seenUrls.add(url);
+      const fallbackLabel = [...url].length <= 200 ? url : new URL(url).hostname.slice(0, 200);
+      prepared.push({ id: row.id, url, label: row.label.trim() || fallbackLabel });
+    }
+
+    if (invalidIds.size > 0) {
+      setLinkRows((rows) => rows.map((row) => ({ ...row, invalid: invalidIds.has(row.id) })));
       toast.error(t("topic.invalidLink"));
       return;
     }
-    setLinkInvalid(false);
-    setLink(url);
-    const fallbackLabel = [...url].length <= 200 ? url : new URL(url).hostname.slice(0, 200);
-    void add({ kind: "Link", targetCode: url, connectionCode: null, label: linkLabel.trim() || fallbackLabel, url });
+    if (!prepared.length) return;
+
+    setPending(true);
+    let currentRevision = revision;
+    const completedIds = new Set<string>();
+    try {
+      for (const item of prepared) {
+        const memo = await addTopicReference(projectCode, {
+          revision: currentRevision,
+          kind: "Link",
+          targetCode: item.url,
+          connectionCode: null,
+          label: item.label,
+          url: item.url,
+        });
+        currentRevision = memo.revision;
+        completedIds.add(item.id);
+        onAdded(memo);
+      }
+      setLinkRows([createLinkDraft()]);
+      onOpenChange(false);
+    } catch (reason) {
+      if (completedIds.size > 0) {
+        setLinkRows((rows) => {
+          const remaining = rows.filter((row) => !completedIds.has(row.id));
+          return remaining.length ? remaining : [createLinkDraft()];
+        });
+      }
+      toast.error(reason instanceof Error ? reason.message : t("topic.saveFailed"));
+    } finally {
+      setPending(false);
+    }
   }
 
   async function search() {
@@ -129,15 +214,78 @@ export function TopicReferencePicker({ open, onOpenChange, projectCode, workspac
     <DialogHeader><DialogTitle>{t("topic.addReference")}</DialogTitle></DialogHeader>
     <div className="flex flex-wrap gap-1">{(["Directory", "Repository", "Resource", "Task", "Link"] as Mode[]).map((value) => <Button key={value} size="sm" disabled={pending} variant={mode === value ? "secondary" : "ghost"} onClick={() => selectMode(value)}>{t(`topic.kind.${value}`)}</Button>)}</div>
     {mode === "Directory" ? <div className="space-y-1">{directories.length ? directories.map((directory) => <Button key={directory.directoryCode} variant="ghost" className="h-auto w-full justify-start py-2 text-left" disabled={pending} onClick={() => void add({ kind: "Directory", targetCode: directory.directoryCode, connectionCode: null, label: directory.name, url: null })}><span className="min-w-0"><span className="block truncate">{directory.name}</span><span className="block truncate text-xs text-muted-foreground">{directory.path}</span></span></Button>) : <p className="text-sm text-muted-foreground">{t("topic.noDirectories")}</p>}</div> : null}
-    {mode === "Link" ? <div className="space-y-3">
-      <Field>
-        <FieldLabel htmlFor="topic-link">{t("topic.url")}</FieldLabel>
-        <Input id="topic-link" value={link} aria-invalid={linkInvalid || undefined} aria-describedby="topic-link-hint" disabled={pending}
-          onChange={(event) => { setLink(event.target.value); setLinkInvalid(false); }} placeholder="https://example.com" />
-        <p id="topic-link-hint" className="text-xs text-muted-foreground">{t("topic.linkHint")}</p>
-      </Field>
-      <Field><FieldLabel htmlFor="topic-link-label">{t("topic.label")}</FieldLabel><Input id="topic-link-label" value={linkLabel} maxLength={200} disabled={pending} onChange={(event) => setLinkLabel(event.target.value)} /></Field>
-      <Button data-dialog-primary disabled={pending || !link.trim()} onClick={addLink}>{t("topic.add")}</Button>
+    {mode === "Link" ? <div className="space-y-4">
+      <div className="space-y-3">
+        {linkRows.map((row, index) => (
+          <div key={row.id} className="space-y-2 rounded-lg border border-border p-3">
+            <div className="flex items-start gap-2">
+              <Field className="min-w-0 flex-1">
+                <div className="flex items-center gap-0.5">
+                  <FieldLabel htmlFor={`topic-link-${row.id}`}>{t("topic.url")}</FieldLabel>
+                  {index === 0 ? (
+                    <InfoTooltip variant="icon" ariaLabel={t("topic.url")}>
+                      {t("topic.linkMultiHint")}
+                    </InfoTooltip>
+                  ) : null}
+                </div>
+                <Input
+                  id={`topic-link-${row.id}`}
+                  value={row.url}
+                  aria-invalid={row.invalid || undefined}
+                  disabled={pending}
+                  onPaste={(event) => handleLinkPaste(row.id, event)}
+                  onChange={(event) => updateLinkRow(row.id, { url: event.target.value, invalid: false })}
+                  placeholder="https://example.com"
+                />
+              </Field>
+              {linkRows.length > 1 ? (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className={index === 0 ? "mt-7 shrink-0 text-muted-foreground hover:text-destructive" : "mt-6 shrink-0 text-muted-foreground hover:text-destructive"}
+                  disabled={pending}
+                  aria-label={t("topic.removeLinkRow")}
+                  onClick={() => removeLinkRow(row.id)}
+                >
+                  <Trash2 size={14} />
+                </Button>
+              ) : null}
+            </div>
+            <Field>
+              <FieldLabel htmlFor={`topic-link-label-${row.id}`}>{t("topic.label")}</FieldLabel>
+              <Input
+                id={`topic-link-label-${row.id}`}
+                value={row.label}
+                maxLength={200}
+                disabled={pending}
+                onChange={(event) => updateLinkRow(row.id, { label: event.target.value })}
+              />
+            </Field>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={pending}
+          onClick={() => setLinkRows((rows) => [...rows, createLinkDraft()])}
+        >
+          <Plus size={14} />
+          {t("topic.addMoreLinks")}
+        </Button>
+        <Button
+          data-dialog-primary
+          disabled={pending || !linkRows.some((row) => row.url.trim())}
+          onClick={() => void addLinks()}
+        >
+          {(() => {
+            const count = linkRows.filter((row) => row.url.trim()).length;
+            return count > 1 ? t("topic.addCount", { count }) : t("topic.add");
+          })()}
+        </Button>
+      </div>
     </div> : null}
     {mode === "Repository" ? <div className="space-y-3">
       <div className="flex flex-wrap gap-1">{connections.map((connection) => <Button key={connection.connectionCode} variant={connectionCode === connection.connectionCode ? "secondary" : "ghost"} size="sm" onClick={() => { setConnectionCode(connection.connectionCode); setRepositories([]); setNextCursor(null); }}>{connection.name}</Button>)}</div>

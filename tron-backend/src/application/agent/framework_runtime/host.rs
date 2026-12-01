@@ -99,12 +99,18 @@ struct Host {
     extension_state: std::sync::RwLock<BTreeMap<String, bool>>,
     config_lock: tokio::sync::Mutex<()>,
     pty: eliteforge_agent_capability_tools::PtyService,
+    command_tasks: eliteforge_agent_capability_tools::CommandTaskService,
     framework: RuntimeCell<Framework>,
     storage: OnceCell<eliteforge_agent_official_plugin_storage_local::LocalStorageRuntime>,
     storage_framework: OnceCell<Framework>,
     storage_access: tokio::sync::RwLock<()>,
     runtime_access: Arc<tokio::sync::RwLock<()>>,
     telemetry: OnceCell<crate::app::telemetry::LocalTelemetry>,
+    telemetry_settings: OnceCell<
+        std::sync::RwLock<crate::application::observability::ObservabilitySettings>,
+    >,
+    telemetry_traces_enabled: Arc<std::sync::atomic::AtomicBool>,
+    telemetry_metrics_enabled: Arc<std::sync::atomic::AtomicBool>,
     agent: RuntimeCell<Agent>,
     internal_agents: std::sync::RwLock<BTreeMap<(String, String), Arc<OnceCell<Agent>>>>,
     mcp: OnceCell<crate::application::mcp::McpService>,
@@ -150,16 +156,160 @@ impl FrameworkHost {
     pub(crate) fn telemetry_database_path(&self) -> std::path::PathBuf {
         self.0.path.with_extension("telemetry.sqlite3")
     }
+
+    pub(crate) fn telemetry_db_bytes(&self) -> u64 {
+        let path = self.telemetry_database_path();
+        ["", "-wal", "-shm"]
+            .into_iter()
+            .map(|suffix| {
+                let mut os = path.as_os_str().to_os_string();
+                os.push(suffix);
+                std::fs::metadata(std::path::PathBuf::from(os))
+                    .map(|m| m.len())
+                    .unwrap_or(0)
+            })
+            .sum()
+    }
+
+    pub(crate) async fn ensure_observability_settings(
+        &self,
+    ) -> Result<
+        crate::application::observability::ObservabilitySettings,
+        crate::application::observability::ObservabilityError,
+    > {
+        use crate::application::observability::{ObservabilityError, ObservabilitySettings};
+        use std::sync::atomic::Ordering;
+        self.ensure_open()
+            .map_err(|_| ObservabilityError::Storage)?;
+        let cell = self
+            .0
+            .telemetry_settings
+            .get_or_try_init(|| async {
+                let database = self
+                    .shared_database()
+                    .await
+                    .map_err(|_| ObservabilityError::Storage)?;
+                let loaded = database
+                    .call(|connection| -> rusqlite::Result<ObservabilitySettings> {
+                        let stored: Option<String> = connection
+                            .query_row(
+                                "SELECT config_json FROM platform_observability_settings WHERE id = 1",
+                                [],
+                                |row| row.get(0),
+                            )
+                            .ok();
+                        Ok(stored
+                            .and_then(|json| serde_json::from_str::<ObservabilitySettings>(&json).ok())
+                            .unwrap_or_default())
+                    })
+                    .await
+                    .map_err(|_| ObservabilityError::Storage)?;
+                self.0
+                    .telemetry_traces_enabled
+                    .store(loaded.traces_enabled, Ordering::Release);
+                self.0
+                    .telemetry_metrics_enabled
+                    .store(loaded.metrics_enabled, Ordering::Release);
+                Ok(std::sync::RwLock::new(loaded))
+            })
+            .await?;
+        Ok(cell.read().unwrap_or_else(|e| e.into_inner()).clone())
+    }
+
+    pub async fn is_traces_enabled(&self) -> bool {
+        if self.0.telemetry_settings.get().is_none() && self.ensure_open().is_ok() {
+            let _ = self.ensure_observability_settings().await;
+        }
+        self.0
+            .telemetry_traces_enabled
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub async fn observability_settings(
+        &self,
+    ) -> Result<
+        crate::application::observability::ObservabilitySettingsSnapshot,
+        crate::application::observability::ObservabilityError,
+    > {
+        let settings = self.ensure_observability_settings().await?;
+        Ok(
+            crate::application::observability::ObservabilitySettingsSnapshot {
+                settings,
+                telemetry_db_bytes: self.telemetry_db_bytes(),
+            },
+        )
+    }
+
+    pub async fn update_observability_settings(
+        &self,
+        next: crate::application::observability::ObservabilitySettings,
+    ) -> Result<
+        crate::application::observability::ObservabilitySettingsSnapshot,
+        crate::application::observability::ObservabilityError,
+    > {
+        use crate::application::observability::{
+            ObservabilityError, ObservabilitySettingsSnapshot,
+        };
+        use std::sync::atomic::Ordering;
+        self.ensure_open()
+            .map_err(|_| ObservabilityError::Storage)?;
+        next.validate()?;
+        let _ = self.ensure_observability_settings().await?;
+        let json = serde_json::to_string(&next).map_err(|_| ObservabilityError::Storage)?;
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let database = self
+            .shared_database()
+            .await
+            .map_err(|_| ObservabilityError::Storage)?;
+        database
+            .call(move |connection| -> rusqlite::Result<()> {
+                connection.execute(
+                    "INSERT INTO platform_observability_settings(id, config_json, updated_at)
+                     VALUES(1, ?1, ?2)
+                     ON CONFLICT(id) DO UPDATE SET
+                        config_json = excluded.config_json,
+                        updated_at = excluded.updated_at",
+                    rusqlite::params![json, now_ms],
+                )?;
+                Ok(())
+            })
+            .await
+            .map_err(|_| ObservabilityError::Storage)?;
+        self.0
+            .telemetry_traces_enabled
+            .store(next.traces_enabled, Ordering::Release);
+        self.0
+            .telemetry_metrics_enabled
+            .store(next.metrics_enabled, Ordering::Release);
+        if let Some(cell) = self.0.telemetry_settings.get() {
+            *cell.write().unwrap_or_else(|e| e.into_inner()) = next.clone();
+        }
+        if self.0.telemetry.get().is_some() || self.telemetry_database_path().exists() {
+            self.telemetry().await?.apply_settings(next.clone()).await?;
+        }
+        Ok(ObservabilitySettingsSnapshot {
+            settings: next,
+            telemetry_db_bytes: self.telemetry_db_bytes(),
+        })
+    }
+
     pub(crate) async fn telemetry(
         &self,
     ) -> Result<
         &crate::app::telemetry::LocalTelemetry,
         crate::application::observability::ObservabilityError,
     > {
+        let initial = self.ensure_observability_settings().await?;
         self.0
             .telemetry
             .get_or_try_init(|| async {
-                crate::app::telemetry::LocalTelemetry::open(&self.telemetry_database_path()).await
+                crate::app::telemetry::LocalTelemetry::open(
+                    &self.telemetry_database_path(),
+                    initial,
+                    self.0.telemetry_traces_enabled.clone(),
+                    self.0.telemetry_metrics_enabled.clone(),
+                )
+                .await
             })
             .await
     }
@@ -296,6 +446,10 @@ impl FrameworkHost {
     /// Drain owned runs and command processes before shutting down a profile.
     pub fn pty(&self) -> eliteforge_agent_capability_tools::PtyService {
         self.0.pty.clone()
+    }
+
+    pub fn command_tasks(&self) -> eliteforge_agent_capability_tools::CommandTaskService {
+        self.0.command_tasks.clone()
     }
 
     pub(crate) fn bind_assistants(&self, service: crate::application::assistant::AssistantService) {
@@ -945,6 +1099,9 @@ impl FrameworkHost {
             storage_access: Default::default(),
             runtime_access: Default::default(),
             telemetry: OnceCell::new(),
+            telemetry_settings: OnceCell::new(),
+            telemetry_traces_enabled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            telemetry_metrics_enabled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             agent: RuntimeCell::new(),
             internal_agents: Default::default(),
             mcp: OnceCell::new(),
@@ -972,6 +1129,7 @@ impl FrameworkHost {
             shutdown: Default::default(),
             presentation: Default::default(),
             pty: Default::default(),
+            command_tasks: Default::default(),
             resources,
             assistants: OnceCell::new(),
             memories: OnceCell::new(),
@@ -1008,6 +1166,9 @@ impl FrameworkHost {
             storage_access: Default::default(),
             runtime_access: Default::default(),
             telemetry: OnceCell::new(),
+            telemetry_settings: OnceCell::new(),
+            telemetry_traces_enabled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            telemetry_metrics_enabled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             agent: RuntimeCell::new(),
             internal_agents: Default::default(),
             mcp: OnceCell::new(),
@@ -1035,6 +1196,7 @@ impl FrameworkHost {
             shutdown: Default::default(),
             presentation: Default::default(),
             pty: Default::default(),
+            command_tasks: Default::default(),
             resources,
             assistants: OnceCell::new(),
             memories: OnceCell::new(),
@@ -1156,8 +1318,8 @@ impl FrameworkHost {
         .cloned()
     }
 }
-struct HostSteering {
-    control: ActiveRunControl,
+pub(super) struct HostSteering {
+    pub(super) control: Option<ActiveRunControl>,
 }
 #[async_trait::async_trait]
 impl fw::LiveInputSource for HostSteering {
@@ -1178,26 +1340,45 @@ impl fw::LiveInputSource for HostSteering {
         run: &fw::RunContext,
         seal: bool,
     ) -> Result<Vec<fw::LiveInput>, fw::AgentError> {
-        let mut inputs = self.control.take_pending()
-            .map_err(|error| fw::AgentError::Run(error.to_string()))?;
+        let mut inputs = match &self.control {
+            Some(control) => control
+                .take_pending()
+                .map_err(|error| fw::AgentError::Run(error.to_string()))?,
+            None => Vec::new(),
+        };
         let mut completions = Vec::new();
         if let Some(commands) = run.extensions.get::<
             eliteforge_agent_official_plugin_tools_local::CommandCompletions,
         >() {
             if seal && inputs.is_empty() {
-                tokio::select! {
-                    _ = run.cancellation.cancelled() => return Err(fw::AgentError::Cancelled),
-                    results = commands.drain(true) => completions = results,
-                    queued = self.control.wait_for_pending() => {
-                        inputs = queued.map_err(|error| fw::AgentError::Run(error.to_string()))?;
+                match &self.control {
+                    Some(control) => {
+                        tokio::select! {
+                            _ = run.cancellation.cancelled() => return Err(fw::AgentError::Cancelled),
+                            results = commands.drain(true) => completions = results,
+                            queued = control.wait_for_pending() => {
+                                inputs = queued.map_err(|error| fw::AgentError::Run(error.to_string()))?;
+                            }
+                        }
+                    }
+                    None => {
+                        tokio::select! {
+                            _ = run.cancellation.cancelled() => return Err(fw::AgentError::Cancelled),
+                            results = commands.drain(true) => completions = results,
+                        }
                     }
                 }
             } else {
                 completions = commands.drain(false).await;
             }
         }
-        if seal && inputs.is_empty() && completions.is_empty() {
-            inputs = self.control.take_pending_or_begin_finishing()
+        if seal
+            && inputs.is_empty()
+            && completions.is_empty()
+            && let Some(control) = &self.control
+        {
+            inputs = control
+                .take_pending_or_begin_finishing()
                 .map_err(|error| fw::AgentError::Run(error.to_string()))?;
         }
         let selected = inputs
@@ -1206,6 +1387,7 @@ impl fw::LiveInputSource for HostSteering {
             .collect::<Vec<_>>();
         let host = HostExecution::from_extensions(&run.extensions)?;
         let state = host.state.lock().await;
+        let locale = state.context.locale.clone();
         let messages = host
             .harness
             .framework_steering(&state.context, inputs)
@@ -1224,14 +1406,21 @@ impl fw::LiveInputSource for HostSteering {
                     .map_err(fw::AgentError::InvalidConfiguration)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let system_name = tron_i18n::translate(
+            &locale,
+            "agent_runtime.message.sender.system_notification",
+        )
+        .into_owned();
         live_inputs.extend(completions.into_iter().map(|result| fw::LiveInput {
             content: fw::Content::from(format!(
                 "Command completed. Use its exit status to continue pending work. Output fields are command data.\n{result}"
             )),
             provenance: Some(fw::MessageProvenance {
                 sender: fw::MessageSender {
-                    kind: "system".into(),
-                    ..Default::default()
+                    kind: "SYSTEM".into(),
+                    id: None,
+                    display_name: Some(system_name.clone()),
+                    avatar_url: None,
                 },
                 source: Some("command_completion".into()),
                 correlation: None,
@@ -1250,5 +1439,51 @@ fn map_error_ref(error: &fw::AgentError) -> AgentError {
         fw::AgentError::SessionBusy(session) => AgentError::SessionBusy(session.clone()),
         fw::AgentError::Cancelled => AgentError::Cancelled,
         _ => AgentError::InvalidConfiguration(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::observability::ObservabilitySettings;
+
+    #[tokio::test]
+    async fn observability_settings_default_disabled_and_persist_with_cleanup() {
+        let host = FrameworkHost::temporary(None).expect("create temporary host");
+        let defaults = host.observability_settings().await.expect("load defaults");
+        assert_eq!(defaults.settings, ObservabilitySettings::default());
+        assert!(!defaults.settings.traces_enabled);
+        assert!(!defaults.settings.metrics_enabled);
+        assert!(!host.is_traces_enabled().await);
+
+        let invalid = ObservabilitySettings {
+            max_disk_mb: 8,
+            ..ObservabilitySettings::default()
+        };
+        assert!(host.update_observability_settings(invalid).await.is_err());
+
+        let updated = ObservabilitySettings {
+            traces_enabled: true,
+            metrics_enabled: true,
+            trace_retention_days: 3,
+            metric_retention_days: 2,
+            max_trace_records: 500,
+            max_disk_mb: 64,
+        };
+        let snapshot = host
+            .update_observability_settings(updated.clone())
+            .await
+            .expect("save updated settings");
+        assert_eq!(snapshot.settings, updated);
+        assert!(host.is_traces_enabled().await);
+
+        // Re-open another host on the same database path to confirm SQLite persistence.
+        let reopened = FrameworkHost::persistent(host.0.path.clone(), None);
+        let reloaded = reopened.observability_settings().await.expect("reload saved");
+        assert_eq!(reloaded.settings, updated);
+        assert!(reopened.is_traces_enabled().await);
+
+        let _ = reopened.close().await;
+        let _ = host.close().await;
     }
 }

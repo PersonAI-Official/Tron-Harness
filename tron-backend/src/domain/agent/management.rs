@@ -147,7 +147,6 @@ impl Default for NativeToolConfig {
                 name: "Default".into(),
                 tool_ids: vec![
                     "command_exec".into(),
-                    "command_exec_read".into(),
                     "command_exec_stop".into(),
                     "tool_search".into(),
                     "tool_schema".into(),

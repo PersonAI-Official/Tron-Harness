@@ -93,6 +93,7 @@ impl SqliteChatRepository {
                     for (table, sql) in [
                         ("chat_session_auto_model_routes", "DELETE FROM chat_session_auto_model_routes WHERE session_code IN (SELECT value FROM json_each(?1))"),
                         ("provider_model_run_snapshots", "DELETE FROM provider_model_run_snapshots WHERE session_code IN (SELECT value FROM json_each(?1))"),
+                        ("context_snapshot_blobs", "DELETE FROM context_snapshot_blobs WHERE session_code IN (SELECT value FROM json_each(?1))"),
                         ("automation_execution_records", "UPDATE automation_execution_records SET session_code=NULL WHERE session_code IN (SELECT value FROM json_each(?1))"),
                         ("task_execution_records", "UPDATE task_execution_records SET session_code=NULL WHERE session_code IN (SELECT value FROM json_each(?1))"),
                     ] {

@@ -225,7 +225,8 @@ impl FrameworkHost {
         ) else {
             return Ok(());
         };
-        let (records, registration_issues) = management.register_tool_catalog_entries(entries)?;
+        let (records, registration_issues) =
+            management.register_tool_catalog_entries(entries, installed)?;
         issues.extend(registration_issues);
         for issue in &issues {
             tracing::warn!(tool_code = ?issue.tool_code, provider_id = ?issue.provider_id,

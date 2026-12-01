@@ -61,19 +61,40 @@ impl AguiEventSource for TronAguiSource {
     }
 
     fn subscribe(&self, session_id: &str) -> Result<AguiLive, String> {
-        let mut source = self.presentation.subscribe();
+        let presentation = self.presentation.clone();
         let session_id = session_id.to_owned();
+        let watch = presentation.watch(&session_id);
+        let notify = presentation
+            .session_notify(&session_id)
+            .map_err(|error| format!("{error:?}"))?;
+        let mut cursor = presentation.latest_protocol_cursor(&session_id);
         let (tx, receiver) = broadcast::channel(1024);
         tokio::spawn(async move {
+            let _watch = watch;
             loop {
-                match source.recv().await {
-                    Ok(event) if event.stream_key == session_id => {
-                        let _ = tx.send(event.event.data);
-                    }
-                    Ok(_) => {}
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(broadcast::error::RecvError::Closed) => break,
+                if tx.receiver_count() == 0 {
+                    break;
                 }
+                let notified = notify.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                match presentation.protocol_events_since(&session_id, cursor) {
+                    Ok((events, next_cursor)) => {
+                        if let Some(next) = next_cursor {
+                            cursor = Some(next);
+                        }
+                        if !events.is_empty() {
+                            for event in events {
+                                if tx.send(event.data).is_err() {
+                                    return;
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                    Err(_) => break,
+                }
+                notified.await;
             }
         });
         Ok(AguiLive { receiver })

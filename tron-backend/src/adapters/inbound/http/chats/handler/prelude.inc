@@ -48,7 +48,5 @@ mod shared;
 use shared::{ChatSsePayload, ChatStreamCompletion};
 pub(crate) use shared::{
     chat_send_error_code, chat_send_error_message, normalized_required, prepare_send_model,
-    protocol_event_belongs_to_run, resolve_chat_agent_runtime,
+    resolve_chat_agent_runtime,
 };
-
-const CHAT_STREAM_POLL_INTERVAL_MS: u64 = 25;

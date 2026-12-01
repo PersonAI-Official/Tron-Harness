@@ -500,20 +500,20 @@ impl FrameworkHost {
                     resources.clone(),
                 ))));
         }
+        request.extensions.insert(
+            eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session),
+        );
+        request
+            .extensions
+            .insert(fw::LiveInputSourceService(Arc::new(HostSteering {
+                control: steering.clone(),
+            })));
         if let Some(control) = steering {
-            request.extensions.insert(
-                eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session),
-            );
             request
                 .extensions
                 .insert(fw::ContextCompactionObserverBinding(Arc::new(
-                    control.clone(),
-                )));
-            request
-                .extensions
-                .insert(fw::LiveInputSourceService(Arc::new(HostSteering {
                     control,
-                })));
+                )));
         }
         if !onboarding {
             collaboration::attach(self, &context, &mut request);

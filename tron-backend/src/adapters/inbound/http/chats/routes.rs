@@ -43,6 +43,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/chats/sessions/{session_code}/terminals", get(super::terminals::list))
         .route("/api/v1/chats/sessions/{session_code}/terminals/{terminal_id}", get(super::terminals::read))
         .route("/api/v1/chats/sessions/{session_code}/terminals/{terminal_id}/stop", post(super::terminals::stop))
+        .route("/api/v1/chats/sessions/{session_code}/commands", get(super::commands::list))
+        .route("/api/v1/chats/sessions/{session_code}/commands/{task_id}/stop", post(super::commands::stop))
         .route("/api/v1/chats/sessions/applications", get(super::application_context::get_session_applications))
         .route("/api/v1/chats/session-groups", get(list_session_groups))
         .route("/api/v1/admin/chat-sessions", get(super::session_management::list))

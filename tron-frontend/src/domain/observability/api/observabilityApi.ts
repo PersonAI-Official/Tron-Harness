@@ -76,3 +76,19 @@ export function queryLogs(query: import("../model/ApplicationLog").LogQuery, sig
 export function resetObservability() {
   return requestApi<{ resetAt: number }>("POST /api/v1/observability/reset");
 }
+
+export function getObservabilitySettings(signal?: AbortSignal) {
+  return requestApi<import("../model/Trace").ObservabilitySettings>(
+    "GET /api/v1/observability/settings",
+    { signal },
+  );
+}
+
+export function updateObservabilitySettings(
+  body: import("../model/Trace").UpdateObservabilitySettingsPayload,
+) {
+  return requestApi<import("../model/Trace").ObservabilitySettings>(
+    "PUT /api/v1/observability/settings",
+    { body },
+  );
+}

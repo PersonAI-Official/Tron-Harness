@@ -189,10 +189,19 @@ impl AgentManagementService {
             eliteforge_agent_core::ToolCatalogEntry,
             eliteforge_agent_core::ToolSource,
         )],
+        installed_packs: &std::collections::BTreeSet<String>,
     ) -> Result<(Vec<ToolCatalogRecord>, Vec<ToolCatalogIssue>), String> {
+        let mut owner_plugins = HashSet::new();
+        let mut owner_packs: HashSet<String> = installed_packs.iter().cloned().collect();
         let mut records = Vec::new();
         let mut issues = Vec::new();
         for (entry, source) in entries {
+            if let Some(plugin_id) = &source.plugin_id {
+                owner_plugins.insert(plugin_id.clone());
+            }
+            if let Some(pack_id) = &source.pack_id {
+                owner_packs.insert(pack_id.clone());
+            }
             // Resolve existing call names to their stable platform toolCode so
             // refreshed plugin metadata preserves permissions and assignments.
             let mut record = match self.describe_tool_descriptor(&entry.descriptor) {
@@ -239,7 +248,7 @@ impl AgentManagementService {
                 valid.push(record);
             }
         }
-        self.remember_tools(&valid)
+        self.sync_catalog_tools(&valid, &owner_plugins, &owner_packs)
             .map_err(|_| "Could not save tool bindings".to_string())?;
         Ok((valid, issues))
     }

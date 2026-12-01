@@ -3,9 +3,9 @@ use crate::{
     adapters::inbound::http::auth::RequestAuthContext,
     app::AppState,
     application::observability::{
-        CollectorConnection, MetricPage, ObservabilityError, RuntimeMetrics, TraceDetail,
-        TraceMetrics, TracePage, TraceQuery, TraceSort, TraceSortDirection, TraceSortField,
-        TraceSummary,
+        CollectorConnection, MetricPage, ObservabilityError, ObservabilitySettings,
+        ObservabilitySettingsSnapshot, RuntimeMetrics, TraceDetail, TraceMetrics, TracePage,
+        TraceQuery, TraceSort, TraceSortDirection, TraceSortField, TraceSummary,
     },
     response::{ApiResponse, EmptyData},
 };
@@ -63,6 +63,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/observability/metrics", get(get_metrics))
         .route("/api/v1/observability/runtime", get(get_runtime))
         .route("/api/v1/observability/dashboard", get(get_dashboard))
+        .route(
+            "/api/v1/observability/settings",
+            get(get_observability_settings).put(update_observability_settings),
+        )
         .route("/api/v1/observability/reset", post(reset_observability))
         .route(
             "/api/v1/observability/metric-points/query",
@@ -627,6 +631,9 @@ pub async fn record_browser_span(
     if batch.spans.is_empty() || batch.spans.len() > 100 {
         return Err(invalid());
     }
+    if !state.agent_framework.is_traces_enabled().await {
+        return Ok(Json(ApiResponse::protocol_success(EmptyData {})));
+    }
     let mut spans = Vec::with_capacity(batch.spans.len());
     for q in batch.spans {
         let valid_id = |id: &str, len: usize| {
@@ -792,7 +799,10 @@ pub async fn log_application_request(
     };
     use tracing::Instrument;
     let path = request.uri().path().to_owned();
-    if !path.starts_with("/api/v1/") || ignored_trace_path(&path) {
+    if !path.starts_with("/api/v1/")
+        || ignored_trace_path(&path)
+        || !state.agent_framework.is_traces_enabled().await
+    {
         return next
             .run(request)
             .with_context(opentelemetry::Context::new())
@@ -876,6 +886,62 @@ fn validate_workspace(state: &AppState, workspace: Option<&str>) -> Result<(), O
             .map_err(|_| ObservabilityError::NotFound)?;
     }
     Ok(())
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateObservabilitySettingsRequest {
+    pub traces_enabled: bool,
+    pub metrics_enabled: bool,
+    pub trace_retention_days: u32,
+    pub metric_retention_days: u32,
+    pub max_trace_records: usize,
+    pub max_disk_mb: u64,
+}
+
+#[utoipa::path(get,path="/api/v1/observability/settings",tag="Observability",
+responses((status=200,body=ApiResponse<ObservabilitySettingsSnapshot>),(status=500,body=ApiResponse<EmptyData>)))]
+pub async fn get_observability_settings(
+    State(state): State<AppState>,
+    auth: RequestAuthContext,
+) -> Result<Json<ApiResponse<ObservabilitySettingsSnapshot>>, ObservabilityApiError> {
+    state
+        .agent_framework
+        .observability_settings()
+        .await
+        .map(|data| Json(ApiResponse::protocol_success(data)))
+        .map_err(|error| ObservabilityApiError(error, auth.locale))
+}
+
+#[utoipa::path(put,path="/api/v1/observability/settings",tag="Observability",
+request_body=UpdateObservabilitySettingsRequest,
+responses((status=200,body=ApiResponse<ObservabilitySettingsSnapshot>),(status=400,body=ApiResponse<EmptyData>),(status=500,body=ApiResponse<EmptyData>)))]
+pub async fn update_observability_settings(
+    State(state): State<AppState>,
+    auth: RequestAuthContext,
+    request: Result<
+        Json<UpdateObservabilitySettingsRequest>,
+        axum::extract::rejection::JsonRejection,
+    >,
+) -> Result<Json<ApiResponse<ObservabilitySettingsSnapshot>>, ObservabilityApiError> {
+    let result = async {
+        let Json(body) = request.map_err(|_| ObservabilityError::InvalidQuery)?;
+        state
+            .agent_framework
+            .update_observability_settings(ObservabilitySettings {
+                traces_enabled: body.traces_enabled,
+                metrics_enabled: body.metrics_enabled,
+                trace_retention_days: body.trace_retention_days,
+                metric_retention_days: body.metric_retention_days,
+                max_trace_records: body.max_trace_records,
+                max_disk_mb: body.max_disk_mb,
+            })
+            .await
+    }
+    .await;
+    result
+        .map(|data| Json(ApiResponse::protocol_success(data)))
+        .map_err(|error| ObservabilityApiError(error, auth.locale))
 }
 
 #[derive(serde::Serialize, utoipa::ToSchema)]

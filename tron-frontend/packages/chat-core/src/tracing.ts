@@ -24,9 +24,11 @@ const pages: PageScope[] = [];
 let destination: { endpoint: URL; headers: Headers; credentials: RequestCredentials } | undefined;
 let apiOrigin: string | undefined;
 let installed = false;
+let tracingEnabled = false;
 let pending: BrowserSpan[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 function send(span: BrowserSpan) {
+  if (!tracingEnabled) return;
   const index = pending.findIndex((item) => item.traceId === span.traceId && item.spanId === span.spanId);
   if (index >= 0) {
     const previous = pending[index];
@@ -35,12 +37,13 @@ function send(span: BrowserSpan) {
   if (destination && !flushTimer) flushTimer = setTimeout(() => { flushTimer = undefined; flush(); }, 200);
 }
 function root(scope: PageScope, endedAt = Date.now()) {
+  if (!tracingEnabled) return;
   scope.endedAt = Math.max(scope.endedAt, endedAt);
   send({ ...scope, kind: "Page", phase: "navigation", parentSpanId: null,
     endedAt: Math.max(scope.startedAt, scope.endedAt), method: "GET" });
 }
 function flush() {
-  if (!destination || !pending.length) return;
+  if (!tracingEnabled || !destination || !pending.length) return;
   const spans = pending.splice(0, 40);
   void fetch(destination.endpoint, {
     method: "POST", credentials: destination.credentials, keepalive: true,
@@ -50,7 +53,7 @@ function flush() {
   });
 }
 function observe(entries: PerformanceEntry[]) {
-  if (!page) return;
+  if (!tracingEnabled || !page) return;
   for (const entry of entries) {
     const timing = entry as PerformanceResourceTiming;
     if (entry.entryType === "resource" && ["fetch", "xmlhttprequest", "beacon"].includes(timing.initiatorType)) continue;
@@ -77,28 +80,42 @@ function observe(entries: PerformanceEntry[]) {
     root(scope, start + Math.round(entry.duration));
   }
 }
+function beginPage(initial = false) {
+  if (!tracingEnabled || typeof window === "undefined") return;
+  page = { traceId: identifier(16), spanId: identifier(8), path: location.pathname,
+    startedAt: initial ? Math.round(performance.timeOrigin) : Date.now(), endedAt: Date.now(), status: 200 };
+  pages.push(page);
+  if (pages.length > 50) pages.shift();
+  root(page);
+}
+/** Enable or disable browser span capture/reporting at runtime (defaults to disabled). */
+export function setBrowserTracingEnabled(enabled: boolean) {
+  tracingEnabled = enabled;
+  if (!enabled) {
+    if (flushTimer) { clearTimeout(flushTimer); flushTimer = undefined; }
+    pending = [];
+    page = undefined;
+    pages.length = 0;
+    destination = undefined;
+  } else if (installed && !page) {
+    beginPage(false);
+  }
+}
 /** Initialize once before React renders; the caller supplies the configured first-party API origin. */
 export function installBrowserTracing(apiUrl: string) {
   if (installed || typeof window === "undefined") return;
   installed = true;
   apiOrigin = new URL(apiUrl, location.origin).origin;
-  const begin = (initial = false) => {
-    page = { traceId: identifier(16), spanId: identifier(8), path: location.pathname,
-      startedAt: initial ? Math.round(performance.timeOrigin) : Date.now(), endedAt: Date.now(), status: 200 };
-    pages.push(page);
-    if (pages.length > 50) pages.shift();
-    root(page);
-  };
-  begin(true);
+  beginPage(true);
   for (const method of ["pushState", "replaceState"] as const) {
     const original = history[method].bind(history);
     history[method] = (...args: Parameters<History[typeof method]>) => {
       const before = location.pathname + location.search;
       original(args[0], args[1], args[2]);
-      if (before !== location.pathname + location.search) begin();
+      if (before !== location.pathname + location.search) beginPage();
     };
   }
-  window.addEventListener("popstate", () => begin());
+  window.addEventListener("popstate", () => beginPage());
   window.addEventListener("pagehide", () => flush());
   if (typeof PerformanceObserver !== "undefined") {
     for (const type of ["navigation", "resource"]) {
@@ -108,6 +125,7 @@ export function installBrowserTracing(apiUrl: string) {
   }
 }
 export async function tracedFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
+  if (!tracingEnabled) return fetch(input, init);
   const origin = typeof window === "undefined" ? "http://localhost" : window.location.origin;
   const url = new URL(input, origin);
   if (url.origin !== (apiOrigin ?? origin) || !url.pathname.startsWith("/api/v1/") || ignored(url.pathname)) return fetch(input, init);

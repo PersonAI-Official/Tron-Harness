@@ -13,6 +13,19 @@ import { ProfileSelectionPage } from "@/domain/profile/pages/ProfileSelectionPag
 import { buildApiUrl } from "@/shared/api/httpClient";
 import { subscribeSharedEvent } from "@/shared/api/sharedEventStream";
 import { useAuthStore } from "@/store/authStore";
+import { setBrowserTracingEnabled } from "@tron/chat-core";
+import { useObservabilitySettings } from "@/domain/observability/hooks/useObservability";
+
+function ObservabilityTracingSync() {
+  const authenticated = useAuthStore((state) => state.status === "authenticated");
+  useObservabilitySettings(authenticated);
+  useEffect(() => {
+    if (!authenticated) {
+      setBrowserTracingEnabled(false);
+    }
+  }, [authenticated]);
+  return null;
+}
 
 function ServerAuthDeviceUnboundHandler() {
   const navigate = useNavigate();
@@ -37,6 +50,7 @@ export default function RoutedApp() {
   return (
     <FilePanelHostProvider>
       <TabPanelRegistryProvider>
+        <ObservabilityTracingSync />
         <ServerAuthDeviceUnboundHandler />
           <Routes>
             <Route path="/" element={<EntryRoutePage />} />

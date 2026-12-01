@@ -190,21 +190,10 @@ impl ShortTermMemoryService {
         kind: &str,
         payload: Value,
     ) -> Result<(), ShortTermMemoryError> {
-        self.append_display_event_with_sequence(session, run, kind, payload)
-            .map(|_| ())
-    }
-    fn append_display_event_with_sequence(
-        &self,
-        session: &str,
-        run: Option<&str>,
-        kind: &str,
-        payload: Value,
-    ) -> Result<u64, ShortTermMemoryError> {
         blocking(async {
             let mut event = fw::SessionEvent::new(session, kind, payload);
             event.run_id = run.and_then(|s| fw::RunId::parse_str(s).ok());
-            let stored = self
-                .framework()
+            self.framework()
                 .await?
                 .sessions()
                 .map_err(|_| ShortTermMemoryError::StorageFailure)?
@@ -212,7 +201,7 @@ impl ShortTermMemoryService {
                 .append_event(event)
                 .await
                 .map_err(error)?;
-            Ok(stored.sequence)
+            Ok(())
         })
     }
     fn read_context(&self, id: &str, key: &str) -> Result<Option<Value>, ShortTermMemoryError> {
@@ -727,19 +716,31 @@ impl ShortTermMemoryService {
         let Some(session) = &context.conversation_code else {
             return Ok(None);
         };
-        self.append_display_event_with_sequence(
-            session,
-            Some(&context.run_code),
-            "tron.context-view",
-            json!({
-                "messages": prepared.messages,
-                "budgetBreakdown": prepared.budget_breakdown,
-                "contextReport": report,
-                "tools": context.tools,
-                "executionScope": context.execution_scope,
-            }),
-        )
-        .map(Some)
+        let snapshot = super::snapshot_blobs::prepare_snapshot(
+            &prepared.messages,
+            &context.tools,
+            &serde_json::to_value(&prepared.budget_breakdown)
+                .map_err(|_| ShortTermMemoryError::StorageFailure)?,
+            report,
+            &context.execution_scope,
+        )?;
+        blocking(async {
+            let db = self
+                .host
+                .shared_database()
+                .await
+                .map_err(|_| ShortTermMemoryError::StorageFailure)?;
+            let sessions = self
+                .framework()
+                .await?
+                .sessions()
+                .map_err(|_| ShortTermMemoryError::StorageFailure)?
+                .store;
+            super::snapshot_blobs::persist_snapshot(&db, sessions.as_ref(), session, context, snapshot)
+                .await
+                .map_err(error)
+                .map(Some)
+        })
     }
     pub(crate) fn record_framework_memory_reduction(
         &self,
@@ -778,37 +779,65 @@ impl ShortTermMemoryService {
                 .await?
                 .map(|event| event.payload);
             let Some(view) = last else { return Ok(None) };
+            let is_v2 = view.get("formatVersion").and_then(Value::as_u64)
+                == Some(super::snapshot_blobs::SNAPSHOT_FORMAT_VERSION);
             if block == "toolSchema" {
-                return Ok(Some(json!({"blockCode":block,"tools":view["tools"]})));
+                let tools = if is_v2 {
+                    let tool_refs = view["toolRefs"]
+                        .as_array()
+                        .ok_or(ShortTermMemoryError::StorageFailure)?;
+                    let refs = tool_refs
+                        .iter()
+                        .map(|item| item.as_str().ok_or(ShortTermMemoryError::StorageFailure))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let db = self
+                        .host
+                        .shared_database()
+                        .await
+                        .map_err(|_| ShortTermMemoryError::StorageFailure)?;
+                    Value::Array(super::snapshot_blobs::load_ordered_values(&db, id, &refs).await?)
+                } else {
+                    view["tools"].clone()
+                };
+                return Ok(Some(json!({"blockCode":block,"tools":tools})));
             }
-            let ids: &[&str] = match block {
-                "systemPrompt" => &["seed_prompt_prefix", fw::INSTRUCTIONS_BLOCK],
-                "applicationContext" => &["application_context"],
-                "history" => &[fw::HISTORY_BLOCK],
-                _ => std::slice::from_ref(&block),
-            };
-            let messages = view["messages"]
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-            let mut selected = Vec::new();
-            let mut found = false;
-            let mut offset = 0;
-            if let Some(reports) = view["contextReport"]["blocks"].as_array() {
-                let mut reports = reports.iter().collect::<Vec<_>>();
-                reports.sort_by_key(|report| report["position"].as_u64().unwrap_or(0));
-                for report in reports {
-                    let count = report["final_message_count"].as_u64().unwrap_or(0) as usize;
-                    if report["id"].as_str().is_some_and(|id| ids.contains(&id)) {
-                        found = true;
-                        selected.extend(messages.iter().skip(offset).take(count).cloned());
-                    }
-                    offset = offset.saturating_add(count);
-                }
-            }
-            if !found && !matches!(block, "systemPrompt" | "applicationContext" | "history") {
+            let Some(ranges) = context_block_message_ranges(
+                view["contextReport"]["blocks"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]),
+                block,
+            ) else {
                 return Ok(None);
-            }
+            };
+            let selected = if is_v2 {
+                let message_refs = view["messageRefs"]
+                    .as_array()
+                    .ok_or(ShortTermMemoryError::StorageFailure)?;
+                let mut refs = Vec::new();
+                for range in ranges {
+                    for item in message_refs.iter().skip(range.start).take(range.len()) {
+                        let hash = item.as_str().ok_or(ShortTermMemoryError::StorageFailure)?;
+                        refs.push(hash);
+                    }
+                }
+                let db = self
+                    .host
+                    .shared_database()
+                    .await
+                    .map_err(|_| ShortTermMemoryError::StorageFailure)?;
+                super::snapshot_blobs::load_ordered_values(&db, id, &refs).await?
+            } else {
+                let messages = view["messages"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let mut selected = Vec::new();
+                for range in ranges {
+                    selected.extend(messages.iter().skip(range.start).take(range.len()).cloned());
+                }
+                selected
+            };
             let mut detail = json!({"blockCode":block,"messages":selected});
             if block == "applicationContext" {
                 detail["executionScope"] = view["executionScope"].clone();
@@ -923,6 +952,35 @@ impl ShortTermMemoryService {
             .ok_or(ShortTermMemoryError::StorageFailure)
     }
 }
+fn context_block_message_ranges(
+    blocks: &[Value],
+    block: &str,
+) -> Option<Vec<std::ops::Range<usize>>> {
+    let ids: &[&str] = match block {
+        "systemPrompt" => &["seed_prompt_prefix", fw::INSTRUCTIONS_BLOCK],
+        "applicationContext" => &["application_context"],
+        "history" => &[fw::HISTORY_BLOCK],
+        _ => std::slice::from_ref(&block),
+    };
+    let mut reports = blocks.iter().collect::<Vec<_>>();
+    reports.sort_by_key(|report| report["position"].as_u64().unwrap_or(0));
+    let mut ranges = Vec::new();
+    let mut found = false;
+    let mut offset = 0usize;
+    for report in reports {
+        let count = report["final_message_count"].as_u64().unwrap_or(0) as usize;
+        if report["id"].as_str().is_some_and(|id| ids.contains(&id)) {
+            found = true;
+            ranges.push(offset..offset.saturating_add(count));
+        }
+        offset = offset.saturating_add(count);
+    }
+    if !found && !matches!(block, "systemPrompt" | "applicationContext" | "history") {
+        return None;
+    }
+    Some(ranges)
+}
+
 fn memory_owner(context: &AgentRunContext) -> (String, String) {
     context
         .collaboration_owner

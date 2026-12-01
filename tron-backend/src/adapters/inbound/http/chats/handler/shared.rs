@@ -12,10 +12,6 @@ use crate::{
     shared::locale::SupportedLocale,
 };
 
-pub(crate) fn protocol_event_belongs_to_run(data: &Value, run_code: &str) -> bool {
-    data.get("runId").and_then(Value::as_str) == Some(run_code)
-}
-
 #[derive(Debug)]
 pub(crate) struct ChatSsePayload {
     pub(crate) event_name: String,

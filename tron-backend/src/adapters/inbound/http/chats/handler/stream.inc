@@ -156,6 +156,7 @@ pub async fn stream_message(
 struct StartedChatRun {
     run_code: String,
     supports_steer: bool,
+    initial_cursor: Option<u64>,
     run_task: tokio::task::JoinHandle<()>,
     completion_receiver: tokio::sync::mpsc::Receiver<ChatSsePayload>,
     stream_locale: SupportedLocale,
@@ -250,9 +251,12 @@ async fn start_chat_run(
     }
 
     let agui_stream = state.agent_presentation.clone();
-    if !task_execution {
+    let initial_cursor = if !task_execution {
         let _ = agui_stream.activate(&session_code);
-    }
+        agui_stream.latest_protocol_cursor(&session_code)
+    } else {
+        None
+    };
 
     let (completion_sender, mut completion_receiver) =
         tokio::sync::mpsc::channel::<ChatSsePayload>(1);
@@ -380,7 +384,14 @@ async fn start_chat_run(
         // The run failed before admission. Wait for its history record to be finalized.
         let _ = completion_receiver.recv().await;
     }
-    Ok(StartedChatRun { run_code, supports_steer, run_task, completion_receiver, stream_locale })
+    Ok(StartedChatRun {
+        run_code,
+        supports_steer,
+        initial_cursor,
+        run_task,
+        completion_receiver,
+        stream_locale,
+    })
 }
 
 pub(crate) async fn stream_message_command(
@@ -389,11 +400,17 @@ pub(crate) async fn stream_message_command(
     session_code: String,
     request: SendChatMessageCommand,
 ) -> Response {
-    let StartedChatRun { run_code, supports_steer, run_task, mut completion_receiver, stream_locale } =
-        match start_chat_run(&state, auth, session_code.clone(), request, false).await {
-            Ok(run) => run,
-            Err(response) => return response,
-        };
+    let StartedChatRun {
+        run_code,
+        supports_steer,
+        initial_cursor,
+        run_task,
+        mut completion_receiver,
+        stream_locale,
+    } = match start_chat_run(&state, auth, session_code.clone(), request, false).await {
+        Ok(run) => run,
+        Err(response) => return response,
+    };
     let agui_stream = state.agent_presentation.clone();
     let forwarding_gate = ChatStreamForwardingGate::new();
     let stream_key = session_code.clone();
@@ -406,101 +423,415 @@ pub(crate) async fn stream_message_command(
         stream_key.clone(),
         stream_run_code.clone(),
     );
+    let session_notify = stream_service.session_notify(&stream_key).ok();
+    let transient_mode = stream_service.records_transient_protocol();
     let stream = async_stream::stream! {
         let mut lifecycle_guard = lifecycle_guard;
-        let mut seen = BTreeSet::<String>::new();
+        let mut router = ChatStreamRouter::new(
+            stream_key.clone(),
+            stream_run_code.clone(),
+            supports_steer,
+            stream_locale,
+        );
         let mut completion: Option<ChatSsePayload> = None;
-        let mut interval = tokio::time::interval(Duration::from_millis(CHAT_STREAM_POLL_INTERVAL_MS));
-        let mut native_terminals: std::collections::BTreeMap<String,crate::domain::agent::AgentAguiProtocolEvent> = std::collections::BTreeMap::new();
-        let mut routed_child_runs = std::collections::BTreeSet::new();
-        let mut continuation_seen = false;
-        let mut presentation_incomplete = false;
         let mut replay_read_stalled = false;
-        // Incremental reads clone only frames appended since the last tick.
-        // None keeps the durable full-snapshot fallback.
-        let mut replay_cursor: Option<u64> = None;
+        let mut replay_cursor: Option<u64> = if transient_mode { initial_cursor } else { None };
         loop {
-            interval.tick().await;
-            if completion.is_none() {
-                let (received, unavailable)=poll_product_completion(&mut completion_receiver,&stream_key,&stream_run_code,stream_locale);
-                completion=received;
-                presentation_incomplete |= unavailable;
-                if unavailable { stream_service.mark_incomplete(&stream_key,"product completion acknowledgment is unavailable"); }
+            // Register notification BEFORE reading the buffer so no wakeup is missed
+            // between an empty read and entering tokio::select!.
+            let notified = session_notify.as_ref().map(|notify| notify.notified());
+            tokio::pin!(notified);
+            if let Some(notified) = notified.as_mut().as_pin_mut() {
+                notified.enable();
             }
-            let replay = if replay_read_stalled {
-                None
-            } else {
-                let (events, cursor, stalled) = read_protocol_with_deadline(stream_service.clone(), stream_key.clone(), replay_cursor, Duration::from_secs(5)).await;
-                if let Some(next) = cursor { replay_cursor = Some(next); }
-                replay_read_stalled |= stalled;
-                Some(events)
-            };
-            match replay {
-                Some(Ok(events)) => {
-                    // A child can persist before its parent's relation frame. Resolve
-                    // native relations across the same snapshot before streaming it.
-                    resolve_native_child_routes(&events, &stream_run_code, &mut routed_child_runs);
-                    let has_continuation = events.iter().any(|event| event.data.pointer("/metadata/tron/parentProductRunCode").and_then(Value::as_str)==Some(stream_run_code.as_str()));
-                    if has_continuation && !continuation_seen {
-                        continuation_seen = true;
-                        if let Some(terminal) = native_terminals.get(&stream_run_code) {
-                            yield Ok::<Event, Infallible>(ChatSsePayload::agui(terminal.sse_event.clone(), terminal.data.clone(), stream_locale).event());
+
+            let mut made_progress = false;
+            if transient_mode {
+                match stream_service.protocol_frames_since(&stream_key, replay_cursor) {
+                    Ok(batch) => {
+                        if let Some(next) = batch.next_cursor {
+                            replay_cursor = Some(next);
                         }
-                    }
-                    for event in events {
-                        if !protocol_event_belongs_to_invocation_tree(&event.data, &stream_run_code, &routed_child_runs) { continue; }
-                        let Some(key) = crate::application::agent::protocol_event_identity(&event) else {
-                            presentation_incomplete = true;
-                            continue;
-                        };
-                        if !seen.insert(key) { continue; }
-                        if event.sse_event == "RUN_ERROR" && !native_protocol_execution_terminal(&event) {
-                            presentation_incomplete = true;
-                            yield Ok::<Event, Infallible>(ChatSsePayload::agui(event.sse_event, event.data, stream_locale).event());
-                            continue;
+                        if let Some(event) = router.check_batch_gaps(&stream_service, &batch) {
+                            yield Ok::<Event, Infallible>(event);
                         }
-                        if native_protocol_execution_terminal(&event) {
-                            let product_run = event.data.get("runId").and_then(Value::as_str).unwrap_or(&stream_run_code).to_owned();
-                            if continuation_seen || product_run != stream_run_code {
-                                yield Ok::<Event, Infallible>(ChatSsePayload::agui(event.sse_event.clone(),event.data.clone(), stream_locale).event());
+                        if !batch.frames.is_empty() {
+                            made_progress = true;
+                            for event in router.route_transient_frames(batch.frames) {
+                                yield Ok::<Event, Infallible>(event);
                             }
-                            native_terminals.insert(product_run,event);
-                            continue;
                         }
-                        let data = run_started_with_supports_steer(&event.sse_event, event.data, supports_steer);
-                        yield Ok::<Event, Infallible>(ChatSsePayload::agui(event.sse_event, data, stream_locale).event());
+                    }
+                    Err(_) => {
+                        if let Some(event) = router.mark_read_incomplete() {
+                            yield Ok::<Event, Infallible>(event);
+                        }
                     }
                 }
-                Some(Err(_)) if !presentation_incomplete => {
-                    presentation_incomplete = true;
-                    yield Ok::<Event, Infallible>(ChatSsePayload::agui("CUSTOM", json!({
-                        "type": "CUSTOM", "name": "tron.presentation.incomplete", "value": {"code": "AGENT_AGUI_REPLAY_INCOMPLETE"},
-                        "threadId": stream_key, "runId": stream_run_code,
-                    }), stream_locale).event());
+            } else if !replay_read_stalled {
+                let (events, cursor, stalled) = read_protocol_with_deadline(
+                    stream_service.clone(),
+                    stream_key.clone(),
+                    replay_cursor,
+                    Duration::from_secs(5),
+                )
+                .await;
+                if let Some(next) = cursor {
+                    replay_cursor = Some(next);
                 }
-                Some(Err(_)) | None => {}
+                replay_read_stalled |= stalled;
+                match events {
+                    Ok(events) => {
+                        let (emitted, progressed) = router.route_durable_events(events);
+                        made_progress = progressed;
+                        for event in emitted {
+                            yield Ok::<Event, Infallible>(event);
+                        }
+                    }
+                    Err(_) => {
+                        if let Some(event) = router.mark_read_incomplete() {
+                            yield Ok::<Event, Infallible>(event);
+                        }
+                    }
+                }
             }
+
             if let Some(done) = completion.take() {
-                // Native terminal identity/outcome are authoritative. Attach the product
-                // result required by the existing HTTP contract after its transaction finishes.
-                let actual_run = done.data.get("runId").and_then(Value::as_str).unwrap_or(&stream_run_code);
-                let native_terminal = native_terminals.remove(actual_run).or_else(|| {
-                    if done.data.get("code").and_then(Value::as_str)==Some("CHAT_STREAM_COMPLETION_UNAVAILABLE") {
-                        native_terminals.into_values().max_by_key(|event|event.data.get("timestamp").and_then(Value::as_i64).unwrap_or(0))
-                    } else { None }
-                });
-                let payload = product_completion_payload(native_terminal, done, presentation_incomplete, stream_locale);
+                if transient_mode && made_progress {
+                    completion = Some(done);
+                    continue;
+                }
+                let payload = router.finish_completion(done);
                 lifecycle_guard.complete();
                 yield Ok::<Event, Infallible>(payload.event());
                 break;
             }
-        }
 
+            if made_progress {
+                let (received, unavailable) = poll_product_completion(
+                    &mut completion_receiver,
+                    &stream_key,
+                    &stream_run_code,
+                    stream_locale,
+                );
+                if unavailable {
+                    router.presentation_incomplete = true;
+                    stream_service.mark_incomplete(
+                        &stream_key,
+                        "product completion acknowledgment is unavailable",
+                    );
+                }
+                completion = received;
+                continue;
+            }
+
+            tokio::select! {
+                _ = async {
+                    match notified.as_mut().as_pin_mut() {
+                        Some(n) => n.await,
+                        None => std::future::pending::<()>().await,
+                    }
+                } => {}
+                received = completion_receiver.recv() => {
+                    match received {
+                        Some(done) => {
+                            completion = Some(done);
+                        }
+                        None => {
+                            router.presentation_incomplete = true;
+                            stream_service.mark_incomplete(
+                                &stream_key,
+                                "product completion acknowledgment is unavailable",
+                            );
+                            completion = Some(completion_channel_closed_payload(
+                                &stream_key,
+                                &stream_run_code,
+                                stream_locale,
+                            ));
+                        }
+                    }
+                }
+            }
+        }
     };
 
     Sse::new(stream)
         .keep_alive(KeepAlive::default())
         .into_response()
+}
+
+struct ChatStreamRouter {
+    stream_key: String,
+    stream_run_code: String,
+    supports_steer: bool,
+    locale: SupportedLocale,
+    seen: BTreeSet<String>,
+    native_terminals: std::collections::BTreeMap<String, crate::domain::agent::AgentAguiProtocolEvent>,
+    routed_child_runs: BTreeSet<String>,
+    continuation_seen: bool,
+    presentation_incomplete: bool,
+}
+
+impl ChatStreamRouter {
+    fn new(
+        stream_key: String,
+        stream_run_code: String,
+        supports_steer: bool,
+        locale: SupportedLocale,
+    ) -> Self {
+        Self {
+            stream_key,
+            stream_run_code,
+            supports_steer,
+            locale,
+            seen: BTreeSet::new(),
+            native_terminals: std::collections::BTreeMap::new(),
+            routed_child_runs: BTreeSet::new(),
+            continuation_seen: false,
+            presentation_incomplete: false,
+        }
+    }
+
+    fn mark_read_incomplete(&mut self) -> Option<Event> {
+        if self.presentation_incomplete {
+            return None;
+        }
+        self.presentation_incomplete = true;
+        Some(incomplete_presentation_event(
+            &self.stream_key,
+            &self.stream_run_code,
+            self.locale,
+        ))
+    }
+
+    fn check_batch_gaps(
+        &mut self,
+        stream_service: &crate::application::agent::AgentAguiStreamService,
+        batch: &crate::application::agent::ProtocolFrameReadBatch,
+    ) -> Option<Event> {
+        let has_oversized = batch.oversized_drops.iter().any(|drop| {
+            drop.meta.run_id.is_none()
+                || meta_belongs_to_invocation_tree(
+                    &drop.meta,
+                    &self.stream_run_code,
+                    &self.routed_child_runs,
+                )
+        });
+        if (!batch.evicted_gap && !has_oversized) || self.presentation_incomplete {
+            return None;
+        }
+        self.presentation_incomplete = true;
+        stream_service.mark_incomplete(
+            &self.stream_key,
+            if has_oversized {
+                "protocol frame exceeds replay buffer capacity"
+            } else {
+                "presentation replay cursor was evicted"
+            },
+        );
+        Some(incomplete_presentation_event(
+            &self.stream_key,
+            &self.stream_run_code,
+            self.locale,
+        ))
+    }
+
+    fn resolve_routes_and_continuation<'a>(
+        &mut self,
+        items: &[(&'a str, &'a crate::application::agent::ProtocolFrameMeta)],
+    ) -> Option<Event> {
+        loop {
+            let before = self.routed_child_runs.len();
+            for (sse_event, meta) in items {
+                if meta_belongs_to_invocation_tree(
+                    meta,
+                    &self.stream_run_code,
+                    &self.routed_child_runs,
+                ) && matches!(
+                    *sse_event,
+                    "SUBAGENT_STARTED" | "SUBAGENT_FINISHED" | "SUBAGENT_ERROR"
+                ) && let Some(child) = meta.subagent_run_id.as_deref()
+                {
+                    self.routed_child_runs.insert(child.to_owned());
+                }
+            }
+            if self.routed_child_runs.len() == before {
+                break;
+            }
+        }
+        let has_continuation = items.iter().any(|(_, meta)| {
+            meta.parent_product_run_code.as_deref() == Some(self.stream_run_code.as_str())
+        });
+        if has_continuation && !self.continuation_seen {
+            self.continuation_seen = true;
+            if let Some(terminal) = self.native_terminals.get(&self.stream_run_code) {
+                return Some(
+                    ChatSsePayload::agui(
+                        terminal.sse_event.clone(),
+                        terminal.data.clone(),
+                        self.locale,
+                    )
+                    .event(),
+                );
+            }
+        }
+        None
+    }
+
+    fn route_boundary_or_event(
+        &mut self,
+        meta: &crate::application::agent::ProtocolFrameMeta,
+        event: crate::domain::agent::AgentAguiProtocolEvent,
+    ) -> Option<Event> {
+        if event.sse_event == "RUN_ERROR" && !meta.is_native_terminal {
+            self.presentation_incomplete = true;
+            return Some(ChatSsePayload::agui(event.sse_event, event.data, self.locale).event());
+        }
+        if meta.is_native_terminal {
+            let product_run = meta
+                .run_id
+                .as_deref()
+                .unwrap_or(&self.stream_run_code)
+                .to_owned();
+            let emitted = (self.continuation_seen || product_run != self.stream_run_code).then(|| {
+                ChatSsePayload::agui(event.sse_event.clone(), event.data.clone(), self.locale)
+                    .event()
+            });
+            self.native_terminals.insert(product_run, event);
+            return emitted;
+        }
+        let data = run_started_with_supports_steer(&event.sse_event, event.data, self.supports_steer);
+        Some(ChatSsePayload::agui(event.sse_event, data, self.locale).event())
+    }
+
+    fn route_transient_frames(
+        &mut self,
+        frames: Vec<Arc<crate::application::agent::SharedProtocolFrame>>,
+    ) -> Vec<Event> {
+        let mut out = Vec::with_capacity(frames.len());
+        let route_items: Vec<(&str, &crate::application::agent::ProtocolFrameMeta)> = frames
+            .iter()
+            .map(|frame| (frame.sse_event.as_ref(), &frame.meta))
+            .collect();
+        if let Some(terminal_event) = self.resolve_routes_and_continuation(&route_items) {
+            out.push(terminal_event);
+        }
+        for frame in frames {
+            if !meta_belongs_to_invocation_tree(
+                &frame.meta,
+                &self.stream_run_code,
+                &self.routed_child_runs,
+            ) {
+                continue;
+            }
+            let Some(key) = frame.meta.event_id.as_ref() else {
+                self.presentation_incomplete = true;
+                continue;
+            };
+            if !self.seen.insert(key.clone()) {
+                continue;
+            }
+            if frame.boundary_data.is_some() {
+                if let Some(event) =
+                    self.route_boundary_or_event(&frame.meta, frame.to_protocol_event())
+                {
+                    out.push(event);
+                }
+                continue;
+            }
+            out.push(
+                Event::default()
+                    .event(frame.sse_event.as_ref())
+                    .data(frame.encoded_json.as_ref()),
+            );
+        }
+        out
+    }
+
+    fn route_durable_events(
+        &mut self,
+        events: Vec<crate::domain::agent::AgentAguiProtocolEvent>,
+    ) -> (Vec<Event>, bool) {
+        let mut out = Vec::new();
+        let mut progressed = false;
+        let metas: Vec<crate::application::agent::ProtocolFrameMeta> = events
+            .iter()
+            .map(|event| crate::application::agent::extract_frame_meta(&event.sse_event, &event.data))
+            .collect();
+        let route_items: Vec<(&str, &crate::application::agent::ProtocolFrameMeta)> = events
+            .iter()
+            .zip(metas.iter())
+            .map(|(event, meta)| (event.sse_event.as_str(), meta))
+            .collect();
+        if let Some(terminal_event) = self.resolve_routes_and_continuation(&route_items) {
+            out.push(terminal_event);
+        }
+        for (event, meta) in events.into_iter().zip(metas.into_iter()) {
+            if !meta_belongs_to_invocation_tree(
+                &meta,
+                &self.stream_run_code,
+                &self.routed_child_runs,
+            ) {
+                continue;
+            }
+            let Some(key) = meta.event_id.as_ref() else {
+                self.presentation_incomplete = true;
+                continue;
+            };
+            if !self.seen.insert(key.clone()) {
+                continue;
+            }
+            progressed = true;
+            if let Some(sse_event) = self.route_boundary_or_event(&meta, event) {
+                out.push(sse_event);
+            }
+        }
+        (out, progressed)
+    }
+
+    fn finish_completion(mut self, done: ChatSsePayload) -> ChatSsePayload {
+        let actual_run = done
+            .data
+            .get("runId")
+            .and_then(Value::as_str)
+            .unwrap_or(&self.stream_run_code);
+        let native_terminal = self.native_terminals.remove(actual_run).or_else(|| {
+            if done.data.get("code").and_then(Value::as_str)
+                == Some("CHAT_STREAM_COMPLETION_UNAVAILABLE")
+            {
+                self.native_terminals
+                    .into_values()
+                    .max_by_key(|event| event.data.get("timestamp").and_then(Value::as_i64).unwrap_or(0))
+            } else {
+                None
+            }
+        });
+        product_completion_payload(
+            native_terminal,
+            done,
+            self.presentation_incomplete,
+            self.locale,
+        )
+    }
+}
+
+fn incomplete_presentation_event(
+    stream_key: &str,
+    stream_run_code: &str,
+    locale: SupportedLocale,
+) -> Event {
+    ChatSsePayload::agui(
+        "CUSTOM",
+        json!({
+            "type": "CUSTOM",
+            "name": "tron.presentation.incomplete",
+            "value": {"code": "AGENT_AGUI_REPLAY_INCOMPLETE"},
+            "threadId": stream_key,
+            "runId": stream_run_code,
+        }),
+        locale,
+    )
+    .event()
 }
 
 pub(crate) fn run_started_with_supports_steer(
@@ -519,25 +850,6 @@ pub(crate) fn run_started_with_supports_steer(
 /// Product result decoration, not a protocol lifecycle generator. When presentation
 /// terminated early, the independently completed execution still reports its real outcome.
 // Output failures do not replace the last authoritative native execution outcome.
-fn native_protocol_execution_terminal(
-    event: &crate::domain::agent::AgentAguiProtocolEvent,
-) -> bool {
-    match event.sse_event.as_str() {
-        "RUN_FINISHED" => matches!(
-            event.data.pointer("/outcome/type").and_then(Value::as_str),
-            Some("success" | "interrupt")
-        ),
-        "RUN_ERROR" => !event
-            .data
-            .get("code")
-            .and_then(Value::as_str)
-            .is_some_and(|code| {
-                code.starts_with("AGUI_") || code == "CHAT_STREAM_COMPLETION_UNAVAILABLE"
-            }),
-        _ => false,
-    }
-}
-
 fn product_completion_payload(
     native: Option<crate::domain::agent::AgentAguiProtocolEvent>,
     mut completion: ChatSsePayload,
@@ -710,41 +1022,15 @@ async fn read_protocol_with_deadline(
     }
 }
 
-fn protocol_event_belongs_to_invocation_tree(
-    data: &Value,
+fn meta_belongs_to_invocation_tree(
+    meta: &crate::application::agent::ProtocolFrameMeta,
     product_run: &str,
     children: &std::collections::BTreeSet<String>,
 ) -> bool {
-    protocol_event_belongs_to_run(data, product_run)
-        || data
-            .pointer("/metadata/tron/parentProductRunCode")
-            .and_then(Value::as_str)
-            == Some(product_run)
-        || data
-            .pointer("/metadata/framework/runId")
-            .and_then(Value::as_str)
+    meta.run_id.as_deref() == Some(product_run)
+        || meta.parent_product_run_code.as_deref() == Some(product_run)
+        || meta
+            .framework_run_id
+            .as_deref()
             .is_some_and(|run| children.contains(run))
-}
-fn resolve_native_child_routes(
-    events: &[crate::domain::agent::AgentAguiProtocolEvent],
-    product_run: &str,
-    children: &mut std::collections::BTreeSet<String>,
-) {
-    loop {
-        let before = children.len();
-        for event in events {
-            if protocol_event_belongs_to_invocation_tree(&event.data, product_run, children)
-                && matches!(
-                    event.sse_event.as_str(),
-                    "SUBAGENT_STARTED" | "SUBAGENT_FINISHED" | "SUBAGENT_ERROR"
-                )
-                && let Some(child) = event.data.get("subagentRunId").and_then(Value::as_str)
-            {
-                children.insert(child.to_owned());
-            }
-        }
-        if children.len() == before {
-            break;
-        }
-    }
 }

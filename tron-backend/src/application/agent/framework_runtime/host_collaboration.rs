@@ -700,13 +700,21 @@ impl Runtime {
             platform_scope: context.is_platform_assistant(),
             user_code: context.user_code.clone().unwrap_or_else(|| "system".into()),
             workspace_code: context.workspace_code.clone(),
-            session_code: session,
+            session_code: session.clone(),
             run_code: context.run_code.clone(),
             app_code: context.execution_scope.app_code.clone(),
             task_code: context.execution_scope.task_code.clone(),
             agent_code: context.agent_code.clone(),
         }
         .attach(&mut request)?;
+        request.extensions.insert(
+            eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session),
+        );
+        request
+            .extensions
+            .insert(fw::LiveInputSourceService(Arc::new(HostSteering {
+                control: None,
+            })));
         if let Some(resources) = &host.0.resources {
             request.extensions.insert(
                 eliteforge_agent_official_plugin_tools_local::CommandOutputCaptureService(

@@ -61,9 +61,8 @@ fn failed(error: impl ToString) -> fw::ToolError {
 /// The Framework allowlist only selects already admitted bindings; it never
 /// registers an executor or grants permission, so authorization and approval
 /// still decide whether each ID is actually present.
-pub(crate) const NATIVE_COMMAND_TOOLS: [(&str, &str); 3] = [
+pub(crate) const NATIVE_COMMAND_TOOLS: [(&str, &str); 2] = [
     ("system.command.exec", "command_exec"),
-    ("system.command.task.read", "command_exec_read"),
     ("system.command.task.stop", "command_exec_stop"),
 ];
 
@@ -201,7 +200,9 @@ impl local::LocalToolScopeProvider for LocalScope {
                     .unwrap_or(&state.context.run_code),
             )),
             filesystem,
-            commands: local::SystemCommandConfig::new().with_shell(shell),
+            commands: local::SystemCommandConfig::new()
+                .with_shell(shell)
+                .with_auto_capture_overflow(true),
             tool_ids: ids.clone(),
             call_names: names,
             exposed_tool_ids: Some(
@@ -753,5 +754,35 @@ impl local::CommandProgressSink for CommandProgress {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::agent::BusinessToolCatalog;
+    use crate::domain::agent::NativeToolConfig;
+    use crate::domain::prompt::builtin_prompt;
+
+    #[test]
+    fn command_exec_read_is_not_exposed_to_models() {
+        assert!(!NATIVE_COMMAND_TOOLS.iter().any(|(_, name)| *name == "command_exec_read"));
+        assert!(!default_native_tool_ids().iter().any(|id| id == "system.command.task.read"));
+        let default_cfg = NativeToolConfig::default();
+        assert!(!default_cfg.schemes[0].tool_ids.iter().any(|id| id == "command_exec_read"));
+        let catalog = BusinessToolCatalog::list_tools(None, None, "zh-CN");
+        assert!(!catalog.iter().any(|t| t.tool_name == "command_exec_read"));
+    }
+
+    #[test]
+    fn builtin_domain_discovery_prompt_includes_background_command_guidance() {
+        let prompt = builtin_prompt("agent.domain-discovery").expect("prompt exists");
+        assert_eq!(prompt.version, 11);
+        let en = &prompt.translations["en-US"].prompt_body;
+        assert!(en.contains("completionNotification=\"registered\""));
+        assert!(en.contains("fs_read_text"));
+        let zh = &prompt.translations["zh-CN"].prompt_body;
+        assert!(zh.contains("completionNotification=\"registered\""));
+        assert!(zh.contains("fs_read_text"));
     }
 }

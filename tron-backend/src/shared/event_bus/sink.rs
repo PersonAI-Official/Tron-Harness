@@ -1,10 +1,12 @@
 use std::{
     collections::{BTreeMap, VecDeque},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, RwLock},
     time::Instant,
 };
 
 use super::{BusEvent, EventBusConfig};
+
+pub type BusEventListener = Arc<dyn Fn(&str, &BusEvent) + Send + Sync>;
 
 pub trait EventSink: Send + Sync {
     fn name(&self) -> &'static str;
@@ -30,6 +32,7 @@ pub struct AguiEventSink {
     global_replay_bytes: usize,
     stream_idle_ttl: std::time::Duration,
     state: Mutex<AguiSinkState>,
+    listener: RwLock<Option<BusEventListener>>,
 }
 
 struct AguiSinkState {
@@ -63,7 +66,19 @@ impl AguiEventSink {
                 total_replay_bytes: 0,
                 replay_evicted: 0,
             }),
+            listener: RwLock::new(None),
         }
+    }
+
+    pub fn set_listener(&self, listener: BusEventListener) {
+        *self
+            .listener
+            .write()
+            .expect("agui sink listener lock poisoned") = Some(listener);
+    }
+
+    pub fn stream_idle_ttl(&self) -> std::time::Duration {
+        self.stream_idle_ttl
     }
 
     pub fn activate_stream(&self, stream_key: impl Into<String>) {
@@ -201,46 +216,56 @@ impl EventSink for AguiEventSink {
             return;
         };
         let now = Instant::now();
-        let mut state = self.state.lock().expect("agui sink mutex poisoned");
-        self.cleanup_idle_locked(&mut state, now);
-        let Some(_) = state.streams.get(&stream_key) else {
-            return;
-        };
-        let entry_bytes = event.approx_size_bytes();
-        let mut evicted_bytes = 0usize;
-        let mut evicted_count = 0usize;
-        let remove_empty_stream;
         {
-            let stream = state
-                .streams
-                .get_mut(&stream_key)
-                .expect("stream must exist after presence check");
-            stream.entries.push_back(ReplayEntry {
-                event,
-                bytes: entry_bytes,
-                captured_at: now,
-            });
-            stream.total_bytes += entry_bytes;
-            stream.last_touched = now;
-
-            while stream.entries.len() > self.replay_events_per_stream
-                || stream.total_bytes > self.replay_bytes_per_stream
+            let mut state = self.state.lock().expect("agui sink mutex poisoned");
+            self.cleanup_idle_locked(&mut state, now);
+            let Some(_) = state.streams.get(&stream_key) else {
+                return;
+            };
+            let entry_bytes = event.approx_size_bytes();
+            let mut evicted_bytes = 0usize;
+            let mut evicted_count = 0usize;
+            let remove_empty_stream;
             {
-                if let Some(bytes) = Self::evict_from_stream(stream) {
-                    evicted_bytes += bytes;
-                    evicted_count += 1;
-                } else {
-                    break;
+                let stream = state
+                    .streams
+                    .get_mut(&stream_key)
+                    .expect("stream must exist after presence check");
+                stream.entries.push_back(ReplayEntry {
+                    event: event.clone(),
+                    bytes: entry_bytes,
+                    captured_at: now,
+                });
+                stream.total_bytes += entry_bytes;
+                stream.last_touched = now;
+
+                while stream.entries.len() > self.replay_events_per_stream
+                    || stream.total_bytes > self.replay_bytes_per_stream
+                {
+                    if let Some(bytes) = Self::evict_from_stream(stream) {
+                        evicted_bytes += bytes;
+                        evicted_count += 1;
+                    } else {
+                        break;
+                    }
                 }
+                remove_empty_stream = stream.entries.is_empty() && stream.watcher_count == 0;
             }
-            remove_empty_stream = stream.entries.is_empty() && stream.watcher_count == 0;
+            state.total_replay_bytes += entry_bytes;
+            state.total_replay_bytes = state.total_replay_bytes.saturating_sub(evicted_bytes);
+            state.replay_evicted += evicted_count;
+            if remove_empty_stream {
+                state.streams.remove(&stream_key);
+            }
+            self.enforce_global_budget_locked(&mut state);
         }
-        state.total_replay_bytes += entry_bytes;
-        state.total_replay_bytes = state.total_replay_bytes.saturating_sub(evicted_bytes);
-        state.replay_evicted += evicted_count;
-        if remove_empty_stream {
-            state.streams.remove(&stream_key);
+        let listener = self
+            .listener
+            .read()
+            .expect("agui sink listener lock poisoned")
+            .clone();
+        if let Some(listener) = listener {
+            listener(&stream_key, &event);
         }
-        self.enforce_global_budget_locked(&mut state);
     }
 }

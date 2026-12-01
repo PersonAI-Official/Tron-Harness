@@ -16,7 +16,15 @@ use opentelemetry::{
     trace::{FutureExt, Span as _, SpanKind},
     trace::{TraceContextExt, Tracer, TracerProvider},
 };
-use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 struct TronErrorRedactor;
 
@@ -58,19 +66,21 @@ pub struct LocalTelemetry {
     pub(crate) runtime: Arc<OtelRuntimeService>,
     pub endpoint: String,
     pub(crate) authorization: String,
+    traces_enabled: Arc<AtomicBool>,
+    metrics_enabled: Arc<AtomicBool>,
+    settings: Arc<RwLock<ObservabilitySettings>>,
     container: tokio::sync::Mutex<PluginContainer>,
 }
 impl LocalTelemetry {
-    pub async fn open(path: &Path) -> Result<Self, ObservabilityError> {
+    pub async fn open(
+        path: &Path,
+        initial_settings: ObservabilitySettings,
+        traces_enabled: Arc<AtomicBool>,
+        metrics_enabled: Arc<AtomicBool>,
+    ) -> Result<Self, ObservabilityError> {
+        let retention = initial_settings.to_retention();
         let container = PluginContainer::build(vec![
-            Arc::new(TelemetryStoragePlugin::new(
-                path,
-                eliteforge_agent_core::TelemetryRetention {
-                    trace_max_age: Duration::from_secs(TRACE_RETENTION_DAYS as u64 * 86400),
-                    metric_max_age: Duration::from_secs(METRIC_RETENTION_DAYS as u64 * 86400),
-                    max_completed_traces: Some(MAX_TRACE_RECORDS),
-                },
-            )),
+            Arc::new(TelemetryStoragePlugin::new(path, retention)),
             Arc::new(CollectorPlugin {
                 storage_plugin_id: "storage.telemetry".into(),
                 config: CollectorConfig {
@@ -81,7 +91,9 @@ impl LocalTelemetry {
                         rand::random::<u128>()
                     ),
                     max_concurrent_requests: 8,
-                    cleanup_interval: Duration::from_secs(3600),
+                    cleanup_interval: Duration::from_secs(600),
+                    traces_enabled: Some(traces_enabled.clone()),
+                    metrics_enabled: Some(metrics_enabled.clone()),
                 },
             }),
             Arc::new(OtelRuntimePlugin {
@@ -89,6 +101,8 @@ impl LocalTelemetry {
                     resource: BTreeMap::from([("service.name".into(), "tron-backend".into())]),
                     process_metrics: true,
                     use_proxy: false,
+                    traces_enabled: Some(traces_enabled.clone()),
+                    metrics_enabled: Some(metrics_enabled.clone()),
                     ..Default::default()
                 },
             }),
@@ -126,8 +140,25 @@ impl LocalTelemetry {
             runtime,
             endpoint: collector.endpoint.clone(),
             authorization: collector.authorization.clone(),
+            traces_enabled,
+            metrics_enabled,
+            settings: Arc::new(RwLock::new(initial_settings)),
             container: tokio::sync::Mutex::new(container),
         })
+    }
+    pub async fn apply_settings(
+        &self,
+        next: ObservabilitySettings,
+    ) -> Result<(), ObservabilityError> {
+        self.traces_enabled
+            .store(next.traces_enabled, Ordering::Release);
+        self.metrics_enabled
+            .store(next.metrics_enabled, Ordering::Release);
+        *self.settings.write().unwrap_or_else(|e| e.into_inner()) = next.clone();
+        self.store
+            .set_retention(next.to_retention())
+            .await
+            .map_err(|_| ObservabilityError::Storage)
     }
     pub fn service(&self) -> ObservabilityService {
         ObservabilityService(Arc::new(TelemetryProjection {
@@ -145,12 +176,13 @@ impl LocalTelemetry {
             .map_err(|_| ObservabilityError::Storage)
     }
     pub fn connection(&self) -> CollectorConnection {
+        let settings = self.settings.read().unwrap_or_else(|e| e.into_inner());
         CollectorConnection {
             endpoint: self.endpoint.clone(),
             authorization: self.authorization.clone(),
-            trace_retention_days: TRACE_RETENTION_DAYS,
-            metric_retention_days: METRIC_RETENTION_DAYS,
-            max_trace_records: MAX_TRACE_RECORDS,
+            trace_retention_days: i64::from(settings.trace_retention_days),
+            metric_retention_days: i64::from(settings.metric_retention_days),
+            max_trace_records: settings.max_trace_records,
         }
     }
     pub fn plugin(&self) -> Result<TelemetryPlugin, String> {
@@ -161,6 +193,8 @@ impl LocalTelemetry {
             TelemetryConfig {
                 record_identifiers: true,
                 record_error_reports: true,
+                traces_enabled: Some(self.traces_enabled.clone()),
+                metrics_enabled: Some(self.metrics_enabled.clone()),
                 ..Default::default()
             },
         )
@@ -201,6 +235,9 @@ impl LocalTelemetry {
         parent: &Context,
         attributes: Vec<KeyValue>,
     ) -> TraceGuard {
+        if !self.traces_enabled.load(Ordering::Acquire) {
+            return TraceGuard::disabled();
+        }
         let tracer = self.runtime.traces.tracer("tron.background");
         let metadata = attributes
             .iter()
@@ -221,6 +258,9 @@ impl LocalTelemetry {
     }
 
     pub fn begin_http(&self, method: &str, path: &str, parent: &Context) -> Context {
+        if !self.traces_enabled.load(Ordering::Acquire) {
+            return Context::new();
+        }
         let tracer = self.runtime.traces.tracer("tron.http");
         let span = tracer
             .span_builder(format!("{method} {path}"))
@@ -239,6 +279,9 @@ impl LocalTelemetry {
         context: &crate::domain::agent::AgentRunContext,
         request: &mut eliteforge_agent_core::RunRequest,
     ) -> Result<TraceGuard, ObservabilityError> {
+        if !self.traces_enabled.load(Ordering::Acquire) {
+            return Ok(TraceGuard::disabled());
+        }
         let root = Context::current()
             .with_value(self.runtime.clone())
             .with_span(
@@ -335,6 +378,15 @@ pub struct TraceGuard(
     eliteforge_agent_core::TelemetrySpan,
 );
 impl TraceGuard {
+    fn disabled() -> Self {
+        Self(
+            Context::new(),
+            None,
+            std::sync::atomic::AtomicBool::new(false),
+            Default::default(),
+        )
+    }
+
     fn tracked(
         context: Context,
         store: Arc<dyn TelemetryStore>,
@@ -391,6 +443,9 @@ impl TraceGuard {
         )
     }
     pub(crate) fn trace_id(&self) -> String {
+        if self.1.is_none() {
+            return String::new();
+        }
         self.0.span().span_context().trace_id().to_string()
     }
 
@@ -456,6 +511,9 @@ impl TraceGuard {
             Err(e) if matches!(e.primary(), AgentError::Cancelled) => "cancelled",
             Err(_) => "error",
         };
+        if self.1.is_none() {
+            return;
+        }
         let span = self.0.span();
         let ids = span.span_context();
         if outcome == "error" {
@@ -471,6 +529,9 @@ impl TraceGuard {
 }
 impl Drop for TraceGuard {
     fn drop(&mut self) {
+        if self.1.is_none() {
+            return;
+        }
         self.complete("unknown");
         self.0.span().end();
     }

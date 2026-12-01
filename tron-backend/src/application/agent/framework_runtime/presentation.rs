@@ -29,7 +29,9 @@ pub(super) async fn consume_native_agui(
         REPLAY_WRITE_ACK_TIMEOUT,
         |data, ordinal| {
             let mut event = project_native_event(data, context, ordinal)?;
-            event.data["metadata"]["tron"]["traceId"] = json!(trace_id);
+            if !trace_id.is_empty() {
+                event.data["metadata"]["tron"]["traceId"] = json!(trace_id);
+            }
             Some(event)
         },
     )

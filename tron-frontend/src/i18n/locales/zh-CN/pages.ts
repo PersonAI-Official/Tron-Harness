@@ -1936,6 +1936,14 @@ export const pages = {
         mainAgent: "Main Agent",
         locked: "本会话首轮对话后智能体已锁定",
       },
+      backgroundCommands: {
+        badge: "后台命令 {{count}}",
+        triggerAria: "查看正在运行的 {{count}} 个后台命令",
+        title: "正在运行的后台命令 ({{count}})",
+        stop: "停止",
+        stopping: "停止中...",
+        stopFailed: "停止后台命令失败",
+      },
       modelEmpty: {
         noTextModel: "暂无文本模型",
         noneForAgent: "暂无 {{name}} 可用模型",

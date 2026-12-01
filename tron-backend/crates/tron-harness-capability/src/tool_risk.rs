@@ -206,8 +206,7 @@ pub fn assess_tool_risk(
         "system.command.task.stop" | "framework.terminal.stop" => {
             assessment(ToolRisk::High, Reason::Command(Command::ProcessControl))
         }
-        "system.command.task.read"
-        | "system.command.list"
+        "system.command.list"
         | "framework.terminal.read"
         | "framework.terminal.list" => assessment(ToolRisk::Safe, Reason::LocalFileAccess),
         "filesystem.read_text"

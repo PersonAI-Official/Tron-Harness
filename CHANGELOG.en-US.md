@@ -20,20 +20,21 @@ commits with that version number and the release-notes feature.
 Use direct HTTPS image URLs in Markdown, e.g. ![Feature demo](https://example.com/demo.gif).
 Remote images require a network connection and are not bundled with the text. -->
 
-## [1.1.3] - 2026-11-30
+## [1.1.2] - 2026-12-01
 
-### Fixes & Improvements
+### Features & Improvements
 
-- Fixed the `dsh` external agent failure (`ctx.agents.roots is not a function`) on `dsh v0.2.3+` by checking `origin` and `parentSession` to identify root agents during workspace binding.
-- Improved the model selector pill hover tooltip responsiveness in the chat composer using the UI Tooltip component with a short hover delay.
-- Fixed clicking "View trace" in run failure notices triggering a full-page reload and redirecting to the sign-in/profile selection page; it now navigates via React Router in-app.
-
-## [1.1.2] - 2026-11-30
+- Added Observability Collection & Storage Settings: independently toggle trace and metric collection/reporting (both disabled by default) and configure retention days, max trace records, and max disk budget with automatic cleanup and space reclamation.
+- Added a running background commands control in the chat UI to inspect and stop active background commands, and removed the deprecated `command_exec_read` tool.
+- Added content-deduplicated storage (`context_snapshot_blobs`) for short-term memory snapshots to reduce database overhead for repeated message and tool payloads.
 
 ### Fixes & Improvements
 
 - Migrated the OpenCode external agent transport from `opencode run` to the v2 server protocol (`opencode serve` with SSE event streaming), returning structured errors (such as provider auth failures with declared environment variable names and unavailable model routes) in seconds instead of hanging until timeout.
 - Defaulted OpenCode sessions in Tron to the `build` agent, added `modelInvocation.opencode` configuration for agent selection, auto-approval, startup timeout, and idle timeout, and surfaced `retry_scheduled` and `step_failed` status notices in the chat UI.
+- Fixed the `dsh` external agent failure (`ctx.agents.roots is not a function`) on `dsh v0.2.3+` by checking `origin` and `parentSession` to identify root agents during workspace binding.
+- Improved the model selector pill hover tooltip responsiveness in the chat composer using the UI Tooltip component with a short hover delay.
+- Fixed clicking "View trace" in run failure notices triggering a full-page reload and redirecting to the sign-in/profile selection page; it now navigates via React Router in-app.
 
 ## [1.1.1] - 2026-11-25
 

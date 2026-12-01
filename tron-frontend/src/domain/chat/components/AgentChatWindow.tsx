@@ -213,6 +213,41 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
   const { t, i18n } = useTranslation("pages");
   const workRailLabels = useChatWorkRailLabels();
   const historyLabels = useChatHistoryLabels();
+  // Native protocol replay owns the trace link, while durable history owns the
+  // failure detail. The shared runtime deliberately prefers history when it is
+  // available, so retain the per-run diagnostic here and render it beside the
+  // corresponding historical failure after a session is reopened.
+  const historyFailureTracesRef = useRef(new Map<string, Ui.ChatRunDiagnostic>());
+  const [, refreshHistoryFailureTraces] = useState(0);
+  const workRailLabelsRef = useRef(workRailLabels);
+  workRailLabelsRef.current = workRailLabels;
+  const rememberHistoryFailureTraces = useCallback((history: Ui.SessionHistory, events: Ui.ChatAguiStreamEvent[]) => {
+    const diagnosticsByRun = new Map(events.flatMap((event) =>
+      event.runId && event.diagnostic ? [[event.runId, event.diagnostic] as const] : []));
+    let changed = false;
+    for (const run of history.runs) {
+      if (run.status !== "Failed" || !run.error) continue;
+      const diagnostic = diagnosticsByRun.get(run.id);
+      if (!diagnostic || historyFailureTracesRef.current.get(run.error) === diagnostic) continue;
+      historyFailureTracesRef.current.set(run.error, diagnostic);
+      changed = true;
+    }
+    if (changed) refreshHistoryFailureTraces((revision) => revision + 1);
+  }, []);
+  const renderRunNoticeExtra = useCallback((notice: Ui.AguiRunNotice) => {
+    const hostContent = props.renderRunNoticeExtra?.(notice);
+    if (notice.kind !== "runError" || notice.code !== "HISTORY_RUN_ERROR") return hostContent;
+    const diagnostic = historyFailureTracesRef.current.get(notice.message);
+    if (!diagnostic) return hostContent;
+    const labels = workRailLabelsRef.current.notices;
+    return <>{hostContent}<div className="ef-chat__run-notice-diagnostic">
+      <code>{labels?.traceId?.(diagnostic.traceId) ?? `Trace ID: ${diagnostic.traceId}`}</code>
+      {diagnostic.href ? <a href={diagnostic.href}>{labels?.viewTrace ?? "View trace"}</a> : null}
+    </div></>;
+  }, [props.renderRunNoticeExtra]);
+  useEffect(() => {
+    historyFailureTracesRef.current.clear();
+  }, [initialSession?.sessionCode]);
   const userInputLabels = useMemo(() => ({
     ariaLabel: t("chat.userInput.ariaLabel"),
     progress: (current: number, total: number) => t("chat.userInput.progress", { current, total }),
@@ -282,6 +317,16 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
     };
     return {
       ...baseUiAdapter,
+      loadHistory: baseUiAdapter.loadHistory ? async (...args) => {
+        const history = await baseUiAdapter.loadHistory!(...args);
+        // Fetch this once per initial history page. Failures here must not
+        // prevent the durable conversation history itself from rendering.
+        if (!args[1].cursor && baseUiAdapter.loadProtocolEvents) {
+          const events = await baseUiAdapter.loadProtocolEvents(args[0]).catch(() => []);
+          rememberHistoryFailureTraces(history, events);
+        }
+        return history;
+      } : undefined,
       streamMessage: (s, i, events, signal) => baseUiAdapter.streamMessage(s, i, wrapHandlers(events), signal),
       answerUserInputRequestStream: baseUiAdapter.answerUserInputRequestStream
         ? (s, id, i, events, signal) => baseUiAdapter.answerUserInputRequestStream!(s, id, i, wrapHandlers(events), signal)
@@ -290,7 +335,7 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
         ? (s, i, events, signal) => baseUiAdapter.sendA2uiActionStream!(s, i, wrapHandlers(events), signal)
         : undefined,
     };
-  }, [baseUiAdapter, observeExternalEvent]);
+  }, [baseUiAdapter, observeExternalEvent, rememberHistoryFailureTraces]);
   const session = useMemo(() => initialSession ? toUiSession(initialSession,
     initialSession.agentCode === identityCode ? identityName : undefined) : initialSession, [initialSession, identityCode, identityName]);
   const attachments = useMemo(() => pendingAttachments?.map(toUiAttachment), [pendingAttachments]);
@@ -447,7 +492,7 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
     }}
     initialSession={session} pendingAttachments={attachments} createSendInput={createInput}
     onSessionChange={handleSession} onPendingAttachmentsChange={handleAttachments} onRunStateChange={handleRun}
-    onArtifactAction={handleArtifactAction} />
+    onArtifactAction={handleArtifactAction} renderRunNoticeExtra={renderRunNoticeExtra} />
     {artifactPreview ? <ChatArtifactPreviewDialog
       open
       onOpenChange={(open) => { if (!open) setArtifactPreview(null); }}

@@ -622,9 +622,10 @@ impl FrameworkHost {
                 "tron.harness.audit",
                 OptionalToolAudit(self.0.observe_enabled.clone()),
             ))
-            .capability_pack(eliteforge_agent_capability_tools::scoped_local_tools_pack(
+            .capability_pack(eliteforge_agent_capability_tools::scoped_local_tools_pack_with_commands(
                 Arc::new(LocalScope),
                 self.pty(),
+                self.command_tasks(),
             ))
             .capability_pack(eliteforge_agent_capability_tools::agent_collaboration_pack())
             .capability_pack(eliteforge_agent_capability_development::capability_pack())

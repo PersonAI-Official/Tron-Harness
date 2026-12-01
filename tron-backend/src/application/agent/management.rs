@@ -174,6 +174,12 @@ pub trait AgentManagementRepository: Send {
         }
         Ok(())
     }
+    fn forget_discovered_tools(
+        &mut self,
+        _tool_codes: &[String],
+    ) -> Result<(), AgentManagementError> {
+        Ok(())
+    }
 
     fn agent_workspace_grants(
         &mut self,

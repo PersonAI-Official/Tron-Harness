@@ -52,14 +52,6 @@ const BUILTIN_TOOLS: Candidate[] = [
     domain: "command",
   },
   {
-    callName: "command_exec_read",
-    name: "Read command output",
-    description: "Read status and output from a running command.",
-    categoryCode: "system.command",
-    categoryName: "",
-    domain: "command",
-  },
-  {
     callName: "command_exec_stop",
     name: "Stop command",
     description: "Stop a running command task.",

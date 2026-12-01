@@ -26,6 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { useNavigate, useSearchParams } from "react-router";
 
 import { Badge } from "@/components/ui/badge";
+import { ChatBackgroundCommandsControl } from "@/domain/chat/components/ChatBackgroundCommandsControl";
 import { InfoTooltip } from "@/components/info-tooltip";
 import { useWorkspaceSpaces, useTabPanelConfig, useOpenRightSidebar, useTheme, type TargetPageFrameInspectionResult, useRightPanelTabs } from "@/shared";
 
@@ -3701,6 +3702,10 @@ export function ChatManagementPage() {
                 <ChatAgentSelector locked={agentSelectionLocked} loading={agentsLoading}
                   agents={chatAgents} selectedAgentCode={selectedAgentCode} onSelect={handleAgentSelect} />
               </div>
+              <ChatBackgroundCommandsControl
+                sessionCode={activeSession?.sessionCode}
+                runActive={currentSessionRunActive}
+              />
             </fieldset>
             </>}
             footerAddon={transcriptFooterAddon}

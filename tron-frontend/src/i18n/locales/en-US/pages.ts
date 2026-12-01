@@ -2006,6 +2006,14 @@ export const pages = {
         mainAgent: "Main Agent",
         locked: "Agent is locked after the first chat turn in this session",
       },
+      backgroundCommands: {
+        badge: "{{count}} background",
+        triggerAria: "View {{count}} running background commands",
+        title: "Running background commands ({{count}})",
+        stop: "Stop",
+        stopping: "Stopping...",
+        stopFailed: "Failed to stop background command",
+      },
       modelEmpty: {
         noTextModel: "No text model",
         noneForAgent: "No models for {{name}}",

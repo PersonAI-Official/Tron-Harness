@@ -1,4 +1,4 @@
-import { Archive, Copy, Folder, FolderInput, LoaderCircle, MessageCircleQuestion, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Archive, Copy, Folder, FolderInput, LoaderCircle, MessageCircleQuestion, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -9,8 +9,8 @@ import { listDirectories, type DirectoryRecord } from "@/domain/directory/api/di
 import { fetchProjects, type ProjectRecord } from "@/domain/project";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { toastManager, useToast } from "@/components/ui/toast";
 import { cn } from "@/shared/lib/utils";
@@ -190,70 +190,86 @@ const MessageItem = ({
     }
   }
 
+  const contextMenuItemClassName = "gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+
   return (
     <>
-      <Item
-        className={cn("group/session relative flex h-auto min-h-11 min-w-0 items-center py-2 pl-3", active && "bg-sidebar-accent text-sidebar-accent-foreground")}
-        left={
-          <Link
-            to={sessionPath}
-            title={session.title}
-            className="flex min-w-0 flex-1 items-center gap-1.5 text-base"
-            onClick={(event) => {
-              if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              if (session.workspaceCode && useTabStore.getState().workspaceCode !== session.workspaceCode) return;
-              const path = sessionPath;
-              useTabStore.getState().addTab({ title: session.title, path, closable: true, activeNav: `chat-session:${session.sessionCode}` });
-            }}
-          >
-            {pinned ? <Pin size={12} className="shrink-0 opacity-70" aria-label={t("shell:chatSidebar.session.pinned")} /> : null}
-            {awaitingInput ? <span className="flex shrink-0 text-[var(--color-warning)]" role="img" aria-label={t("shell:chatSidebar.session.awaitingInput")} title={t("shell:chatSidebar.session.awaitingInput")}><MessageCircleQuestion size={16} aria-hidden="true" /></span>
-              : running ? <LoaderCircle aria-label={t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" /> : null}
-            <span className="min-w-0 line-clamp-2 break-words leading-snug">{session.title}</span>
-          </Link>
-        }
-        right={
-          <div className={cn(
-            "pointer-events-none flex h-full shrink-0 items-center pl-1 opacity-0 transition-opacity",
-            "group-hover/session:pointer-events-auto group-hover/session:opacity-100",
-            "group-focus-within/session:pointer-events-auto group-focus-within/session:opacity-100",
-            "has-[button[data-popup-open]]:pointer-events-auto has-[button[data-popup-open]]:opacity-100",
-          )}>
-            <DropdownMenu>
-              <DropdownMenuTrigger render={
-                <ActionButton needHover className="size-6 justify-center rounded hover:bg-sidebar-accent" onClick={(event) => event.stopPropagation()} aria-label={t("common:actions.more", "More")}>
-                  <MoreHorizontal size={16} aria-hidden="true" />
+      <ContextMenu>
+        <ContextMenuTrigger className="block w-full text-left">
+          <Item
+            className={cn("group/session relative flex h-auto min-h-11 min-w-0 items-center py-2 pl-3", active && "bg-sidebar-accent text-sidebar-accent-foreground")}
+            left={
+              <Link
+                to={sessionPath}
+                title={session.title}
+                className="flex min-w-0 flex-1 items-center gap-1.5 text-base"
+                onClick={(event) => {
+                  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  if (session.workspaceCode && useTabStore.getState().workspaceCode !== session.workspaceCode) return;
+                  const path = sessionPath;
+                  useTabStore.getState().addTab({ title: session.title, path, closable: true, activeNav: `chat-session:${session.sessionCode}` });
+                }}
+              >
+                {pinned ? <Pin size={12} className="shrink-0 opacity-70" aria-label={t("shell:chatSidebar.session.pinned")} /> : null}
+                {awaitingInput ? <span className="flex shrink-0 text-[var(--color-warning)]" role="img" aria-label={t("shell:chatSidebar.session.awaitingInput")} title={t("shell:chatSidebar.session.awaitingInput")}><MessageCircleQuestion size={16} aria-hidden="true" /></span>
+                  : running ? <LoaderCircle aria-label={t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" /> : null}
+                <span className="min-w-0 line-clamp-2 break-words leading-snug">{session.title}</span>
+              </Link>
+            }
+            right={
+              <div className={cn(
+                "pointer-events-none flex h-full shrink-0 items-center pl-1 opacity-0 transition-opacity",
+                "group-hover/session:pointer-events-auto group-hover/session:opacity-100",
+                "group-focus-within/session:pointer-events-auto group-focus-within/session:opacity-100",
+                "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
+              )}>
+                <ActionButton
+                  needHover
+                  disabled={running || Boolean(pendingAction)}
+                  className="size-6 justify-center rounded hover:bg-sidebar-accent disabled:pointer-events-none disabled:opacity-40"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void archive();
+                  }}
+                  aria-label={t("common:actions.archive", "Archive")}
+                >
+                  <Archive size={16} aria-hidden="true" />
                 </ActionButton>
-              } />
-              <DropdownMenuContent className="min-w-44 duration-10" align="end" onClick={(event) => event.stopPropagation()}>
-                <DropdownMenuItem onClick={onTogglePin}>
-                  {pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
-                  {t(pinned ? "shell:chatSidebar.session.unpin" : "shell:chatSidebar.session.pin")}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => { setRenameTitle(session.title); setRenameOpen(true); }}>
-                  <Pencil aria-hidden="true" />{t("shell:chatSidebar.session.rename")}
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={running || !session.workspaceCode} onClick={() => setLocationDialog("move")}>
-                  <FolderInput aria-hidden="true" />{t("shell:chatSidebar.session.move")}
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={running || !session.workspaceCode} onClick={() => setLocationDialog("directory")}>
-                  <Folder aria-hidden="true" />{t("shell:chatSidebar.session.workingDirectory")}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void copySessionId()}>
-                  <Copy aria-hidden="true" />{t("shell:chatSidebar.session.copyId")}
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={running || Boolean(pendingAction)} onClick={() => void archive()}>
-                  <Archive aria-hidden="true" />{t("common:actions.archive", "Archive")}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" disabled={running || Boolean(pendingAction)} onClick={() => setDeleteOpen(true)}>
-                  <Trash2 aria-hidden="true" />{t("shell:chatSidebar.session.delete")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        }
-      />
+              </div>
+            }
+          />
+        </ContextMenuTrigger>
+        <ContextMenuContent className="min-w-44">
+          <ContextMenuItem className={contextMenuItemClassName} onClick={onTogglePin}>
+            {pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}
+            {t(pinned ? "shell:chatSidebar.session.unpin" : "shell:chatSidebar.session.pin")}
+          </ContextMenuItem>
+          <ContextMenuItem className={contextMenuItemClassName} onClick={() => { setRenameTitle(session.title); setRenameOpen(true); }}>
+            <Pencil aria-hidden="true" />{t("shell:chatSidebar.session.rename")}
+          </ContextMenuItem>
+          <ContextMenuItem className={contextMenuItemClassName} disabled={running || !session.workspaceCode} onClick={() => setLocationDialog("move")}>
+            <FolderInput aria-hidden="true" />{t("shell:chatSidebar.session.move")}
+          </ContextMenuItem>
+          <ContextMenuItem className={contextMenuItemClassName} disabled={running || !session.workspaceCode} onClick={() => setLocationDialog("directory")}>
+            <Folder aria-hidden="true" />{t("shell:chatSidebar.session.workingDirectory")}
+          </ContextMenuItem>
+          <ContextMenuItem className={contextMenuItemClassName} onClick={() => void copySessionId()}>
+            <Copy aria-hidden="true" />{t("shell:chatSidebar.session.copyId")}
+          </ContextMenuItem>
+          <ContextMenuItem className={contextMenuItemClassName} disabled={running || Boolean(pendingAction)} onClick={() => void archive()}>
+            <Archive aria-hidden="true" />{t("common:actions.archive", "Archive")}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            className={cn(contextMenuItemClassName, "text-destructive focus:bg-destructive/10 focus:text-destructive dark:focus:bg-destructive/20")}
+            disabled={running || Boolean(pendingAction)}
+            onClick={() => setDeleteOpen(true)}
+          >
+            <Trash2 aria-hidden="true" />{t("shell:chatSidebar.session.delete")}
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>{t("shell:chatSidebar.session.rename")}</DialogTitle></DialogHeader>

@@ -35,7 +35,7 @@ metadata:
 | 读取本技能 | `skill_load(name="skill-creator")` 取得正文和资源清单 |
 | 读取引用、脚本、模板 | `skill_read_resource(name="skill-creator", path="references/schemas.md")` |
 | 查看或修改用户项目 | `fs_list`、`search_glob`、`search_grep`、`fs_read_text`、`fs_write_text`、`fs_apply_patch` |
-| 运行 Python、Node 或校验脚本 | `command_exec`；超过 10 秒会返回任务 ID，用 `command_exec_read` 继续读取 |
+| 运行 Python、Node 或校验脚本 | `command_exec`；超过 10 秒会自动转后台并在退出后自动唤醒，超长输出按 `fileRef` 用 `fs_read_text` 读取 |
 | 并行测试 | `agent_spawn` 设置 `background: true`，再用 `child_wait` 收集结果 |
 | 处理审批或安装 | 走 Tron 技能中心的候选、验证和审批流程，不直接写注册目录 |
 

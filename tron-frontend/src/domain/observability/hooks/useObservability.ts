@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
+import { setBrowserTracingEnabled } from "@tron/chat-core";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/components/ui/toast";
 import { useWorkspaceSpaces } from "@/shared/hooks/useWorkspaceSpaces";
-import { hashKey, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { hashKey, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getDashboard,
   queryLogs,
@@ -11,8 +12,10 @@ import {
   getMetrics,
   getRuntimeMetrics,
   queryMetricPoints,
+  getObservabilitySettings,
+  updateObservabilitySettings,
 } from "../api/observabilityApi";
-import type { TraceQuery } from "../model/Trace";
+import type { TraceQuery, UpdateObservabilitySettingsPayload } from "../model/Trace";
 export function useTraceList(query: TraceQuery) {
   const { current, size, ...filters } = query;
   return useQuery({
@@ -118,4 +121,35 @@ export function useQueryErrorToast(error: Error | null) {
     if (error && notified.current !== error.message) toast.error(error.message);
     notified.current = error?.message ?? null;
   }, [error, toast]);
+}
+
+export function useObservabilitySettings(enabled = true) {
+  const query = useQuery({
+    queryKey: ["observability-settings"],
+    queryFn: ({ signal }) => getObservabilitySettings(signal),
+    enabled,
+    retry: false,
+    staleTime: 30_000,
+  });
+  useEffect(() => {
+    if (query.data) {
+      setBrowserTracingEnabled(query.data.tracesEnabled);
+    }
+  }, [query.data]);
+  return query;
+}
+
+export function useUpdateObservabilitySettings() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: UpdateObservabilitySettingsPayload) =>
+      updateObservabilitySettings(payload),
+    onSuccess: async (saved) => {
+      setBrowserTracingEnabled(saved.tracesEnabled);
+      client.setQueryData(["observability-settings"], saved);
+      await client.invalidateQueries({
+        predicate: (query) => String(query.queryKey[0]).startsWith("observability"),
+      });
+    },
+  });
 }
