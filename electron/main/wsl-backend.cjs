@@ -342,6 +342,14 @@ class WslBackend {
       this.roots.set(rootId, root.path);
       return { rootId, ...root };
     }
+    if (command === "fs:openRoot") {
+      const target = typeof payload?.path === "string" ? payload.path.trim() : "";
+      if (!target || !target.startsWith("/")) throw new Error("invalid-path");
+      const root = JSON.parse(await run(argsFor(session.distribution, ["python3", "-c", fileRuntime()]), { input: JSON.stringify({ command: "root", root: target }) }));
+      const rootId = crypto.randomUUID();
+      this.roots.set(rootId, root.path);
+      return { rootId, ...root };
+    }
     const root = this.roots.get(payload.rootId);
     if (!root) throw new Error("root-not-found");
     if (command === "fs:closeRoot") { this.roots.delete(payload.rootId); return {}; }

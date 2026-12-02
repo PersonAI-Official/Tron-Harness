@@ -79,57 +79,39 @@ impl Default for ContextProvidersConfig {
         Self {
             order: [
                 "seed_prompt_prefix",
-                "conversation_history_summary",
-                "runtime_identity",
-                "assistant_onboarding",
                 "tool_domains",
-                "current_session_history",
                 "agent_directory",
                 "skills.catalog",
-                "page_context",
-                "application_context",
+                "runtime_identity",
                 "topic_memo",
-                "current_session_working_state",
-                "long_term_memory",
-                "knowledge_base",
-                "assistant_environment",
-                "assistant_wakeup",
+                "project_instructions",
+                "current_session_history",
+                "execution_context",
             ]
             .map(str::to_owned)
             .to_vec(),
             shares: [
-                ("seed_prompt_prefix", 300),
-                ("current_session_history", 6900),
-                ("conversation_history_summary", 200),
-                ("runtime_identity", 200),
-                ("assistant_onboarding", 100),
-                ("tool_domains", 300),
-                ("agent_directory", 50),
+                ("protocol", 500),
+                ("seed_prompt_prefix", 100),
+                ("tool_domains", 200),
+                ("agent_directory", 200),
                 ("skills.catalog", 200),
-                ("page_context", 50),
-                ("application_context", 400),
-                ("topic_memo", 200),
-                ("current_session_working_state", 200),
-                ("long_term_memory", 400),
-                ("knowledge_base", 400),
-                ("assistant_environment", 50),
-                ("assistant_wakeup", 50),
+                ("runtime_identity", 200),
+                ("topic_memo", 300),
+                ("project_instructions", 300),
+                ("current_session_history", 7500),
+                ("execution_context", 500),
             ]
             .into_iter()
             .map(|(id, share)| (id.into(), share))
             .collect(),
             data_blocks: [
-                ("page_context", Some(2048)),
-                ("application_context", Some(16_000)),
-                ("long_term_memory", None),
-                ("knowledge_base", Some(1200)),
-                ("agent_directory", Some(2048)),
-                ("runtime_identity", Some(8192)),
-                ("assistant_onboarding", Some(1024)),
-                ("assistant_environment", Some(1536)),
-                ("assistant_wakeup", Some(8192)),
-                ("skills.catalog", Some(8192)),
                 ("tool_domains", None),
+                ("agent_directory", Some(2048)),
+                ("skills.catalog", Some(8192)),
+                ("runtime_identity", Some(8192)),
+                ("project_instructions", Some(20_000)),
+                ("execution_context", Some(12_000)),
             ]
             .into_iter()
             .map(|(id, max_tokens)| {
@@ -137,27 +119,14 @@ impl Default for ContextProvidersConfig {
                     id.into(),
                     ContextDataBlockConfig {
                         max_tokens,
-                        policy: ContextProviderPolicy::new(
-                            if matches!(
-                                id,
-                                "skills.catalog"
-                                    | "runtime_identity"
-                                    | "tool_domains"
-                                    | "agent_directory"
-                            ) {
-                                ContextReductionStrategy::Keep
-                            } else {
-                                ContextReductionStrategy::Bound
-                            },
-                            8000,
-                        ),
+                        policy: ContextProviderPolicy::new(ContextReductionStrategy::Keep, 8000),
                     },
                 )
             })
             .collect(),
             plugin_overrides: std::collections::BTreeMap::new(),
-            checkpoint: ContextProviderPolicy::new(ContextReductionStrategy::Bound, 8_000),
-            working: ContextProviderPolicy::new(ContextReductionStrategy::Bound, 8_000),
+            checkpoint: ContextProviderPolicy::new(ContextReductionStrategy::Keep, 8_000),
+            working: ContextProviderPolicy::new(ContextReductionStrategy::Keep, 8_000),
             history: ContextProviderPolicy::new(ContextReductionStrategy::Checkpoint, 2_000),
             history_recent_turns: 2,
             prices: ContextPriceInputs::default(),
@@ -201,6 +170,8 @@ impl ContextPriceInputs {
 }
 
 impl ContextProvidersConfig {
+    pub const CURRENT_ORDER_VERSION: u32 = 4;
+
     pub fn effective_shares(&self, order: &[String]) -> std::collections::BTreeMap<String, u32> {
         let mut shares = self.shares.clone();
         for id in order {
@@ -219,9 +190,9 @@ impl ContextProvidersConfig {
         }
         let required = [
             "seed_prompt_prefix",
-            "conversation_history_summary",
+            "project_instructions",
             "current_session_history",
-            "current_session_working_state",
+            "execution_context",
         ]
         .into_iter()
         .map(str::to_owned)
@@ -234,13 +205,19 @@ impl ContextProvidersConfig {
         if self.order.iter().any(|id| id.trim().is_empty())
             || actual.len() != self.order.len()
             || required.iter().any(|id| !actual.contains(id))
+            || self.order.iter().any(|id| id == "protocol")
         {
             return Err(
-                "context order must contain every configured context block exactly once".into(),
+                "context order must contain every configured message block exactly once".into(),
             );
         }
         if self.order.first().map(String::as_str) != Some("seed_prompt_prefix") {
             return Err("fixed instructions must be first".into());
+        }
+        if !self.shares.contains_key("protocol")
+            || self.order.iter().any(|id| !self.shares.contains_key(id))
+        {
+            return Err("protocol and every ordered block require an explicit share".into());
         }
         eliteforge_agent_memory::ContextShareAllocation::new(self.shares.clone())
             .map_err(|error| error.to_string())?;

@@ -6,6 +6,8 @@ use serde_yaml::Value;
 use super::{SystemConfigError, SystemConfigItem};
 
 const REMOVED_CONFIG_SECTIONS: &[&str] = &["auth"];
+// Internal schema-tracking metadata preserved on disk, never edited via UI.
+const INTERNAL_METADATA_PATHS: &[&str] = &["configVersion"];
 // Removed settings have no runtime consumer and must not reappear from old YAML.
 const REMOVED_CONFIG_PATHS: &[&str] = &[
     "resource.limits.schemaMaxBytes",
@@ -35,7 +37,7 @@ pub(super) fn leaf_paths(value: &Value) -> Vec<String> {
 pub(super) fn config_items(value: &Value, runtime_bound: bool) -> Vec<SystemConfigItem> {
     leaf_paths(value)
         .into_iter()
-        .filter(|path| !is_removed_config_path(path))
+        .filter(|path| !is_removed_config_path(path) && !is_internal_metadata_path(path))
         .filter_map(|path| {
             let yaml_value = value_at_path(value, &path)?;
             let sensitive = is_sensitive(&path);
@@ -81,6 +83,10 @@ pub(super) fn remove_removed_config_sections(value: &mut Value) -> bool {
         }
     }
     removed
+}
+
+pub(super) fn is_internal_metadata_path(path: &str) -> bool {
+    INTERNAL_METADATA_PATHS.contains(&path)
 }
 
 pub(super) fn is_removed_config_path(path: &str) -> bool {

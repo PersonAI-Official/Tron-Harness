@@ -161,9 +161,9 @@ const RightPanelTabs = memo(function RightPanelTabs({
   }, [openRightPanelTab, ownerKey, setActiveFileTab, t, panelId]);
 
   const handleOpenFileTab = useCallback(() => {
-    openFileTab(panelId);
+    openFileTab(panelId, panelConfig?.rightPanelDefaultFileRoot ?? null);
     updateRightPanelState(tab.tabId, { open: true });
-  }, [openFileTab, panelId, tab.tabId, updateRightPanelState]);
+  }, [openFileTab, panelConfig?.rightPanelDefaultFileRoot, panelId, tab.tabId, updateRightPanelState]);
 
   const dynamicItems = useMemo(
     () => dynamicTabs.map((item) => {

@@ -12,29 +12,23 @@ use crate::shared::locale::SupportedLocale;
 use crate::{
     app::AppState,
     application::{
-        short_term_memory::{ContextBudgetConfig, ContextProvidersConfig},
+        short_term_memory::{ContextProvidersConfig, ShortTermMemoryConfig},
         system_config::SystemConfigChange,
     },
     response::ApiResponse,
 };
 
 const NATIVE_IDS: &[&str] = &[
+    "protocol",
     "seed_prompt_prefix",
-    "conversation_history_summary",
-    "current_session_history",
-    "current_session_working_state",
-    "runtime_identity",
-    "assistant_onboarding",
     "tool_domains",
     "agent_directory",
     "skills.catalog",
-    "page_context",
-    "application_context",
+    "runtime_identity",
     "topic_memo",
-    "long_term_memory",
-    "knowledge_base",
-    "assistant_environment",
-    "assistant_wakeup",
+    "project_instructions",
+    "current_session_history",
+    "execution_context",
 ];
 
 #[derive(Debug, Serialize)]
@@ -56,6 +50,11 @@ pub(super) struct ContextLayoutCompressionVo {
     display_name: String,
     description: String,
 }
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ContextCompactionPolicyVo {
+    trigger_ratio_bps: u32,
+}
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ContextLayoutVo {
@@ -63,6 +62,7 @@ pub(super) struct ContextLayoutVo {
     order: Vec<String>,
     shares: BTreeMap<String, u32>,
     blocks: Vec<ContextLayoutBlockVo>,
+    compaction: ContextCompactionPolicyVo,
     defaults: ContextLayoutDefaultsVo,
 }
 #[derive(Debug, Serialize)]
@@ -70,6 +70,12 @@ pub(super) struct ContextLayoutVo {
 pub(super) struct ContextLayoutDefaultsVo {
     order: Vec<String>,
     shares: BTreeMap<String, u32>,
+    compaction: ContextCompactionPolicyVo,
+}
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct UpdateContextCompactionRequest {
+    trigger_ratio_bps: u32,
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -77,6 +83,8 @@ pub(super) struct UpdateContextLayoutRequest {
     revision: String,
     order: Vec<String>,
     shares: BTreeMap<String, u32>,
+    #[serde(default)]
+    compaction: Option<UpdateContextCompactionRequest>,
 }
 
 pub(super) struct LayoutError {
@@ -158,7 +166,7 @@ pub(super) async fn list(
         .map_err(|_| LayoutError::unavailable(&headers))?;
     Ok(Json(ApiResponse::protocol_success(build_layout(
         revision,
-        &config.context,
+        &config,
         contributors,
         request_locale(&headers),
     ))))
@@ -196,11 +204,12 @@ pub(super) async fn update(
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
     if ordered.len() != request.order.len()
-        || ordered.len() != request.shares.len()
+        || !request.shares.contains_key("protocol")
+        || request.shares.len() != request.order.len() + 1
         || request
             .order
             .iter()
-            .any(|id| !known.contains(id.as_str()) || !request.shares.contains_key(id))
+            .any(|id| id == "protocol" || !known.contains(id.as_str()) || !request.shares.contains_key(id))
         || active.iter().any(|id| !ordered.contains(id))
     {
         return Err(LayoutError::invalid(&headers));
@@ -214,22 +223,32 @@ pub(super) async fn update(
     providers
         .validate()
         .map_err(|_| LayoutError::invalid(&headers))?;
+    let mut changes = vec![
+        SystemConfigChange {
+            path: "shortTermMemory.context.providers.order".into(),
+            value: serde_json::json!(request.order),
+        },
+        SystemConfigChange {
+            path: "shortTermMemory.context.providers.shares".into(),
+            value: serde_json::json!(request.shares),
+        },
+    ];
+    if let Some(compaction) = request.compaction {
+        if !(1..=10_000).contains(&compaction.trigger_ratio_bps) {
+            return Err(LayoutError::invalid(&headers));
+        }
+        changes.push(SystemConfigChange {
+            path: "shortTermMemory.compaction.autoEnabled".into(),
+            value: serde_json::json!(true),
+        });
+        changes.push(SystemConfigChange {
+            path: "shortTermMemory.compaction.triggerRatio".into(),
+            value: serde_json::json!(format_percentage(compaction.trigger_ratio_bps)),
+        });
+    }
     let saved = state
         .system_config
-        .update(
-            &request.revision,
-            vec![
-                SystemConfigChange {
-                    path: "shortTermMemory.context.providers.order".into(),
-                    value: serde_json::json!(request.order),
-                },
-                SystemConfigChange {
-                    path: "shortTermMemory.context.providers.shares".into(),
-                    value: serde_json::json!(request.shares),
-                },
-            ],
-            false,
-        )
+        .update(&request.revision, changes, false)
         .map_err(|error| match error {
             crate::application::system_config::SystemConfigError::RevisionConflict => {
                 LayoutError::conflict(&headers)
@@ -243,19 +262,31 @@ pub(super) async fn update(
     let updated = state.short_term_memory.framework_context_config();
     Ok(Json(ApiResponse::protocol_success(build_layout(
         saved.revision,
-        &updated.context,
+        &updated,
         contributors,
         request_locale(&headers),
     ))))
 }
 
+fn format_percentage(bps: u32) -> String {
+    let whole = bps / 100;
+    let frac = bps % 100;
+    if frac == 0 {
+        format!("{whole}%")
+    } else if frac % 10 == 0 {
+        format!("{whole}.{}%", frac / 10)
+    } else {
+        format!("{whole}.{frac:02}%")
+    }
+}
+
 fn build_layout(
     revision: String,
-    config: &ContextBudgetConfig,
+    config: &ShortTermMemoryConfig,
     contributors: Vec<crate::application::agent::framework_runtime::ContextLayoutContributorInfo>,
     locale: SupportedLocale,
 ) -> ContextLayoutVo {
-    let providers = &config.providers;
+    let providers = &config.context.providers;
     let catalog = crate::application::short_term_memory::context_block_catalog(
         contributors.clone(),
         providers,
@@ -268,16 +299,23 @@ fn build_layout(
     let shares = providers.effective_shares(&order);
     // Use the same built-in configuration as new runtimes, never saved overrides.
     // Active plugin sources are included; stale unloaded sources are not restored.
-    let built_in = ContextProvidersConfig::default();
-    let default_order = ordered_sources(&built_in, &contributors);
+    let built_in_all = ShortTermMemoryConfig::default();
+    let built_in = &built_in_all.context.providers;
+    let default_order = ordered_sources(built_in, &contributors);
     let defaults = ContextLayoutDefaultsVo {
         shares: built_in.effective_shares(&default_order),
         order: default_order,
+        compaction: ContextCompactionPolicyVo {
+            trigger_ratio_bps: built_in_all.compaction.trigger_ratio_bps,
+        },
     };
-    let blocks = order
-        .iter()
+    let compaction = ContextCompactionPolicyVo {
+        trigger_ratio_bps: config.compaction.trigger_ratio_bps,
+    };
+    let blocks = std::iter::once("protocol".to_owned())
+        .chain(order.iter().cloned())
         .map(|id| {
-            let (display_name, description) = match catalog.get(id) {
+            let (display_name, description) = match catalog.get(&id) {
                 Some(entry) => match entry.i18n {
                     // Host blocks carry stable resource keys; translate them here
                     // so persisted layouts never store localized text.
@@ -293,11 +331,11 @@ fn build_layout(
                 None => (id.clone(), String::new()),
             };
             let update_mode = catalog
-                .get(id)
+                .get(&id)
                 .map(|entry| entry.metadata.update_mode)
                 .unwrap_or_default();
             let compression = catalog
-                .get(id)
+                .get(&id)
                 .map(|entry| &entry.metadata.compression)
                 .filter(|metadata| !metadata.id.is_empty())
                 .map(|metadata| {
@@ -308,7 +346,7 @@ fn build_layout(
                         description: text.description,
                     }
                 });
-            if let Some(item) = contributors.get(id) {
+            if let Some(item) = contributors.get(&id) {
                 ContextLayoutBlockVo {
                     id: id.clone(),
                     display_name,
@@ -339,6 +377,7 @@ fn build_layout(
         order,
         shares,
         blocks,
+        compaction,
         defaults,
     }
 }

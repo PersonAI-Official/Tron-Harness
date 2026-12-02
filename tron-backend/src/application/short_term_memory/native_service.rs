@@ -3,7 +3,7 @@ use crate::adapters::outbound::persistence::sqlite::framework_storage::blocking;
 use crate::{
     application::agent::{FrameworkHost, framework_runtime::NativeCollaborationScope},
     domain::{
-        agent::{AgentMessage, AgentModelConfig, AgentRunContext},
+        agent::{AgentModelConfig, AgentRunContext},
         short_term_memory::*,
     },
     shared::time::{current_timestamp, timestamp_from_millis},
@@ -626,11 +626,17 @@ impl ShortTermMemoryService {
     pub fn overflow_retry_limit(&self) -> u32 {
         1
     }
-    pub(crate) fn framework_data_source(
+    pub(crate) fn working_state_snapshot(
         &self,
         context: &AgentRunContext,
-        id: &str,
-    ) -> Result<(Vec<AgentMessage>, Option<String>), ShortTermMemoryError> {
+    ) -> Result<
+        (
+            Option<crate::domain::short_term_memory::ShortTermMemoryGoalView>,
+            Vec<crate::domain::short_term_memory::ShortTermMemoryTodo>,
+            bool,
+        ),
+        ShortTermMemoryError,
+    > {
         let memory = context
             .short_term_memory
             .as_ref()
@@ -638,25 +644,15 @@ impl ShortTermMemoryService {
         if self.ensure_context_session(context, &memory.session_code)? != context.workspace_code {
             return Err(ShortTermMemoryError::SessionNotFound);
         }
-        let entries = match id {
-            "current_session_working_state" => {
-                let todos = if memory.todo_enabled {
-                    self.list_todos(&memory.session_code)?
-                } else {
-                    vec![]
-                };
-                let goal = self.get_active_goal(&memory.session_code)?;
-                super::assembler::working_state_message(goal.as_ref(), &todos, memory.todo_enabled)
-                    .into_iter()
-                    .collect()
-            }
-            // The shared Framework history coordinator fills this destination
-            // from its persisted summary and immutable transcript snapshot.
-            "conversation_history_summary" => vec![],
-            _ => return Err(ShortTermMemoryError::StorageFailure),
+        let todos = if memory.todo_enabled {
+            self.list_todos(&memory.session_code)?
+        } else {
+            vec![]
         };
-        Ok((entries, None))
+        let goal = self.get_active_goal(&memory.session_code)?;
+        Ok((goal, todos, memory.todo_enabled))
     }
+
     pub(crate) fn prepare_model_context_with_tool_schema_estimate(
         &self,
         context: &AgentRunContext,
@@ -689,8 +685,6 @@ impl ShortTermMemoryService {
             effective_retained_history_tokens: None,
         };
         if let Some(memory) = &context.short_term_memory {
-            let (working, _) =
-                self.framework_data_source(context, "current_session_working_state")?;
             prepared.sources = Some(PreparedContextSources {
                 revision: eliteforge_agent_memory::MemoryRevision {
                     scope: context
@@ -701,7 +695,7 @@ impl ShortTermMemoryService {
                 },
                 prefix: memory.prompt_prefix.clone(),
                 checkpoint: vec![],
-                working,
+                working: vec![],
                 history: vec![],
             });
         }
@@ -741,23 +735,6 @@ impl ShortTermMemoryService {
                 .map_err(error)
                 .map(Some)
         })
-    }
-    pub(crate) fn record_framework_memory_reduction(
-        &self,
-        context: &AgentRunContext,
-        block: &str,
-        audit: &crate::domain::agent::TokenUsageAuditSnapshot,
-    ) -> Result<(), ShortTermMemoryError> {
-        if let Some(session) = &context.conversation_code {
-            self.append_display_event(
-                session,
-                Some(&context.run_code),
-                "tron.context-reduction-audit",
-                json!({"blockId":block,"usageAudit":audit}),
-            )
-        } else {
-            Ok(())
-        }
     }
     pub fn context_detail(
         &self,
@@ -880,6 +857,9 @@ impl ShortTermMemoryService {
         if snapshot.messages.is_empty() {
             return Err(ShortTermMemoryError::CompactionConflict);
         }
+        let summary_budget_tokens = super::inline_history_summary_tokens(
+            self.model_context_budget_plan(model).effective_input_budget as usize,
+        );
         let source = crate::application::agent::framework_runtime::summary_loop::SummarySource {
             snapshot,
             store: self
@@ -896,10 +876,7 @@ impl ShortTermMemoryService {
                 max_input_tokens: self.model_context_budget_plan(model).effective_input_budget
                     as usize,
                 max_summary_bytes: eliteforge_agent_memory::summary_byte_guard(
-                    self.model_context_budget_plan(model)
-                        .block_budgets
-                        .conversation_history_summary
-                        .effective_limit_tokens as usize,
+                    summary_budget_tokens,
                 ),
                 max_model_calls: 16,
             },
@@ -958,7 +935,7 @@ fn context_block_message_ranges(
 ) -> Option<Vec<std::ops::Range<usize>>> {
     let ids: &[&str] = match block {
         "systemPrompt" => &["seed_prompt_prefix", fw::INSTRUCTIONS_BLOCK],
-        "applicationContext" => &["application_context"],
+        "applicationContext" => &["execution_context", "application_context"],
         "history" => &[fw::HISTORY_BLOCK],
         _ => std::slice::from_ref(&block),
     };

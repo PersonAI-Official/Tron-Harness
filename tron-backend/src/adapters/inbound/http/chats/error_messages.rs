@@ -239,7 +239,27 @@ fn is_incomplete_model_transport(detail: &str) -> bool {
 
 pub(super) fn context_budget_message(detail: &str, locale: SupportedLocale) -> Option<String> {
     if let Some((_, suffix)) = detail.split_once("context budget exceeded: tron_context_block:") {
-        let id = suffix.split_whitespace().next().unwrap_or_default();
+        let mut parts = suffix.split_whitespace();
+        let id = parts.next().unwrap_or_default();
+        if id == "protocol" {
+            let mut actual = None;
+            let mut limit = None;
+            for token in parts {
+                if let Some(value) = token.strip_prefix("actual=") {
+                    actual = Some(value);
+                } else if let Some(value) = token.strip_prefix("limit=") {
+                    limit = Some(value);
+                }
+            }
+            if let (Some(actual), Some(limit)) = (actual, limit) {
+                return Some(t!(
+                    "error.chat.context_protocol_budget_exceeded",
+                    locale = locale,
+                    actual = actual,
+                    limit = limit
+                ));
+            }
+        }
         let id = match id {
             "framework.instructions" => "seed_prompt_prefix",
             "framework.history" => "current_session_history",

@@ -27,182 +27,139 @@ impl io::Write for BoundedBytes {
     }
 }
 impl KnowledgeBaseService {
-    fn validate_visual_hits(
+    /// Load registered KB images requested explicitly by resource code after verifying
+    /// user/workspace/agent grants, fidelity status, and the visual context flag.
+    pub fn visual_evidence_for_resource_codes(
         &self,
         user: &str,
         workspace: &str,
         agent: &str,
-        hits: &[KnowledgeBaseHit],
-    ) -> Result<Vec<KnowledgeBase>, KnowledgeBaseError> {
-        let allowed = self.allowed(user, workspace, agent)?;
-        if hits.iter().any(|hit| {
-            !allowed.iter().any(|kb| {
-                kb.id == hit.knowledge_base_id
-                    && kb.documents.iter().any(|d| {
-                        !super::fidelity::blocked(d)
-                            && d.id == hit.document_id
-                            && d.resource_code == hit.resource_code
-                            && d.resource_revision == hit.resource_revision
-                            && d.active_source_code.as_ref() == Some(&hit.source_code)
-                    })
-            })
-        }) {
-            return Err(KnowledgeBaseError::Forbidden);
-        }
-        Ok(allowed)
-    }
-    /// Only registered images linked by a current published hit are eligible.
-    /// Recheck the grant and published source before and after bounded storage IO.
-    pub fn visual_evidence_for_agent(
-        &self,
-        user: &str,
-        workspace: &str,
-        agent: &str,
-        hits: &[KnowledgeBaseHit],
+        resource_codes: &[String],
     ) -> Result<KnowledgeBaseVisualContext, KnowledgeBaseError> {
-        let allowed = self.validate_visual_hits(user, workspace, agent, hits)?;
+        let allowed = self.allowed(user, workspace, agent)?;
         if !self.visual_context_enabled() {
             return Ok(KnowledgeBaseVisualContext {
                 evidence: vec![],
-                warnings: if hits.iter().any(|h| {
-                    h.location["imageResourceCodes"]
-                        .as_array()
-                        .is_some_and(|a| !a.is_empty())
-                }) {
-                    vec!["knowledge.base.image_only_context_disabled".into()]
-                } else {
-                    vec![]
-                },
+                warnings: vec!["knowledge.base.image_only_context_disabled".into()],
             });
         }
-
         let mut output = KnowledgeBaseVisualContext::default();
         let mut seen = BTreeSet::new();
         let mut total = 0usize;
-        for hit in hits {
-            let library = allowed
-                .iter()
-                .find(|k| k.id == hit.knowledge_base_id)
-                .ok_or(KnowledgeBaseError::Forbidden)?;
-            // The target-space grant was verified above; this scoped reader cannot expose unrelated resources.
-            let resources = &self.resources;
-            let doc = library
-                .documents
-                .iter()
-                .find(|d| d.id == hit.document_id)
-                .ok_or(KnowledgeBaseError::Forbidden)?;
-            let registered = doc
-                .parsing_artifact
-                .as_ref()
-                .map(|a| a.image_resource_codes.as_slice())
-                .unwrap_or(&[]);
-            for code in hit.location["imageResourceCodes"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-            {
-                if !registered.iter().any(|r| r == code) {
-                    return Err(KnowledgeBaseError::Forbidden);
-                }
-                if !seen.insert(code.to_owned()) {
-                    continue;
-                }
-                if output.evidence.len() >= 4 {
-                    output
-                        .warnings
-                        .push("knowledge.base.visual_evidence_image_limit".into());
-                    break;
-                }
-                self.validate_visual_hits(user, workspace, agent, hits)?;
-                let (_, record) = match resources.download_binary_to_file(
-                    user,
-                    ResourceBinaryDownloadCommand {
-                        workspace_code: "PLATFORM".into(),
-                        resource_code: code.into(),
-                    },
-                ) {
-                    Ok(value) => value,
-                    Err(crate::domain::resource::ResourceError::Forbidden) => {
-                        return Err(KnowledgeBaseError::Forbidden);
-                    }
-                    Err(_) => {
-                        output.warnings.push(
-                            crate::shared::i18n_message::MessageText::new(
-                                "knowledge.base.visual_evidence_read_failed",
-                            )
-                            .arg("code", code)
-                            .encode(),
-                        );
-                        continue;
-                    }
-                };
-                if record.byte_size > 20 * 1024 * 1024 {
-                    output.warnings.push(
-                        crate::shared::i18n_message::MessageText::new(
-                            "knowledge.base.visual_evidence_too_large",
-                        )
-                        .arg("code", code)
-                        .encode(),
-                    );
-                    continue;
-                }
-                let mut bytes = BoundedBytes(Vec::new());
-                if resources
-                    .download_binary_storage(&record, &mut bytes)
-                    .is_err()
-                {
-                    output
-                        .warnings
-                        .push(format!("knowledge.base.visual_evidence_read_failed"));
-                    continue;
-                }
-                total = total.saturating_add(bytes.0.len());
-                if total > 32 * 1024 * 1024 {
-                    output.warnings.push(
-                        crate::shared::i18n_message::MessageText::new(
-                            "knowledge.base.visual_evidence_total_limit",
-                        )
-                        .encode(),
-                    );
-                    break;
-                }
-                let mime = if bytes.0.starts_with(b"\x89PNG\r\n\x1a\n") {
-                    "image/png"
-                } else if bytes.0.starts_with(&[0xff, 0xd8, 0xff]) {
-                    "image/jpeg"
-                } else if bytes.0.starts_with(b"RIFF")
-                    && bytes.0.get(8..12) == Some(b"WEBP".as_slice())
-                {
-                    "image/webp"
-                } else {
-                    output.warnings.push(
-                        crate::shared::i18n_message::MessageText::new(
-                            "knowledge.base.visual_evidence_format_unsupported",
-                        )
-                        .arg("code", code)
-                        .encode(),
-                    );
-                    continue;
-                };
-                output.evidence.push(KnowledgeBaseVisualEvidence {
-                    resource_code: code.into(),
-                    source_reference: format!(
-                        "[文档:{} ID:{} 图片资源:{} 索引:{} 位置:{}]",
-                        doc.name,
-                        doc.id,
-                        code,
-                        hit.source_code,
-                        compact_location(&hit.location)
-                    ),
-                    mime_type: mime.into(),
-                    bytes: bytes.0,
-                });
+        for raw_code in resource_codes {
+            let code = raw_code.trim();
+            if code.is_empty() || !seen.insert(code.to_owned()) {
+                continue;
             }
+            if output.evidence.len() >= 4 {
+                output
+                    .warnings
+                    .push("knowledge.base.visual_evidence_image_limit".into());
+                break;
+            }
+            let doc = self
+                .allowed(user, workspace, agent)?
+                .into_iter()
+                .flat_map(|kb| kb.documents.into_iter())
+                .find(|d| {
+                    !super::fidelity::blocked(d)
+                        && d.parsing_artifact
+                            .as_ref()
+                            .is_some_and(|a| a.image_resource_codes.iter().any(|r| r == code))
+                })
+                .ok_or(KnowledgeBaseError::Forbidden)?;
+            let source_reference = format!("[文档:{} ID:{} 图片资源:{}]", doc.name, doc.id, code);
+            self.load_registered_image(user, code, source_reference, &mut total, &mut output)?;
         }
-        self.validate_visual_hits(user, workspace, agent, hits)?;
+        let _ = allowed;
         output.warnings.sort();
         output.warnings.dedup();
         Ok(output)
+    }
+
+    fn load_registered_image(
+        &self,
+        user: &str,
+        code: &str,
+        source_reference: String,
+        total: &mut usize,
+        output: &mut KnowledgeBaseVisualContext,
+    ) -> Result<(), KnowledgeBaseError> {
+        let resources = &self.resources;
+        let (_, record) = match resources.download_binary_to_file(
+            user,
+            ResourceBinaryDownloadCommand {
+                workspace_code: "PLATFORM".into(),
+                resource_code: code.into(),
+            },
+        ) {
+            Ok(value) => value,
+            Err(crate::domain::resource::ResourceError::Forbidden) => {
+                return Err(KnowledgeBaseError::Forbidden);
+            }
+            Err(_) => {
+                output.warnings.push(
+                    crate::shared::i18n_message::MessageText::new(
+                        "knowledge.base.visual_evidence_read_failed",
+                    )
+                    .arg("code", code)
+                    .encode(),
+                );
+                return Ok(());
+            }
+        };
+        if record.byte_size > 20 * 1024 * 1024 {
+            output.warnings.push(
+                crate::shared::i18n_message::MessageText::new(
+                    "knowledge.base.visual_evidence_too_large",
+                )
+                .arg("code", code)
+                .encode(),
+            );
+            return Ok(());
+        }
+        let mut bytes = BoundedBytes(Vec::new());
+        if resources
+            .download_binary_storage(&record, &mut bytes)
+            .is_err()
+        {
+            output
+                .warnings
+                .push("knowledge.base.visual_evidence_read_failed".into());
+            return Ok(());
+        }
+        *total = total.saturating_add(bytes.0.len());
+        if *total > 32 * 1024 * 1024 {
+            output.warnings.push(
+                crate::shared::i18n_message::MessageText::new(
+                    "knowledge.base.visual_evidence_total_limit",
+                )
+                .encode(),
+            );
+            return Ok(());
+        }
+        let mime = if bytes.0.starts_with(b"\x89PNG\r\n\x1a\n") {
+            "image/png"
+        } else if bytes.0.starts_with(&[0xff, 0xd8, 0xff]) {
+            "image/jpeg"
+        } else if bytes.0.starts_with(b"RIFF") && bytes.0.get(8..12) == Some(b"WEBP".as_slice()) {
+            "image/webp"
+        } else {
+            output.warnings.push(
+                crate::shared::i18n_message::MessageText::new(
+                    "knowledge.base.visual_evidence_format_unsupported",
+                )
+                .arg("code", code)
+                .encode(),
+            );
+            return Ok(());
+        };
+        output.evidence.push(KnowledgeBaseVisualEvidence {
+            resource_code: code.into(),
+            source_reference,
+            mime_type: mime.into(),
+            bytes: bytes.0,
+        });
+        Ok(())
     }
 }

@@ -8,6 +8,7 @@ export interface ContextCompressionMetadata {
 }
 
 const contextBlockLabelKeys: Record<string, string> = {
+  protocol: "protocolName",
   "framework.instructions": "systemPromptName",
   seed_prompt_prefix: "systemPromptName",
   application_context: "applicationContextName",
@@ -27,6 +28,8 @@ const contextBlockLabelKeys: Record<string, string> = {
   long_term_memory: "longTermMemoryName",
   knowledge_base: "knowledgeBaseName",
   agent_directory: "agentDirectoryName",
+  project_instructions: "projectInstructionsName",
+  execution_context: "executionContextName",
   assistant_onboarding: "assistantOnboardingName",
   assistant_environment: "assistantEnvironmentName",
   assistant_wakeup: "assistantWakeupName",

@@ -1,7 +1,7 @@
 use crate::domain::agent::{AgentExecutionScope, AgentMessage};
 
-/// Execution metadata is mandatory request data, placed after history by the SDK layout. It is rebuilt for
-/// every invocation and never depends on lossy history/checkpoint compaction.
+/// Execution metadata is mandatory request data for system CLI runtimes and fallback snapshots;
+/// native runs consolidate this scope inside the trailing `execution_context` block.
 pub fn execution_context_message(scope: &AgentExecutionScope) -> Option<AgentMessage> {
     if scope.applications.is_empty()
         && scope.local_directory.is_none()

@@ -84,6 +84,23 @@ impl ResourceService {
         session_code: &str,
         attachment_code: &str,
     ) -> Result<(ChatSessionAttachmentRecord, Vec<u8>), ResourceError> {
+        let mut bytes = Vec::new();
+        let record = self.copy_chat_session_attachment_to_writer(
+            workspace_code,
+            session_code,
+            attachment_code,
+            &mut bytes,
+        )?;
+        Ok((record, bytes))
+    }
+
+    pub fn copy_chat_session_attachment_to_writer(
+        &self,
+        workspace_code: &str,
+        session_code: &str,
+        attachment_code: &str,
+        target: &mut dyn std::io::Write,
+    ) -> Result<ChatSessionAttachmentRecord, ResourceError> {
         let record = self.repository(|repository| {
             repository.get_chat_session_attachment(workspace_code, session_code, attachment_code)
         })?;
@@ -91,14 +108,13 @@ impl ResourceService {
         if record.byte_size == 0 || record.byte_size > maximum {
             return Err(ResourceError::MissingBinaryObject);
         }
-        let mut bytes = Vec::with_capacity(record.byte_size as usize);
         let copied = self
             .storage
-            .get_writer(&record.storage_locator, &mut bytes)?;
-        if copied != record.byte_size || bytes.len() as u64 != record.byte_size {
+            .get_writer(&record.storage_locator, target)?;
+        if copied != record.byte_size {
             return Err(ResourceError::StorageFailure);
         }
-        Ok((record, bytes))
+        Ok(record)
     }
 
     pub fn read_chat_session_attachment_range(

@@ -23,6 +23,7 @@ export interface TabPanelConfig {
   rightPanelLabel?: ReactNode;
   rightPanelTabs?: readonly EditableTab[];
   rightPanelBrowserOnly?: boolean;
+  rightPanelDefaultFileRoot?: string | null;
   searchPlaceholder?: string;
   topbarActions?: ReactNode;
 }
@@ -233,6 +234,8 @@ function TabPanelRegistryRoot({ children }: { children: ReactNode }) {
         previous.rightPanelLabel === nextConfig.rightPanelLabel &&
         previous.rightPanelTabs === nextConfig.rightPanelTabs &&
         previous.rightPanelBrowserOnly === nextConfig.rightPanelBrowserOnly &&
+        previous.rightPanelDefaultFileRoot ===
+          nextConfig.rightPanelDefaultFileRoot &&
         previous.searchPlaceholder === nextConfig.searchPlaceholder &&
         previous.topbarActions === nextConfig.topbarActions
       ) {
@@ -399,6 +402,7 @@ export function useTabPanelConfig(config: TabPanelConfig) {
     config.rightPanelLabel,
     config.rightPanelTabs,
     config.rightPanelBrowserOnly,
+    config.rightPanelDefaultFileRoot,
     config.searchPlaceholder,
     config.topbarActions,
     register,

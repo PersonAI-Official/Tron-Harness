@@ -280,7 +280,7 @@ Tron Harness 采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.
 
 感谢每一位支持本项目的朋友！捐赠时请记得写上备注，方便将您列入下方的捐赠者名单中。
 
-<img src="docs/wechat-pay.png" alt="微信收款码" width="200">
+<img src="docs/wechat-pay.png" alt="微信收款码" width="200"> <img src="docs/paypal-pay.jpg" alt="PayPal 收款码" width="200">
 
 | 捐赠者 | 金额 |
 | --- | --- |

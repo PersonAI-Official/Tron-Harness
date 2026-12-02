@@ -1,19 +1,24 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Settings2 } from "lucide-react";
+import { HelpCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useLocaleFormatters } from "@/shared";
 import {
   useObservabilitySettings,
@@ -43,6 +48,26 @@ function formatBytes(
   return `${formatNumber(value, { maximumFractionDigits: unitIndex === 0 ? 0 : 1 })} ${units[unitIndex]}`;
 }
 
+function FieldHintTooltip({ content }: { content: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={content}
+            onClick={(event) => event.preventDefault()}
+            className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[var(--color-on-surface-variant)] transition-colors hover:text-[var(--color-on-surface)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-primary)]"
+          >
+            <HelpCircle aria-hidden="true" className="size-3.5" />
+          </button>
+        }
+      />
+      <TooltipContent className="max-w-xs">{content}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function ObservabilitySettingsDialog() {
   const { t } = useTranslation("observability");
   const { formatNumber } = useLocaleFormatters();
@@ -66,19 +91,28 @@ export function ObservabilitySettingsDialog() {
     });
   }, [open, query.data]);
 
-  const invalid =
+  const traceRetentionInvalid =
     !Number.isInteger(draft.traceRetentionDays) ||
     draft.traceRetentionDays < 1 ||
-    draft.traceRetentionDays > 365 ||
+    draft.traceRetentionDays > 365;
+  const metricRetentionInvalid =
     !Number.isInteger(draft.metricRetentionDays) ||
     draft.metricRetentionDays < 1 ||
-    draft.metricRetentionDays > 365 ||
+    draft.metricRetentionDays > 365;
+  const maxTraceRecordsInvalid =
     !Number.isInteger(draft.maxTraceRecords) ||
     draft.maxTraceRecords < 100 ||
-    draft.maxTraceRecords > 500_000 ||
+    draft.maxTraceRecords > 500_000;
+  const maxDiskMbInvalid =
     !Number.isInteger(draft.maxDiskMb) ||
     draft.maxDiskMb < 16 ||
     draft.maxDiskMb > 102_400;
+
+  const invalid =
+    traceRetentionInvalid ||
+    metricRetentionInvalid ||
+    maxTraceRecordsInvalid ||
+    maxDiskMbInvalid;
 
   const updateNumber = (
     field: keyof Omit<
@@ -115,7 +149,6 @@ export function ObservabilitySettingsDialog() {
       <DialogTrigger
         render={
           <Button variant="outline">
-            <Settings2 aria-hidden="true" className="size-4" />
             {t("settingsButton")}
           </Button>
         }
@@ -123,23 +156,22 @@ export function ObservabilitySettingsDialog() {
       <DialogContent className="gap-5 p-6 sm:max-w-lg">
         <DialogHeader className="pr-8">
           <DialogTitle>{t("settingsTitle")}</DialogTitle>
-          <DialogDescription>{t("settingsDescription")}</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={(event) => void handleSubmit(event)} className="space-y-5">
+        <form
+          noValidate
+          onSubmit={(event) => void handleSubmit(event)}
+          className="space-y-5"
+        >
           <section className="space-y-3">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--color-on-surface-variant)]">
               {t("settingsCollectionTitle")}
             </h3>
             <div className="divide-y divide-[var(--color-outline-variant)] rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)]">
               <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3">
-                <div className="space-y-0.5">
-                  <div className="text-sm font-medium">
-                    {t("settingsTracesLabel")}
-                  </div>
-                  <p className="text-xs text-[var(--color-on-surface-variant)]">
-                    {t("settingsTracesDesc")}
-                  </p>
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <span>{t("settingsTracesLabel")}</span>
+                  <FieldHintTooltip content={t("settingsTracesDesc")} />
                 </div>
                 <Switch
                   checked={draft.tracesEnabled}
@@ -151,13 +183,9 @@ export function ObservabilitySettingsDialog() {
               </label>
 
               <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3">
-                <div className="space-y-0.5">
-                  <div className="text-sm font-medium">
-                    {t("settingsMetricsLabel")}
-                  </div>
-                  <p className="text-xs text-[var(--color-on-surface-variant)]">
-                    {t("settingsMetricsDesc")}
-                  </p>
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <span>{t("settingsMetricsLabel")}</span>
+                  <FieldHintTooltip content={t("settingsMetricsDesc")} />
                 </div>
                 <Switch
                   checked={draft.metricsEnabled}
@@ -185,87 +213,80 @@ export function ObservabilitySettingsDialog() {
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="space-y-1.5">
-                <span className="block text-xs font-medium">
-                  {t("settingsTraceRetentionDays")}
-                </span>
+              <Field invalid={traceRetentionInvalid} className="gap-1.5">
+                <FieldLabel className="gap-1.5 text-xs sm:text-xs">
+                  <span>{t("settingsTraceRetentionDays")}</span>
+                  <FieldHintTooltip content={t("settingsDaysRangeHint")} />
+                </FieldLabel>
                 <Input
                   type="number"
-                  min={1}
-                  max={365}
+                  aria-invalid={traceRetentionInvalid}
                   value={draft.traceRetentionDays || ""}
                   disabled={query.isLoading || save.isPending}
                   onChange={(e) =>
                     updateNumber("traceRetentionDays", e.target.value)
                   }
                 />
-                <span className="block text-[11px] text-[var(--color-on-surface-variant)]">
-                  {t("settingsDaysRangeHint")}
-                </span>
-              </label>
+                {traceRetentionInvalid && (
+                  <FieldError match>{t("settingsDaysRangeHint")}</FieldError>
+                )}
+              </Field>
 
-              <label className="space-y-1.5">
-                <span className="block text-xs font-medium">
-                  {t("settingsMetricRetentionDays")}
-                </span>
+              <Field invalid={metricRetentionInvalid} className="gap-1.5">
+                <FieldLabel className="gap-1.5 text-xs sm:text-xs">
+                  <span>{t("settingsMetricRetentionDays")}</span>
+                  <FieldHintTooltip content={t("settingsDaysRangeHint")} />
+                </FieldLabel>
                 <Input
                   type="number"
-                  min={1}
-                  max={365}
+                  aria-invalid={metricRetentionInvalid}
                   value={draft.metricRetentionDays || ""}
                   disabled={query.isLoading || save.isPending}
                   onChange={(e) =>
                     updateNumber("metricRetentionDays", e.target.value)
                   }
                 />
-                <span className="block text-[11px] text-[var(--color-on-surface-variant)]">
-                  {t("settingsDaysRangeHint")}
-                </span>
-              </label>
+                {metricRetentionInvalid && (
+                  <FieldError match>{t("settingsDaysRangeHint")}</FieldError>
+                )}
+              </Field>
 
-              <label className="space-y-1.5">
-                <span className="block text-xs font-medium">
-                  {t("settingsMaxTraceRecords")}
-                </span>
+              <Field invalid={maxTraceRecordsInvalid} className="gap-1.5">
+                <FieldLabel className="gap-1.5 text-xs sm:text-xs">
+                  <span>{t("settingsMaxTraceRecords")}</span>
+                  <FieldHintTooltip content={t("settingsTraceLimitHint")} />
+                </FieldLabel>
                 <Input
                   type="number"
-                  min={100}
-                  max={500000}
-                  step={100}
+                  aria-invalid={maxTraceRecordsInvalid}
                   value={draft.maxTraceRecords || ""}
                   disabled={query.isLoading || save.isPending}
                   onChange={(e) =>
                     updateNumber("maxTraceRecords", e.target.value)
                   }
                 />
-                <span className="block text-[11px] text-[var(--color-on-surface-variant)]">
-                  {t("settingsTraceLimitHint")}
-                </span>
-              </label>
+                {maxTraceRecordsInvalid && (
+                  <FieldError match>{t("settingsTraceLimitHint")}</FieldError>
+                )}
+              </Field>
 
-              <label className="space-y-1.5">
-                <span className="block text-xs font-medium">
-                  {t("settingsMaxDiskMb")}
-                </span>
+              <Field invalid={maxDiskMbInvalid} className="gap-1.5">
+                <FieldLabel className="gap-1.5 text-xs sm:text-xs">
+                  <span>{t("settingsMaxDiskMb")}</span>
+                  <FieldHintTooltip content={t("settingsMaxDiskHint")} />
+                </FieldLabel>
                 <Input
                   type="number"
-                  min={16}
-                  max={102400}
-                  step={64}
+                  aria-invalid={maxDiskMbInvalid}
                   value={draft.maxDiskMb || ""}
                   disabled={query.isLoading || save.isPending}
                   onChange={(e) => updateNumber("maxDiskMb", e.target.value)}
                 />
-                <span className="block text-[11px] text-[var(--color-on-surface-variant)]">
-                  {t("settingsMaxDiskHint")}
-                </span>
-              </label>
+                {maxDiskMbInvalid && (
+                  <FieldError match>{t("settingsMaxDiskHint")}</FieldError>
+                )}
+              </Field>
             </div>
-            {invalid && (
-              <p className="text-xs text-[var(--color-error)]">
-                {t("settingsInvalidRange")}
-              </p>
-            )}
           </section>
 
           <DialogFooter className="-mx-6 -mb-6 px-6 py-4">

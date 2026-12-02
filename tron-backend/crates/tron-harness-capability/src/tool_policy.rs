@@ -174,6 +174,47 @@ pub struct TronToolAutoApproval;
 #[derive(Debug, Clone, Copy)]
 pub struct TronPlanMode;
 
+async fn assess_command(
+    invocation: &fw::ToolInvocationContext<'_>,
+    locale: Locale,
+) -> Result<CommandRiskAssessment, fw::AgentError> {
+    let smart = invocation
+        .run
+        .extensions
+        .get::<ToolPolicyConfig>()
+        .is_none_or(|config| config.smart);
+    let assessment = if smart {
+        match invocation
+            .run
+            .extensions
+            .get::<CommandRiskReviewerService>()
+        {
+            Some(reviewer) => match reviewer.0.assess(invocation).await {
+                Ok(assessment) => assessment,
+                Err(error) if matches!(error.primary(), fw::AgentError::Cancelled) => {
+                    return Err(error);
+                }
+                Err(_) => uncertain_assessment(locale),
+            },
+            None => uncertain_assessment(locale),
+        }
+    } else {
+        // Static rules may prove simple operations, but their conservative
+        // high/critical fallback is not evidence of destructive effects.
+        let evaluated = command_assessment(&invocation.call.arguments);
+        if evaluated.risk >= ToolRisk::High {
+            uncertain_assessment(locale)
+        } else {
+            CommandRiskAssessment {
+                risk: Some(evaluated.risk),
+                reason: risk_reason_message(locale, evaluated.reason),
+            }
+        }
+    };
+    invocation.run.check_cancelled()?;
+    Ok(assessment)
+}
+
 #[async_trait]
 impl fw::ToolPolicy for TronToolPolicy {
     async fn admit_binding(
@@ -200,22 +241,37 @@ impl fw::ToolPolicy for TronToolPolicy {
             .setting(invocation.descriptor)
             .map_err(fw::AgentError::Run)?;
         let locale = run_locale(invocation.run);
+        if setting.permission == ToolPermission::No {
+            return Ok(fw::ToolPolicyDecision::Deny(
+                permission_denied_message(locale).into(),
+            ));
+        }
+
+        let mut cached_command_assessment = None;
         // Plan mode is a trusted run preference: read-only work stays available,
         // state-changing tools are refused instead of requesting approval.
-        // Asking the user is classified as a command but changes nothing, so it
-        // stays available for clarifying and confirming the plan.
+        // Asking the user and safe read-only commands stay available for researching
+        // and clarifying the plan.
         if invocation.run.extensions.get::<TronPlanMode>().is_some()
             && !is_interaction_tool(&invocation.descriptor.call_name)
             && self.0.operation(invocation.descriptor) == Some(true)
         {
-            return Ok(fw::ToolPolicyDecision::Deny(
-                plan_mode_denied_message(locale).into(),
-            ));
+            if is_command_execution(&invocation.descriptor.id) {
+                let assessment = assess_command(invocation, locale).await?;
+                if assessment.risk != Some(ToolRisk::Safe) {
+                    return Ok(fw::ToolPolicyDecision::Deny(
+                        plan_mode_denied_message(locale).into(),
+                    ));
+                }
+                cached_command_assessment = Some(assessment);
+            } else {
+                return Ok(fw::ToolPolicyDecision::Deny(
+                    plan_mode_denied_message(locale).into(),
+                ));
+            }
         }
         Ok(match setting.permission {
-            ToolPermission::No => {
-                fw::ToolPolicyDecision::Deny(permission_denied_message(locale).into())
-            }
+            ToolPermission::No => unreachable!("handled above"),
             ToolPermission::Run => fw::ToolPolicyDecision::Allow,
             ToolPermission::Ask
                 if invocation
@@ -228,42 +284,10 @@ impl fw::ToolPolicy for TronToolPolicy {
             }
             ToolPermission::Ask => {
                 if is_command_execution(&invocation.descriptor.id) {
-                    let smart = invocation
-                        .run
-                        .extensions
-                        .get::<ToolPolicyConfig>()
-                        .is_none_or(|config| config.smart);
-                    let assessment = if smart {
-                        match invocation
-                            .run
-                            .extensions
-                            .get::<CommandRiskReviewerService>()
-                        {
-                            Some(reviewer) => match reviewer.0.assess(invocation).await {
-                                Ok(assessment) => assessment,
-                                Err(error)
-                                    if matches!(error.primary(), fw::AgentError::Cancelled) =>
-                                {
-                                    return Err(error);
-                                }
-                                Err(_) => uncertain_assessment(locale),
-                            },
-                            None => uncertain_assessment(locale),
-                        }
-                    } else {
-                        // Static rules may prove simple operations, but their conservative
-                        // high/critical fallback is not evidence of destructive effects.
-                        let evaluated = command_assessment(&invocation.call.arguments);
-                        if evaluated.risk >= ToolRisk::High {
-                            uncertain_assessment(locale)
-                        } else {
-                            CommandRiskAssessment {
-                                risk: Some(evaluated.risk),
-                                reason: risk_reason_message(locale, evaluated.reason),
-                            }
-                        }
+                    let assessment = match cached_command_assessment {
+                        Some(assessment) => assessment,
+                        None => assess_command(invocation, locale).await?,
                     };
-                    invocation.run.check_cancelled()?;
                     return Ok(
                         if assessment
                             .risk

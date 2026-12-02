@@ -30,30 +30,13 @@ pub use provider_config::{
 };
 pub(crate) use redaction::redact_sensitive_text;
 
-pub(crate) fn memory_provider_usage(
-    result: &eliteforge_agent_memory::MemoryCompactionResult,
-) -> Option<crate::domain::agent::ModelTokenUsage> {
-    result
-        .provider_usage
-        .as_ref()
-        .map(|u| crate::domain::agent::ModelTokenUsage {
-            input_tokens: u.input_tokens.min(u32::MAX as u64) as u32,
-            output_tokens: u.output_tokens.min(u32::MAX as u64) as u32,
-            total_tokens: u
-                .input_tokens
-                .saturating_add(u.output_tokens)
-                .min(u32::MAX as u64) as u32,
-            cached_input_tokens: result
-                .provider_metrics
-                .as_ref()
-                .and_then(|m| m.cached_input_tokens)
-                .map(|v| v.min(u32::MAX as u64) as u32),
-            reasoning_tokens: result
-                .provider_metrics
-                .as_ref()
-                .and_then(|m| m.reasoning_tokens)
-                .map(|v| v.min(u32::MAX as u64) as u32),
-        })
-}
+pub(crate) use assembler::{
+    active_pending_todos, estimate_messages_tokens, render_active_goal, render_active_todos,
+};
 
-pub(crate) use assembler::{estimate_messages_tokens, truncate_checkpoint_message};
+/// Deterministic token ceiling for the inline summary prepended to `current_session_history`.
+pub(crate) fn inline_history_summary_tokens(effective_input_budget: usize) -> usize {
+    (effective_input_budget / 20)
+        .clamp(512, 4_000)
+        .min((effective_input_budget / 4).max(256))
+}

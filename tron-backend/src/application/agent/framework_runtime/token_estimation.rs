@@ -1,56 +1,66 @@
-//! Count the model-visible projection, using a pinned tokenizer when known.
-//! Framing remains an estimate; provider usage is the authority after dispatch.
-use crate::domain::agent::{AgentModelConfig, AgentModelProtocol, EffectiveTool};
+//! Pure in-process heuristic pre-flight token estimator with online provider
+//! usage calibration. No external tokenizers or vocabulary files are loaded;
+//! provider usage remains authoritative after dispatch.
+
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use eliteforge_agent_core as fw;
-use eliteforge_agent_official_plugin_model_http::tokenization::builtin_tokenizer_registry;
 
-/// One model binding owns one protocol and tokenizer selection. The same
-/// instance prices block assembly and the Framework's final model admission.
+use crate::domain::agent::{
+    AgentModelConfig, AgentModelProtocol, DEFAULT_IMAGE_FALLBACK_TOKENS, EffectiveTool,
+    ImageTokenModelFamily, MESSAGE_FRAMING_TOKENS, TOOL_CALL_FRAMING_TOKENS, TokenCalibration,
+    estimate_base64_image_tokens, estimate_json_text_tokens, estimate_json_value_tokens,
+    estimate_text_tokens,
+};
+
+const OMITTED_TOOL_MEDIA_NOTICE_TOKENS: usize = 20;
+
+/// One model binding owns one protocol, image pricing family, and shared
+/// per-(session, model) online calibration handle.
 pub(crate) struct TronTokenEstimator {
     protocol: AgentModelProtocol,
-    tokenizer: fw::TokenizerSelection,
+    image_family: ImageTokenModelFamily,
+    supports_image_input: bool,
+    calibration: Arc<TokenCalibration>,
 }
 
 impl TronTokenEstimator {
     pub(crate) fn new(config: &AgentModelConfig) -> Self {
-        Self::with_registry(config, builtin_tokenizer_registry())
+        Self::with_calibration(config, Arc::new(TokenCalibration::new()))
     }
 
-    pub(crate) fn with_registry(
+    pub(crate) fn with_calibration(
         config: &AgentModelConfig,
-        registry: &fw::TokenizerRegistry,
+        calibration: Arc<TokenCalibration>,
     ) -> Self {
         Self {
             protocol: config.protocol,
-            tokenizer: registry.select(&config.model_name),
+            image_family: ImageTokenModelFamily::from_model(config.protocol, &config.model_name),
+            supports_image_input: config.supports_image_input,
+            calibration,
         }
     }
 
-    pub(crate) fn source(config: &AgentModelConfig) -> String {
-        let selection = builtin_tokenizer_registry().select(&config.model_name);
-        match selection.accuracy {
-            fw::TokenizerAccuracy::ModelTokenizer => selection.tokenizer_id,
-            fw::TokenizerAccuracy::FamilyEstimate => {
-                format!("{}_family_estimate", selection.tokenizer_id)
-            }
-            fw::TokenizerAccuracy::Heuristic if selection.tokenizer_id == "unicode_estimate" => {
-                selection.tokenizer_id
-            }
-            fw::TokenizerAccuracy::Heuristic => format!("{}_estimate", selection.tokenizer_id),
-        }
-    }
-
-    fn text_tokens(&self, text: &str) -> Result<usize, fw::ModelError> {
-        self.tokenizer
-            .count_tokens(text)
-            .map_err(|e| fw::ModelError::Fatal(e.to_string()))
+    pub(crate) fn source(_config: &AgentModelConfig) -> String {
+        "local_heuristic".into()
     }
 
     fn json_tokens<T: serde::Serialize>(&self, value: &T) -> Result<usize, fw::ModelError> {
-        let json =
-            serde_json::to_string(value).map_err(|e| fw::ModelError::Fatal(e.to_string()))?;
-        self.text_tokens(&json)
+        estimate_json_value_tokens(value).map_err(|e| fw::ModelError::Fatal(e.to_string()))
+    }
+
+    fn media_tokens(&self, media: &fw::MediaContent) -> usize {
+        match &media.source {
+            fw::MediaSource::Base64(data) => {
+                estimate_base64_image_tokens(&media.mime_type, data, self.image_family)
+            }
+            fw::MediaSource::Url(_) => DEFAULT_IMAGE_FALLBACK_TOKENS,
+        }
+    }
+
+    fn calibrate(&self, raw: usize) -> usize {
+        self.calibration.apply(raw)
     }
 }
 
@@ -62,8 +72,10 @@ impl fw::TokenEstimator for TronTokenEstimator {
         message: &fw::Message,
     ) -> Result<usize, fw::ModelError> {
         let native = super::messages::decode(message).map_err(fw::ModelError::Fatal)?;
-        let text = if message.role == fw::Role::Tool {
-            if message
+        let mut raw = MESSAGE_FRAMING_TOKENS;
+
+        if message.role == fw::Role::Tool {
+            let text = if message
                 .tool_call_id
                 .as_deref()
                 .is_some_and(|id| !id.starts_with("generated_call_"))
@@ -71,30 +83,61 @@ impl fw::TokenEstimator for TronTokenEstimator {
                 native.first_tool_output().unwrap_or_default().to_owned()
             } else {
                 native.text_content()
-            }
-        } else {
-            native.plain_text_content()
-        };
-        let mut tokens = 16usize.saturating_add(self.text_tokens(&text)?);
-        if message.role == fw::Role::User {
+            };
+            raw = raw
+                .saturating_add(
+                    message
+                        .tool_call_id
+                        .as_deref()
+                        .map_or(0, estimate_text_tokens),
+                )
+                .saturating_add(estimate_json_text_tokens(&text));
+
+            let mut tool_media_count = 0usize;
             for block in &message.content.0 {
                 if let fw::ContentBlock::Media { media } = block {
-                    tokens = tokens.saturating_add(media.estimated_tokens.unwrap_or(usize::MAX));
+                    tool_media_count += 1;
+                    if self.supports_image_input {
+                        raw = raw.saturating_add(self.media_tokens(media));
+                        if let Some(name) = media.name.as_deref().filter(|s| !s.trim().is_empty()) {
+                            raw = raw.saturating_add(estimate_text_tokens(name));
+                        }
+                    }
+                }
+            }
+            if tool_media_count > 0 {
+                raw = raw.saturating_add(MESSAGE_FRAMING_TOKENS);
+                if self.supports_image_input {
+                    raw = raw.saturating_add(8);
+                } else {
+                    raw = raw.saturating_add(OMITTED_TOOL_MEDIA_NOTICE_TOKENS);
+                }
+            }
+        } else {
+            let text = native.plain_text_content();
+            raw = raw.saturating_add(estimate_text_tokens(&text));
+            if message.role == fw::Role::User {
+                for block in &message.content.0 {
+                    if let fw::ContentBlock::Media { media } = block {
+                        raw = raw.saturating_add(self.media_tokens(media));
+                    }
                 }
             }
         }
+
         for call in &message.tool_calls {
-            tokens = tokens
-                .saturating_add(16)
-                .saturating_add(self.text_tokens(&call.id)?)
-                .saturating_add(self.text_tokens(&call.call_name)?)
+            raw = raw
+                .saturating_add(TOOL_CALL_FRAMING_TOKENS)
+                .saturating_add(estimate_text_tokens(&call.id))
+                .saturating_add(estimate_text_tokens(&call.call_name))
                 .saturating_add(self.json_tokens(&call.arguments)?);
         }
+
         // structured/tool_result, annotations and model_context are persistence
         // sidecars. The HTTP bridge sends the decoded content above, and restores
         // Responses continuation separately; serializing those copies counts the
         // same transcript again. Reasoning is also not replayed as prompt text.
-        Ok(tokens)
+        Ok(self.calibrate(raw))
     }
 
     async fn options(
@@ -102,10 +145,11 @@ impl fw::TokenEstimator for TronTokenEstimator {
         _: &fw::ModelRef,
         options: &fw::GenerationOptions,
     ) -> Result<usize, fw::ModelError> {
-        options
+        let raw = options
             .output_schema
             .as_ref()
-            .map_or(Ok(0), |schema| self.json_tokens(schema))
+            .map_or(Ok(0), |schema| self.json_tokens(schema))?;
+        Ok(self.calibrate(raw))
     }
 
     async fn tools(
@@ -127,9 +171,10 @@ impl fw::TokenEstimator for TronTokenEstimator {
                 required_variable_keys: Vec::new(),
             })
             .collect();
-        // Count the selected SDK wire format, never the maximum of four
-        // unrelated provider formats or internal ToolDescriptor metadata.
+        // Count the selected SDK wire format, never unrelated provider formats
+        // or internal ToolDescriptor metadata.
         let payload = crate::application::agent::tool_schema_payload(self.protocol, &native);
-        self.json_tokens(&payload)
+        let raw = self.json_tokens(&payload)?;
+        Ok(self.calibrate(raw))
     }
 }

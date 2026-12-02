@@ -629,6 +629,14 @@ export class DesktopBridge {
     return response as FsRootInfo;
   }
 
+  public async openFsRoot(path: string): Promise<FsRootInfo | null> {
+    const response = await this.requireInvoke()("fs:openRoot", { path });
+    if (!response || typeof response !== "object") {
+      return null;
+    }
+    return response as FsRootInfo;
+  }
+
   public async listFsEntries(rootId: string, path: string): Promise<FsListResult> {
     const response = await this.requireInvoke()("fs:list", { rootId, path });
     return response as FsListResult;

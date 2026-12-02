@@ -146,8 +146,23 @@ const state = {
   updater: null,
   environment: { mode: "local" },
   wsl: null,
-  switchingEnvironment: false
+  switchingEnvironment: false,
+  startupLogs: [],
+  startupLogSeq: 0,
+  backendExited: false,
+  backendExitInfo: null
 };
+
+const MAX_STARTUP_LOGS = 300;
+
+function pushStartupLog(line) {
+  const index = state.startupLogSeq++;
+  state.startupLogs.push(line);
+  if (state.startupLogs.length > MAX_STARTUP_LOGS) {
+    state.startupLogs.splice(0, state.startupLogs.length - MAX_STARTUP_LOGS);
+  }
+  startupScene?.appendLog(index, line);
+}
 
 function sendUpdaterStatus(status) {
   if (!state.mainWindow || state.mainWindow.isDestroyed()) return;
@@ -420,6 +435,8 @@ function startupPageHtml(message, { failed = false } = {}) {
     message,
     dataDir: state.appDataDir,
     logPath: state.backendLogPath,
+    logs: state.startupLogs,
+    logOffset: Math.max(0, state.startupLogSeq - state.startupLogs.length),
     locale: app.getLocale(),
     theme: startupTheme(readStartupColorMode(app), nativeTheme),
     failed
@@ -441,17 +458,19 @@ function startBackend(resourcesDir) {
   });
   const writeLog = (source, message) => {
     const line = `[${new Date().toISOString()}] [${source}] ${String(message)}`;
+    pushStartupLog(line);
     if (!logStream.destroyed && !logStream.writableEnded) {
       logStream.write(`${line}\n`);
     }
   };
 
+  state.backendExited = false;
+  state.backendExitInfo = null;
   writeLog("lifecycle", `using application config: ${configPath}`);
   writeLog("lifecycle", `starting sidecar: ${sidecarPath}`);
   const child = spawn(sidecarPath, [], {
     env: {
       ...process.env,
-      ...(process.platform === "darwin" ? { MallocLargeCache: process.env.MallocLargeCache ?? "0" } : {}),
       TRON_BACKEND_DATABASE_URL: state.databasePath,
       TRON_BACKEND_CONTROL_DATABASE_URL: state.controlDatabasePath,
       TRON_BACKEND_APPLICATION_CONFIG_PATH: configPath,
@@ -470,9 +489,15 @@ function startBackend(resourcesDir) {
   const stderr = readline.createInterface({ input: child.stderr });
   stdout.on("line", (line) => writeLog("stdout", line));
   stderr.on("line", (line) => writeLog("stderr", line));
-  child.once("error", (error) => writeLog("lifecycle", `process error: ${describeError(error)}`));
+  child.once("error", (error) => {
+    writeLog("lifecycle", `process error: ${describeError(error)}`);
+    state.backendExitInfo = { code: null, signal: null, error: describeError(error) };
+    state.backendExited = true;
+  });
   child.once("close", (code, signal) => {
     writeLog("lifecycle", `exited with code=${code ?? "null"} signal=${signal ?? "null"}`);
+    state.backendExitInfo = { code, signal };
+    state.backendExited = true;
     stdout.close();
     stderr.close();
     logStream.end();
@@ -480,10 +505,16 @@ function startBackend(resourcesDir) {
 
   state.backendProcess = child;
   state.backendLogPath = logPath;
-  child.once("exit", () => {
+  child.once("exit", (code, signal) => {
     if (state.backendProcess === child) {
       state.backendProcess = null;
     }
+    setTimeout(() => {
+      if (!state.backendExited) {
+        state.backendExitInfo = { code, signal };
+        state.backendExited = true;
+      }
+    }, 100);
   });
 }
 
@@ -571,6 +602,10 @@ async function bootstrapRuntime() {
   }
   residentDesktop?.initialize();
 
+  state.startupLogs = [];
+  state.startupLogSeq = 0;
+  state.backendExited = false;
+  state.backendExitInfo = null;
   const mainWindow = createMainWindow();
   await showStartupMessage(app.getLocale().startsWith("zh") ? "正在启动本地服务…" : "Starting local services…");
   if (!residentDesktop?.isResident() || !app.isPackaged || !process.argv.includes(STARTUP_ARG) || mainWindowRequested) {
@@ -581,7 +616,9 @@ async function bootstrapRuntime() {
   try {
     if (state.environment.mode === "wsl") {
       state.backendLogPath = `${state.environment.distribution}:~/.tron/logs/tron-backend.log`;
-      await showStartupMessage(app.getLocale().startsWith("zh") ? `正在连接 WSL：${state.environment.distribution}` : `Connecting to WSL: ${state.environment.distribution}`);
+      const wslMessage = app.getLocale().startsWith("zh") ? `正在连接 WSL：${state.environment.distribution}` : `Connecting to WSL: ${state.environment.distribution}`;
+      pushStartupLog(`[${new Date().toISOString()}] [wsl] ${wslMessage}`);
+      await showStartupMessage(wslMessage);
       const session = await state.wsl.start(state.environment.distribution, state.backendPort);
       state.backendPort = session.port;
       state.backendUrl = session.backendUrl;
@@ -600,10 +637,22 @@ async function bootstrapRuntime() {
     return;
   }
 
-  state.backendReady = await waitBackendReady(state.backendUrl);
+  state.backendReady = await waitBackendReady(state.backendUrl, {
+    shouldAbort: () => state.backendExited
+  });
   if (!state.backendReady) {
     stopBackend();
-    await handleBackendFailure(new Error("Backend readiness timeout"));
+    if (state.backendExited && state.backendExitInfo) {
+      const { code, signal, error: processError } = state.backendExitInfo;
+      const tail = state.startupLogs
+        .filter((line) => line.includes("[stderr]") || line.includes("[lifecycle]"))
+        .slice(-3)
+        .join("\n");
+      const reason = processError || `tron-backend exited unexpectedly (code=${code ?? "null"}, signal=${signal ?? "null"})`;
+      await handleBackendFailure(new Error(tail ? `${reason}\n${tail}` : reason));
+    } else {
+      await handleBackendFailure(new Error("Backend readiness timeout"));
+    }
     return;
   }
 

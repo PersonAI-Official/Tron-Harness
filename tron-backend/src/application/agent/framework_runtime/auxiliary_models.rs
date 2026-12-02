@@ -46,6 +46,9 @@ pub(crate) fn attach_auxiliary_model(
     )
     .with_protocol(eliteforge_agent_official_plugin_model_http::model_protocol(
         &wire,
+    ))
+    .with_token_estimator(Arc::new(
+        super::token_estimation::TronTokenEstimator::new(model),
     ));
     let runtime = sdk::ModelRuntime::new(sdk::ModelRuntimeUpdate::new(
         "tron.auxiliary",

@@ -182,6 +182,10 @@ impl ModelService {
             model_name: model.model_id.clone(),
             thinking_enabled: model.reasoning,
             supports_developer_role: model.supports_developer_role,
+            supports_image_input: model.input_capabilities.is_empty()
+                || model
+                    .input_capabilities
+                    .contains(&crate::domain::model::ModelInputCapability::Image),
             reasoning_effort: reasoning,
             responses_stateful_enabled: false,
             temperature: None,

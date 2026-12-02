@@ -17,6 +17,7 @@ use crate::{
         assistant_memory::SkillCandidateStatus,
         automation::{AutomationExecutionStatus, AutomationListQuery, AutomationStatus},
         task::{CLOSED_STATUS_CODE, NOT_STARTED_STATUS_CODE, TaskExecutionStatus},
+        workspace::{WorkspaceListQuery, WorkspaceStatus},
     },
 };
 use eliteforge_agent_core as fw;
@@ -56,14 +57,14 @@ impl BuiltinTronPlatformChecker {
         // 3. Unnotified unresolved NeedsDecision / Blocked work changes.
         self.collect_unnotified_work_changes(&pending_changes, &mut findings);
 
-        // 4. Latest failed active automations in workspaces granted to this PersonAI.
-        self.collect_failed_automations(context, &mut findings)?;
+        // 4. Latest failed active automations across all active workspaces.
+        self.collect_failed_automations(&mut findings)?;
 
         // 5. Failed skill candidates (validation or install failures).
         self.collect_failed_skill_candidates(context, &mut findings)?;
 
-        // 6. Incomplete workspace tasks (not-started to execute; started sessions to track/recover).
-        self.collect_workspace_task_findings(context, &mut findings)
+        // 6. Incomplete workspace tasks across all active workspaces (not-started to execute; started sessions to track/recover).
+        self.collect_workspace_task_findings(&mut findings)
             .await?;
 
         findings.sort_by(|left, right| {
@@ -269,16 +270,29 @@ impl BuiltinTronPlatformChecker {
         }
     }
 
+    fn active_workspace_codes(&self) -> Result<Vec<String>, String> {
+        self.state
+            .workspaces
+            .list_workspace_options(WorkspaceListQuery {
+                include_archived: Some(false),
+                search: None,
+                status: Some(WorkspaceStatus::Active),
+                root_only: None,
+            })
+            .map(|options| {
+                options
+                    .into_iter()
+                    .map(|option| option.workspace_code)
+                    .collect()
+            })
+            .map_err(|error| format!("workspaces: {error:?}"))
+    }
+
     fn collect_failed_automations(
         &self,
-        context: &HeartbeatCheckContext,
         findings: &mut Vec<HeartbeatCheckFinding>,
     ) -> Result<(), String> {
-        let workspaces = self
-            .state
-            .agent_management
-            .agent_workspace_grants(&context.assistant_code)
-            .map_err(|error| format!("workspace_grants: {error:?}"))?;
+        let workspaces = self.active_workspace_codes()?;
         let mut count = 0usize;
         for workspace_code in workspaces {
             if count >= MAX_FINDINGS_PER_CATEGORY {
@@ -380,14 +394,9 @@ impl BuiltinTronPlatformChecker {
 
     async fn collect_workspace_task_findings(
         &self,
-        context: &HeartbeatCheckContext,
         findings: &mut Vec<HeartbeatCheckFinding>,
     ) -> Result<(), String> {
-        let workspaces = self
-            .state
-            .agent_management
-            .agent_workspace_grants(&context.assistant_code)
-            .map_err(|error| format!("workspace_grants: {error:?}"))?;
+        let workspaces = self.active_workspace_codes()?;
         if workspaces.is_empty() {
             return Ok(());
         }

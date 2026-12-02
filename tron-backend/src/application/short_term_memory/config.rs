@@ -4,7 +4,7 @@ pub use eliteforge_agent_memory::{
 use serde::Serialize;
 
 const DEFAULT_CONTEXT_WINDOW_TOKENS: u32 = 32_000;
-pub(super) const DEFAULT_COMPACTION_TRIGGER_RATIO_BPS: u32 = 8_000;
+pub(super) const DEFAULT_COMPACTION_TRIGGER_RATIO_BPS: u32 = 8_500;
 
 #[derive(Debug, Clone, Eq, PartialEq, Serialize)]
 pub struct ShortTermMemoryConfig {

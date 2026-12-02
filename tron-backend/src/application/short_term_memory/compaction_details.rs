@@ -20,9 +20,7 @@ pub(crate) fn compaction_blocks(report: &fw::ContextAssemblyReport) -> Vec<Compa
                 return None;
             }
             let before = block.original_tokens?;
-            let kind = if block.id == "conversation_history_summary" && block.final_tokens > 0 {
-                "summary"
-            } else if block.final_tokens < before {
+            let kind = if block.final_tokens < before {
                 "compressed"
             } else {
                 return None;

@@ -108,6 +108,10 @@ agent_runtime.tool.rag.missing_agent_identity:
   en: "Retrieval run context is missing the Agent identity"
   zh-CN: "检索运行上下文缺少智能体身份"
 
+agent_runtime.tool.rag.image_model_unsupported:
+  en: "The current model does not support image inputs; use the text and imageAnnotations returned by rag_search instead."
+  zh-CN: "当前模型不支持图片输入，请直接参考 rag_search 返回的文本与 imageAnnotations。"
+
 agent_runtime.tool.quality.missing_user_identity:
   en: "Missing trusted user identity"
   zh-CN: "缺少可信用户身份"
@@ -161,144 +165,168 @@ agent_runtime.context.block.seed_prompt_prefix.name:
   zh-CN: "系统提示词"
 
 agent_runtime.context.block.seed_prompt_prefix.description:
-  en: "Base system and developer instructions, including the usage rules supplied by enabled capabilities."
-  zh-CN: "基础系统提示、开发者指令，以及已启用能力提供的使用规则。"
+  en: "Core system prompt, developer instructions, and rules supplied by enabled capabilities (plus plan-mode guidance when active). Anchored first as an immutable prefix and always kept intact without compression or truncation."
+  zh-CN: "包含基础系统提示、开发者指令及已启用能力的使用规则（开启规划模式时附带对应指引）。固定置于上下文最前端以复用前缀缓存，始终完整保留、不参与压缩或裁剪。"
 
 agent_runtime.context.block.conversation_history_summary.name:
   en: "Conversation summary"
   zh-CN: "对话历史摘要"
 
 agent_runtime.context.block.conversation_history_summary.description:
-  en: "A compressed summary of earlier conversation turns, retaining decisions, progress and information needed to continue."
-  zh-CN: "较早对话的压缩摘要，保留决策、进展及继续任务所需的信息。"
+  en: "Legacy standalone summary block from earlier versions (now merged inline into the head of Conversation history). Retained only for viewing historical runs."
+  zh-CN: "历史版本中的独立会话摘要块（现已合并并内联覆盖至“对话历史”头部），仅用于兼容历史会话回放展示。"
 
 agent_runtime.context.block.current_session_history.name:
   en: "Conversation history"
   zh-CN: "对话历史"
 
 agent_runtime.context.block.current_session_history.description:
-  en: "Recent user and assistant messages, model reasoning retained by the provider, tool calls and their results."
-  zh-CN: "近期用户与助手消息、供应商保留的推理内容，以及工具调用和执行结果。"
+  en: "Recent verbatim turns (user/assistant messages, retained reasoning, tool calls, and results), plus an inline summary at the head of history when earlier turns are compacted. This is the only block targeted by global compression and can borrow unused capacity from other blocks while preserving full messages in storage."
+  zh-CN: "承载近期完整对话轮次（消息、模型保留推理、工具调用及结果）；触发压缩时会将更早轮次的摘要直接内联覆盖至历史头部。全链路仅本块参与全局压缩并可借用其他块余量，原始记录在本地库中始终完整留存。"
 
 agent_runtime.context.block.current_session_working_state.name:
   en: "Working state"
   zh-CN: "工作状态"
 
 agent_runtime.context.block.current_session_working_state.description:
-  en: "The current session's goal, plan, tasks, progress and other mutable state used to resume work."
-  zh-CN: "当前会话的目标、计划、任务、进度及恢复工作所需的动态状态。"
+  en: "Legacy standalone goal and todo block from earlier versions (now merged into the <active-goal> and <active-todos> sections of Execution context)."
+  zh-CN: "历史版本中的独立目标与待办块（现已并入“运行态上下文”的 <active-goal> 与 <active-todos> 节），仅用于兼容历史会话展示。"
 
 agent_runtime.context.block.runtime_identity.name:
   en: "Runtime identity"
   zh-CN: "运行身份"
 
 agent_runtime.context.block.runtime_identity.description:
-  en: "The current agent or PersonAI's name, identity confirmation state, soul settings and interface language."
-  zh-CN: "当前智能体或 PersonAI 的名称、身份确认状态、灵魂设定及界面语言。"
+  en: "Identity metadata for the active agent or PersonAI (code, name, kind), current soul profile, and interface language. Placed in the static prefix and kept intact without compression (default cap: 8,192 tokens)."
+  zh-CN: "提供当前智能体或 PersonAI 的身份元数据（标识、名称、类型）、灵魂设定（Soul）正文及界面语言。位于静态前缀区，默认原样保留不压缩（默认上限 8,192 tokens）。"
 
 agent_runtime.context.block.assistant_onboarding.name:
   en: "PersonAI onboarding"
   zh-CN: "PersonAI 唤醒配置"
 
 agent_runtime.context.block.assistant_onboarding.description:
-  en: "The PersonAI's initialization state, name confirmation and pending interaction; empty once initialization is complete."
-  zh-CN: "PersonAI 的初始化状态、名称确认情况及待处理交互；初始化完成后为空。"
+  en: "Retired PersonAI onboarding block from earlier versions, kept only for viewing historical sessions."
+  zh-CN: "历史版本中的 PersonAI 唤醒引导状态块（现已下线移除），仅用于兼容历史会话展示。"
 
 agent_runtime.context.block.tool_domains.name:
   en: "Tool domains"
   zh-CN: "工具领域"
 
 agent_runtime.context.block.tool_domains.description:
-  en: "The authorized tool-domain catalog and instructions for discovering the tools needed for a task. Full tool schemas are counted separately."
-  zh-CN: "已授权工具领域的目录，以及按任务发现工具的说明；完整工具参数定义单独统计。"
+  en: "Catalog of authorized tool domains and guidance for loading tools on demand via tool_search, keeping full schemas out of the prompt body (tool definitions are counted separately in protocol overhead). Kept intact in the static prefix without compression."
+  zh-CN: "展示已授权工具领域目录及通过 tool_search 按需发现工具的说明，避免在正文堆积完整工具参数（完整参数 Schema 计入工具协议开销）。位于静态前缀区，默认原样保留不压缩。"
 
 agent_runtime.context.block.agent_directory.name:
   en: "Agent directory"
   zh-CN: "智能体目录"
 
 agent_runtime.context.block.agent_directory.description:
-  en: "Authorized agents that can receive delegated tasks, with their codes, names and responsibilities."
-  zh-CN: "可委派任务的已授权智能体，包括标识、名称和职责。"
+  en: "Directory of authorized peer agents eligible for task delegation, including their codes, names, and responsibilities. Kept intact in the static prefix without compression (default cap: 2,048 tokens)."
+  zh-CN: "列出当前可委派任务的已授权智能体清单（标识、名称与职责）。位于静态前缀区，默认原样保留不压缩（默认上限 2,048 tokens）。"
+
+agent_runtime.context.block.skills_catalog.name:
+  en: "Skill catalog"
+  zh-CN: "技能目录"
+
+agent_runtime.context.block.skills_catalog.description:
+  en: "Plugin-supplied catalog of authorized skill names and summaries, plus full instructions for skills explicitly selected in the current turn (other skill files load on demand). Kept in the static prefix without compression (default cap: 8,192 tokens)."
+  zh-CN: "由技能插件注入已授权技能的名称与摘要，以及本轮显式启用技能的正文指令（其余技能资源按需读取）。位于静态前缀区，默认原样保留不压缩（默认上限 8,192 tokens）。"
 
 agent_runtime.context.block.page_context.name:
   en: "Page context"
   zh-CN: "页面上下文"
 
 agent_runtime.context.block.page_context.description:
-  en: "The latest user input's page location snapshot: title, path, workspace and selected object. An input without a page snapshot clears this block."
-  zh-CN: "最新一条用户消息发送时的页面位置快照，包括标题、路径、工作空间和选中对象；该条消息没有页面快照时清空本块。"
+  en: "Legacy standalone UI page snapshot block from earlier versions (now merged into the <page-context> section of Execution context)."
+  zh-CN: "历史版本中的独立页面快照块（现已并入“运行态上下文”的 <page-context> 节），仅用于兼容历史会话展示。"
 
 agent_runtime.context.block.application_context.name:
   en: "Application execution context"
   zh-CN: "应用执行上下文"
 
 agent_runtime.context.block.application_context.description:
-  en: "Selected applications, working directories, Git branches, execution environment and loaded project instructions such as AGENTS.md."
-  zh-CN: "选中的应用、工作目录、Git 分支、执行环境，以及已加载的 AGENTS.md 等项目指令。"
+  en: "Legacy standalone workspace and application block from earlier versions (now split into static Project instructions and trailing Execution context)."
+  zh-CN: "历史版本中的应用上下文块（现已拆分为静态的“项目指令”与尾随的“运行态上下文”），仅用于兼容历史会话展示。"
+
+agent_runtime.context.block.project_instructions.name:
+  en: "Project instructions"
+  zh-CN: "项目指令"
+
+agent_runtime.context.block.project_instructions.description:
+  en: "Repository instruction files (such as AGENTS.md) loaded for the active workspace directory. Placed directly ahead of conversation history to maximize prefix cache reuse; never LLM-compressed and only trimmed at complete line boundaries if exceeding its cap (default: 20,000 tokens)."
+  zh-CN: "加载当前工作区目录的 AGENTS.md 等项目级指令文件。紧邻对话历史之前放置以稳固前缀缓存，不参与大模型压缩；仅在超出硬上限（默认 20,000 tokens）时按完整行边界截断。"
+
+agent_runtime.context.block.execution_context.name:
+  en: "Execution context"
+  zh-CN: "运行态上下文"
+
+agent_runtime.context.block.execution_context.description:
+  en: "Trailing dynamic runtime snapshot placed after history so state updates never invalidate history prefix caches. Ordered from most stable to most volatile: <execution-scope> → <page-context> → <assistant-wakeup> → <active-goal> → <active-todos>. Never LLM-compressed; fits within its cap (default: 12,000 tokens) via structural degradation that keeps every XML tag and JSON payload valid."
+  zh-CN: "置于对话历史之后的动态运行态块，避免状态更新击穿前序缓存。按变更频率由低到高依次拼装：<execution-scope> → <page-context> → <assistant-wakeup> → <active-goal> → <active-todos>；不参与大模型压缩，超出上限（默认 12,000 tokens）时按完整 XML 标签与合法 JSON 结构分级降级裁剪。"
 
 agent_runtime.context.block.topic_memo.name:
   en: "Topic notes and references"
   zh-CN: "主题说明与引用"
 
 agent_runtime.context.block.topic_memo.description:
-  en: "The current topic's notes and resource references, refreshed for each model request."
-  zh-CN: "当前主题的说明和资源引用，在每次模型请求时刷新。"
+  en: "Notes and resource references attached to the current topic, prioritizing reference IDs before full metadata and notes. Placed in the static prefix ahead of history without LLM compression."
+  zh-CN: "注入当前主题的备注说明与绑定资源引用；超预算时优先保留引用标识，再逐步容纳完整详情与备注。位于对话历史前的静态前缀区，不参与大模型压缩。"
 
 agent_runtime.context.block.long_term_memory.name:
   en: "Long-term memory"
   zh-CN: "长期记忆"
 
 agent_runtime.context.block.long_term_memory.description:
-  en: "Relevant enabled memories, with original sources and retrieval diagnostics."
-  zh-CN: "按相关性召回的启用记忆，展示原始来源、实际用量和检索异常。"
+  en: "Retired automatic long-term memory injection block (now retrieved on demand via memory_search and assistant_memory_search tools)."
+  zh-CN: "历史版本中的长期记忆自动注入块（现已改为按需调用 memory_search 与 assistant_memory_search 工具检索），仅用于兼容历史会话展示。"
 
 agent_runtime.context.block.knowledge_base.name:
   en: "Knowledge-base information"
   zh-CN: "知识库信息"
 
 agent_runtime.context.block.knowledge_base.description:
-  en: "Knowledge-base information and retrieved reference material available within the current agent's authorization scope."
-  zh-CN: "当前智能体权限范围内可用的知识库信息，以及检索得到的参考资料。"
+  en: "Retired automatic knowledge-base injection block (now retrieved on demand via rag_search and rag_read_image tools)."
+  zh-CN: "历史版本中的知识库自动注入块（现已改为按需调用 rag_search 与 rag_read_image 工具检索），仅用于兼容历史会话展示。"
 
 agent_runtime.context.block.assistant_environment.name:
   en: "PersonAI environment"
   zh-CN: "PersonAI 运行环境"
 
 agent_runtime.context.block.assistant_environment.description:
-  en: "The PersonAI's user and workspace, selected applications, working directory and execution scope."
-  zh-CN: "PersonAI 所属用户和工作空间、选中的应用、工作目录及执行范围。"
+  en: "Legacy PersonAI environment block from earlier versions (now merged into the <execution-scope> section of Execution context)."
+  zh-CN: "历史版本中的 PersonAI 运行环境块（现已并入“运行态上下文”的 <execution-scope> 节），仅用于兼容历史会话展示。"
 
 agent_runtime.context.block.assistant_wakeup.name:
   en: "Current trigger"
   zh-CN: "本轮触发信息"
 
 agent_runtime.context.block.assistant_wakeup.description:
-  en: "The event, notification or scheduled task that triggered this PersonAI run, and its related input."
-  zh-CN: "触发本轮 PersonAI 运行的事件、通知或定时任务，以及相关输入。"
+  en: "Legacy PersonAI wakeup trigger block from earlier versions (now merged into the <assistant-wakeup> section of Execution context)."
+  zh-CN: "历史版本中的本轮触发事件块（现已并入“运行态上下文”的 <assistant-wakeup> 节），仅用于兼容历史会话展示。"
 
 agent_runtime.context.block.agent_directory_guidance.name:
   en: "Agent directory instructions"
   zh-CN: "智能体目录指令"
 
 agent_runtime.context.block.agent_directory_guidance.description:
-  en: "Rules for selecting authorized agents and delegating tasks through the agent directory."
-  zh-CN: "通过智能体目录选择已授权智能体并委派任务的规则。"
+  en: "System rules governing how authorized peer agents are selected and delegated subtasks via the agent directory, merged into the fixed instruction prefix."
+  zh-CN: "约束智能体从目录筛选已授权成员并委派子任务的系统规则，随固定前缀注入上下文。"
 
 agent_runtime.context.block.assistant_guidance.name:
   en: "PersonAI instructions"
   zh-CN: "PersonAI 指令"
 
 agent_runtime.context.block.assistant_guidance.description:
-  en: "Instructions governing PersonAI initialization, background work, progress and notifications."
-  zh-CN: "管理 PersonAI 初始化、后台工作、进展汇报和通知的规则。"
+  en: "System instructions governing PersonAI identity consistency, soul updates, UI page-context handling, and background wakeup events, merged into the fixed instruction prefix."
+  zh-CN: "约束 PersonAI 身份一致性、灵魂档案更新、页面上下文解析与后台唤醒事件处理的系统规则，随固定前缀注入上下文。"
 
 agent_runtime.context.block.protocol.name:
-  en: "Tool definitions"
-  zh-CN: "工具定义"
+  en: "Tool definitions (Native tools)"
+  zh-CN: "工具定义（原生工具）"
 
 agent_runtime.context.block.protocol.description:
-  en: "Names, descriptions and parameter schemas of the tools sent to the model. These protocol tokens are deducted before allocating context-block shares."
-  zh-CN: "实际发送给模型的工具名称、描述和参数结构。其协议开销先从输入窗口扣除，再按比例分配各上下文块预算。"
+  en: "Protocol overhead for native tool names, descriptions, and JSON schemas sent in the API tools field (plus output schema options). Counted in the model's input budget with a configurable maximum share (default 5%); never compressed, and exceeding this limit stops the run and prompts you to adjust context or tool settings."
+  zh-CN: "通过 LLM API tools 字段直接发送给模型的原生工具名称、描述与 JSON Schema 协议开销。计入总输入预算并支持在此配置最大占比（默认 5%）；不参与压缩，实际占用超出上限时会直接停止运行并提示调整上下文或原生工具配置。"
 
 agent_runtime.http.context_blocks.unavailable:
   en: "Could not load context block descriptions."
@@ -769,8 +797,40 @@ agent_runtime.tool.attachment.start_exceeds_size:
   zh-CN: "startByte %{start} 超过附件大小 %{size}"
 
 agent_runtime.tool.attachment.not_utf8:
-  en: "Attachment `%{attachment_code}` is not valid UTF-8 text"
-  zh-CN: "附件 `%{attachment_code}` 不是有效的 UTF-8 文本"
+  en: "Attachment `%{attachment_code}` is not valid UTF-8 text; if this is an image or binary file to write into the workspace, use chat_attachment_save instead"
+  zh-CN: "附件 `%{attachment_code}` 不是有效的 UTF-8 文本；如果是图片或二进制文件需要写入工作区，请改用 chat_attachment_save"
+
+agent_runtime.tool.attachment.list_failed:
+  en: "Listing session attachments failed: %{detail}"
+  zh-CN: "获取会话附件列表失败：%{detail}"
+
+agent_runtime.tool.attachment.save_failed:
+  en: "Saving chat attachment `%{attachment_code}` failed: %{detail}"
+  zh-CN: "保存会话附件 `%{attachment_code}` 失败：%{detail}"
+
+agent_runtime.tool.attachment.session_attachment_ref_only:
+  en: "chat_attachment_save only accepts fileRef.kind = \"session_attachment\""
+  zh-CN: "chat_attachment_save 仅支持 fileRef.kind = \"session_attachment\""
+
+agent_runtime.tool.attachment.invalid_file_name:
+  en: "The attachment file name cannot be safely used as a single path segment"
+  zh-CN: "附件文件名无法安全地作为单段文件名使用"
+
+agent_runtime.tool.attachment.output_is_directory:
+  en: "outputPath resolves to a directory"
+  zh-CN: "outputPath 指向一个目录"
+
+agent_runtime.tool.attachment.output_exists:
+  en: "Target file `%{path}` already exists; pass overwrite=true to replace it"
+  zh-CN: "目标文件 `%{path}` 已存在；如需覆盖请传入 overwrite=true"
+
+agent_runtime.tool.attachment.output_parent_missing:
+  en: "Target parent directory does not exist or is not a directory"
+  zh-CN: "目标父目录不存在或不是目录"
+
+agent_runtime.tool.attachment.output_in_storage_root:
+  en: "Cannot write attachments into internal resource storage directories"
+  zh-CN: "不能将会话附件写入内部资源存储目录"
 
 agent_runtime.tool.attachment.invalid_chunk_boundary:
   en: "The text chunk boundary is invalid"

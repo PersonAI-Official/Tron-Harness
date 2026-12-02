@@ -71,10 +71,15 @@ impl SystemConfigService {
         let effective = effective_context_value(&stored.content, path, next_value.clone())?;
         let mut available_paths = leaf_paths(&effective)
             .into_iter()
-            .filter(|path| !super::helpers::is_removed_config_path(path))
+            .filter(|path| {
+                !super::helpers::is_removed_config_path(path)
+                    && !super::helpers::is_internal_metadata_path(path)
+            })
             .collect::<Vec<_>>();
+        const ORDER_PATH: &str = "shortTermMemory.context.providers.order";
         const SHARES_PATH: &str = "shortTermMemory.context.providers.shares";
         available_paths.push(SHARES_PATH.to_owned());
+        let saving_order = changes.iter().any(|change| change.path == ORDER_PATH);
         let saving_shares = changes.iter().any(|change| change.path == SHARES_PATH);
         let mut selected_paths = std::collections::BTreeSet::new();
         for change in changes {
@@ -89,6 +94,23 @@ impl SystemConfigService {
                 != Some(&change.value)
             {
                 set_value_at_path(&mut next_value, &change.path, change.value)?;
+            }
+        }
+
+        if saving_order {
+            if let Some(providers) = next_value
+                .get_mut("shortTermMemory")
+                .and_then(|memory| memory.get_mut("context"))
+                .and_then(|context| context.get_mut("providers"))
+                .and_then(serde_yaml::Value::as_mapping_mut)
+            {
+                providers.insert(
+                    serde_yaml::Value::String("orderVersion".into()),
+                    serde_yaml::Value::Number(
+                        crate::application::short_term_memory::ContextProvidersConfig::CURRENT_ORDER_VERSION
+                            .into(),
+                    ),
+                );
             }
         }
 

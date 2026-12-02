@@ -17,12 +17,45 @@ pub(crate) fn sdk_config(config: &AgentModelConfig) -> Result<sdk::AgentModelCon
     Ok(config)
 }
 
-pub(crate) fn native_request(admitted: &fw::ChatRequest) -> Result<sdk::ModelRequest, String> {
-    let messages = admitted
-        .messages
-        .iter()
-        .map(crate::application::agent::framework_runtime::decode_native_message)
-        .collect::<Result<Vec<_>, _>>()?;
+pub(crate) fn native_request_for_model(
+    admitted: &fw::ChatRequest,
+    supports_image: bool,
+) -> Result<sdk::ModelRequest, String> {
+    let mut messages = Vec::with_capacity(admitted.messages.len());
+    let mut pending_tool_media: Vec<(Option<String>, String, String)> = Vec::new();
+    for message in &admitted.messages {
+        if message.role != fw::Role::Tool
+            && let Some(followup) =
+                crate::domain::agent::AgentMessage::tool_media_followup(
+                    &pending_tool_media,
+                    supports_image,
+                )
+        {
+            pending_tool_media.clear();
+            messages.push(followup);
+        }
+        messages.push(crate::application::agent::framework_runtime::decode_native_message(message)?);
+        if message.role == fw::Role::Tool {
+            for block in &message.content.0 {
+                if let fw::ContentBlock::Media { media } = block {
+                    let data = match &media.source {
+                        fw::MediaSource::Base64(data) => data.clone(),
+                        fw::MediaSource::Url(url) => url.clone(),
+                    };
+                    pending_tool_media.push((
+                        media.name.clone(),
+                        media.mime_type.clone(),
+                        data,
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(followup) =
+        crate::domain::agent::AgentMessage::tool_media_followup(&pending_tool_media, supports_image)
+    {
+        messages.push(followup);
+    }
     let product = ModelRequest {
         messages,
         tools: Vec::new(),
@@ -214,7 +247,7 @@ impl ModelClient for HttpModelClient {
         sink: Option<ModelStreamSink>,
     ) -> Pin<Box<dyn Future<Output = Result<ModelResponse, String>> + Send + 'a>> {
         Box::pin(async move {
-            let mut input = native_request(admitted)?;
+            let mut input = native_request_for_model(admitted, config.supports_image_input)?;
             // Continuation is prepared by the product turn state; every content block
             // and tool schema still comes from the SDK's final admitted request.
             // SDK regenerates the schema from the admitted descriptors.

@@ -23,37 +23,27 @@ impl ReactAgent {
         self.framework_host.as_ref().and_then(|h| h.assistants())
     }
 
-    pub(crate) fn framework_memories(&self) -> Option<crate::app::AppMemoryService> {
-        self.framework_host
-            .as_ref()
-            .and_then(|host| host.memories())
-    }
-
-    pub(crate) fn framework_knowledge_bases(
-        &self,
-    ) -> Option<crate::application::knowledge_base::KnowledgeBaseService> {
-        self.framework_host
-            .as_ref()
-            .and_then(|host| host.knowledge_bases())
-    }
-
     pub(crate) fn framework_topics(&self) -> Option<crate::application::topic::TopicService> {
         self.framework_host.as_ref().and_then(|host| host.topics())
     }
 
-    pub(crate) fn framework_live_memory_source(
+    pub(crate) fn framework_working_state(
         &self,
         context: &AgentRunContext,
-        id: &str,
     ) -> Result<
-        (Vec<crate::domain::agent::AgentMessage>, Option<String>),
+        (
+            Option<crate::domain::short_term_memory::ShortTermMemoryGoalView>,
+            Vec<crate::domain::short_term_memory::ShortTermMemoryTodo>,
+            bool,
+        ),
         crate::domain::short_term_memory::ShortTermMemoryError,
     > {
         self.short_term_memory
             .as_ref()
             .ok_or(crate::domain::short_term_memory::ShortTermMemoryError::StorageFailure)?
-            .framework_data_source(context, id)
+            .working_state_snapshot(context)
     }
+
     pub(crate) fn framework_record_context(
         &self,
         context: &AgentRunContext,
@@ -83,6 +73,20 @@ impl ReactAgent {
             .as_ref()
             .map(|memory| memory.compaction_model_config(model))
             .unwrap_or_else(|| model.clone())
+    }
+    pub(crate) fn framework_token_calibration(
+        &self,
+        context: &AgentRunContext,
+        model: &AgentModelConfig,
+    ) -> Arc<crate::domain::agent::TokenCalibration> {
+        let scope = context
+            .conversation_code
+            .as_deref()
+            .unwrap_or(&context.run_code);
+        self.framework_host
+            .as_ref()
+            .map(|host| host.token_calibration(scope, model.identity()))
+            .unwrap_or_else(|| Arc::new(crate::domain::agent::TokenCalibration::new()))
     }
     pub(crate) async fn prepare_framework_context(
         &self,

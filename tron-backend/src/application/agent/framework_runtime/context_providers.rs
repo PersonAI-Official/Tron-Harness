@@ -15,10 +15,8 @@ use std::sync::Arc;
 
 #[path = "agent_directory_context.rs"]
 mod agent_directory_context;
-#[path = "knowledge_base_context.rs"]
-mod knowledge_base_context;
-#[path = "long_term_memory_context.rs"]
-mod long_term_memory_context;
+#[path = "execution_context_block.rs"]
+mod execution_context_block;
 #[path = "page_context.rs"]
 mod page_context;
 #[path = "topic_context.rs"]
@@ -31,7 +29,6 @@ pub(super) async fn assemble(
     projection: &PreparedModelContext,
     force: bool,
     calls: Arc<std::sync::atomic::AtomicUsize>,
-    onboarding: bool,
 ) -> Result<fw::ContextWindow, fw::AgentError> {
     let config = host.harness.framework_context_config();
     config
@@ -92,12 +89,11 @@ pub(super) async fn assemble(
     }
     // Plan mode is a run-local host decision, so its guidance joins the seed
     // instructions instead of the editable developer prompt catalog.
-    if !onboarding
-        && input
-            .run
-            .extensions
-            .get::<tron_harness_capability::TronPlanMode>()
-            .is_some()
+    if input
+        .run
+        .extensions
+        .get::<tron_harness_capability::TronPlanMode>()
+        .is_some()
     {
         if let Some(guidance) =
             crate::domain::prompt::builtin_prompt_text("agent.plan-mode-guidance", &context.locale)
@@ -109,70 +105,45 @@ pub(super) async fn assemble(
         }
     }
     let is_tool_domains = |message: &crate::domain::agent::AgentMessage| {
-        message.parts.iter().any(|part| matches!(part, crate::domain::agent::AgentMessagePart::Context { kind, .. } if kind == "tool_domains"))
+        message.parts.iter().any(|part| {
+            matches!(
+                part,
+                crate::domain::agent::AgentMessagePart::Context { kind, .. }
+                    if kind == "tool_domains"
+            )
+        })
     };
-    let tool_domains = if onboarding {
-        let state = host.state.lock().await;
-        vec![super::onboarding::tool_context(
-            &state.onboarding_tools,
-            input.run,
-        )]
-    } else {
-        source
-            .prefix
-            .iter()
-            .filter(|m| is_tool_domains(m))
-            .cloned()
-            .collect::<Vec<_>>()
-    };
-    let mut application = source
+    let tool_domains = source
         .prefix
         .iter()
-        .filter(|m| {
-            !onboarding && !is_tool_domains(m) && (m.role != "system" || contains_context_data(m))
-        })
-        .map(|message| {
-            let mut message = message.clone();
-            message.role = "user".into();
-            message
-        })
+        .filter(|m| is_tool_domains(m))
+        .cloned()
         .collect::<Vec<_>>();
-    // Execution scope is independent of project instructions and other context.
-    // Refresh it at every boundary, even when another application entry exists.
-    application.retain(|message| !message.parts.iter().any(|part| matches!(part,
-        crate::domain::agent::AgentMessagePart::Context { kind, .. } if kind == "application_execution_context"
-    )));
-    if !onboarding {
-        if let Some(mut scope) =
-            crate::application::agent::execution_context_message(&context.execution_scope)
-        {
-            scope.role = "user".into();
-            application.push(scope);
-        }
-    }
+    let project_instructions_text = source
+        .prefix
+        .iter()
+        .flat_map(|message| &message.parts)
+        .filter_map(|part| match part {
+            crate::domain::agent::AgentMessagePart::Context { kind, text, .. }
+                if kind == "project_instructions" && !text.trim().is_empty() =>
+            {
+                Some(text.trim())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let mut history = input.history.clone();
-    let mut page = page_context::project(&mut history)?;
-    if onboarding {
-        page.clear();
-    }
-    let budget = fw::ContextBudget {
-        max_tokens: input
-            .budget
-            .max_tokens
-            .min(plan.effective_input_budget as usize),
-        ..input.budget
-    };
+    let page_snapshot = page_context::project_value(&mut history)?;
+    let effective_input = input
+        .budget
+        .max_tokens
+        .min(plan.effective_input_budget as usize);
     let protocol = input
         .estimator
         .tools(input.model, input.tools)
         .await?
         .saturating_add(input.estimator.options(input.model, input.options).await?);
-    let available = fw::ContextBudget {
-        max_tokens: budget.max_tokens.checked_sub(protocol).ok_or_else(|| {
-            fw::ContextError::BudgetExceeded("protocol exceeds input capacity".into())
-        })?,
-        ..budget
-    };
     let mut source_order = config.context.providers.order.clone();
     if !source_order.iter().any(|id| id == "topic_memo") {
         source_order.push("topic_memo".into());
@@ -204,74 +175,65 @@ pub(super) async fn assemble(
             *topic += extra;
         }
     }
-    let quotas = memory::ContextShareAllocation::new(shares)?.allocate(available.max_tokens);
+    let quotas = memory::ContextShareAllocation::new(shares)?.allocate(effective_input);
+    let protocol_cap = quotas.get("protocol").copied().unwrap_or(0);
+    if protocol > protocol_cap {
+        return Err(fw::ContextError::BudgetExceeded(format!(
+            "tron_context_block:protocol actual={protocol} limit={protocol_cap}"
+        ))
+        .into());
+    }
+    // Unallocated shares (`10_000 - sum(shares)`) remain strictly reserved and are
+    // never lent to history or other blocks.
+    let admissible_input: usize = quotas.values().sum();
+    if admissible_input < protocol {
+        return Err(fw::ContextError::BudgetExceeded("protocol exceeds input capacity".into()).into());
+    }
+    let budget = fw::ContextBudget {
+        max_tokens: admissible_input,
+        ..input.budget
+    };
     let quota = |id: &str| {
         let allocated = quotas.get(id).copied().unwrap_or(0);
-        if id == "long_term_memory" {
-            allocated.min(
-                config
-                    .context
-                    .providers
-                    .data_blocks
-                    .get(id)
-                    .and_then(|block| block.max_tokens)
-                    .map(|cap| cap as usize)
-                    .unwrap_or(usize::MAX),
-            )
-        } else {
-            allocated
-        }
+        config
+            .context
+            .providers
+            .data_blocks
+            .get(id)
+            .and_then(|block| block.max_tokens)
+            .map(|cap| allocated.min(cap as usize))
+            .unwrap_or(allocated)
     };
     let seed = fw::ContextBlockConfig::new(
         fw::INSTRUCTIONS_BLOCK,
         fw::BlockBudget::tokens(quota("seed_prompt_prefix")),
     );
-    let knowledge_cap = quota("knowledge_base");
     let mut contributors: Vec<Arc<dyn fw::ContextContributor>> = Vec::new();
     contributors.push(Arc::new(topic_context::TopicContributor {
-        service: (!onboarding)
-            .then(|| host.harness.framework_topics())
-            .flatten(),
+        service: host.harness.framework_topics(),
         project_code: context.execution_scope.project_code.clone(),
         user_code: context.user_code.clone(),
     }));
     contributors.push(Arc::new(
-        long_term_memory_context::LongTermMemoryContributor {
-            service: (!onboarding)
-                .then(|| host.harness.framework_memories())
-                .flatten(),
-            user: context.user_code.clone(),
-            workspace: if context.is_owning_assistant() {
-                String::new()
-            } else {
-                context.execution_workspace_code().to_owned()
-            },
-            locale: context.locale.clone(),
-            allowance: crate::application::llm::ContextQueryAllowance {
-                calls: calls.clone(),
-                limit: config.context.providers.max_auxiliary_calls_per_step,
-            },
+        execution_context_block::ProjectInstructionsContributor {
+            instructions: (!project_instructions_text.is_empty())
+                .then_some(project_instructions_text),
         },
     ));
-    contributors.push(Arc::new(knowledge_base_context::KnowledgeBaseContributor {
-        service: (!onboarding)
-            .then(|| host.harness.framework_knowledge_bases())
-            .flatten(),
-        user: context.user_code.clone(),
-        workspace: context.execution_workspace_code().to_owned(),
-        agent: context.agent_code.clone(),
-        allowance: crate::application::llm::ContextQueryAllowance {
-            calls: calls.clone(),
-            limit: config.context.providers.max_auxiliary_calls_per_step,
+    contributors.push(Arc::new(
+        execution_context_block::ExecutionContextContributor {
+            host: host.clone(),
+            context: context.clone(),
+            page_context: page_snapshot,
+            runtime_input_metadata: context
+                .short_term_memory
+                .as_ref()
+                .and_then(|m| m.input_metadata.clone()),
         },
-    }));
-    if onboarding {
-        instructions.clear();
-    }
+    ));
     if context.is_owning_assistant() {
         contributors.push(Arc::new(super::assistant_context::AssistantGuidance {
             locale: context.locale.clone(),
-            onboarding,
         }));
     }
     let mut configs: std::collections::HashMap<String, fw::ContextBlockConfig> =
@@ -298,131 +260,95 @@ pub(super) async fn assemble(
         ));
     }
     configs.insert("seed_prompt_prefix".into(), seed);
-    for (id, entries, cap, policy) in [
-        (
-            crate::application::agent::page_context::PAGE_CONTEXT_BLOCK,
-            &page,
-            fw::BlockBudget::tokens(available.max_tokens),
-            None,
-        ),
-        (
-            "tool_domains",
-            &tool_domains,
-            fw::BlockBudget::tokens(quota("tool_domains")),
-            None,
-        ),
-        (
-            "application_context",
-            &application,
-            fw::BlockBudget::tokens(quota("application_context")),
-            None,
-        ),
-        (
-            "conversation_history_summary",
-            &source.checkpoint,
-            fw::BlockBudget::tokens(quota("conversation_history_summary")),
-            Some(&config.context.providers.checkpoint),
-        ),
-        (
-            "current_session_working_state",
-            &source.working,
-            fw::BlockBudget::tokens(quota("current_session_working_state")),
-            Some(&config.context.providers.working),
-        ),
-    ] {
-        let native =
-            messages::encode_history(entries).map_err(fw::AgentError::InvalidConfiguration)?;
-        let checkpoint =
-            (id == "conversation_history_summary").then_some(&projection.checkpoint_code);
-        let generation = fingerprint(&(id, entries, policy, checkpoint, &context.user_code))?;
-        let revision = memory::MemoryRevision {
-            generation,
-            ..source.revision.clone()
-        };
-        let snapshot = memory::ScopedMemoryContext {
-            revision: revision.clone(),
+    let tool_domains_native =
+        messages::encode_history(&tool_domains).map_err(fw::AgentError::InvalidConfiguration)?;
+    let tool_domains_generation = fingerprint(&("tool_domains", &tool_domains, &context.user_code))?;
+    let tool_domains_revision = memory::MemoryRevision {
+        generation: tool_domains_generation,
+        ..source.revision.clone()
+    };
+    contributors.push(Arc::new(memory::MemoryContextContributor::new(
+        "tool_domains",
+        tool_domains_revision.scope.clone(),
+        Arc::new(memory::ScopedMemoryContext {
+            revision: tool_domains_revision,
             block: fw::ContextBlock {
-                id: id.into(),
-                messages: native,
+                id: "tool_domains".into(),
+                messages: tool_domains_native,
                 trust: fw::ContextTrust::Data,
                 source_version: None,
             },
-        };
-        contributors.push(Arc::new(memory::MemoryContextContributor::new(
-            id,
-            revision.scope.clone(),
-            Arc::new(snapshot.clone()),
-        )?));
-        let mut block = fw::ContextBlockConfig::new(id, cap);
-        if let Some(policy) = policy {
-            // The history coordinator writes the summary once under this block's
-            // own budget; a generic data reducer must not truncate it separately.
-            if id == "conversation_history_summary" {
-                if policy.strategy != Strategy::Keep {
-                    block = compression(block, policy)?;
-                }
-                configs.insert(id.into(), block);
-                continue;
-            }
-            block = compression(block, policy)?;
-            let guard: Arc<dyn memory::MemoryContextRevisionGuard> =
-                if context.short_term_memory.is_some() {
-                    Arc::new(LiveSourceGuard {
-                        host: host.clone(),
-                        context: context.clone(),
-                        id: id.into(),
-                        policy: policy.clone(),
-                    })
-                } else {
-                    Arc::new(snapshot)
-                };
-            block.reducer = reducer(
-                policy,
-                &revision,
-                guard,
-                host.clone(),
-                context,
-                input.limits,
-                &input.run.extensions,
-                input.model,
-            )?;
-        }
-        configs.insert(id.into(), block);
-    }
-    let knowledge =
-        fw::ContextBlockConfig::new("knowledge_base", fw::BlockBudget::tokens(knowledge_cap));
-    configs.insert("knowledge_base".into(), knowledge);
-    let memory_cap = quota("long_term_memory");
+        }),
+    )?));
     configs.insert(
-        "long_term_memory".into(),
-        fw::ContextBlockConfig::new("long_term_memory", fw::BlockBudget::tokens(memory_cap)),
+        "tool_domains".into(),
+        fw::ContextBlockConfig::new("tool_domains", fw::BlockBudget::tokens(quota("tool_domains"))),
     );
     configs.insert(
         "topic_memo".into(),
         fw::ContextBlockConfig::new("topic_memo", fw::BlockBudget::tokens(quota("topic_memo"))),
     );
-    let mut block = fw::ContextBlockConfig::new(
+    configs.insert(
+        "project_instructions".into(),
+        fw::ContextBlockConfig::new(
+            "project_instructions",
+            fw::BlockBudget::tokens(quota("project_instructions")),
+        ),
+    );
+    configs.insert(
+        "execution_context".into(),
+        fw::ContextBlockConfig::new(
+            "execution_context",
+            fw::BlockBudget::tokens(quota("execution_context")),
+        ),
+    );
+    let mut history_block = fw::ContextBlockConfig::new(
         fw::HISTORY_BLOCK,
-        fw::BlockBudget::tokens(plan.effective_input_budget as usize),
+        fw::BlockBudget::tokens(admissible_input),
     );
     if config.context.providers.history.strategy != Strategy::Keep {
         if config.compaction.auto_enabled || force {
-            block = compression(block, &config.context.providers.history)?;
+            history_block = compression(history_block, &config.context.providers.history)?;
         }
         match config.context.providers.history.strategy {
             Strategy::Checkpoint => {
                 let model = host.harness.framework_compaction_model_config(&context.model);
+                let summary_tokens = crate::application::short_term_memory::inline_history_summary_tokens(
+                    admissible_input,
+                );
                 let compressor = memory::ModelCompressor::new(
-                    super::model::compaction_model_reference(&input.run.extensions,input.model)?,
-                    memory::CompressionOptions { max_input_tokens: model.context_window_tokens.unwrap_or(128_000).saturating_sub(model.max_tokens.unwrap_or(input.limits.max_model_output_tokens)) as usize, max_summary_bytes: memory::summary_byte_guard(plan.block_budgets.conversation_history_summary.effective_limit_tokens as usize), max_model_calls: 16 },
-                )?.with_store(host.summaries.clone(), "tron.history.native-v1")?;
-                block.reducer = Arc::new(ScopedReduction { inner:Arc::new(compressor), extensions:host.harness.framework_compaction_extensions(&model), limits:input.limits.clone() });
-            },
-            Strategy::Keep => {},
-            _ => return Err(fw::AgentError::InvalidConfiguration("protocol history supports keep or checkpoint; data reducers cannot rewrite tool history".into())),
+                    super::model::compaction_model_reference(&input.run.extensions, input.model)?,
+                    memory::CompressionOptions {
+                        max_input_tokens: model
+                            .context_window_tokens
+                            .unwrap_or(128_000)
+                            .saturating_sub(model.max_tokens.unwrap_or(input.limits.max_model_output_tokens))
+                            as usize,
+                        max_summary_bytes: memory::summary_byte_guard(summary_tokens),
+                        max_model_calls: 16,
+                    },
+                )?
+                .with_store(host.summaries.clone(), "tron.history.native-v2")?;
+                history_block.reducer = Arc::new(execution_context_block::InlineHistoryReduction {
+                    inner: Arc::new(compressor),
+                    extensions: host.harness.framework_compaction_extensions(&model),
+                    limits: input.limits.clone(),
+                    summary_budget: fw::ContextBudget {
+                        max_messages: 1,
+                        max_tokens: summary_tokens,
+                    },
+                    recent_turns: config.context.providers.history_recent_turns,
+                });
+            }
+            Strategy::Keep => {}
+            _ => {
+                return Err(fw::AgentError::InvalidConfiguration(
+                    "protocol history supports keep or checkpoint; data reducers cannot rewrite tool history".into(),
+                ))
+            }
         }
     }
-    configs.insert("current_session_history".into(), block);
+    configs.insert("current_session_history".into(), history_block);
     if directory.is_some() {
         let block = fw::ContextBlockConfig::new(
             "agent_directory",
@@ -431,25 +357,16 @@ pub(super) async fn assemble(
         configs.insert("agent_directory".into(), block);
     }
     if context.is_owning_assistant() {
-        for id in [
-            "runtime_identity",
-            "assistant_onboarding",
-            "assistant_environment",
-            "assistant_wakeup",
-        ] {
-            if onboarding && matches!(id, "assistant_environment" | "assistant_wakeup") {
-                continue;
-            }
-            let cap = quota(id);
-            contributors.push(Arc::new(super::assistant_context::AssistantContributor {
-                service: host.harness.framework_assistants(),
-                context: context.clone(),
-                id,
-                onboarding,
-            }));
-            let block = fw::ContextBlockConfig::new(id, fw::BlockBudget::tokens(cap));
-            configs.insert(id.into(), block);
-        }
+        let cap = quota("runtime_identity");
+        contributors.push(Arc::new(super::assistant_context::AssistantContributor {
+            service: host.harness.framework_assistants(),
+            context: context.clone(),
+            id: "runtime_identity",
+        }));
+        configs.insert(
+            "runtime_identity".into(),
+            fw::ContextBlockConfig::new("runtime_identity", fw::BlockBudget::tokens(cap)),
+        );
     }
     let mut plugin_order = Vec::new();
     let mut plugin_ids = std::collections::HashSet::new();
@@ -460,9 +377,6 @@ pub(super) async fn assemble(
             .iter()
             .filter(|source| source.kind() == fw::ContextSourceKind::Data)
         {
-            if onboarding {
-                continue;
-            }
             let id = source.block_id();
             let mut block = source
                 .default_block_config()
@@ -476,6 +390,11 @@ pub(super) async fn assemble(
             // the plugin's protocol/message constraints, not an independent token cap.
             block.budget.max_tokens = Some(quota(id));
             block.budget.max_ratio_bps = None;
+            if block.compression.is_some() {
+                block.reducer = Arc::new(execution_context_block::IgnoreGlobalCompression(
+                    block.reducer.clone(),
+                ));
+            }
             if configs.insert(id.into(), block).is_some() {
                 return Err(fw::AgentError::InvalidConfiguration(format!(
                     "duplicate context contributor: {id}"
@@ -492,9 +411,15 @@ pub(super) async fn assemble(
         }
         if let Some(block) = configs.get_mut(id.as_str()) {
             block.budget = fw::BlockBudget::tokens(quota(id));
-            if policy.policy.strategy == Strategy::Bound {
+            // `project_instructions` and `execution_context` handle structural budget fitting
+            // directly in their contributors and remain `keep` for compression reporting.
+            if policy.policy.strategy == Strategy::Bound
+                && !matches!(id.as_str(), "project_instructions" | "execution_context")
+            {
                 *block = compression(block.clone(), &policy.policy)?;
-                block.reducer = bound_data_reducer(quota(id));
+                block.reducer = Arc::new(execution_context_block::IgnoreGlobalCompression(
+                    bound_data_reducer(quota(id)),
+                ));
             } else {
                 block.reducer = Arc::new(fw::KeepContext);
                 block.compression = None;
@@ -504,16 +429,6 @@ pub(super) async fn assemble(
     for (id, block) in &mut configs {
         block.budget.max_tokens = Some(quota(id));
         block.budget.max_ratio_bps = None;
-    }
-    if onboarding {
-        // Complete schemas are an execution contract, not reducible summaries.
-        // Let the global input budget account for them without the general
-        // domain-summary quota clipping their fields on smaller models.
-        if let Some(block) = configs.get_mut("tool_domains") {
-            block.budget = fw::BlockBudget::tokens(available.max_tokens);
-            block.reducer = Arc::new(fw::KeepContext);
-            block.compression = None;
-        }
     }
     plugin_order.sort();
     let mut order = config.context.providers.order.clone();
@@ -527,6 +442,7 @@ pub(super) async fn assemble(
     }
     let layout = order
         .iter()
+        .filter(|id| id.as_str() != "protocol")
         .filter_map(|id| configs.remove(id.as_str()))
         .collect::<Vec<_>>();
     if !configs.is_empty() {
@@ -535,20 +451,11 @@ pub(super) async fn assemble(
         ));
     }
     let policy: Arc<dyn fw::ContextBudgetPolicy> = Arc::new(memory::SharedContextBudget);
-    let assembler = fw::DefaultContextAssembler::new(fw::ContextLayout(layout), contributors)?;
-    let assembler = if config.context.providers.history.strategy == Strategy::Checkpoint {
-        assembler.with_history_summary_block(
-            "conversation_history_summary",
-            config.context.providers.history_recent_turns,
-        )?
-    } else {
-        assembler
-    };
-    let assembler = assembler
+    let assembler = fw::DefaultContextAssembler::new(fw::ContextLayout(layout), contributors)?
         .with_policy(policy)
         .with_reduction_cache(Arc::new(memory::MemoryContextReductionCache::new(
             host.summaries.clone(),
-            fingerprint(&("tron.context-reducers.v2", &config.context.providers))?,
+            fingerprint(&("tron.context-reducers.v3", &config.context.providers))?,
         )))
         .with_global_compression(
             config
@@ -595,93 +502,10 @@ fn compression(
         )
         .with_min_compression_gain(policy.min_gain_tokens))
 }
-fn reducer(
-    policy: &ContextProviderPolicy,
-    revision: &memory::MemoryRevision,
-    source: Arc<dyn memory::MemoryContextRevisionGuard>,
-    host: Arc<HostExecution>,
-    context: &AgentRunContext,
-    limits: &fw::RunLimits,
-    extensions: &fw::Extensions,
-    main_model: &fw::ModelRef,
-) -> Result<Arc<dyn fw::ContextReducer>, fw::AgentError> {
-    match policy.strategy {
-        Strategy::Keep => Ok(Arc::new(fw::KeepContext)),
-        Strategy::Bound => Ok(bound_memory_reducer()),
-        Strategy::Semantic => {
-            let model = host
-                .harness
-                .framework_compaction_model_config(&context.model);
-            let mut auxiliary_limits = limits.clone();
-            auxiliary_limits.max_context_tokens = limits.max_context_tokens.min(
-                model
-                    .context_window_tokens
-                    .unwrap_or(128_000)
-                    .saturating_sub(model.max_tokens.unwrap_or(limits.max_model_output_tokens))
-                    as usize,
-            );
-            auxiliary_limits.max_model_output_tokens = limits
-                .max_model_output_tokens
-                .min(model.max_tokens.unwrap_or(limits.max_model_output_tokens));
-            let options = memory::CompressionOptions {
-                max_input_tokens: auxiliary_limits.max_context_tokens.max(1),
-                max_summary_bytes: memory::summary_byte_guard(limits.max_context_tokens),
-                max_model_calls: 16,
-            };
-            // Cache identity follows the actual authorized summary model and settings.
-            let model_identity = fingerprint(&(
-                &model.model_code,
-                &model.model_name,
-                &model.base_url,
-                &model.api_path,
-                model.protocol,
-                model.context_window_tokens,
-                model.max_tokens,
-                model.temperature,
-                model.top_p,
-            ))?;
-            let cache_policy = format!("tron-context-data-v2:{model_identity}");
-            let semantic = memory::MemorySemanticDataReducer::new(
-                super::model::compaction_model_reference(extensions, main_model)?,
-                options,
-                revision.clone(),
-            )?
-            .with_store(host.summaries.clone(), &cache_policy)?
-            .with_source_guard(source)
-            .with_audit_sink(Arc::new(ReductionAudit {
-                host: host.clone(),
-                context: context.clone(),
-            }));
-            Ok(Arc::new(ScopedReduction {
-                inner: Arc::new(semantic),
-                extensions: host.harness.framework_compaction_extensions(&model),
-                limits: auxiliary_limits,
-            }))
-        }
-        Strategy::Checkpoint => Err(fw::AgentError::InvalidConfiguration(
-            "checkpoint strategy belongs to builtin history".into(),
-        )),
-    }
-}
 fn bound_data_reducer(max_tokens: usize) -> Arc<dyn fw::ContextReducer> {
     Arc::new(HostDataBounding(memory::BoundMultimodalData {
         max_media: usize::MAX,
         text_tokens: max_tokens,
-    }))
-}
-
-fn bound_memory_reducer() -> Arc<dyn fw::ContextReducer> {
-    Arc::new(memory::BoundMemoryData::new(|message, cap| {
-        let Ok(native) = messages::decode(message) else {
-            return message.clone();
-        };
-        messages::encode(
-            &crate::application::short_term_memory::truncate_checkpoint_message(
-                native,
-                cap.min(u32::MAX as usize) as u32,
-            ),
-        )
-        .unwrap_or_else(|_| message.clone())
     }))
 }
 
@@ -739,156 +563,5 @@ impl fw::ContextReducer for HostDataBounding {
                 ..*input
             })
             .await
-    }
-}
-
-struct ScopedReduction {
-    inner: Arc<dyn fw::ContextReducer>,
-    extensions: fw::Extensions,
-    limits: fw::RunLimits,
-}
-fn retry_compaction_transport(error: &fw::AgentError) -> bool {
-    matches!(error.primary(), fw::AgentError::Model(fw::ModelError::Indeterminate(message))
-        if message == "model transport ended before a complete response")
-}
-#[async_trait]
-impl fw::ContextReducer for ScopedReduction {
-    async fn project_history(
-        &self,
-        input: &fw::ContextReductionInput<'_>,
-        summary_budget: fw::ContextBudget,
-        recent_turns: usize,
-        cached_only: bool,
-    ) -> Result<Option<fw::HistoryProjection>, fw::AgentError> {
-        let mut run = input.run.clone();
-        if let Some(model) = self
-            .extensions
-            .get::<crate::application::agent::runtime::CompactionModelInput>()
-        {
-            run.extensions.insert((*model).clone());
-        }
-        for attempt in 0..2 {
-            let result = self
-                .inner
-                .project_history(
-                    &fw::ContextReductionInput {
-                        run: &run,
-                        limits: &self.limits,
-                        ..*input
-                    },
-                    summary_budget,
-                    recent_turns,
-                    cached_only,
-                )
-                .await;
-            match result {
-                Err(ref error) if attempt == 0 && retry_compaction_transport(error) => {
-                    run.check_cancelled()?;
-                }
-                result => return result,
-            }
-        }
-        unreachable!()
-    }
-    async fn cached_projection(
-        &self,
-        input: &fw::ContextReductionInput<'_>,
-    ) -> Result<Option<Vec<fw::Message>>, fw::AgentError> {
-        self.inner.cached_projection(input).await
-    }
-    async fn reduce(
-        &self,
-        input: &fw::ContextReductionInput<'_>,
-    ) -> Result<Vec<fw::Message>, fw::AgentError> {
-        let mut run = input.run.clone();
-        if let Some(model) = self
-            .extensions
-            .get::<crate::application::agent::runtime::CompactionModelInput>()
-        {
-            run.extensions.insert((*model).clone());
-        }
-        for attempt in 0..2 {
-            let result = self
-                .inner
-                .reduce(&fw::ContextReductionInput {
-                    run: &run,
-                    limits: &self.limits,
-                    ..*input
-                })
-                .await;
-            match result {
-                Err(ref error) if attempt == 0 && retry_compaction_transport(error) => {
-                    run.check_cancelled()?;
-                }
-                result => return result,
-            }
-        }
-        unreachable!()
-    }
-}
-struct LiveSourceGuard {
-    host: Arc<HostExecution>,
-    context: AgentRunContext,
-    id: String,
-    policy: ContextProviderPolicy,
-}
-#[async_trait]
-impl memory::MemoryContextRevisionGuard for LiveSourceGuard {
-    async fn ensure_current(
-        &self,
-        expected: &memory::MemoryRevision,
-    ) -> Result<(), fw::MemoryError> {
-        let host = self.host.clone();
-        let context = self.context.clone();
-        let id = self.id.clone();
-        let policy = self.policy.clone();
-        let expected = expected.clone();
-        tokio::task::spawn_blocking(move || {
-            let (entries, checkpoint_code) = host
-                .harness
-                .framework_live_memory_source(&context, &id)
-                .map_err(|_| fw::MemoryError::Conflict)?;
-            let checkpoint = (id == "conversation_history_summary").then_some(&checkpoint_code);
-            let generation =
-                fingerprint(&(&id, &entries, Some(&policy), checkpoint, &context.user_code))
-                    .map_err(|_| fw::MemoryError::Conflict)?;
-            let scope = context.memory_scope(
-                &context
-                    .short_term_memory
-                    .as_ref()
-                    .ok_or(fw::MemoryError::Conflict)?
-                    .session_code,
-            )?;
-            if expected.scope == scope && expected.generation == generation {
-                Ok(())
-            } else {
-                Err(fw::MemoryError::Conflict)
-            }
-        })
-        .await
-        .map_err(|_| fw::MemoryError::Conflict)?
-    }
-}
-
-struct ReductionAudit {
-    host: Arc<HostExecution>,
-    context: AgentRunContext,
-}
-#[async_trait]
-impl memory::MemoryReductionAuditSink for ReductionAudit {
-    async fn record(
-        &self,
-        _run: &fw::RunContext,
-        block: &fw::ContextBlock,
-        result: &memory::MemoryCompactionResult,
-    ) -> Result<(), fw::AgentError> {
-        // Reused summary bytes perform zero model work; never duplicate prior usage.
-        if result.usage.input_tokens == 0 && result.usage.output_tokens == 0 {
-            return Ok(());
-        }
-        self.host
-            .harness
-            .framework_memory_reduction_audit(&self.context, block, result)
-            .map_err(|error| fw::AgentError::Run(error.to_string()))
     }
 }

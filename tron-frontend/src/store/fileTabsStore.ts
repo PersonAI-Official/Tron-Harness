@@ -16,7 +16,9 @@ interface FileTabsState {
   activeKeysByOwner: Record<string, string | null>;
   /** 每个文件 tab 的标题（选择文件夹后为文件夹名），未设置时回退默认文案。 */
   fileTabLabels: Record<string, string>;
-  openFileTab: (owner?: string) => string;
+  /** 每个文件 tab 初始化时默认打开的根目录路径（例如当前会话所属工作区目录）。 */
+  fileTabDefaultRoots: Record<string, string | null>;
+  openFileTab: (owner?: string, defaultRootPath?: string | null) => string;
   closeFileTab: (key: string) => void;
   setActiveFileTab: (key: string | null, owner?: string) => void;
   setFileTabLabel: (key: string, label: string) => void;
@@ -29,12 +31,16 @@ export const useFileTabsStore = create<FileTabsState>((set) => ({
   fileTabOwners: {},
   activeKeysByOwner: {},
   fileTabLabels: {},
+  fileTabDefaultRoots: {},
 
-  openFileTab: (owner = activePanelOwner()) => {
+  openFileTab: (owner = activePanelOwner(), defaultRootPath = null) => {
     const key = `${FILE_TAB_KEY_PREFIX}${nextFileTabId++}`;
     set((state) => ({
       fileTabKeys: [...state.fileTabKeys, key],
       fileTabOwners: { ...state.fileTabOwners, [key]: owner },
+      fileTabDefaultRoots: defaultRootPath
+        ? { ...state.fileTabDefaultRoots, [key]: defaultRootPath }
+        : state.fileTabDefaultRoots,
       activeKeysByOwner: { ...state.activeKeysByOwner, [owner]: key },
     }));
     return key;
@@ -50,10 +56,12 @@ export const useFileTabsStore = create<FileTabsState>((set) => ({
         : state.activeKeysByOwner[owner] ?? null;
       const fileTabLabels = { ...state.fileTabLabels };
       const fileTabOwners = { ...state.fileTabOwners };
+      const fileTabDefaultRoots = { ...state.fileTabDefaultRoots };
       delete fileTabLabels[key];
       delete fileTabOwners[key];
+      delete fileTabDefaultRoots[key];
       return {
-        fileTabKeys, fileTabLabels, fileTabOwners,
+        fileTabKeys, fileTabLabels, fileTabOwners, fileTabDefaultRoots,
         activeKeysByOwner: { ...state.activeKeysByOwner, [owner]: nextActive },
       };
     });

@@ -374,6 +374,7 @@ impl fw::ToolProvider for HarnessTools {
                     | "word_create"
                     | "word_replace_text"
                     | "excel_write"
+                    | "chat_attachment_save"
                     | "fs_apply_patch"
                     | "terminal_write"
             ) {
@@ -461,7 +462,35 @@ impl fw::Tool for HarnessTool {
         // Tool results no longer mutate run-time tool exposure: the gateway
         // owns discovery and the effective catalog owns authority.
         let _ = (context, turn);
-        let output = fw::ToolOutput::text(execution.observation.output);
+        let output = if execution.media.is_empty() {
+            fw::ToolOutput::text(execution.observation.output)
+        } else {
+            let mut blocks = Vec::with_capacity(1 + execution.media.len() * 2);
+            blocks.push(fw::ContentBlock::Text {
+                text: execution.observation.output,
+            });
+            for item in execution.media {
+                let estimated_tokens = crate::domain::agent::estimate_base64_image_tokens(
+                    &item.mime_type,
+                    &item.base64_data,
+                    crate::domain::agent::ImageTokenModelFamily::Generic,
+                );
+                if !item.label.trim().is_empty() {
+                    blocks.push(fw::ContentBlock::Text {
+                        text: item.label.clone(),
+                    });
+                }
+                blocks.push(fw::ContentBlock::Media {
+                    media: fw::MediaContent {
+                        mime_type: item.mime_type,
+                        source: fw::MediaSource::Base64(item.base64_data),
+                        name: (!item.label.trim().is_empty()).then_some(item.label),
+                        estimated_tokens: Some(estimated_tokens),
+                    },
+                });
+            }
+            fw::ToolOutput::text(fw::Content(blocks))
+        };
         Ok(output)
     }
 }

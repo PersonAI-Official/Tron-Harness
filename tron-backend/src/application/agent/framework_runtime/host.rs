@@ -91,6 +91,7 @@ struct Host {
     runtime_config:
         std::sync::RwLock<Option<crate::application::system_config::BackendRuntimeConfig>>,
     model_client: std::sync::RwLock<Option<Arc<dyn crate::application::agent::ModelClient>>>,
+    token_calibrations: crate::domain::agent::TokenCalibrationStore,
     personai: remote_tools::PersonAiState,
     path: PathBuf,
     state_path: PathBuf,
@@ -153,6 +154,14 @@ struct Host {
     _temporary: Option<tempfile::TempDir>,
 }
 impl FrameworkHost {
+    pub(crate) fn token_calibration(
+        &self,
+        session_scope: &str,
+        identity: crate::domain::agent::AgentModelIdentity,
+    ) -> Arc<crate::domain::agent::TokenCalibration> {
+        self.0.token_calibrations.get_or_create(session_scope, identity)
+    }
+
     pub(crate) fn telemetry_database_path(&self) -> std::path::PathBuf {
         self.0.path.with_extension("telemetry.sqlite3")
     }
@@ -495,12 +504,6 @@ impl FrameworkHost {
         self.0.knowledge_bases.set(service).map_err(|_| {
             AgentError::InvalidConfiguration("knowledge base service is already bound".into())
         })
-    }
-
-    pub(crate) fn knowledge_bases(
-        &self,
-    ) -> Option<crate::application::knowledge_base::KnowledgeBaseService> {
-        self.0.knowledge_bases.get().cloned()
     }
 
     pub fn bind_topics(
@@ -1087,6 +1090,7 @@ impl FrameworkHost {
             personai: Default::default(),
             runtime_config: Default::default(),
             model_client: Default::default(),
+            token_calibrations: Default::default(),
             path,
             state_path,
             pack_root,
@@ -1154,6 +1158,7 @@ impl FrameworkHost {
             personai: Default::default(),
             runtime_config: Default::default(),
             model_client: Default::default(),
+            token_calibrations: Default::default(),
             state_path: path.with_extension("capabilities.json"),
             pack_root: path.with_extension("capability-packs"),
             path,
@@ -1256,23 +1261,7 @@ impl FrameworkHost {
     }
 
     async fn internal_agent(&self, workspace: &str, code: &str) -> Result<Agent, fw::AgentError> {
-        self.internal_agent_profile(workspace, code, false).await
-    }
-
-    async fn internal_agent_profile(
-        &self,
-        workspace: &str,
-        code: &str,
-        onboarding: bool,
-    ) -> Result<Agent, fw::AgentError> {
-        let key = (
-            workspace.to_owned(),
-            if onboarding {
-                format!("{}::onboarding", code.to_ascii_lowercase())
-            } else {
-                code.to_ascii_lowercase()
-            },
-        );
+        let key = (workspace.to_owned(), code.to_ascii_lowercase());
         let cell = self
             .0
             .internal_agents
@@ -1286,32 +1275,9 @@ impl FrameworkHost {
                 .map_err(fw::AgentError::InvalidConfiguration)?;
             let framework = self.framework().await?;
             let (packs, extensions) = self.capability_state();
-            let mut selection = self
+            let selection = self
                 .main_selection(&framework, &packs, &extensions)
                 .map_err(fw::AgentError::InvalidConfiguration)?;
-            if onboarding {
-                let providers = selection.tool_providers.as_deref().unwrap_or_default();
-                if !providers.iter().any(|p| p == "tron.harness.tools")
-                    || !providers.iter().any(|p| p == "agent.a2ui")
-                {
-                    return Err(fw::AgentError::InvalidConfiguration(
-                        "Soul onboarding requires Tron tools and A2UI".into(),
-                    ));
-                }
-                selection.tool_providers = Some(vec![
-                    "tron.harness.tools".into(),
-                    "tron.onboarding-ui".into(),
-                    // Onboarding keeps the stable gateway pair for its model
-                    // requests; all other wrapped providers drop off.
-                    "framework.tools.discovery".into(),
-                ]);
-                selection.skills_from_host = false;
-                // A2UI negotiation uses SkillAccess even when no skill tools are leased.
-                selection.skills = Some(vec![
-                    eliteforge_agent_official_plugin_a2ui::A2UI_SKILL_NAME.into(),
-                ]);
-                selection.context_sources = Some(vec![]);
-            }
             framework.agent(selection).build().await
         })
         .await

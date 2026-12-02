@@ -65,7 +65,7 @@ export const systemConfigDescriptions = {
   "mineru_ingestion_retryBackoffMs": "可重试的入库任务再次执行前的退避时间，单位毫秒，用于避免失败后立即反复请求。",
   "shortTermMemory_context_defaultContextWindowTokens": "模型没有提供上下文窗口大小时使用的备用值，单位 token。已知模型窗口时优先使用模型值；这不会扩大模型本身的窗口。",
   "shortTermMemory_compaction_autoEnabled": "启用会话历史自动压缩：达到预算阈值时生成摘要，保留最近必要的对话和工具交互。关闭后不自动压缩历史。",
-  "shortTermMemory_compaction_triggerRatio": "整体输入预算达到此比例时提前尝试压缩历史，例如 80%。这是压缩触发阈值，不是模型窗口的硬上限；仅启用自动压缩时生效。",
+  "shortTermMemory_compaction_triggerRatio": "整体输入预算达到此比例时自动触发全局压缩（默认 90%）。这是压缩触发阈值，不是模型窗口的硬上限；全局压缩始终启用。",
   "shortTermMemory_goalLoop_maxRuns": "同一目标自动继续执行的最大运行次数；达到上限后停止继续循环，避免无限运行。",
   "shortTermMemory_context_providers_order": "统一上下文块顺序，每行一个标识，所有已声明块各出现一次。系统提示词必须最先，所有动态块必须位于会话历史之后。未启用的 contributor 不产生内容。各动态块预算和压缩由 dataBlocks 配置；工具定义使用独立的 tools 字段。",
   "shortTermMemory_context_providers_maxAuxiliaryCallsPerStep": "每一步允许的上下文辅助模型调用次数上限，包括压缩和检索等辅助处理；用于控制额外调用量。",

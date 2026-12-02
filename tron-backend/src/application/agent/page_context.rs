@@ -4,7 +4,6 @@
 use super::dto::{AgentPageContext, AgentPageTarget};
 use crate::domain::agent::{AgentMessage, AgentMessagePart};
 
-pub(crate) const PAGE_CONTEXT_BLOCK: &str = "page_context";
 const SNAPSHOT_KIND: &str = "tron_ui_page_context";
 
 pub(crate) fn is_snapshot(part: &AgentMessagePart) -> bool {

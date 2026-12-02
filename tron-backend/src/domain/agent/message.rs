@@ -222,6 +222,50 @@ impl AgentMessage {
             .any(|part| matches!(part, AgentMessagePart::Image { .. }))
     }
 
+    pub fn tool_media_followup(
+        items: &[(Option<String>, String, String)],
+        supports_image: bool,
+    ) -> Option<Self> {
+        if items.is_empty() {
+            return None;
+        }
+        let labels = items
+            .iter()
+            .filter_map(|(name, _, _)| {
+                name.as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned)
+            })
+            .collect::<Vec<_>>();
+        let mut parts = Vec::new();
+        if supports_image {
+            let text = if labels.is_empty() {
+                "[Tool returned image evidence]".to_string()
+            } else {
+                format!("[Tool returned image evidence]\n{}", labels.join("\n"))
+            };
+            parts.push(AgentMessagePart::Text { text });
+            for (_, mime_type, data) in items {
+                parts.push(AgentMessagePart::Image {
+                    mime_type: mime_type.clone(),
+                    data: data.clone(),
+                });
+            }
+        } else {
+            let text = if labels.is_empty() {
+                "[Tool returned image evidence, omitted because the active model does not support image input.]".to_string()
+            } else {
+                format!(
+                    "[Tool returned image evidence, omitted because the active model does not support image input.]\n{}",
+                    labels.join("\n")
+                )
+            };
+            parts.push(AgentMessagePart::Text { text });
+        }
+        Some(Self::new("user", parts))
+    }
+
     fn text(role: impl Into<String>, content: impl Into<String>) -> Self {
         Self::new(
             role,

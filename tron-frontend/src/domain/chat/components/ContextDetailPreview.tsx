@@ -254,6 +254,21 @@ function ApplicationMessagePart({ part: input }: { part: RecordValue }) {
         <ApplicationScopePreview scope={scope} />
       </section>;
     }
+    const consolidated = taggedContent(text, "execution-context");
+    if (consolidated !== null) {
+      const scopeMatch = consolidated.match(/<execution-scope>([\s\S]*?)<\/execution-scope>/);
+      const scopeBody = scopeMatch?.[1]?.trim() ?? "";
+      const jsonStart = scopeBody.indexOf("{");
+      const scope = jsonStart >= 0 ? parse(scopeBody.slice(jsonStart)) : null;
+      const rest = consolidated.replace(/<execution-scope>[\s\S]*?<\/execution-scope>/, "").trim();
+      return <div className="space-y-4">
+        {record(scope) ? <section className="space-y-2">
+          <h3 className="text-xs font-semibold">{t("chat.applications.preview.executionLocation")}</h3>
+          <ApplicationScopePreview scope={scope} />
+        </section> : null}
+        {rest ? <PromptContent text={rest} /> : null}
+      </div>;
+    }
   }
   return <MessagePart part={part} />;
 }
@@ -268,6 +283,6 @@ function ApplicationPreview({ value }: { value: unknown }) {
 
 export function ContextDetailPreview({ block, value, onOpenPrompt }: { block: ContextDetailBlock; value: unknown; onOpenPrompt?: (code: string) => void }) {
   if (block === "toolSchema") return <ToolPreview value={value} />;
-  if (block === "applicationContext" || block === "application_context") return <ApplicationPreview value={value} />;
+  if (block === "applicationContext" || block === "application_context" || block === "execution_context") return <ApplicationPreview value={value} />;
   return <MessagesPreview value={value} block={block} history={block === "history" || block === "framework.history"} systemPrompt={block === "systemPrompt" || block === "framework.instructions"} onOpenPrompt={onOpenPrompt} />;
 }

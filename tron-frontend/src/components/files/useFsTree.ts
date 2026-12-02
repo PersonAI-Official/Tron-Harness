@@ -31,6 +31,7 @@ export interface UseFsTreeResult {
   loading: Set<string>;
   selectedPath: string | null;
   pickRoot: () => Promise<FsRootInfo | null>;
+  openRoot: (path: string) => Promise<FsRootInfo | null>;
   toggleDir: (path: string) => void;
   selectEntry: (path: string) => void;
   refreshDir: (path: string) => Promise<void>;
@@ -74,10 +75,7 @@ export function useFsTree(options: UseFsTreeOptions = {}): UseFsTreeResult {
     }
   }, [client]);
 
-  const pickRoot = useCallback(async () => {
-    const info = await client.pickRoot();
-    if (!info) return null;
-
+  const applyRoot = useCallback(async (info: FsRootInfo) => {
     rootRef.current = info;
     setRoot(info);
 
@@ -90,6 +88,18 @@ export function useFsTree(options: UseFsTreeOptions = {}): UseFsTreeResult {
     setExpanded(new Set());
     return info;
   }, [client]);
+
+  const pickRoot = useCallback(async () => {
+    const info = await client.pickRoot();
+    if (!info) return null;
+    return applyRoot(info);
+  }, [applyRoot, client]);
+
+  const openRoot = useCallback(async (path: string) => {
+    const info = await client.openRoot(path);
+    if (!info) return null;
+    return applyRoot(info);
+  }, [applyRoot, client]);
 
   const toggleDir = useCallback((path: string) => {
     if (expandedRef.current.has(path)) {
@@ -140,6 +150,7 @@ export function useFsTree(options: UseFsTreeOptions = {}): UseFsTreeResult {
     loading,
     selectedPath,
     pickRoot,
+    openRoot,
     toggleDir,
     selectEntry,
     refreshDir,

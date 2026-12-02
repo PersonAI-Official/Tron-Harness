@@ -1,4 +1,4 @@
-import { ChevronRight, Folder, FolderOpen } from "lucide-react";
+import { Folder, FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/lib/utils";
 import { useState } from "react";
@@ -56,18 +56,18 @@ const SessionGroup = ({
           "group/project flex pl-2 w-full min-w-0 items-center gap-1",
         )}
         left={
-          <div className="flex min-w-0 flex-1 items-center gap-1">
-            <ActionButton aria-label={t(open ? "common:actions.collapse" : "common:actions.expand")} onClick={() => setOpen((value) => !value)}>
-              <ChevronRight size={14} className={open ? "rotate-90" : undefined} aria-hidden="true" />
-            </ActionButton>
-            <ActionButton className="flex min-w-0 flex-1 items-center gap-1.5 text-left justify-start truncate" onClick={() => {
+          <ActionButton
+            aria-expanded={open}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left justify-start truncate"
+            onClick={() => {
+              setOpen((value) => !value);
               onSelect(project.projectCode);
               onNavigate(`/topics/${encodeURIComponent(project.projectCode)}`);
-            }}>
+            }}
+          >
             <TopicIcon size={16} className="shrink-0" aria-hidden="true" />
             <span className="truncate" title={project.name}>{project.name}</span>
-            </ActionButton>
-          </div>
+          </ActionButton>
         }
         right={
           <div className="flex shrink-0 gap-2 items-center opacity-0 pointer-events-none group-hover/project:opacity-100 group-hover/project:pointer-events-auto group-focus-within/project:opacity-100 group-focus-within/project:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto has-[button[data-popup-open]]:opacity-100 has-[button[data-popup-open]]:pointer-events-auto">

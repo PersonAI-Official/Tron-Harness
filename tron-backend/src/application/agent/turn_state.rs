@@ -322,7 +322,10 @@ impl ResponsesItemState {
             tools: context.tools.clone(),
             prepared_tool_schema: self.tool_schema_cache.current(),
             system_agent_session_id: context.system_agent_session_id.clone(),
-            response_input_items: Some(responses_input_items_from_messages(current_messages)),
+            response_input_items: Some(responses_input_items_from_messages(
+                current_messages,
+                context.model.supports_image_input,
+            )),
             previous_response_id: self.previous_response_id.clone(),
         }
     }
@@ -340,25 +343,56 @@ impl ResponsesItemState {
     }
 }
 
-pub(crate) fn responses_input_items_from_messages(messages: &[AgentMessage]) -> Vec<Value> {
-    messages
-        .iter()
-        .filter(|message| message.role != "system")
-        .flat_map(|message| {
-            let function_items = message
-                .parts
-                .iter()
-                .filter_map(responses_function_call_item_json)
-                .collect::<Vec<_>>();
-            let has_text = !message.plain_text_content().trim().is_empty();
-            let mut items = Vec::new();
-            if has_text || function_items.is_empty() {
-                items.push(responses_input_item_json(message));
+pub(crate) fn responses_input_items_from_messages(
+    messages: &[AgentMessage],
+    supports_image: bool,
+) -> Vec<Value> {
+    let mut items = Vec::new();
+    let mut pending_tool_media: Vec<(Option<String>, String, String)> = Vec::new();
+    for message in messages.iter().filter(|message| message.role != "system") {
+        if message.role != "tool"
+            && let Some(followup) =
+                AgentMessage::tool_media_followup(&pending_tool_media, supports_image)
+        {
+            pending_tool_media.clear();
+            items.push(responses_input_item_json(&followup));
+        }
+        let function_items = message
+            .parts
+            .iter()
+            .filter_map(responses_function_call_item_json)
+            .collect::<Vec<_>>();
+        let has_text = !message.plain_text_content().trim().is_empty();
+        if has_text || function_items.is_empty() {
+            items.push(responses_input_item_json(message));
+        }
+        items.extend(function_items);
+        if message.role == "tool" {
+            for part in &message.parts {
+                if let crate::domain::agent::AgentMessagePart::ToolResult {
+                    metadata: Some(metadata),
+                    ..
+                } = part
+                    && let Some(content) = metadata.get("frameworkNativeContent")
+                    && let Ok(native) = serde_json::from_value::<eliteforge_agent_core::Content>(content.clone())
+                {
+                    for block in native.0 {
+                        if let eliteforge_agent_core::ContentBlock::Media { media } = block {
+                            let data = match media.source {
+                                eliteforge_agent_core::MediaSource::Base64(data) => data,
+                                eliteforge_agent_core::MediaSource::Url(url) => url,
+                            };
+                            pending_tool_media.push((media.name, media.mime_type, data));
+                        }
+                    }
+                }
             }
-            items.extend(function_items);
-            items
-        })
-        .collect::<Vec<_>>()
+        }
+    }
+    if let Some(followup) = AgentMessage::tool_media_followup(&pending_tool_media, supports_image) {
+        items.push(responses_input_item_json(&followup));
+    }
+    items
 }
 
 fn tool_observation_message(

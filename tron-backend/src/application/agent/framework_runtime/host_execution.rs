@@ -52,11 +52,6 @@ impl FrameworkHost {
             .as_deref()
             .map(PathBuf::from);
         collaboration::authorize_tools(self, &mut context);
-        let onboarding =
-            super::super::onboarding::active(&context, harness.framework_assistants().as_ref());
-        if onboarding {
-            super::super::onboarding::narrow(&mut context);
-        }
         let admission = self.0.config_lock.lock().await;
         let _runtime_lease = self.0.runtime_access.read().await;
         self.ensure_open()
@@ -72,7 +67,7 @@ impl FrameworkHost {
         }
         let mut lifecycle = host_run::ProductLifecycle::start(&harness, &context)?;
         let agent = if let Some(code) = context.agent_code.as_deref() {
-            self.internal_agent_profile(&context.workspace_code, code, onboarding)
+            self.internal_agent(&context.workspace_code, code)
                 .await
                 .map_err(map_error)?
         } else {
@@ -300,10 +295,7 @@ impl FrameworkHost {
             ];
             if context.is_owning_assistant() {
                 keys.extend_from_slice(
-                    super::super::assistant_context::AssistantGuidance::prompt_keys(false),
-                );
-                keys.extend_from_slice(
-                    super::super::assistant_context::AssistantGuidance::prompt_keys(true),
+                    super::super::assistant_context::AssistantGuidance::prompt_keys(),
                 );
             }
             let resolved = prompts
@@ -385,8 +377,7 @@ impl FrameworkHost {
         request.generation.temperature = context.model.temperature;
         request.generation.top_p = context.model.top_p;
         request.generation.max_output_tokens = context.model.max_tokens.filter(|value| *value > 0);
-        let mut run_state = HostRunState::new(context.clone());
-        run_state.onboarding = onboarding;
+        let run_state = HostRunState::new(context.clone());
         let state = Arc::new(Mutex::new(run_state));
         request
             .extensions
@@ -410,24 +401,8 @@ impl FrameworkHost {
                 },
             )),
         );
-        if onboarding {
-            request.extensions.insert(fw::SkillAccess {
-                names: [eliteforge_agent_official_plugin_a2ui::A2UI_SKILL_NAME.into()]
-                    .into_iter()
-                    .collect(),
-            });
-            let service = framework
-                .services()
-                .map_err(map_error)?
-                .get::<eliteforge_agent_official_plugin_a2ui::A2uiService>()
-                .ok_or_else(|| {
-                    AgentError::InvalidConfiguration("A2UI unavailable for onboarding".into())
-                })?;
-            request.extensions.insert((*service).clone());
-        } else {
-            self.attach_skill_access(&context, &mut request)
-                .map_err(map_error)?;
-        }
+        self.attach_skill_access(&context, &mut request)
+            .map_err(map_error)?;
         // Framework-pack bindings (bash/fs/search/terminal, collaboration,
         // skills, a2ui, remote plugins) are minted inside the packs, so the
         // host publishes this run's authorized taxonomy here instead of
@@ -515,9 +490,7 @@ impl FrameworkHost {
                     control,
                 )));
         }
-        if !onboarding {
-            collaboration::attach(self, &context, &mut request);
-        }
+        collaboration::attach(self, &context, &mut request);
         harness
             .framework_model_scope(&context)?
             .attach(&mut request);
@@ -572,34 +545,6 @@ impl FrameworkHost {
         };
         trace_guard.finish(&result);
         drop(trace_guard);
-        if onboarding
-            && result
-                .as_ref()
-                .is_ok_and(|r| r.status == fw::RunStatus::AwaitingInput)
-        {
-            if let Some(assistants) = harness.framework_assistants() {
-                for interaction in agent
-                    .pending_interactions(
-                        context
-                            .conversation_code
-                            .as_deref()
-                            .unwrap_or(&context.run_code),
-                    )
-                    .await
-                    .map_err(map_error)?
-                {
-                    if !matches!(interaction.request.kind, fw::InteractionKind::Input) {
-                        continue;
-                    }
-                    assistants
-                        .record_soul_question(
-                            &interaction.session_id,
-                            &interaction.request.id.to_string(),
-                        )
-                        .map_err(|e| AgentError::InvalidConfiguration(e.to_string()))?;
-                }
-            }
-        }
         let final_message_ids = if result
             .as_ref()
             .is_ok_and(|result| result.status == fw::RunStatus::Completed)

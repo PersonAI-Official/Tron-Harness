@@ -50,7 +50,7 @@ interface DeleteTargetState {
   entry: FsEntry;
 }
 
-export function FilePanel({ tabKey }: { tabKey?: string }) {
+export function FilePanel({ tabKey, defaultRootPath }: { tabKey?: string; defaultRootPath?: string | null }) {
   const { t } = useTranslation("common");
   const toast = useToast();
   const fsTree = useFsTree();
@@ -62,11 +62,14 @@ export function FilePanel({ tabKey }: { tabKey?: string }) {
     loading,
     selectedPath,
     pickRoot,
+    openRoot,
     toggleDir,
     selectEntry,
     refreshDir,
     reset: resetFsTree,
   } = fsTree;
+
+  const autoOpenedRef = useRef(false);
 
   const [activePath, setActivePath] = useState<string | null>(null);
   const [dirtyPaths, setDirtyPaths] = useState<Set<string>>(new Set());
@@ -213,7 +216,36 @@ export function FilePanel({ tabKey }: { tabKey?: string }) {
     }
   }, [activePath, coordinator, tabKey]);
 
+  useEffect(() => {
+    if (!isDesktop || !defaultRootPath || root || autoOpenedRef.current) return;
+    autoOpenedRef.current = true;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const info = await openRoot(defaultRootPath);
+        if (!info || cancelled) {
+          if (info && cancelled) {
+            void electronFs.closeRoot(info.rootId).catch(() => undefined);
+          }
+          return;
+        }
+        if (coordinator && tabKey) {
+          coordinator.setActiveFile(tabKey, null);
+          coordinator.setActiveRoot(tabKey, info.path);
+        }
+      } catch {
+        // 默认目录不可用时静默回退到空状态，由用户手动选择文件夹。
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [coordinator, defaultRootPath, isDesktop, openRoot, root, tabKey]);
+
   const handlePick = useCallback(async () => {
+    autoOpenedRef.current = true;
     const previousRootId = root?.rootId;
     try {
       const info = await pickRoot();

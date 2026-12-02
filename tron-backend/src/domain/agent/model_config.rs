@@ -19,6 +19,8 @@ pub struct AgentModelConfig {
     pub thinking_enabled: bool,
     #[serde(default)]
     pub supports_developer_role: bool,
+    #[serde(default = "default_supports_image_input")]
+    pub supports_image_input: bool,
     pub reasoning_effort: Option<ReasoningEffort>,
     #[serde(default)]
     pub responses_stateful_enabled: bool,
@@ -29,9 +31,13 @@ pub struct AgentModelConfig {
     pub max_retries: Option<u32>,
 }
 
+fn default_supports_image_input() -> bool {
+    true
+}
+
 /// Credential-free identity. Provider-specific routing dimensions are optional
 /// and are not requirements for ordinary model connections.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AgentModelIdentity {
     pub base_url: String,
     pub api_path: Option<String>,

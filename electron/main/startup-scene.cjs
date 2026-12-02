@@ -63,6 +63,12 @@ function createStartupScene({ app, window, WebContentsView, ipcMain, nativeTheme
       await view.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
       syncWindowTheme();
     },
+    appendLog(index, line) {
+      if (!view || view.webContents.isDestroyed()) return;
+      void view.webContents
+        .executeJavaScript(`window.__appendTronStartupLog?.(${JSON.stringify(index)}, ${JSON.stringify(line)})`)
+        .catch(() => {});
+    },
     dismissIfNotReadyAfter(delayMs = 5000) {
       if (!view || fallbackTimer) return;
       fallbackTimer = setTimeout(dismiss, delayMs);

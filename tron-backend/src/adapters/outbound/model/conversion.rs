@@ -134,6 +134,7 @@ impl From<&sdk::AgentModelConfig> for AgentModelConfig {
             model_name: config.model_name.clone(),
             thinking_enabled: config.thinking_enabled,
             supports_developer_role: config.supports_developer_role,
+            supports_image_input: true,
             reasoning_effort: config.reasoning_effort.map(domain_reasoning_effort),
             responses_stateful_enabled: config.responses_stateful_enabled,
             temperature: config.temperature,

@@ -90,6 +90,7 @@ import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import { useAguiWorkReplayPreferences } from "@/domain/settings/model/aguiWorkReplayPreferences";
 import { AgentChatWindow, type AgentChatSubmitter } from "@/domain/chat/components/AgentChatWindow";
 import { ChatWorkingDirectoryControl } from "@/domain/chat/components/ChatWorkingDirectoryControl";
+import { useDirectories } from "@/domain/directory/hooks/useDirectories";
 import { ChatDraftResources } from "../model/chatDraftResources";
 import { ChatExecutionModeSelector } from "../components/ChatExecutionModeSelector";
 import { ChatPlanReviewCard } from "../components/ChatPlanReviewCard";
@@ -1404,7 +1405,7 @@ export function buildReportedContextMemoryBlocks(
   const label = (id: string) => catalog?.get(id)?.displayName || contextBlockName(id, translate);
   const detailAliases: Record<string, ContextDetailBlock> = {
     "framework.instructions": "systemPrompt", seed_prompt_prefix: "systemPrompt",
-    application_context: "applicationContext", "framework.history": "history",
+    application_context: "applicationContext", execution_context: "applicationContext", "framework.history": "history",
   };
   const blocks: ContextMemoryBlockItem[] = [...snapshot.blocks].sort((left,right) => left.position-right.position).map((block, index) => ({
     code: block.id,
@@ -2572,6 +2573,15 @@ export function ChatManagementPage() {
       ? firstSessionForSourceTab(sessionGroups, defaultChatSessionSourceTab)
       : undefined
   );
+  const { items: workspaceDirectories } = useDirectories(activeWorkspaceCode);
+  const activeDirectoryCode = activeSession
+    ? (activeSession.directoryCode ?? activeSession.workingDirectoryCode ?? null)
+    : (draftDirectoryCode ?? draftDirectorySelection ?? null);
+  const rightPanelDefaultFileRoot = useMemo(() => {
+    if (!activeDirectoryCode) return null;
+    const matched = workspaceDirectories.find((item) => item.directoryCode === activeDirectoryCode);
+    return matched?.available ? matched.path : null;
+  }, [activeDirectoryCode, workspaceDirectories]);
   const [runtimeRunState, setRuntimeRunState] = useState<ChatRuntimeRunState | null>(null);
   // A plan-mode turn that finished is waiting for the user to confirm its plan.
   const [planReview, setPlanReview] = useState<{ sessionCode: string } | null>(null);
@@ -3456,6 +3466,7 @@ export function ChatManagementPage() {
     onPageInspectionConfirm: handleInspectionConfirmForRightPanel,
     rightPanelTabs,
     rightPanelBrowserOnly: false,
+    rightPanelDefaultFileRoot,
     rightPanelLabel: t("chat.shortTermMemory.workspaceTab"),
   });
 

@@ -9,9 +9,6 @@ use tokio::sync::Mutex;
 use tron_i18n::t;
 
 pub(super) struct HostRunState {
-    pub onboarding: bool,
-    /// Admitted onboarding schemas, captured once per run and reused at every step.
-    pub onboarding_tools: Vec<fw::ToolDescriptor>,
     pub context: AgentRunContext,
     /// Product ACL captured before model exposure rewrites `context.tools`.
     pub product_tool_authority: std::collections::BTreeSet<String>,
@@ -53,8 +50,6 @@ impl HostRunState {
             .map(|tool| tool.tool_name.clone())
             .collect();
         Self {
-            onboarding: false,
-            onboarding_tools: Vec::new(),
             context,
             product_tool_authority,
             trusted_prefix,
@@ -105,6 +100,7 @@ pub(super) struct TronChatModel {
     config: crate::domain::agent::AgentModelConfig,
     client: Arc<dyn super::super::ModelClient>,
     auxiliary: bool,
+    calibration: Arc<crate::domain::agent::TokenCalibration>,
 }
 
 #[async_trait]
@@ -261,6 +257,7 @@ impl fw::ChatModel for TronChatModel {
         // Captured before the native turn borrows `context` mutably; run-failure
         // text still follows the session locale.
         let locale = context.locale.clone();
+        let applied_calibration_bps = self.calibration.factor_bps();
         let response = {
             let response = {
                 let invocation = harness.framework_model_turn(
@@ -342,6 +339,15 @@ impl fw::ChatModel for TronChatModel {
             retry.succeeded();
         }
         let (response, request_estimate, usage_audit, total_usage) = response;
+        if !self.auxiliary
+            && let Some(provider_usage) = response.token_usage()
+        {
+            self.calibration.observe(
+                request_estimate.estimated_input_tokens as usize,
+                applied_calibration_bps,
+                provider_usage.input_tokens as usize,
+            );
+        }
         if let Some(session) = response.system_agent_session_id() {
             context.system_agent_session_id = Some(session.into());
         }

@@ -19,6 +19,7 @@ use crate::{
             CLOSED_STATUS_CODE, IN_PROGRESS_STATUS_CODE, NOT_STARTED_STATUS_CODE, TaskDetail,
             TaskExecutionStatus,
         },
+        workspace::WorkspaceStatus,
     },
 };
 use eliteforge_agent_core as fw;
@@ -43,9 +44,8 @@ impl PlatformWorkspaceTaskOps {
         AppState::upgrade(&self.state).ok_or_else(|| "Application host is unavailable".into())
     }
 
-    fn authorize_workspace_task(
+    fn load_workspace_task(
         state: &AppState,
-        assistant_code: &str,
         task_code: &str,
     ) -> Result<(TaskDetail, String), String> {
         let task = state
@@ -61,14 +61,12 @@ impl PlatformWorkspaceTaskOps {
         else {
             return Err("Task is not associated with a workspace".into());
         };
-        let grants = state
-            .agent_management
-            .agent_workspace_grants(assistant_code)
-            .map_err(|error| format!("Workspace authorization check failed: {error:?}"))?;
-        if !grants.iter().any(|code| code == &workspace_code) {
-            return Err(format!(
-                "PersonAI `{assistant_code}` is not authorized for workspace `{workspace_code}`"
-            ));
+        let workspace = state
+            .workspaces
+            .get_workspace(&workspace_code)
+            .map_err(|error| format!("Workspace `{workspace_code}` could not be loaded: {error:?}"))?;
+        if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
+            return Err(format!("Workspace `{workspace_code}` is not active"));
         }
         Ok((task, workspace_code))
     }
@@ -102,13 +100,12 @@ impl PlatformWorkspaceTaskOps {
 impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
     async fn inspect(
         &self,
-        assistant_code: &str,
+        _assistant_code: &str,
         task_code: &str,
         history_limit: usize,
     ) -> Result<Value, String> {
         let state = self.state()?;
-        let (task, workspace_code) =
-            Self::authorize_workspace_task(&state, assistant_code, task_code)?;
+        let (task, workspace_code) = Self::load_workspace_task(&state, task_code)?;
         let executions = state
             .tasks
             .list_task_executions(&task.task_code, 1, 5)
@@ -250,14 +247,13 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
 
     async fn execute(
         &self,
-        assistant_code: &str,
+        _assistant_code: &str,
         user_code: &str,
         locale: &str,
         task_code: &str,
     ) -> Result<Value, String> {
         let state = self.state()?;
-        let (task, workspace_code) =
-            Self::authorize_workspace_task(&state, assistant_code, task_code)?;
+        let (task, workspace_code) = Self::load_workspace_task(&state, task_code)?;
         if task.archived_at.is_some() {
             return Err("Archived task cannot be executed".into());
         }
@@ -375,7 +371,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
 
     async fn resume(
         &self,
-        assistant_code: &str,
+        _assistant_code: &str,
         user_code: &str,
         locale: &str,
         task_code: &str,
@@ -383,8 +379,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
         answers: Vec<WorkspaceTaskAnswer>,
     ) -> Result<Value, String> {
         let state = self.state()?;
-        let (task, workspace_code) =
-            Self::authorize_workspace_task(&state, assistant_code, task_code)?;
+        let (task, workspace_code) = Self::load_workspace_task(&state, task_code)?;
         if task.archived_at.is_some() {
             return Err("Archived task cannot be resumed".into());
         }

@@ -16,6 +16,7 @@ import { TopicCheckoutDialog } from "../components/TopicCheckoutDialog";
 import { useTopicNotes } from "../hooks/useTopicNotes";
 import { useAuthStore } from "@/store/authStore";
 import { useTabStore } from "@/store/tabStore";
+import { CHAT_SESSIONS_REMOVED_EVENT } from "@/shared/lib/shellEvents";
 
 export function TopicPage() {
   const { projectCode = "" } = useParams();
@@ -75,8 +76,19 @@ function TopicDetail({ projectCode, userCode }: { projectCode: string; userCode:
       setSessionsRevision((value) => value + 1);
       void editor.refresh();
     };
+    const refreshSessions = () => {
+      setSessionsRevision((value) => value + 1);
+    };
     window.addEventListener("tron:topic-location-changed", changed);
-    return () => window.removeEventListener("tron:topic-location-changed", changed);
+    window.addEventListener("tron:chat-session-created", refreshSessions);
+    window.addEventListener("tron:chat-session-updated", refreshSessions);
+    window.addEventListener(CHAT_SESSIONS_REMOVED_EVENT, refreshSessions);
+    return () => {
+      window.removeEventListener("tron:topic-location-changed", changed);
+      window.removeEventListener("tron:chat-session-created", refreshSessions);
+      window.removeEventListener("tron:chat-session-updated", refreshSessions);
+      window.removeEventListener(CHAT_SESSIONS_REMOVED_EVENT, refreshSessions);
+    };
   }, [projectCode, editor]);
 
   async function openPicker() {

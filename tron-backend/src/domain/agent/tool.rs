@@ -26,15 +26,36 @@ pub struct ToolObservation {
     pub output: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolObservationMedia {
+    pub mime_type: String,
+    pub base64_data: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolExecutionResult {
     pub observation: ToolObservation,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<ToolObservationMedia>,
 }
 
 impl ToolExecutionResult {
     pub fn observation(observation: ToolObservation) -> Self {
-        Self { observation }
+        Self {
+            observation,
+            media: Vec::new(),
+        }
+    }
+
+    pub fn with_media(
+        observation: ToolObservation,
+        media: Vec<ToolObservationMedia>,
+    ) -> Self {
+        Self { observation, media }
     }
 }
 

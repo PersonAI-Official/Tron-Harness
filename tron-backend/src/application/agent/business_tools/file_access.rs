@@ -1,4 +1,8 @@
-use std::{io::Read, path::PathBuf};
+use std::{
+    collections::BTreeSet,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -14,6 +18,29 @@ use super::coding_tools::resolve_path;
 
 const MAX_INPUT_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
+fn active_session_code(context: &AgentRunContext) -> Result<&str, ResourceError> {
+    context
+        .conversation_code
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or(ResourceError::InvalidInput)
+}
+
+fn delegation_origin_session<'a>(
+    context: &'a AgentRunContext,
+    session: &str,
+) -> Option<&'a str> {
+    context
+        .collaboration_owner
+        .as_ref()
+        .filter(|owner| {
+            (owner.kind == "USER" && owner.code == context.user_code.as_deref().unwrap_or("system"))
+                || owner.kind == "ASSISTANT"
+        })
+        .and_then(|owner| owner.origin_session_code.as_deref())
+        .filter(|origin| !origin.trim().is_empty() && *origin != session)
+}
+
 /// Resolve within the current session, then its server-bound delegation origin.
 /// The model cannot supply the origin or widen the workspace/owner scope.
 pub(super) fn read_session_attachment_range(
@@ -23,11 +50,7 @@ pub(super) fn read_session_attachment_range(
     start: u64,
     limit: u64,
 ) -> Result<(ChatSessionAttachmentRecord, u64, Vec<u8>), ResourceError> {
-    let session = context
-        .conversation_code
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .ok_or(ResourceError::InvalidInput)?;
+    let session = active_session_code(context)?;
     let resources = resources.for_agent_in_workspace(
         context.agent_code.as_deref(),
         context.execution_workspace_code(),
@@ -42,16 +65,7 @@ pub(super) fn read_session_attachment_range(
     if !matches!(result, Err(ResourceError::NotFound)) {
         return result;
     }
-    let origin = context
-        .collaboration_owner
-        .as_ref()
-        .filter(|owner| {
-            (owner.kind == "USER" && owner.code == context.user_code.as_deref().unwrap_or("system"))
-                || owner.kind == "ASSISTANT"
-        })
-        .and_then(|owner| owner.origin_session_code.as_deref())
-        .filter(|origin| !origin.trim().is_empty() && *origin != session);
-    match origin {
+    match delegation_origin_session(context, session) {
         Some(origin) => resources.read_chat_session_attachment_range(
             &context.workspace_code,
             origin,
@@ -61,6 +75,66 @@ pub(super) fn read_session_attachment_range(
         ),
         None => result,
     }
+}
+
+pub(super) fn copy_session_attachment_to_writer(
+    resources: &ResourceService,
+    context: &AgentRunContext,
+    attachment_code: &str,
+    target: &mut dyn Write,
+) -> Result<ChatSessionAttachmentRecord, ResourceError> {
+    let session = active_session_code(context)?;
+    let resources = resources.for_agent_in_workspace(
+        context.agent_code.as_deref(),
+        context.execution_workspace_code(),
+    );
+    let result = resources.copy_chat_session_attachment_to_writer(
+        &context.workspace_code,
+        session,
+        attachment_code,
+        target,
+    );
+    if !matches!(result, Err(ResourceError::NotFound)) {
+        return result;
+    }
+    match delegation_origin_session(context, session) {
+        Some(origin) => resources.copy_chat_session_attachment_to_writer(
+            &context.workspace_code,
+            origin,
+            attachment_code,
+            target,
+        ),
+        None => result,
+    }
+}
+
+pub(super) fn list_session_attachments(
+    resources: &ResourceService,
+    context: &AgentRunContext,
+) -> Result<Vec<ChatSessionAttachmentRecord>, ResourceError> {
+    let session = active_session_code(context)?;
+    let resources = resources.for_agent_in_workspace(
+        context.agent_code.as_deref(),
+        context.execution_workspace_code(),
+    );
+    let mut records = resources.chat_session_attachment_records(session)?;
+    if let Some(origin) = delegation_origin_session(context, session) {
+        records.extend(resources.chat_session_attachment_records(origin)?);
+    }
+    let mut seen = BTreeSet::new();
+    records.retain(|record| {
+        record.workspace_code == context.workspace_code
+            && seen.insert(record.attachment_code.clone())
+    });
+    Ok(records)
+}
+
+pub(super) fn is_inside_storage_roots(resources: &ResourceService, path: &Path) -> bool {
+    let candidate = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    resources.storage_roots().iter().any(|root| {
+        let actual_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+        candidate.starts_with(actual_root)
+    })
 }
 
 /// A source-neutral reference used by document tools. The source kind controls
@@ -147,10 +221,7 @@ pub(super) fn resolve_input_file_bounded(
     match reference {
         AgentFileRef::WorkspacePath { path } => {
             let path = resolve_path(context, &path)?;
-            if resources.storage_roots().iter().any(|root| {
-                let actual_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
-                path.starts_with(actual_root)
-            }) {
+            if is_inside_storage_roots(&resources, &path) {
                 return Err(ToolError::ExecutionFailed(
                     t!(
                         "agent_runtime.tool.file_access.resource_storage_requires_reference",

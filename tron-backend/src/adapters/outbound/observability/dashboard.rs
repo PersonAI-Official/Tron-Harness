@@ -1,5 +1,7 @@
 use super::*;
 use std::collections::BTreeSet;
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
 impl DashboardRepository for TelemetryProjection {
@@ -49,6 +51,7 @@ impl DashboardRepository for TelemetryProjection {
                     .map_err(failure)
             })?
         };
+        let (cpu_percent, memory_bytes, processes) = sample_live_processes();
         Ok(ObservabilityDashboard {
             sampled_at,
             trace_count,
@@ -59,11 +62,11 @@ impl DashboardRepository for TelemetryProjection {
             average_duration_ms,
             p95_duration_ms,
             recent_requests,
-            cpu_percent: runtime.cpu_percent,
-            memory_bytes: runtime.memory_bytes,
-            resource_sampled_at: runtime.sampled_at,
+            cpu_percent,
+            memory_bytes: Some(memory_bytes),
+            resource_sampled_at: Some(sampled_at),
             metric_point_count,
-            processes: service_processes(),
+            processes,
         })
     }
 }
@@ -78,17 +81,48 @@ fn request_buckets(at: i64) -> Vec<RequestBucket> {
         .collect()
 }
 
-fn service_processes() -> Vec<ServiceProcess> {
-    let mut system = System::new();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_memory().without_tasks(),
-    );
+struct ProcessMonitor {
+    system: System,
+    last_cpu_refresh: Option<Instant>,
+    cached_cpu_percent: Option<f64>,
+}
+
+fn process_monitor() -> &'static Mutex<ProcessMonitor> {
+    static MONITOR: OnceLock<Mutex<ProcessMonitor>> = OnceLock::new();
+    MONITOR.get_or_init(|| {
+        Mutex::new(ProcessMonitor {
+            system: System::new(),
+            last_cpu_refresh: None,
+            cached_cpu_percent: None,
+        })
+    })
+}
+
+fn sample_live_processes() -> (Option<f64>, u64, Vec<ServiceProcess>) {
+    let mut monitor = process_monitor()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let now = Instant::now();
+    let should_refresh_cpu = monitor
+        .last_cpu_refresh
+        .is_none_or(|last| now.duration_since(last) >= sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+    let kind = if should_refresh_cpu {
+        ProcessRefreshKind::nothing()
+            .with_cpu()
+            .with_memory()
+            .without_tasks()
+    } else {
+        ProcessRefreshKind::nothing().with_memory().without_tasks()
+    };
+    monitor
+        .system
+        .refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+
     let root = sysinfo::Pid::from_u32(std::process::id());
     let mut owned = BTreeSet::from([root]);
     loop {
-        let next = system
+        let next = monitor
+            .system
             .processes()
             .iter()
             .filter(|(_, p)| p.parent().is_some_and(|id| owned.contains(&id)))
@@ -100,10 +134,18 @@ fn service_processes() -> Vec<ServiceProcess> {
             break;
         }
     }
-    owned
-        .into_iter()
-        .filter_map(|pid| {
-            system.process(pid).map(|p| ServiceProcess {
+
+    let mut total_memory: u64 = 0;
+    let mut total_cpu: f64 = 0.0;
+    let mut processes = Vec::with_capacity(owned.len());
+    for pid in owned {
+        if let Some(p) = monitor.system.process(pid) {
+            let mem = p.memory();
+            total_memory = total_memory.saturating_add(mem);
+            if should_refresh_cpu {
+                total_cpu += p.cpu_usage() as f64;
+            }
+            processes.push(ServiceProcess {
                 pid: pid.as_u32(),
                 parent_pid: if pid == root {
                     None
@@ -115,9 +157,19 @@ fn service_processes() -> Vec<ServiceProcess> {
                 } else {
                     p.name().to_string_lossy().into_owned()
                 },
-                memory_bytes: p.memory(),
+                memory_bytes: mem,
                 started_at: (p.start_time().min(i64::MAX as u64 / 1000) * 1000) as i64,
-            })
-        })
-        .collect()
+            });
+        }
+    }
+
+    if should_refresh_cpu {
+        let had_baseline = monitor.last_cpu_refresh.is_some();
+        monitor.last_cpu_refresh = Some(now);
+        if had_baseline {
+            monitor.cached_cpu_percent = Some(total_cpu);
+        }
+    }
+
+    (monitor.cached_cpu_percent, total_memory, processes)
 }

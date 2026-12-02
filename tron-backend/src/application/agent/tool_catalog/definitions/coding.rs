@@ -46,6 +46,27 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
             sample_result_summary_i18n_key: "agent.toolCatalog.tools.fs.read_text.sampleResultSummary",
         },
         ToolCatalogDefinition {
+            tool_code: "chat_attachment.list",
+            tool_name: "chat_attachment_list".into(),
+            domain_code: "chat_attachment",
+            category_code: "document.media",
+            name_i18n_key: "agent.toolCatalog.tools.chat_attachment.list.name",
+            description_i18n_key: "agent.toolCatalog.tools.chat_attachment.list.description",
+            operation_kind: ToolOperationKind::Query,
+            input_schema: schema(
+                "agent.toolCatalog.tools.chat_attachment.list.description",
+                json!([{}]),
+                json!({
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": false
+                }),
+            ),
+            module_owner: "coding",
+            availability_state: ToolAvailabilityState::Available,
+            sample_result_summary_i18n_key: "agent.toolCatalog.tools.chat_attachment.list.sampleResultSummary",
+        },
+        ToolCatalogDefinition {
             tool_code: "chat_attachment.read_text",
             tool_name: "chat_attachment_read_text".into(),
             domain_code: "chat_attachment",
@@ -97,6 +118,51 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
             module_owner: "coding",
             availability_state: ToolAvailabilityState::Available,
             sample_result_summary_i18n_key: "agent.toolCatalog.tools.chat_attachment.parse_json.sampleResultSummary",
+        },
+        ToolCatalogDefinition {
+            tool_code: "chat_attachment.save",
+            tool_name: "chat_attachment_save".into(),
+            domain_code: "chat_attachment",
+            category_code: "document.media",
+            name_i18n_key: "agent.toolCatalog.tools.chat_attachment.save.name",
+            description_i18n_key: "agent.toolCatalog.tools.chat_attachment.save.description",
+            operation_kind: ToolOperationKind::Command,
+            input_schema: schema(
+                "agent.toolCatalog.tools.chat_attachment.save.description",
+                json!([{
+                    "attachmentCode": "CHAT-ATTACH-1",
+                    "outputPath": "docs/images/wechat-pay.png"
+                }, {
+                    "fileRef": { "kind": "session_attachment", "attachmentCode": "CHAT-ATTACH-1" },
+                    "outputPath": "docs/images/wechat-pay.png",
+                    "overwrite": true
+                }]),
+                json!({
+                    "type": "object",
+                    "required": ["outputPath"],
+                    "properties": {
+                        "fileRef": {
+                            "type": "object",
+                            "required": ["kind", "attachmentCode"],
+                            "properties": {
+                                "kind": { "type": "string", "enum": ["session_attachment"], "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef.kind" },
+                                "attachmentCode": { "type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef.attachmentCode" }
+                            },
+                            "additionalProperties": false,
+                            "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.save.params.fileRef"
+                        },
+                        "attachmentCode": { "type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.save.params.attachmentCode" },
+                        "outputPath": { "type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.save.params.outputPath" },
+                        "overwrite": { "type": "boolean", "default": false, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.save.params.overwrite" },
+                        "createParents": { "type": "boolean", "default": true, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.save.params.createParents" }
+                    },
+                    "allOf": [file_source_selector_schema("attachmentCode")],
+                    "additionalProperties": false
+                }),
+            ),
+            module_owner: "coding",
+            availability_state: ToolAvailabilityState::Available,
+            sample_result_summary_i18n_key: "agent.toolCatalog.tools.chat_attachment.save.sampleResultSummary",
         },
         ToolCatalogDefinition {
             tool_code: "fs.write_text",

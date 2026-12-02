@@ -84,11 +84,17 @@ function requestHealth(url) {
 
 const BACKEND_STARTUP_TIMEOUT_MS = 10 * 60 * 1000;
 
-async function waitBackendReady(url) {
+async function waitBackendReady(url, { shouldAbort } = {}) {
   const deadline = performance.now() + BACKEND_STARTUP_TIMEOUT_MS;
   while (performance.now() < deadline) {
+    if (shouldAbort?.()) {
+      return false;
+    }
     if (await requestHealth(url)) {
       return true;
+    }
+    if (shouldAbort?.()) {
+      return false;
     }
     await new Promise((resolve) => setTimeout(resolve, Math.min(150, deadline - performance.now())));
   }

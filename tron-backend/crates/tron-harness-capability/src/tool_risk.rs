@@ -217,7 +217,9 @@ pub fn assess_tool_risk(
         | "filesystem.search.path"
         | "media.read_image"
         | "media.read_pdf" => assessment(ToolRisk::Low, Reason::LocalFileAccess),
-        "filesystem.write_text" => assessment(write_risk(args), Reason::LocalFileAccess),
+        "filesystem.write_text" | "tron.chat_attachment_save" => {
+            assessment(write_risk(args), Reason::LocalFileAccess)
+        }
         "filesystem.apply_patch" | "filesystem.apply_unified_patch" => {
             assessment(patch_risk(args), Reason::LocalFileAccess)
         }
@@ -335,7 +337,11 @@ fn protected_path(path: &str) -> bool {
 }
 
 fn write_risk(args: &Value) -> ToolRisk {
-    match args.get("path").and_then(Value::as_str) {
+    let target = args
+        .get("path")
+        .or_else(|| args.get("outputPath"))
+        .and_then(Value::as_str);
+    match target {
         Some(path) if protected_path(path) => ToolRisk::Critical,
         Some(_) => ToolRisk::Medium,
         None => ToolRisk::High,

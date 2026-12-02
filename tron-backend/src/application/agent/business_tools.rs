@@ -7,7 +7,7 @@ mod rag_tools;
 pub use graph_tools::rag_graph_tools;
 mod knowledge_quality_tools;
 pub use knowledge_quality_tools::knowledge_quality_tools;
-pub use rag_tools::rag_search_tool;
+pub use rag_tools::{rag_read_image_tool, rag_search_tool};
 mod platform_tools;
 mod productivity_tools;
 mod short_term_memory_tools;

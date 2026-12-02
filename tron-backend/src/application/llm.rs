@@ -17,5 +17,3 @@ pub use port::{
     LlmRuntimeRerankHit,
 };
 pub use service::LlmRuntimeService;
-
-pub(crate) use service::ContextQueryAllowance;

@@ -630,6 +630,11 @@ impl AppState {
                 knowledge_bases.clone(),
             ))
             .expect("RAG search tool should register");
+        agent_tool_registry
+            .register(crate::application::agent::rag_read_image_tool(
+                knowledge_bases.clone(),
+            ))
+            .expect("RAG image reader tool should register");
         for tool in crate::application::agent::rag_graph_tools(rag.clone(), knowledge_bases.clone())
         {
             agent_tool_registry

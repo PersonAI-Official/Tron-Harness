@@ -174,6 +174,10 @@ impl KnowledgeBaseService {
                         "knowledge.base.image_vector_format_unsupported",
                     ));
                 };
+                let estimated_tokens = crate::domain::agent::estimate_image_bytes_tokens(
+                    &bytes,
+                    crate::domain::agent::ImageTokenModelFamily::Generic,
+                );
                 use base64::Engine;
                 input.0.push(ContentBlock::Media {
                     media: MediaContent {
@@ -182,7 +186,7 @@ impl KnowledgeBaseService {
                             base64::engine::general_purpose::STANDARD.encode(bytes),
                         ),
                         name: None,
-                        estimated_tokens: Some(4096),
+                        estimated_tokens: Some(estimated_tokens),
                     },
                 });
                 Ok(input)

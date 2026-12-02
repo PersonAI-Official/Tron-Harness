@@ -88,9 +88,19 @@ pub(super) fn update(
             .min(u32::MAX as usize) as u32
     };
     let seed_cap = configured_cap(fw::INSTRUCTIONS_BLOCK);
-    let checkpoint_cap = configured_cap("conversation_history_summary");
-    let working_cap = configured_cap("current_session_working_state");
-    let tool_cap = Some(window.report.input_capacity.min(u32::MAX as usize) as u32);
+    let execution_cap = configured_cap("execution_context");
+    let effective_input = projection
+        .effective_input_budget
+        .map(|v| v as usize)
+        .unwrap_or(window.report.input_capacity)
+        .min(input.budget.max_tokens);
+    let protocol_cap = eliteforge_agent_memory::ContextShareAllocation::new(
+        config.context.providers.shares.clone(),
+    )
+    .ok()
+    .and_then(|alloc| alloc.allocate(effective_input).get("protocol").copied())
+    .unwrap_or(window.report.input_capacity);
+    let tool_cap = Some(protocol_cap.min(u32::MAX as usize) as u32);
     let history_target = eliteforge_agent_memory::ratio_tokens(
         history_cap,
         config.context.providers.history.target_ratio_bps,
@@ -112,12 +122,12 @@ pub(super) fn update(
             .get_or_insert_with(Default::default);
         report.context_window_limit = projection.context_window_limit;
         report.output_token_reserve = projection.output_token_reserve;
-        report.application_context_tokens = tokens("application_context");
-        report.application_context_message_count = count("application_context");
+        report.application_context_tokens = tokens("execution_context");
+        report.application_context_message_count = count("execution_context");
         report.prompt_prefix_message_count = count(fw::INSTRUCTIONS_BLOCK);
         report.prompt_prefix_tokens = tokens(fw::INSTRUCTIONS_BLOCK);
-        report.checkpoint_tokens = tokens("conversation_history_summary");
-        report.working_state_tokens = tokens("current_session_working_state");
+        report.checkpoint_tokens = 0;
+        report.working_state_tokens = tokens("execution_context");
         report.recent_transcript_tokens = tokens(fw::HISTORY_BLOCK);
         report.raw_tail_transcript_tokens = report.recent_transcript_tokens;
         report.retained_history_ratio_bps = Some(config.context.providers.history.target_ratio_bps);
@@ -161,8 +171,8 @@ pub(super) fn update(
             .auto_enabled
             .then_some(config.compaction.trigger_ratio_bps);
         report.compaction_trigger_tokens = projection.compaction_trigger_tokens;
-        report.checkpoint_budget_tokens = Some(checkpoint_cap);
-        report.working_state_budget_tokens = Some(working_cap);
+        report.checkpoint_budget_tokens = Some(0);
+        report.working_state_budget_tokens = Some(execution_cap);
         report.current_session_history_budget_tokens = cap(fw::HISTORY_BLOCK);
     }
     Ok(())
@@ -189,8 +199,6 @@ fn current_compaction_pressure(
             fw::HISTORY_BLOCK if config.compaction.auto_enabled => {
                 &config.context.providers.history
             }
-            "conversation_history_summary" => &config.context.providers.checkpoint,
-            "current_session_working_state" => &config.context.providers.working,
             id => match config.context.providers.data_blocks.get(id) {
                 Some(data) => &data.policy,
                 None => return false,

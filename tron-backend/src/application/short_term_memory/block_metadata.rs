@@ -1,7 +1,7 @@
 //! Host-owned context descriptions. Plugin text comes from ContextContributor metadata.
 use std::collections::BTreeMap;
 
-use super::{ContextProvidersConfig, ContextReductionStrategy};
+use super::ContextProvidersConfig;
 use eliteforge_agent_core::{
     ContextBlockMetadata, ContextBlockUpdateMode, ContextCompressionMetadata,
 };
@@ -59,7 +59,6 @@ pub(crate) fn context_block_catalog(
     for (alias, id) in [
         ("framework.instructions", "seed_prompt_prefix"),
         ("framework.history", "current_session_history"),
-        ("current_session_checkpoint", "conversation_history_summary"),
     ] {
         if let Some(entry) = catalog.get(id) {
             catalog.insert(
@@ -80,12 +79,67 @@ pub(crate) fn native_context_block_metadata(id: &str) -> Option<ContextBlockMeta
     configured_context_block_metadata(id, &ContextProvidersConfig::default())
 }
 
-/// Translation keys for a host-owned block, or `None` for plugin blocks.
+/// Translation keys for a host-owned block (including retired IDs for historical replay),
+/// or `None` for plugin blocks.
 pub(crate) fn host_block_text_keys(id: &str) -> Option<ContextBlockTextKeys> {
     HOST_BLOCKS
         .iter()
         .find(|block| block.id == id)
         .map(|block| block.text)
+        .or_else(|| plugin_host_block_text_keys(id))
+        .or_else(|| legacy_host_block_text_keys(id))
+}
+
+fn plugin_host_block_text_keys(id: &str) -> Option<ContextBlockTextKeys> {
+    match id {
+        "skills.catalog" => Some(ContextBlockTextKeys {
+            display_name: "agent_runtime.context.block.skills_catalog.name",
+            description: "agent_runtime.context.block.skills_catalog.description",
+        }),
+        _ => None,
+    }
+}
+
+fn legacy_host_block_text_keys(id: &str) -> Option<ContextBlockTextKeys> {
+    match id {
+        "conversation_history_summary" | "current_session_checkpoint" => Some(ContextBlockTextKeys {
+            display_name: "agent_runtime.context.block.conversation_history_summary.name",
+            description: "agent_runtime.context.block.conversation_history_summary.description",
+        }),
+        "current_session_working_state" => Some(ContextBlockTextKeys {
+            display_name: "agent_runtime.context.block.current_session_working_state.name",
+            description: "agent_runtime.context.block.current_session_working_state.description",
+        }),
+        "assistant_onboarding" => Some(ContextBlockTextKeys {
+            display_name: "agent_runtime.context.block.assistant_onboarding.name",
+            description: "agent_runtime.context.block.assistant_onboarding.description",
+        }),
+        "page_context" => Some(ContextBlockTextKeys {
+            display_name: "agent_runtime.context.block.page_context.name",
+            description: "agent_runtime.context.block.page_context.description",
+        }),
+        "application_context" => Some(ContextBlockTextKeys {
+            display_name: "agent_runtime.context.block.application_context.name",
+            description: "agent_runtime.context.block.application_context.description",
+        }),
+        "long_term_memory" => Some(ContextBlockTextKeys {
+            display_name: "agent_runtime.context.block.long_term_memory.name",
+            description: "agent_runtime.context.block.long_term_memory.description",
+        }),
+        "knowledge_base" => Some(ContextBlockTextKeys {
+            display_name: "agent_runtime.context.block.knowledge_base.name",
+            description: "agent_runtime.context.block.knowledge_base.description",
+        }),
+        "assistant_environment" => Some(ContextBlockTextKeys {
+            display_name: "agent_runtime.context.block.assistant_environment.name",
+            description: "agent_runtime.context.block.assistant_environment.description",
+        }),
+        "assistant_wakeup" => Some(ContextBlockTextKeys {
+            display_name: "agent_runtime.context.block.assistant_wakeup.name",
+            description: "agent_runtime.context.block.assistant_wakeup.description",
+        }),
+        _ => None,
+    }
 }
 
 fn configured_context_block_metadata(
@@ -125,9 +179,6 @@ enum CompressionSource {
     Keep,
     DataPolicy,
     History,
-    HistorySummary,
-    Working,
-    Unspecified,
 }
 
 impl CompressionSource {
@@ -140,14 +191,6 @@ impl CompressionSource {
                 .map(|block| block.policy.compression_metadata())
                 .unwrap_or_default(),
             Self::History => providers.history.compression_metadata(),
-            Self::HistorySummary
-                if providers.history.strategy == ContextReductionStrategy::Checkpoint =>
-            {
-                ContextCompressionMetadata::coordinated_summary()
-            }
-            Self::HistorySummary => ContextCompressionMetadata::keep(),
-            Self::Working => providers.working.compression_metadata(),
-            Self::Unspecified => ContextCompressionMetadata::default(),
         }
     }
 }
@@ -162,14 +205,6 @@ const HOST_BLOCKS: &[HostBlock] = &[
         compression: CompressionSource::Keep,
     },
     HostBlock {
-        id: "conversation_history_summary",
-        text: ContextBlockTextKeys {
-            display_name: "agent_runtime.context.block.conversation_history_summary.name",
-            description: "agent_runtime.context.block.conversation_history_summary.description",
-        },
-        compression: CompressionSource::HistorySummary,
-    },
-    HostBlock {
         id: "current_session_history",
         text: ContextBlockTextKeys {
             display_name: "agent_runtime.context.block.current_session_history.name",
@@ -178,26 +213,10 @@ const HOST_BLOCKS: &[HostBlock] = &[
         compression: CompressionSource::History,
     },
     HostBlock {
-        id: "current_session_working_state",
-        text: ContextBlockTextKeys {
-            display_name: "agent_runtime.context.block.current_session_working_state.name",
-            description: "agent_runtime.context.block.current_session_working_state.description",
-        },
-        compression: CompressionSource::Working,
-    },
-    HostBlock {
         id: "runtime_identity",
         text: ContextBlockTextKeys {
             display_name: "agent_runtime.context.block.runtime_identity.name",
             description: "agent_runtime.context.block.runtime_identity.description",
-        },
-        compression: CompressionSource::DataPolicy,
-    },
-    HostBlock {
-        id: "assistant_onboarding",
-        text: ContextBlockTextKeys {
-            display_name: "agent_runtime.context.block.assistant_onboarding.name",
-            description: "agent_runtime.context.block.assistant_onboarding.description",
         },
         compression: CompressionSource::DataPolicy,
     },
@@ -218,22 +237,6 @@ const HOST_BLOCKS: &[HostBlock] = &[
         compression: CompressionSource::DataPolicy,
     },
     HostBlock {
-        id: "page_context",
-        text: ContextBlockTextKeys {
-            display_name: "agent_runtime.context.block.page_context.name",
-            description: "agent_runtime.context.block.page_context.description",
-        },
-        compression: CompressionSource::DataPolicy,
-    },
-    HostBlock {
-        id: "application_context",
-        text: ContextBlockTextKeys {
-            display_name: "agent_runtime.context.block.application_context.name",
-            description: "agent_runtime.context.block.application_context.description",
-        },
-        compression: CompressionSource::DataPolicy,
-    },
-    HostBlock {
         id: "topic_memo",
         text: ContextBlockTextKeys {
             display_name: "agent_runtime.context.block.topic_memo.name",
@@ -242,36 +245,20 @@ const HOST_BLOCKS: &[HostBlock] = &[
         compression: CompressionSource::Keep,
     },
     HostBlock {
-        id: "long_term_memory",
+        id: "project_instructions",
         text: ContextBlockTextKeys {
-            display_name: "agent_runtime.context.block.long_term_memory.name",
-            description: "agent_runtime.context.block.long_term_memory.description",
+            display_name: "agent_runtime.context.block.project_instructions.name",
+            description: "agent_runtime.context.block.project_instructions.description",
         },
-        compression: CompressionSource::DataPolicy,
+        compression: CompressionSource::Keep,
     },
     HostBlock {
-        id: "knowledge_base",
+        id: "execution_context",
         text: ContextBlockTextKeys {
-            display_name: "agent_runtime.context.block.knowledge_base.name",
-            description: "agent_runtime.context.block.knowledge_base.description",
+            display_name: "agent_runtime.context.block.execution_context.name",
+            description: "agent_runtime.context.block.execution_context.description",
         },
-        compression: CompressionSource::DataPolicy,
-    },
-    HostBlock {
-        id: "assistant_environment",
-        text: ContextBlockTextKeys {
-            display_name: "agent_runtime.context.block.assistant_environment.name",
-            description: "agent_runtime.context.block.assistant_environment.description",
-        },
-        compression: CompressionSource::DataPolicy,
-    },
-    HostBlock {
-        id: "assistant_wakeup",
-        text: ContextBlockTextKeys {
-            display_name: "agent_runtime.context.block.assistant_wakeup.name",
-            description: "agent_runtime.context.block.assistant_wakeup.description",
-        },
-        compression: CompressionSource::DataPolicy,
+        compression: CompressionSource::Keep,
     },
     HostBlock {
         id: "agent.directory-guidance",
@@ -295,6 +282,6 @@ const HOST_BLOCKS: &[HostBlock] = &[
             display_name: "agent_runtime.context.block.protocol.name",
             description: "agent_runtime.context.block.protocol.description",
         },
-        compression: CompressionSource::Unspecified,
+        compression: CompressionSource::Keep,
     },
 ];

@@ -280,7 +280,7 @@ Thanks also to the transitive dependencies, development tools, and community con
 
 Thank you to everyone who supports this project! Please remember to include a note when donating so we can list you in the donors table below.
 
-<img src="docs/wechat-pay.png" alt="WeChat Pay QR Code" width="200">
+<img src="docs/wechat-pay.png" alt="WeChat Pay QR Code" width="200"> <img src="docs/paypal-pay.jpg" alt="PayPal QR Code" width="200">
 
 | Donor | Amount |
 | --- | --- |

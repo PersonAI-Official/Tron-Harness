@@ -37,6 +37,7 @@ export function useFilePanelTarget() {
 function FilePanelHost() {
   const { t } = useTranslation("common");
   const fileTabKeys = useFileTabsStore((state) => state.fileTabKeys);
+  const fileTabDefaultRoots = useFileTabsStore((state) => state.fileTabDefaultRoots);
   const owner = useTabStore((state) => panelTabId(state.activeTabId, state.workspaceCode));
   const activeFileTabKey = useFileTabsStore((state) => state.activeKeysByOwner[owner] ?? null);
 
@@ -73,7 +74,7 @@ function FilePanelHost() {
                   </div>
                 }
               >
-                <FilePanel tabKey={key} />
+                <FilePanel tabKey={key} defaultRootPath={fileTabDefaultRoots[key] ?? null} />
               </Suspense>
             </div>
           );

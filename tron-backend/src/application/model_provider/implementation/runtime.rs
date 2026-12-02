@@ -291,6 +291,7 @@ pub(super) fn person_ai_agent_config(
         model_name: model_name.into(),
         thinking_enabled: reasoning_effort.is_some(),
         supports_developer_role: false,
+        supports_image_input: true,
         reasoning_effort,
         responses_stateful_enabled: false,
         temperature: None,

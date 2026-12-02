@@ -37,11 +37,11 @@ pub(super) fn encode(message: &AgentMessage) -> Result<Message, String> {
                     mime_type: mime_type.clone(),
                     source: MediaSource::Base64(data.clone()),
                     name: None,
-                    estimated_tokens: Some(
-                        data.len()
-                            .saturating_add(mime_type.len())
-                            .saturating_add(2048),
-                    ),
+                    estimated_tokens: Some(crate::domain::agent::estimate_base64_image_tokens(
+                        mime_type,
+                        data,
+                        crate::domain::agent::ImageTokenModelFamily::Generic,
+                    )),
                 },
             },
             AgentMessagePart::ToolCall {

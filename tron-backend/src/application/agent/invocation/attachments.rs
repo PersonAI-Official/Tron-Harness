@@ -69,18 +69,33 @@ fn attachment_context_text(attachment: &ChatMessageAttachment) -> String {
                 .and_then(|value| value.to_str())
                 .unwrap_or_default()
                 .to_ascii_lowercase();
+            let content_type = attachment
+                .content_type
+                .as_deref()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let is_image = content_type.starts_with("image/")
+                || matches!(
+                    extension.as_str(),
+                    "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "bmp" | "ico" | "avif"
+                );
+            if is_image {
+                return format!(
+                    "\nThis is a session image attachment, not a workspace path. Do not read it with text tools or search the host filesystem for it. To save or copy this image into the project workspace, call chat_attachment_save with attachmentCode=\"{attachment_code}\" (or fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}}) and outputPath."
+                );
+            }
             match extension.as_str() {
                 "docx" => format!(
-                    "\nThis is a session attachment, not a workspace path. Read it with word_read using fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}}; do not pass the attachment code as path."
+                    "\nThis is a session attachment, not a workspace path. Read it with word_read using fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}}, or save the original file into the workspace with chat_attachment_save; do not pass the attachment code as path."
                 ),
                 "xlsx" => format!(
-                    "\nThis is a session attachment, not a workspace path. Read it with excel_read using fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}}; do not pass the attachment code as path."
+                    "\nThis is a session attachment, not a workspace path. Read it with excel_read using fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}}, or save the original file into the workspace with chat_attachment_save; do not pass the attachment code as path."
                 ),
                 "json" => format!(
-                    "\nThis is a session attachment, not a workspace path. Use chat_attachment_parse_json with fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}} for complete JSON parsing."
+                    "\nThis is a session attachment, not a workspace path. Use chat_attachment_parse_json with fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}} for complete JSON parsing, or save it into the workspace with chat_attachment_save."
                 ),
                 _ => format!(
-                    "\nThis is a session attachment, not a workspace path. For UTF-8 text use fs_read_text with fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}}; for JSON use chat_attachment_parse_json with the same fileRef shape. Do not pass the attachment code as path."
+                    "\nThis is a session attachment, not a workspace path. For UTF-8 text use fs_read_text with fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}}; for JSON use chat_attachment_parse_json; to save or copy any file (including binary files) into the workspace, use chat_attachment_save with attachmentCode=\"{attachment_code}\" and outputPath. Do not pass the attachment code as path."
                 ),
             }
         })

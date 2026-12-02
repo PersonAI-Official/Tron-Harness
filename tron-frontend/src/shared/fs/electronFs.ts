@@ -24,6 +24,10 @@ export class FileSystemClient {
     return this.bridge.pickFsRoot();
   }
 
+  public async openRoot(path: string): Promise<FsRootInfo | null> {
+    return this.bridge.openFsRoot(path);
+  }
+
   public async list(rootId: string, path: string): Promise<FsEntry[]> {
     const result = await this.bridge.listFsEntries(rootId, path);
     return result.entries ?? [];

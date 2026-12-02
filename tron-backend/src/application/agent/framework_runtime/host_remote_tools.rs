@@ -141,7 +141,7 @@ impl fw::ToolProvider for RemoteTools {
                 .map_err(|e| fw::AgentError::ToolSetup(e.to_string()))?;
             let config = MediaToolsConfig::new(".")
                 .with_filesystem_scope(scope)
-                .with_image_token_estimate(4096);
+                .with_image_token_estimate(crate::domain::agent::DEFAULT_IMAGE_FALLBACK_TOKENS);
             let lease = MediaToolsPlugin::new(config).lease(run).await?;
             run.own_resources(lease.resources);
             tools.extend(lease.tools.into_iter().map(|mut binding| {

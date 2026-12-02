@@ -87,6 +87,7 @@ impl NativeModelScope {
         for config in configs {
             let (main_scope, main_client) = prepared.next().expect("main model binding");
             let (summary_scope, summary_client) = prepared.next().expect("summary model binding");
+            let main_calibration = harness.framework_token_calibration(context, &config);
             let main = add_binding(
                 &runtime,
                 &mut bindings.models,
@@ -96,6 +97,7 @@ impl NativeModelScope {
                 config.clone(),
                 false,
                 fallback_context_window,
+                main_calibration,
             )?;
             let summary_config = harness.framework_compaction_model_config(&config);
             let summary = add_binding(
@@ -107,6 +109,7 @@ impl NativeModelScope {
                 summary_config,
                 true,
                 fallback_context_window,
+                Arc::new(crate::domain::agent::TokenCalibration::new()),
             )?;
             bindings.summaries.insert(main.clone(), summary);
             refreshers.push(Arc::new(AuthorizedRefresh {
@@ -180,6 +183,7 @@ fn add_binding(
     config: AgentModelConfig,
     auxiliary: bool,
     fallback_context_window: u32,
+    calibration: Arc<crate::domain::agent::TokenCalibration>,
 ) -> Result<fw::ModelRef, AgentError> {
     if config.model_code.starts_with("PERSON_AI:")
         && let Some(expected) = context
@@ -199,6 +203,11 @@ fn add_binding(
     let wire = crate::adapters::outbound::model::http_model_client::sdk_config(&config)
         .map_err(AgentError::InvalidConfiguration)?;
     let mut descriptor = eliteforge_agent_official_plugin_model_http::model_descriptor(&wire);
+    if !config.supports_image_input {
+        descriptor
+            .input_modalities
+            .retain(|modality| *modality != fw::Modality::Image);
+    }
     let window = config
         .context_window_tokens
         .unwrap_or(fallback_context_window);
@@ -217,12 +226,13 @@ fn add_binding(
             config: config.clone(),
             client: client.clone(),
             auxiliary,
+            calibration: calibration.clone(),
         }),
         vec![descriptor],
     )
     .with_protocol(protocol(&config))
     .with_token_estimator(Arc::new(
-        super::super::token_estimation::TronTokenEstimator::new(&config),
+        super::super::token_estimation::TronTokenEstimator::with_calibration(&config, calibration),
     ));
     runtime
         .replace_connection(
@@ -353,6 +363,9 @@ impl sdk::ModelCatalogRefresh for AuthorizedRefresh {
                 .map_err(|e| fw::ModelError::Fatal(e.to_string()))?;
             let wire = crate::adapters::outbound::model::http_model_client::sdk_config(&config)
                 .map_err(fw::ModelError::Fatal)?;
+            let calibration = self
+                .harness
+                .framework_token_calibration(&self.context, &config);
             chat.push(
                 fw::ModelConnection::new(
                     &self.reference.connection,
@@ -361,12 +374,16 @@ impl sdk::ModelCatalogRefresh for AuthorizedRefresh {
                         config: config.clone(),
                         client,
                         auxiliary: false,
+                        calibration: calibration.clone(),
                     }),
                     vec![eliteforge_agent_official_plugin_model_http::model_descriptor(&wire)],
                 )
                 .with_protocol(protocol(&config))
                 .with_token_estimator(Arc::new(
-                    super::super::token_estimation::TronTokenEstimator::new(&config),
+                    super::super::token_estimation::TronTokenEstimator::with_calibration(
+                        &config,
+                        calibration,
+                    ),
                 )),
             );
         }

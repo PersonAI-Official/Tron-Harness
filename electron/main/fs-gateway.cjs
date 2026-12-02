@@ -151,6 +151,17 @@ function isBinaryBuffer(buffer) {
   return false;
 }
 
+function registerRoot(targetPath) {
+  const realRoot = fs.realpathSync(targetPath);
+  if (!fs.statSync(realRoot).isDirectory()) {
+    throw new Error("not-a-directory");
+  }
+
+  const rootId = crypto.randomUUID();
+  roots.set(rootId, { realPath: realRoot, name: path.basename(realRoot) });
+  return { rootId, name: path.basename(realRoot), path: realRoot };
+}
+
 async function pickRoot(browserWindow) {
   const { dialog } = require("electron");
 
@@ -167,15 +178,19 @@ async function pickRoot(browserWindow) {
     return null;
   }
 
-  const selected = result.filePaths[0];
-  const realRoot = fs.realpathSync(selected);
-  if (!fs.statSync(realRoot).isDirectory()) {
-    throw new Error("not-a-directory");
-  }
+  return registerRoot(result.filePaths[0]);
+}
 
-  const rootId = crypto.randomUUID();
-  roots.set(rootId, { realPath: realRoot, name: path.basename(realRoot) });
-  return { rootId, name: path.basename(realRoot), path: realRoot };
+function openRoot(targetPath) {
+  const dirPath = assertString(targetPath, "path");
+  try {
+    return registerRoot(dirPath);
+  } catch (error) {
+    if (error && error.message === "not-a-directory") {
+      throw error;
+    }
+    throw new Error("path-not-found");
+  }
 }
 
 function listEntries(root, relPath) {
@@ -369,6 +384,9 @@ async function handleFsCommand(command, payload = {}, browserWindow) {
   switch (command) {
     case "fs:pickRoot":
       return pickRoot(browserWindow);
+
+    case "fs:openRoot":
+      return openRoot(payload.path);
 
     case "fs:list": {
       const root = rootOf(payload.rootId);

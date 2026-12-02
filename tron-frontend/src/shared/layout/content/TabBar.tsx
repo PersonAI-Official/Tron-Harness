@@ -1,4 +1,4 @@
-import { useRef, type ComponentProps } from "react";
+import { useEffect, useRef, type ComponentProps } from "react";
 
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -33,6 +33,19 @@ export function TabBar({ className }: TabBarProps) {
   const removeTabs = useTabStore((state) => state.removeTabs);
   const refreshTab = useTabStore((state) => state.refreshTab);
   const setActiveTab = useTabStore((state) => state.setActiveTab);
+  const tabListRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!activeTabId) return;
+    const activeTabEl = tabListRef.current?.querySelector<HTMLElement>(
+      '[role="tab"][aria-selected="true"]',
+    );
+    activeTabEl?.scrollIntoView?.({
+      behavior: "smooth",
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [activeTabId, tabs.length]);
 
   const handleTabClick = (tab: TabItem) => {
     setActiveTab(tab.id);
@@ -65,6 +78,7 @@ export function TabBar({ className }: TabBarProps) {
 
   return (
     <div
+      ref={tabListRef}
       className={cn(
         "tron-scrollbar-none flex w-full min-w-0 items-center gap-1 overflow-x-auto px-1 py-2",
         className,

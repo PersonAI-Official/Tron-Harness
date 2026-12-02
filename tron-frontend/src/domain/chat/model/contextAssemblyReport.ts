@@ -101,7 +101,7 @@ export function contextAssemblySnapshot(payload: Record<string, unknown> | null)
       block.detailValue = {
         blockCode: block.id,
         messages: messages.slice(offset, offset + block.messageCount),
-        ...(block.id === "application_context" ? { executionScope: payload.executionScope } : {}),
+        ...(block.id === "application_context" || block.id === "execution_context" ? { executionScope: payload.executionScope } : {}),
       };
       offset += block.messageCount;
     }

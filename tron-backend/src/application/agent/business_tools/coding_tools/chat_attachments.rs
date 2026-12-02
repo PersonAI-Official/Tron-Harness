@@ -1,14 +1,20 @@
-use std::sync::Arc;
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Component, Path, PathBuf},
+    sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::{
     application::resource::ResourceService,
     domain::agent::{AgentRunContext, Tool, ToolError, ToolExecutionResult, ToolRequest},
 };
 
-use super::{json_observation, parse_tool_input};
+use super::{json_observation, parse_tool_input, resolve_path};
 use tron_i18n::t;
 
 const DEFAULT_READ_BYTES: usize = 64 * 1024;
@@ -19,10 +25,16 @@ const MAX_JSON_OBJECT_KEYS: usize = 100;
 
 pub(super) fn tools(resources: ResourceService) -> Vec<Arc<dyn Tool>> {
     vec![
+        Arc::new(ChatAttachmentListTool {
+            resources: resources.clone(),
+        }),
         Arc::new(ChatAttachmentReadTextTool {
             resources: resources.clone(),
         }),
-        Arc::new(ChatAttachmentParseJsonTool { resources }),
+        Arc::new(ChatAttachmentParseJsonTool {
+            resources: resources.clone(),
+        }),
+        Arc::new(ChatAttachmentSaveTool { resources }),
     ]
 }
 
@@ -283,6 +295,527 @@ impl Tool for ChatAttachmentParseJsonTool {
                 selection,
             },
         )
+    }
+}
+
+#[derive(Clone)]
+struct ChatAttachmentListTool {
+    resources: ResourceService,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ChatAttachmentListInput {}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatAttachmentListItem {
+    attachment_code: String,
+    file_name: String,
+    content_type: String,
+    byte_size: u64,
+    created_at: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatAttachmentListOutput {
+    attachments: Vec<ChatAttachmentListItem>,
+    total: usize,
+}
+
+impl Tool for ChatAttachmentListTool {
+    fn name(&self) -> &str {
+        "chat_attachment_list"
+    }
+
+    fn exec(
+        &self,
+        request: ToolRequest,
+        context: &AgentRunContext,
+    ) -> Result<ToolExecutionResult, ToolError> {
+        let locale = context.locale.as_str();
+        let _: ChatAttachmentListInput = parse_tool_input(request.input, locale)?;
+        conversation_code(context)?;
+        let records = super::super::file_access::list_session_attachments(&self.resources, context)
+            .map_err(|error| {
+                ToolError::ExecutionFailed(t!(
+                    "agent_runtime.tool.attachment.list_failed",
+                    locale = locale,
+                    detail = error
+                ))
+            })?;
+        let attachments = records
+            .into_iter()
+            .map(|record| ChatAttachmentListItem {
+                attachment_code: record.attachment_code,
+                file_name: record.file_name,
+                content_type: record.content_type,
+                byte_size: record.byte_size,
+                created_at: record.created_at,
+            })
+            .collect::<Vec<_>>();
+        let total = attachments.len();
+        json_observation(
+            self.name(),
+            &ChatAttachmentListOutput { attachments, total },
+        )
+    }
+}
+
+#[derive(Clone)]
+struct ChatAttachmentSaveTool {
+    resources: ResourceService,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ChatAttachmentSaveInput {
+    file_ref: Option<Value>,
+    attachment_code: Option<String>,
+    output_path: String,
+    overwrite: Option<bool>,
+    create_parents: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatAttachmentSaveOutput {
+    attachment: ChatAttachmentDescriptor,
+    file_ref: Value,
+    path: PathBuf,
+    bytes_written: u64,
+    overwritten: bool,
+    created_parents: bool,
+    sha256: String,
+}
+
+impl Tool for ChatAttachmentSaveTool {
+    fn name(&self) -> &str {
+        "chat_attachment_save"
+    }
+
+    fn exec(
+        &self,
+        request: ToolRequest,
+        context: &AgentRunContext,
+    ) -> Result<ToolExecutionResult, ToolError> {
+        let locale = context.locale.as_str();
+        let input: ChatAttachmentSaveInput = parse_tool_input(request.input, locale)?;
+        conversation_code(context)?;
+        let attachment_code =
+            extract_session_attachment_code(locale, input.file_ref, input.attachment_code)?;
+        let overwrite = input.overwrite.unwrap_or(false);
+        let create_parents = input.create_parents.unwrap_or(true);
+        let scoped_resources = self.resources.for_agent_in_workspace(
+            context.agent_code.as_deref(),
+            context.execution_workspace_code(),
+        );
+        let (target_path, created_parents, existed) = prepare_save_target(
+            locale,
+            context,
+            &scoped_resources,
+            &attachment_code,
+            &input.output_path,
+            overwrite,
+            create_parents,
+        )?;
+        let parent = target_path.parent().ok_or_else(|| {
+            ToolError::ExecutionFailed(
+                t!(
+                    "agent_runtime.tool.attachment.output_parent_missing",
+                    locale = locale
+                )
+                .into_owned(),
+            )
+        })?;
+        let canonical_parent = fs::canonicalize(parent).map_err(|error| {
+            ToolError::ExecutionFailed(t!(
+                "agent_runtime.tool.attachment.save_failed",
+                locale = locale,
+                attachment_code = attachment_code,
+                detail = error
+            ))
+        })?;
+        let final_path = match target_path.file_name() {
+            Some(file_name) => canonical_parent.join(file_name),
+            None => {
+                return Err(ToolError::ExecutionFailed(
+                    t!(
+                        "agent_runtime.tool.attachment.output_is_directory",
+                        locale = locale
+                    )
+                    .into_owned(),
+                ));
+            }
+        };
+        if super::super::file_access::is_inside_storage_roots(&scoped_resources, &final_path) {
+            return Err(ToolError::ExecutionFailed(
+                t!(
+                    "agent_runtime.tool.attachment.output_in_storage_root",
+                    locale = locale
+                )
+                .into_owned(),
+            ));
+        }
+
+        let temp = tempfile::NamedTempFile::new_in(&canonical_parent).map_err(|error| {
+            ToolError::ExecutionFailed(t!(
+                "agent_runtime.tool.attachment.save_failed",
+                locale = locale,
+                attachment_code = attachment_code,
+                detail = error
+            ))
+        })?;
+        let mut writer = Sha256Writer::new(temp);
+        let record = super::super::file_access::copy_session_attachment_to_writer(
+            &self.resources,
+            context,
+            &attachment_code,
+            &mut writer,
+        )
+        .map_err(|error| {
+            ToolError::ExecutionFailed(t!(
+                "agent_runtime.tool.attachment.save_failed",
+                locale = locale,
+                attachment_code = attachment_code,
+                detail = error
+            ))
+        })?;
+        writer.flush().map_err(|error| {
+            ToolError::ExecutionFailed(t!(
+                "agent_runtime.tool.attachment.save_failed",
+                locale = locale,
+                attachment_code = attachment_code,
+                detail = error
+            ))
+        })?;
+        let (temp, sha256, bytes_written) = writer.finish();
+        temp.as_file().sync_all().map_err(|error| {
+            ToolError::ExecutionFailed(t!(
+                "agent_runtime.tool.attachment.save_failed",
+                locale = locale,
+                attachment_code = attachment_code,
+                detail = error
+            ))
+        })?;
+
+        let persist_result = if overwrite {
+            temp.persist(&final_path)
+        } else {
+            temp.persist_noclobber(&final_path)
+        };
+        if let Err(error) = persist_result {
+            let message = if !overwrite && error.error.kind() == io::ErrorKind::AlreadyExists {
+                t!(
+                    "agent_runtime.tool.attachment.output_exists",
+                    locale = locale,
+                    path = final_path.display()
+                )
+            } else {
+                t!(
+                    "agent_runtime.tool.attachment.save_failed",
+                    locale = locale,
+                    attachment_code = attachment_code,
+                    detail = error.error
+                )
+            };
+            return Err(ToolError::ExecutionFailed(message));
+        }
+
+        let resolved_code = record.attachment_code.clone();
+        json_observation(
+            self.name(),
+            &ChatAttachmentSaveOutput {
+                attachment: descriptor(&record),
+                file_ref: serde_json::json!({
+                    "kind": "session_attachment",
+                    "attachmentCode": resolved_code,
+                }),
+                path: final_path,
+                bytes_written,
+                overwritten: existed && overwrite,
+                created_parents,
+                sha256,
+            },
+        )
+    }
+}
+
+fn extract_session_attachment_code(
+    locale: &str,
+    file_ref: Option<Value>,
+    attachment_code: Option<String>,
+) -> Result<String, ToolError> {
+    match (file_ref, attachment_code) {
+        (Some(_), Some(_)) => Err(ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.attachment.ambiguous_source",
+                locale = locale
+            )
+            .into_owned(),
+        )),
+        (None, None) => Err(ToolError::ExecutionFailed(
+            t!("agent_runtime.tool.attachment.required", locale = locale).into_owned(),
+        )),
+        (None, Some(code)) => {
+            let trimmed = code.trim();
+            if trimmed.is_empty() {
+                return Err(ToolError::ExecutionFailed(
+                    t!(
+                        "agent_runtime.tool.file_ref.attachment_code_required",
+                        locale = locale
+                    )
+                    .into_owned(),
+                ));
+            }
+            Ok(trimmed.to_owned())
+        }
+        (Some(value), None) => {
+            let reference: super::super::file_access::AgentFileRef = serde_json::from_value(value)
+                .map_err(|error| {
+                    ToolError::ExecutionFailed(t!(
+                        "agent_runtime.tool.file_ref.invalid_reference",
+                        locale = locale,
+                        detail = error
+                    ))
+                })?;
+            match reference {
+                super::super::file_access::AgentFileRef::SessionAttachment { attachment_code } => {
+                    let trimmed = attachment_code.trim();
+                    if trimmed.is_empty() {
+                        return Err(ToolError::ExecutionFailed(
+                            t!(
+                                "agent_runtime.tool.file_ref.attachment_code_required",
+                                locale = locale
+                            )
+                            .into_owned(),
+                        ));
+                    }
+                    Ok(trimmed.to_owned())
+                }
+                super::super::file_access::AgentFileRef::WorkspacePath { .. } => {
+                    Err(ToolError::ExecutionFailed(
+                        t!(
+                            "agent_runtime.tool.attachment.session_attachment_ref_only",
+                            locale = locale
+                        )
+                        .into_owned(),
+                    ))
+                }
+            }
+        }
+    }
+}
+
+fn prepare_save_target(
+    locale: &str,
+    context: &AgentRunContext,
+    resources: &ResourceService,
+    attachment_code: &str,
+    raw_output_path: &str,
+    overwrite: bool,
+    create_parents: bool,
+) -> Result<(PathBuf, bool, bool), ToolError> {
+    let trimmed_output = raw_output_path.trim();
+    let mut target_path = resolve_path(context, trimmed_output)?;
+    let treats_as_directory = trimmed_output.ends_with('/')
+        || trimmed_output.ends_with('\\')
+        || target_path.is_dir();
+    if treats_as_directory {
+        let (record, _, _) = super::super::file_access::read_session_attachment_range(
+            resources,
+            context,
+            attachment_code,
+            0,
+            0,
+        )
+        .map_err(|error| {
+            ToolError::ExecutionFailed(t!(
+                "agent_runtime.tool.attachment.read_failed",
+                locale = locale,
+                attachment_code = attachment_code,
+                detail = error
+            ))
+        })?;
+        let file_name = validate_attachment_file_name(locale, &record.file_name)?;
+        let joined = target_path.join(file_name);
+        target_path = resolve_path(context, &joined.to_string_lossy())?;
+    }
+
+    if super::super::file_access::is_inside_storage_roots(resources, &target_path) {
+        return Err(ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.attachment.output_in_storage_root",
+                locale = locale
+            )
+            .into_owned(),
+        ));
+    }
+
+    let parent = target_path.parent().ok_or_else(|| {
+        ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.attachment.output_parent_missing",
+                locale = locale
+            )
+            .into_owned(),
+        )
+    })?;
+    if super::super::file_access::is_inside_storage_roots(resources, parent) {
+        return Err(ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.attachment.output_in_storage_root",
+                locale = locale
+            )
+            .into_owned(),
+        ));
+    }
+
+    let mut created_parents = false;
+    if !parent.exists() {
+        if !create_parents {
+            return Err(ToolError::ExecutionFailed(
+                t!(
+                    "agent_runtime.tool.attachment.output_parent_missing",
+                    locale = locale
+                )
+                .into_owned(),
+            ));
+        }
+        fs::create_dir_all(parent).map_err(|error| {
+            ToolError::ExecutionFailed(t!(
+                "agent_runtime.tool.attachment.save_failed",
+                locale = locale,
+                attachment_code = attachment_code,
+                detail = error
+            ))
+        })?;
+        created_parents = true;
+    } else if !parent.is_dir() {
+        return Err(ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.attachment.output_parent_missing",
+                locale = locale
+            )
+            .into_owned(),
+        ));
+    }
+
+    // Re-validate after creating parent directories so newly created segments
+    // resolve inside the authorized workspace and outside storage roots.
+    let canonical_parent = fs::canonicalize(parent).map_err(|error| {
+        ToolError::ExecutionFailed(t!(
+            "agent_runtime.tool.attachment.save_failed",
+            locale = locale,
+            attachment_code = attachment_code,
+            detail = error
+        ))
+    })?;
+    resolve_path(context, &canonical_parent.to_string_lossy())?;
+    if super::super::file_access::is_inside_storage_roots(resources, &canonical_parent) {
+        return Err(ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.attachment.output_in_storage_root",
+                locale = locale
+            )
+            .into_owned(),
+        ));
+    }
+
+    let existed = match fs::symlink_metadata(&target_path) {
+        Ok(metadata) => {
+            if metadata.is_dir() {
+                return Err(ToolError::ExecutionFailed(
+                    t!(
+                        "agent_runtime.tool.attachment.output_is_directory",
+                        locale = locale
+                    )
+                    .into_owned(),
+                ));
+            }
+            if !overwrite {
+                return Err(ToolError::ExecutionFailed(t!(
+                    "agent_runtime.tool.attachment.output_exists",
+                    locale = locale,
+                    path = target_path.display()
+                )));
+            }
+            true
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => {
+            return Err(ToolError::ExecutionFailed(t!(
+                "agent_runtime.tool.attachment.save_failed",
+                locale = locale,
+                attachment_code = attachment_code,
+                detail = error
+            )));
+        }
+    };
+
+    Ok((target_path, created_parents, existed))
+}
+
+fn validate_attachment_file_name(locale: &str, raw: &str) -> Result<String, ToolError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.chars().any(char::is_control)
+    {
+        return Err(ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.attachment.invalid_file_name",
+                locale = locale
+            )
+            .into_owned(),
+        ));
+    }
+    let mut components = Path::new(trimmed).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Ok(trimmed.to_owned()),
+        _ => Err(ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.attachment.invalid_file_name",
+                locale = locale
+            )
+            .into_owned(),
+        )),
+    }
+}
+
+struct Sha256Writer<W> {
+    inner: W,
+    hasher: Sha256,
+    bytes_written: u64,
+}
+
+impl<W> Sha256Writer<W> {
+    fn new(inner: W) -> Self {
+        Self {
+            inner,
+            hasher: Sha256::new(),
+            bytes_written: 0,
+        }
+    }
+
+    fn finish(self) -> (W, String, u64) {
+        let digest = hex::encode(self.hasher.finalize());
+        (self.inner, digest, self.bytes_written)
+    }
+}
+
+impl<W: Write> Write for Sha256Writer<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let written = self.inner.write(buf)?;
+        self.hasher.update(&buf[..written]);
+        self.bytes_written += written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
     }
 }
 

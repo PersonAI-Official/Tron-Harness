@@ -992,7 +992,11 @@ export function TronShell({
     ));
   }
 
-  function renderWorkspaceTreeNode(node: WorkspaceSwitcherTreeNode, nestingLevel = 0): ReactNode {
+  function renderWorkspaceTreeNode(
+    node: WorkspaceSwitcherTreeNode,
+    nestingLevel = 0,
+    reserveExpandSlot = false,
+  ): ReactNode {
     const { space } = node;
     const workspacePathLabel = compactWorkspacePath(space.label);
     const hasChildren = node.children.length > 0;
@@ -1024,9 +1028,9 @@ export function TronShell({
             >
               <ChevronDown className={cn("transition-transform", !expanded && "-rotate-90")} size={14} aria-hidden="true" />
             </button>
-          ) : (
+          ) : reserveExpandSlot ? (
             <span className="block size-6 shrink-0" aria-hidden="true" />
-          )}
+          ) : null}
           <button
             className={rowClassName}
             type="button"
@@ -1039,7 +1043,7 @@ export function TronShell({
         </div>
         {hasChildren && expanded ? (
           <div className="space-y-0.5">
-            {node.children.map((child) => renderWorkspaceTreeNode(child, nestingLevel + 1))}
+            {node.children.map((child) => renderWorkspaceTreeNode(child, nestingLevel + 1, reserveExpandSlot))}
           </div>
         ) : null}
       </div>
@@ -1078,7 +1082,10 @@ export function TronShell({
         {workspaceSwitcherLoading ? <p role="status" className="mb-2 px-1 text-xs text-[var(--color-on-surface-variant)]"><ShinyText>{t("shell:workspace.refreshing")}</ShinyText></p> : null}
         {workspaceTree.length ? (
           <div className="max-h-[min(50vh,24rem)] space-y-1 overflow-y-auto" role="group" aria-label={t("shell:workspace.selectorTitle")}>
-            {workspaceTree.map((root) => renderWorkspaceTreeNode(root))}
+            {(() => {
+              const hasExpandableNodes = workspaceTree.some((root) => root.children.length > 0);
+              return workspaceTree.map((root) => renderWorkspaceTreeNode(root, 0, hasExpandableNodes));
+            })()}
           </div>
         ) : (
           <p role="status" className="px-2 py-3 text-sm text-[var(--color-on-surface-variant)]">{t("shell:workspace.noPrimarySpaces")}</p>

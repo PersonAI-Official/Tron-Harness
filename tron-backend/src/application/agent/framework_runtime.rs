@@ -20,7 +20,6 @@ pub(crate) struct ContextLayoutContributorInfo {
 }
 
 mod assistant_context;
-mod onboarding;
 
 mod tools;
 

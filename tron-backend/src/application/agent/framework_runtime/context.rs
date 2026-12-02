@@ -101,7 +101,6 @@ impl fw::ContextPreparationPolicy for TronContext {
             .get::<fw::ContextCompactionRequest>()
             .is_some();
         let force = state.context_force_compression || manual;
-        let onboarding = state.onboarding;
         let previous_messages = state
             .prepared
             .as_ref()
@@ -115,7 +114,6 @@ impl fw::ContextPreparationPolicy for TronContext {
             &projection,
             force,
             auxiliary_calls,
-            onboarding,
         )
         .await;
         let window = match assembled {
