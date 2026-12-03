@@ -112,9 +112,6 @@ import {
 } from "@tron/chat-core";
 import { contextBlockPlacements, truncateLabel, type ContextBlockPlacement } from "@personai/agent-ui-chat-core";
 import { inferChatAgentCodeFromModel } from "../model/chatAgentCode";
-import {
-  canStartNewGoalFromStatus,
-} from "../model/goalStatusState";
 import type {
   ChatAguiEvent,
   ChatAguiStreamEvent,
@@ -3228,24 +3225,6 @@ export function ChatManagementPage() {
             </fieldset>
             </>}
             footerAddon={transcriptFooterAddon}
-            goal={activeGoal && activeGoal.goal.sessionCode === activeSession?.sessionCode && activeGoal.goal.status !== "CLEARED" ? {
-              label: t("chat.shortTermMemory.goal"),
-              objective: activeGoal.goal.objectiveMarkdown,
-              status: t(`chat.shortTermMemory.goalStatuses.${activeGoal.goal.status}`),
-              progress: t("chat.shortTermMemory.goalRunCount", { used: activeGoal.goal.runsUsed, max: activeGoal.goal.maxRuns }),
-              busy: goalActionSessionCode === activeSession.sessionCode || compactingSessionCode === activeSession.sessionCode,
-              labels: {
-                pause: t("chat.shortTermMemory.pauseGoal"),
-                resume: t("chat.shortTermMemory.resumeGoal"),
-                restart: t("chat.shortTermMemory.restartGoal"),
-                delete: t("chat.shortTermMemory.deleteGoal"),
-              },
-              onPause: activeGoal.goal.status === "ACTIVE" ? () => { void handlePauseGoal({ sessionCode: activeGoal.goal.sessionCode, goalCode: activeGoal.goal.goalCode }); } : undefined,
-              resumeDisabled: sending,
-              onResume: activeGoal.goal.status === "PAUSED" || activeGoal.goal.status === "BLOCKED" ? () => { void handleResumeGoal({ sessionCode: activeGoal.goal.sessionCode, goalCode: activeGoal.goal.goalCode }); } : undefined,
-              onRestart: canStartNewGoalFromStatus(activeGoal.goal.status) && !sending ? () => { void handleCreateGoal({ sessionCode: activeGoal.goal.sessionCode, objective: activeGoal.goal.objectiveMarkdown, maxRuns: activeGoal.goal.maxRuns }, false); } : undefined,
-              onDelete: () => { void handleClearGoal({ sessionCode: activeGoal.goal.sessionCode, goalCode: activeGoal.goal.goalCode }); },
-            } : null}
             renderMarkdownLink={({ href, children }) => (
               <MarkdownLink
                 href={href}
