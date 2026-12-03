@@ -330,7 +330,6 @@ export function ChatSessionOverviewPanel({
   const standaloneDirInfo = applicationsQuery.data.workingDirectoryInfo ?? null;
   const standaloneDirPath = standaloneDirInfo?.workingDirectory ?? applicationsQuery.data.workingDirectory ?? null;
   const hasDirectoryContext = directories.length > 0 || applications.length > 0 || Boolean(standaloneDirPath);
-  const directoryBadgeCount = directories.length > 1 ? directories.length : applications.length > 1 ? applications.length : 0;
 
   return (
     <aside
@@ -551,9 +550,6 @@ export function ChatSessionOverviewPanel({
             title={t("chat.overview.workspaceAndBranch")}
             defaultOpen
             icon={<Folder className="size-3.5" />}
-            badge={directoryBadgeCount > 1 ? (
-              <Badge className="h-4 rounded px-1.5 text-[10px]" variant="secondary">{directoryBadgeCount}</Badge>
-            ) : null}
           >
             {directories.length > 0 ? (
               <div className="space-y-0.5">
