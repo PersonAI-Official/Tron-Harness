@@ -18,7 +18,8 @@ use crate::{
         chat::{
             ChatRepository, ChatResumeEntry, ChatSendResult, ChatSessionAttachmentUploadCommand,
             ChatSessionQuery, ChatSteerError, ChatSteerResult, CreateChatSessionCommand,
-            SendChatMessageCommand, SteerChatMessageCommand, UpdateChatSessionCommand,
+            SendChatMessageCommand, SessionWorkspace, SteerChatMessageCommand,
+            UpdateChatSessionCommand,
         },
         llm::LlmRuntimeService,
         model_router::LlmModelRouter,

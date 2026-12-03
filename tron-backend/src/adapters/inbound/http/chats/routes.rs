@@ -46,6 +46,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/chats/sessions/{session_code}/commands", get(super::commands::list))
         .route("/api/v1/chats/sessions/{session_code}/commands/{task_id}/stop", post(super::commands::stop))
         .route("/api/v1/chats/sessions/applications", get(super::application_context::get_session_applications))
+        .route("/api/v1/chats/sessions/workspaces", get(super::application_context::get_session_workspaces))
         .route("/api/v1/chats/session-groups", get(list_session_groups))
         .route("/api/v1/admin/chat-sessions", get(super::session_management::list))
         .route("/api/v1/admin/chat-sessions/stop", post(super::session_management::stop).layer(axum::extract::DefaultBodyLimit::max(16384)))

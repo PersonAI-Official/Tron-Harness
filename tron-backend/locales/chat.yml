@@ -555,3 +555,15 @@ error.chat.session_management_stop_failed:
 error.chat.session_management_delete_codes_invalid:
   en: "sessionCodes must not contain empty values"
   zh-CN: "sessionCodes 不能包含空值。"
+
+tron.chat.notification.approval_required_title:
+  en: "Approval required in \"%{session}\""
+  zh-CN: "「%{session}」需要执行审批"
+
+tron.chat.notification.input_required_title:
+  en: "Input required in \"%{session}\""
+  zh-CN: "「%{session}」等待你的回复"
+
+tron.chat.notification.awaiting_input_default_body:
+  en: "Review and complete the pending interaction to continue."
+  zh-CN: "请查看并完成当前交互以继续执行。"

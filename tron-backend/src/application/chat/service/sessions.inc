@@ -59,9 +59,10 @@ impl ChatService {
         }
         let working_directory_code = if let Some(project) = project_code.as_deref() {
             if let Some(topics) = self.topics.as_ref() {
-                let memo = topics.get(user_code.as_deref().unwrap_or(""), project).map_err(|_| ChatError::ProjectInvalid)?;
-                let directories = memo.references.iter().filter(|reference| reference.kind == crate::domain::topic::TopicReferenceKind::Directory).collect::<Vec<_>>();
-                requested_working.or_else(|| directories.first().map(|reference| reference.target_code.clone()))
+                let _ = topics
+                    .get(user_code.as_deref().unwrap_or(""), project)
+                    .map_err(|_| ChatError::ProjectInvalid)?;
+                requested_working
             } else if requested_working.is_some() {
                 return Err(ChatError::DirectoryInvalid);
             } else {

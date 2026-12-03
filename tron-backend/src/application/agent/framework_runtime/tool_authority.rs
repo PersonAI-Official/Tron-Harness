@@ -106,6 +106,13 @@ pub(crate) fn map_authorized_descriptor(
             ))
         })?;
     tool.description = descriptor.description.clone();
+    if descriptor.call_name == "fs_write_text"
+        && !tool.description.contains("lightweight writes only")
+    {
+        tool.description.push_str(
+            " Batching is for lightweight writes only; avoid emitting multiple large file contents in one turn, and write large files separately or split with create + append.",
+        );
+    }
     tool.input_schema = descriptor.input_schema.clone();
     Ok(tool)
 }

@@ -1115,6 +1115,13 @@ export const pages = {
     terminal_write: "Send terminal input",
     terminal_stop: "Stop terminal",
     terminal_list: "List terminals",
+    workspacePicker: {
+      title: "Select terminal workspace",
+      description: "This session has multiple workspaces. Choose a directory to open the terminal in.",
+      primary: "Current",
+      hint: "↑ / ↓ to select, Enter to confirm",
+      cancel: "Cancel",
+    },
   },
   apps: {
     permanentDelete: {"action": "Permanently delete", "description": "Permanently delete “{{name}}” and its tags. This cannot be undone. Local files, repositories and chat history are kept.", "success": "App permanently deleted", "failed": "Failed to delete app", "inUse": "Remove work topic and task associations before permanently deleting this app."},
@@ -2222,6 +2229,22 @@ export const pages = {
         Planned: "Pending",
         Approved: "Approved",
       },
+    },
+    overview: {
+      title: "Overview",
+      toggle: "Toggle session overview",
+      refresh: "Refresh overview",
+      close: "Collapse overview",
+      workspaceAndBranch: "Working Directory",
+      openDirectoryTerminal: "Open terminal in directory",
+      backgroundCommandsAndTerminals: "Background Commands & Terminals",
+      asyncCommands: "Async Commands",
+      agentTerminals: "Agent Terminals",
+      runningCount: "{{count}} running",
+      noBackgroundRuntime: "No running background commands or terminals",
+      clickToViewTerminal: "Click to view output in bottom terminal",
+      view: "View",
+      effectiveSkills: "Effective Skills",
     },
     shortTermMemory: {
       workspace: "Execution",
@@ -3644,7 +3667,7 @@ export const pages = {
     browserNotifications: {
       title: "System Notifications",
       status: {
-        enabled: "Enabled. New notifications appear as system notifications while this app is in the background. If none appear, check your system notification settings.",
+        enabled: "Enabled. New notifications in the notification center trigger system notifications. If none appear, check your system notification settings.",
         authorized: "Browser permission is granted. Enable notifications to receive background alerts.",
         disabled: "Authorize notifications to receive alerts while this app is in the background.",
         denied: "Notifications are blocked by the browser. Allow them in this site's browser settings.",

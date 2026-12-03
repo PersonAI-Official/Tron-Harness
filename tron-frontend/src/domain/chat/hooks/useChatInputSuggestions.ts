@@ -13,9 +13,8 @@ interface InputSuggestionsResponse {
 }
 
 /** Server resolves persisted Agent ownership and returns only effective grants. */
-export function useChatInputSuggestions(agentCode?: string, sessionCode?: string, assistantCode?: string, workspaceCode?: string | null, knowledgeBaseId?: string) {
-  const { t, i18n } = useTranslation("pages");
-  const feedback = useChatFeedback();
+export function useChatEffectiveSkillsQuery(agentCode?: string, sessionCode?: string, assistantCode?: string, workspaceCode?: string | null, knowledgeBaseId?: string) {
+  const { i18n } = useTranslation("pages");
   const query = useQuery({
     queryKey: ["chat-input-suggestions", agentCode, sessionCode, assistantCode, workspaceCode, knowledgeBaseId, i18n.resolvedLanguage],
     queryFn: ({ signal }) => requestApi<InputSuggestionsResponse>("GET /api/v1/chats/input-suggestions", {
@@ -34,6 +33,14 @@ export function useChatInputSuggestions(agentCode?: string, sessionCode?: string
     window.addEventListener(CAPABILITY_RESOURCES_CHANGED, refresh);
     return () => window.removeEventListener(CAPABILITY_RESOURCES_CHANGED, refresh);
   }, [refetch]);
+  return query;
+}
+
+/** Server resolves persisted Agent ownership and returns only effective grants. */
+export function useChatInputSuggestions(agentCode?: string, sessionCode?: string, assistantCode?: string, workspaceCode?: string | null, knowledgeBaseId?: string) {
+  const { t } = useTranslation("pages");
+  const feedback = useChatFeedback();
+  const query = useChatEffectiveSkillsQuery(agentCode, sessionCode, assistantCode, workspaceCode, knowledgeBaseId);
   useEffect(() => {
     if (query.error) feedback.error(query.error.message, "Chat suggestions failed");
   }, [query.error, feedback.error, t]);

@@ -1,5 +1,5 @@
 import { ChevronDown, Folder, FolderX, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -13,9 +13,8 @@ import { setChatWorkingDirectory } from "@/domain/chat/api/sessionLocationApi";
 import type { ChatSession } from "@/domain/chat/model";
 import { useDirectories } from "@/domain/directory/hooks/useDirectories";
 import { useSystemDirectoryPicker } from "@/domain/directory/hooks/useSystemDirectoryPicker";
-import { getTopicMemo } from "@/domain/project/api/topicApi";
 
-export function ChatWorkingDirectoryControl({ session, workspaceCode, draftProjectCode, draftDirectoryCode, draftSelection, onDraftSelection, disabled }: {
+export function ChatWorkingDirectoryControl({ session, workspaceCode, draftDirectoryCode, draftSelection, onDraftSelection, disabled }: {
   session?: ChatSession | null;
   workspaceCode: string;
   draftProjectCode?: string;
@@ -29,21 +28,11 @@ export function ChatWorkingDirectoryControl({ session, workspaceCode, draftProje
   const { items, loading, error, refresh } = useDirectories(workspaceCode);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [topicDefault, setTopicDefault] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (session || !draftProjectCode) { setTopicDefault(null); return; }
-    const controller = new AbortController();
-    getTopicMemo(draftProjectCode, controller.signal).then((memo) => {
-      if (!controller.signal.aborted) setTopicDefault(memo.references.find((item) => item.kind === "Directory")?.targetCode ?? null);
-    }).catch(() => { if (!controller.signal.aborted) setTopicDefault(null); });
-    return () => controller.abort();
-  }, [session, draftProjectCode, open]);
 
   const fixedDirectoryCode = session ? session.directoryCode : draftDirectoryCode;
   const currentCode = fixedDirectoryCode ?? (session
     ? session.workingDirectoryCode ?? session.directoryCode ?? null
-    : draftSelection !== undefined ? draftSelection : topicDefault);
+    : draftSelection ?? null);
   const current = items.find((item) => item.directoryCode === currentCode);
 
   async function select(code: string | null) {
@@ -99,10 +88,10 @@ export function ChatWorkingDirectoryControl({ session, workspaceCode, draftProje
           </TooltipTrigger>
           <TooltipContent side="right" sideOffset={10} className="max-w-sm break-all">{directory.path}</TooltipContent>
         </Tooltip>)}
-        {!(!session && draftProjectCode) ? <DropdownMenuRadioItem value="" closeOnClick disabled={busy} className="min-h-9 gap-2 px-2 pr-8 text-xs">
+        <DropdownMenuRadioItem value="" closeOnClick disabled={busy} className="min-h-9 gap-2 px-2 pr-8 text-xs">
           <FolderX size={14} className="text-muted-foreground" aria-hidden="true" />
           <span className="truncate">{t("chatSidebar.session.noDirectory")}</span>
-        </DropdownMenuRadioItem> : null}
+        </DropdownMenuRadioItem>
       </DropdownMenuRadioGroup>
       <DropdownMenuSeparator className="mx-0 my-1" />
       <DropdownMenuItem disabled={busy || disabled} className="min-h-9 gap-2 px-2 text-xs" onClick={() => { setOpen(false); void picker.choose(); }}>

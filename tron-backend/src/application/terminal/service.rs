@@ -70,8 +70,11 @@ impl TerminalService {
     ) -> Result<TerminalSocketTicket, TerminalError> {
         let workspace_code = required(command.workspace_code, TerminalError::WorkspaceRequired)?;
         let user_code = required(command.user_code, TerminalError::UserRequired)?;
-        let (app_code, current_directory) =
-            self.resolve_terminal_directory(&workspace_code, command.app_code)?;
+        let (app_code, current_directory) = self.resolve_terminal_directory(
+            &workspace_code,
+            command.app_code,
+            command.working_directory,
+        )?;
         self.authorize_workspace(&workspace_code)?;
         let expires_at = Utc::now().timestamp_millis() + TERMINAL_TICKET_TTL_MILLIS;
         let ticket = random_base64url(32);
@@ -107,18 +110,15 @@ impl TerminalService {
         &self,
         workspace_code: &str,
         app_code: Option<String>,
+        working_directory: Option<String>,
     ) -> Result<(Option<String>, String), TerminalError> {
         let Some(app_code) = optional(app_code) else {
-            let directory = required(
-                self.runtime_config
-                    .as_ref()
-                    .map(|runtime| runtime.snapshot().terminal_working_directory)
-                    .unwrap_or_else(|| self.terminal_working_directory.clone()),
-                TerminalError::WorkingDirectoryUnavailable,
-            )?;
-            if !Path::new(&directory).is_dir() {
-                return Err(TerminalError::WorkingDirectoryUnavailable);
-            }
+            let fallback = self
+                .runtime_config
+                .as_ref()
+                .map(|runtime| runtime.snapshot().terminal_working_directory)
+                .unwrap_or_else(|| self.terminal_working_directory.clone());
+            let directory = resolve_non_app_terminal_directory(working_directory, &fallback)?;
             return Ok((None, directory));
         };
         let app = self.apps.get_app(&app_code).map_err(map_app_error)?;
@@ -184,6 +184,23 @@ fn optional(value: Option<String>) -> Option<String> {
     })
 }
 
+fn resolve_non_app_terminal_directory(
+    working_directory: Option<String>,
+    fallback_directory: &str,
+) -> Result<String, TerminalError> {
+    let directory = match optional(working_directory) {
+        Some(directory) => directory,
+        None => required(
+            fallback_directory.to_owned(),
+            TerminalError::WorkingDirectoryUnavailable,
+        )?,
+    };
+    if !Path::new(&directory).is_dir() {
+        return Err(TerminalError::WorkingDirectoryUnavailable);
+    }
+    Ok(directory)
+}
+
 fn map_app_error(error: AppError) -> TerminalError {
     match error {
         AppError::NotFound => TerminalError::AppNotFound,
@@ -212,5 +229,45 @@ fn map_workspace_error(error: WorkspaceError) -> TerminalError {
         | WorkspaceError::WorkspaceSessionsBusy
         | WorkspaceError::SessionCleanupFailed
         | WorkspaceError::StorageFailure => TerminalError::StorageFailure,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefers_existing_working_directory_over_fallback() {
+        let target = tempfile::tempdir().expect("temp dir");
+        let fallback = tempfile::tempdir().expect("fallback dir");
+        let resolved = resolve_non_app_terminal_directory(
+            Some(target.path().to_string_lossy().into_owned()),
+            &fallback.path().to_string_lossy(),
+        )
+        .expect("should resolve working directory");
+        assert_eq!(resolved, target.path().to_string_lossy());
+    }
+
+    #[test]
+    fn falls_back_to_default_when_working_directory_is_blank() {
+        let fallback = tempfile::tempdir().expect("fallback dir");
+        let resolved = resolve_non_app_terminal_directory(
+            Some("   ".into()),
+            &fallback.path().to_string_lossy(),
+        )
+        .expect("should fall back when blank");
+        assert_eq!(resolved, fallback.path().to_string_lossy());
+    }
+
+    #[test]
+    fn rejects_nonexistent_working_directory() {
+        let fallback = tempfile::tempdir().expect("fallback dir");
+        let missing = fallback.path().join("missing-dir");
+        let err = resolve_non_app_terminal_directory(
+            Some(missing.to_string_lossy().into_owned()),
+            &fallback.path().to_string_lossy(),
+        )
+        .expect_err("should reject missing directory");
+        assert_eq!(err, TerminalError::WorkingDirectoryUnavailable);
     }
 }

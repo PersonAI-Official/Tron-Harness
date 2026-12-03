@@ -132,3 +132,13 @@ pub struct ChatSteerResult {
     pub run_code: String,
     pub message: ChatMessage,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionWorkspace {
+    pub name: String,
+    pub path: String,
+    pub directory_code: Option<String>,
+    pub app_code: Option<String>,
+    pub is_primary: bool,
+}

@@ -13,4 +13,6 @@ pub struct GenerateTerminalCommandRequest {
 pub struct IssueTerminalSocketTicketRequest {
     pub workspace_code: String,
     pub app_code: Option<String>,
+    #[serde(default)]
+    pub working_directory: Option<String>,
 }

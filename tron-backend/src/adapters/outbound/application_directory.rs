@@ -71,6 +71,50 @@ impl ApplicationDirectoryInspector for GitApplicationDirectoryInspector {
         result.status = ApplicationDirectoryStatus::Ready;
         result
     }
+    fn list_child_git_directories(&self, directory: &str) -> Vec<ApplicationDirectoryContext> {
+        let path = Path::new(directory);
+        if !path.is_absolute() || !path.is_dir() {
+            return Vec::new();
+        }
+        let Ok(entries) = std::fs::read_dir(path) else {
+            return Vec::new();
+        };
+        let mut children: Vec<(String, std::path::PathBuf)> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let child_path = entry.path();
+                if !child_path.is_dir() {
+                    return None;
+                }
+                let name = entry.file_name().to_str()?.to_owned();
+                if name.starts_with('.') || matches!(name.as_str(), "node_modules" | "target") {
+                    return None;
+                }
+                if !child_path.join(".git").exists() {
+                    return None;
+                }
+                Some((name, child_path))
+            })
+            .collect();
+        children.sort_by(|a, b| {
+            a.0.to_lowercase()
+                .cmp(&b.0.to_lowercase())
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        children
+            .into_iter()
+            .take(24)
+            .filter_map(|(name, child_path)| {
+                let child_str = child_path.to_str()?;
+                let mut inspected = self.inspect(child_str);
+                if inspected.status != ApplicationDirectoryStatus::Ready {
+                    return None;
+                }
+                inspected.app_name = name;
+                Some(inspected)
+            })
+            .collect()
+    }
     fn list_worktrees(&self, directory: &str) -> Vec<crate::domain::agent::GitWorktreeContext> {
         let path = Path::new(directory);
         let mut worktrees = Vec::new();

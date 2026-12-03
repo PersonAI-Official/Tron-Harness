@@ -4,13 +4,12 @@ import { ContextBlockHelp } from "@/shared/context/ContextBlockHelp";
 import { useContextBlockCatalog, type ContextBlockCatalog } from "@/shared/context/useContextBlockCatalog";
 import {
   FileArchive,
+  FileText,
   Bot,
   Copy,
   CheckCircle2,
   CircleAlert,
-  CircleDot,
   LoaderCircle,
-  Pause,
   Check,
   ChevronDown,
 } from "lucide-react";
@@ -21,14 +20,14 @@ import { useChatSubagents } from "../hooks/useChatSubagents";
 import { useTabPanelScopeId } from "@/shared/layout/content/TabPanelRegistry";
 import { useTabVisibility } from "@/components/editable-tabs";
 import { AgentTerminalSessionContext } from "../terminal/AgentTerminalToolCard";
-import { SessionApplicationsPanel } from "@/domain/chat/components/SessionApplicationsPanel";
+import { ChatSessionOverviewPanel } from "@/domain/chat/components/ChatSessionOverviewPanel";
+import { useSessionRuntimeProcesses } from "@/domain/chat/overview/useSessionRuntimeProcesses";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { Badge } from "@/components/ui/badge";
-import { ChatBackgroundCommandsControl } from "@/domain/chat/components/ChatBackgroundCommandsControl";
 import { InfoTooltip } from "@/components/info-tooltip";
-import { useWorkspaceSpaces, useTabPanelConfig, useOpenRightSidebar, useTheme, type TargetPageFrameInspectionResult, useRightPanelTabs } from "@/shared";
+import { useWorkspaceSpaces, useTabPanelConfig, useTheme, type TargetPageFrameInspectionResult, useRightPanelTabs } from "@/shared";
 
 import { useToast } from "@/components/ui/toast";
 import { MarkdownLink } from "@/components/markdown-link";
@@ -114,9 +113,7 @@ import {
 import { contextBlockPlacements, truncateLabel, type ContextBlockPlacement } from "@personai/agent-ui-chat-core";
 import { inferChatAgentCodeFromModel } from "../model/chatAgentCode";
 import {
-  canClearGoalStatus,
   canStartNewGoalFromStatus,
-  isEditableGoalStatus,
 } from "../model/goalStatusState";
 import type {
   ChatAguiEvent,
@@ -124,13 +121,10 @@ import type {
   ChatMessage,
   ChatSessionCompaction,
   ChatSessionGoalView,
-  ChatSessionGoalStatus,
   ChatSessionGoalCommand,
   ChatSession,
   ChatSessionGroup,
   ChatSessionTodo,
-  ChatSessionTodoPriority,
-  ChatSessionTodoStatus,
   ChatMessageAttachment,
   ChatContextBudgetBreakdown,
   ChatTokenEstimateSnapshot,
@@ -1245,131 +1239,6 @@ function QueryStatusLine({
 
 type BadgeToneName = "secondary" | "info" | "success" | "warning" | "error";
 
-function goalStatusTone(status: ChatSessionGoalStatus): BadgeToneName {
-  if (status === "BLOCKED") return "warning";
-  if (status === "COMPLETED") return "success";
-  if (status === "CANCELLED" || status === "CLEARED") return "secondary";
-  return "secondary";
-}
-
-function todoStatusTone(status: ChatSessionTodoStatus): BadgeToneName {
-  if (status === "completed") return "success";
-  if (status === "cancelled") return "secondary";
-  if (status === "in_progress") return "info";
-  return "secondary";
-}
-
-function todoPriorityTone(priority: ChatSessionTodoPriority): BadgeToneName {
-  if (priority === "high") return "warning";
-  return "secondary";
-}
-
-function todoStatusDotClass(status: ChatSessionTodoStatus) {
-  if (status === "in_progress") return "bg-[var(--color-focus-ring)]";
-  if (status === "completed") return "bg-[var(--color-success)]";
-  if (status === "cancelled") return "bg-[var(--color-outline-variant)]";
-  return "bg-[var(--color-outline)]";
-}
-
-function isFoldedTodo(todo: ChatSessionTodo) {
-  return todo.status === "completed" || todo.status === "cancelled";
-}
-
-function parseGoalMaxRunsDraft(value: string, fallback: number) {
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) ? Math.max(1, parsed) : fallback;
-}
-
-function WorkspaceTabState({
-  goal,
-  running,
-}: {
-  goal?: ChatSessionGoalView | null;
-  running: boolean;
-}) {
-  const { t } = useTranslation("pages");
-  const status = goal?.goal.status;
-  if (!status) return null;
-  const label = t(`chat.shortTermMemory.goalStatuses.${status}`);
-
-  if (status === "ACTIVE" && running) {
-    return (
-      <span className="inline-flex size-4 items-center justify-center text-[var(--color-focus-ring)]" title={label} aria-label={label}>
-        <LoaderCircle className="animate-spin" size={14} />
-      </span>
-    );
-  }
-
-  if (status === "ACTIVE") {
-    return (
-      <span className="inline-flex size-4 items-center justify-center text-[var(--color-focus-ring)]" title={label} aria-label={label}>
-        <CircleDot size={14} />
-      </span>
-    );
-  }
-
-  if (status === "BLOCKED") {
-    return (
-      <span className="inline-flex size-4 items-center justify-center text-[var(--color-warning)]" title={label} aria-label={label}>
-        <CircleAlert size={14} />
-      </span>
-    );
-  }
-
-  if (status === "PAUSED") {
-    return (
-      <span className="inline-flex size-4 items-center justify-center text-[var(--color-on-surface-variant)]" title={label} aria-label={label}>
-        <Pause size={14} />
-      </span>
-    );
-  }
-
-  if (status === "COMPLETED") {
-    return (
-      <span className="inline-flex size-4 items-center justify-center text-[var(--color-success)]" title={label} aria-label={label}>
-        <CheckCircle2 size={14} />
-      </span>
-    );
-  }
-
-  return null;
-}
-
-function GoalDetailBlock({
-  children,
-  title,
-  tone = "neutral",
-}: {
-  children: React.ReactNode;
-  title: string;
-  tone?: "neutral" | "warning";
-}) {
-  return (
-    <div
-      className={cn(
-        "space-y-1 border-l-2 border-[var(--color-outline-variant)] pl-3",
-        tone === "warning" && "border-[var(--color-warning)]",
-      )}
-    >
-      <div className="text-[11px] font-medium text-[var(--color-on-surface-variant)]">{title}</div>
-      <div className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words pr-2 text-xs leading-5 text-[var(--color-on-surface)]">
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function goalVerdictLabel(value: string | null | undefined, translate: (key: string) => string) {
-  const normalized = value?.trim().toUpperCase();
-  if (!normalized) return translate("chat.shortTermMemory.goalVerdicts.UNKNOWN");
-  if (normalized === "CONTINUE") return translate("chat.shortTermMemory.goalVerdicts.CONTINUE");
-  if (normalized === "COMPLETE" || normalized === "COMPLETED") return translate("chat.shortTermMemory.goalVerdicts.COMPLETED");
-  if (normalized === "BLOCKED") return translate("chat.shortTermMemory.goalVerdicts.BLOCKED");
-  if (normalized === "NEEDS_USER_INPUT") return translate("chat.shortTermMemory.goalVerdicts.NEEDS_USER_INPUT");
-  if (normalized === "FAILED" || normalized === "ERROR") return translate("chat.shortTermMemory.goalVerdicts.FAILED");
-  return value?.trim() ?? normalized;
-}
-
 interface ContextMemoryBlockItem {
   placement?: ContextBlockPlacement | "protocol";
   code: string;
@@ -1824,379 +1693,6 @@ function ProviderUsagePanel({
   );
 }
 
-function RightWorkspaceSidebar({
-  goal,
-  goalBusy,
-  goalStatus,
-  onCancelGoal,
-  onClearGoal,
-  onCreateGoal,
-  onPauseGoal,
-  onResumeGoal,
-  onUpdateGoal,
-  sessionCode,
-  todos,
-  todosStatus,
-}: {
-  goal?: ChatSessionGoalView | null;
-  goalBusy?: boolean;
-  goalStatus?: QueryStatus;
-  onCancelGoal?: (input: ChatSessionGoalCommand) => Promise<boolean> | boolean;
-  onClearGoal?: (input: ChatSessionGoalCommand) => Promise<boolean> | boolean;
-  onCreateGoal?: (input: SetChatSessionGoalInput) => Promise<boolean> | boolean;
-  onPauseGoal?: (input: ChatSessionGoalCommand) => Promise<boolean> | boolean;
-  onResumeGoal?: (input: ChatSessionGoalCommand) => Promise<boolean> | boolean;
-  onUpdateGoal?: (input: UpdateChatSessionGoalInput) => Promise<boolean> | boolean;
-  sessionCode?: string;
-  todos?: ChatSessionTodo[];
-  todosStatus?: QueryStatus;
-}) {
-  const { t } = useTranslation("pages");
-  const [creatingGoal, setCreatingGoal] = useState(false);
-  const [editingGoal, setEditingGoal] = useState(false);
-  const [goalDraft, setGoalDraft] = useState("");
-  const [goalMaxRunsDraft, setGoalMaxRunsDraft] = useState("");
-  const syncedGoalDraftSourceRef = useRef<string | null>(null);
-  const goalDraftSource = useMemo(() => JSON.stringify({
-    goalCode: goal?.goal.goalCode ?? "",
-    maxRuns: goal?.goal.maxRuns ?? 0,
-    objective: goal?.goal.objectiveMarkdown ?? "",
-    sessionCode: sessionCode ?? "",
-  }), [goal?.goal.goalCode, goal?.goal.maxRuns, goal?.goal.objectiveMarkdown, sessionCode]);
-  const activeTodos = (todos ?? []).filter((todo) => !isFoldedTodo(todo));
-  const foldedTodoCount = (todos ?? []).length - activeTodos.length;
-  const hasGoalLoadState = Boolean(goalStatus?.loading || goalStatus?.error);
-  const hasTodoLoadState = Boolean(todosStatus?.loading || todosStatus?.error);
-  const goalStatusLabel = goal ? t(`chat.shortTermMemory.goalStatuses.${goal.goal.status}`) : "";
-  const canCreateGoal = Boolean(sessionCode && onCreateGoal && (!goal || canStartNewGoalFromStatus(goal.goal.status)));
-  const canEditGoal = Boolean(goal && onUpdateGoal && isEditableGoalStatus(goal.goal.status));
-  const showCreateGoalForm = canCreateGoal && (creatingGoal || !goal);
-
-  useEffect(() => {
-    if (creatingGoal || editingGoal) return;
-    if (syncedGoalDraftSourceRef.current === goalDraftSource) return;
-
-    syncedGoalDraftSourceRef.current = goalDraftSource;
-    setGoalDraft(goal?.goal.objectiveMarkdown ?? "");
-    setGoalMaxRunsDraft(goal ? String(goal.goal.maxRuns) : "20");
-  }, [creatingGoal, editingGoal, goal, goalDraftSource]);
-
-  function resetGoalDraft() {
-    setGoalDraft(goal?.goal.objectiveMarkdown ?? "");
-    setGoalMaxRunsDraft(goal ? String(goal.goal.maxRuns) : "20");
-  }
-
-  function resetCreateGoalDraft() {
-    setGoalDraft("");
-    setGoalMaxRunsDraft("20");
-  }
-
-  function startGoalCreate() {
-    resetCreateGoalDraft();
-    setEditingGoal(false);
-    setCreatingGoal(true);
-  }
-
-  function startGoalEdit() {
-    resetGoalDraft();
-    setCreatingGoal(false);
-    setEditingGoal(true);
-  }
-
-  function cancelGoalEdit() {
-    resetGoalDraft();
-    setEditingGoal(false);
-  }
-
-  function cancelGoalCreate() {
-    resetGoalDraft();
-    setCreatingGoal(false);
-  }
-
-  async function handleCreateGoal() {
-    if (!sessionCode || !onCreateGoal) return;
-    const objective = goalDraft.trim();
-    if (!objective) return;
-    const saved = await onCreateGoal({
-      sessionCode,
-      objective,
-      maxRuns: parseGoalMaxRunsDraft(goalMaxRunsDraft, 20),
-    });
-    if (saved !== false) {
-      resetCreateGoalDraft();
-      setCreatingGoal(false);
-    }
-  }
-
-  async function handleSaveGoal() {
-    if (!goal || !onUpdateGoal) return;
-    const objective = goalDraft.trim();
-    if (!objective) return;
-    const saved = await onUpdateGoal({
-      sessionCode: goal.goal.sessionCode,
-      goalCode: goal.goal.goalCode,
-      objective,
-      maxRuns: parseGoalMaxRunsDraft(goalMaxRunsDraft, goal.goal.maxRuns),
-    });
-    if (saved !== false) setEditingGoal(false);
-  }
-
-  function goalCommandInput(): ChatSessionGoalCommand | null {
-    if (!goal) return null;
-    return {
-      sessionCode: goal.goal.sessionCode,
-      goalCode: goal.goal.goalCode,
-    };
-  }
-
-  function runGoalCommand(action?: (input: ChatSessionGoalCommand) => Promise<boolean> | boolean) {
-    const input = goalCommandInput();
-    if (!input || !action) return;
-    void action(input);
-  }
-
-  function renderGoalForm(mode: "create" | "edit") {
-    const savingLabel = mode === "create"
-      ? t("chat.shortTermMemory.setGoal")
-      : t("chat.shortTermMemory.saveGoal");
-    const onSave = mode === "create" ? handleCreateGoal : handleSaveGoal;
-    const onCancel = mode === "create" ? cancelGoalCreate : cancelGoalEdit;
-    const showCancel = mode === "edit" || Boolean(goal);
-
-    return (
-      <div className="space-y-3">
-        <textarea
-          className="min-h-28 w-full resize-y rounded-md border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-lowest)] px-2 py-1.5 text-sm text-[var(--color-on-surface)] outline-none transition focus:border-[var(--color-primary)]"
-          disabled={goalBusy}
-          placeholder={t("chat.shortTermMemory.goalPlaceholder")}
-          value={goalDraft}
-          onChange={(event) => setGoalDraft(event.target.value)}
-        />
-        <label className="block space-y-1">
-          <span className="text-[11px] font-medium text-[var(--color-on-surface-variant)]">
-            {t("chat.shortTermMemory.goalMaxRuns")}
-          </span>
-          <input
-            className="block h-8 w-24 rounded-md border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-lowest)] px-2 text-sm text-[var(--color-on-surface)] outline-none transition focus:border-[var(--color-primary)]"
-            disabled={goalBusy}
-            type="text"
-            inputMode="numeric"
-            value={goalMaxRunsDraft}
-            onChange={(event) => { if (/^\d*$/.test(event.target.value)) setGoalMaxRunsDraft(event.target.value); }}
-          />
-        </label>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            className={smallActionButtonClass()}
-            disabled={goalBusy || !goalDraft.trim() || !goalMaxRunsDraft || Number(goalMaxRunsDraft) < 1}
-            type="button"
-            onClick={() => void onSave()}
-          >
-
-            <span className="ml-1.5">{goalBusy ? t("chat.shortTermMemory.savingGoal") : savingLabel}</span>
-          </button>
-          {showCancel ? (
-            <button
-              className={smallActionButtonClass()}
-              disabled={goalBusy}
-              type="button"
-              onClick={onCancel}
-            >
-
-              <span className="ml-1.5">{t("chat.shortTermMemory.cancelEditGoal")}</span>
-            </button>
-          ) : null}
-        </div>
-      </div>
-    );
-  }
-
-  function renderGoalActionButtons() {
-    if (!goal || editingGoal || showCreateGoalForm) return null;
-    const status = goal.goal.status;
-    return (
-      <div className="flex flex-wrap items-center gap-1.5">
-        {status === "ACTIVE" && onPauseGoal ? (
-          <button
-            className={smallActionButtonClass()}
-            disabled={goalBusy}
-            type="button"
-            onClick={() => runGoalCommand(onPauseGoal)}
-          >
-
-            <span className="ml-1.5">{t("chat.shortTermMemory.pauseGoal")}</span>
-          </button>
-        ) : null}
-        {(status === "PAUSED" || status === "BLOCKED") && onResumeGoal ? (
-          <button
-            className={smallActionButtonClass()}
-            disabled={goalBusy}
-            type="button"
-            onClick={() => runGoalCommand(onResumeGoal)}
-          >
-
-            <span className="ml-1.5">{t("chat.shortTermMemory.resumeGoal")}</span>
-          </button>
-        ) : null}
-        {isEditableGoalStatus(status) && onCancelGoal ? (
-          <button
-            className={smallActionButtonClass()}
-            disabled={goalBusy}
-            type="button"
-            onClick={() => runGoalCommand(onCancelGoal)}
-          >
-
-            <span className="ml-1.5">{t("chat.shortTermMemory.cancelGoal")}</span>
-          </button>
-        ) : null}
-        {canClearGoalStatus(status) && onClearGoal ? (
-          <button
-            className={smallActionButtonClass()}
-            disabled={goalBusy}
-            type="button"
-            onClick={() => runGoalCommand(onClearGoal)}
-          >
-
-            <span className="ml-1.5">{t("chat.shortTermMemory.clearGoal")}</span>
-          </button>
-        ) : null}
-        {canCreateGoal ? (
-          <button
-            className={smallActionButtonClass()}
-            disabled={goalBusy}
-            type="button"
-            onClick={startGoalCreate}
-          >
-
-            <span className="ml-1.5">{t("chat.shortTermMemory.newGoal")}</span>
-          </button>
-        ) : null}
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-5 text-sm">
-      <ContextBlock
-        title={t("chat.shortTermMemory.goal")}
-        actions={goal ? (
-          <div className="flex items-center gap-1.5">
-            <Badge className="h-5 rounded px-1.5 text-[11px]" variant={goalStatusTone(goal.goal.status)}>
-              {goalStatusLabel}
-            </Badge>
-            {canEditGoal && !editingGoal ? (
-              <button
-                className={smallActionButtonClass()}
-                disabled={goalBusy}
-                type="button"
-                onClick={startGoalEdit}
-              >
-
-                <span className="ml-1.5">{t("chat.shortTermMemory.editGoal")}</span>
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-      >
-        {hasGoalLoadState ? (
-          <QueryStatusLine
-            errorText={t("chat.shortTermMemory.loadFailed")}
-            loadingText={t("chat.shortTermMemory.loadingGoal")}
-            retryText={t("chat.shortTermMemory.retry")}
-            status={goalStatus}
-          />
-        ) : showCreateGoalForm ? (
-          renderGoalForm("create")
-        ) : goal ? (
-          editingGoal ? (
-            renderGoalForm("edit")
-          ) : (
-            <div className="space-y-3">
-              <div className="max-h-32 overflow-y-auto break-words pr-2 text-sm leading-5 text-[var(--color-on-surface)]">
-                {goal.goal.objectiveMarkdown}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-on-surface-variant)]">
-                <span>{goalVerdictLabel(goal.goal.lastVerdict, t)}</span>
-                <span>{t("chat.shortTermMemory.goalRunCount", { used: goal.goal.runsUsed, max: goal.goal.maxRuns })}</span>
-                {goal.goal.lastRunCode ? (
-                  <span className="font-mono">{truncateLabel(goal.goal.lastRunCode, 18)}</span>
-                ) : null}
-              </div>
-              {goal.goal.status === "BLOCKED" && goal.goal.blockedReason ? (
-                <GoalDetailBlock title={t("chat.shortTermMemory.blockedReason")} tone="warning">
-                  {goal.goal.blockedReason}
-                </GoalDetailBlock>
-              ) : null}
-              {goal.goal.status === "BLOCKED" && goal.goal.requiredUserInput ? (
-                <GoalDetailBlock title={t("chat.shortTermMemory.requiredUserInput")} tone="warning">
-                  {goal.goal.requiredUserInput}
-                </GoalDetailBlock>
-              ) : null}
-              {goal.goal.status !== "BLOCKED" && goal.goal.lastReason ? (
-                <GoalDetailBlock title={t("chat.shortTermMemory.judgeReason")}>
-                  {goal.goal.lastReason}
-                </GoalDetailBlock>
-              ) : null}
-              {renderGoalActionButtons()}
-            </div>
-          )
-        ) : (
-          <p className="text-xs text-[var(--color-on-surface-variant)]">
-            {t("chat.shortTermMemory.noGoal")}
-          </p>
-        )}
-      </ContextBlock>
-
-      <ContextBlock
-        title={t("chat.shortTermMemory.todo")}
-        actions={activeTodos.length ? (
-          <Badge className="h-5 rounded px-1.5 text-[11px]" variant="secondary">
-            {t("chat.shortTermMemory.activeTodoCount", { count: activeTodos.length })}
-          </Badge>
-        ) : null}
-      >
-        {hasTodoLoadState ? (
-          <QueryStatusLine
-            errorText={t("chat.shortTermMemory.loadFailed")}
-            loadingText={t("chat.shortTermMemory.loadingTodos")}
-            retryText={t("chat.shortTermMemory.retry")}
-            status={todosStatus}
-          />
-        ) : activeTodos.length ? (
-          <div className="space-y-1">
-            {activeTodos.map((todo) => (
-              <div
-                key={todo.todoCode}
-                className="grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)_auto_auto] items-center gap-[12px] py-1 text-xs"
-                title={todo.content}
-              >
-                <span className={cn("size-2 rounded-full", todoStatusDotClass(todo.status))} aria-hidden="true" />
-                <span className="min-w-0 truncate text-sm text-[var(--color-on-surface)]">{todo.content}</span>
-                <Badge className="h-5 rounded px-1.5 text-[11px]" variant={todoStatusTone(todo.status)}>
-                  {t(`chat.shortTermMemory.todoStatuses.${todo.status}`)}
-                </Badge>
-                <Badge className="h-5 rounded px-1.5 text-[11px]" variant={todoPriorityTone(todo.priority)}>
-                  {t(`chat.shortTermMemory.todoPriorities.${todo.priority}`)}
-                </Badge>
-              </div>
-            ))}
-            {foldedTodoCount ? (
-              <div className="border-t border-[var(--color-outline-variant)] pt-2 text-xs text-[var(--color-on-surface-variant)]">
-                {t("chat.shortTermMemory.foldedTodoCount", { count: foldedTodoCount })}
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <div className="space-y-2 text-xs text-[var(--color-on-surface-variant)]">
-            <p>{t("chat.shortTermMemory.emptyTodos")}</p>
-            {foldedTodoCount ? <p>{t("chat.shortTermMemory.foldedTodoCount", { count: foldedTodoCount })}</p> : null}
-          </div>
-        )}
-      </ContextBlock>
-    </div>
-  );
-}
-
 export function RightContextSidebar({
   assistantCode,
   refreshInterval,
@@ -2268,29 +1764,6 @@ export function RightContextSidebar({
       ) : null}
     </section>
   );
-}
-
-function ChatSessionWorkspacePanel({
-  active,
-  snapshot,
-  onCancelGoal,
-  onClearGoal,
-  onCreateGoal,
-  onPauseGoal,
-  onResumeGoal,
-  onUpdateGoal,
-}: {
-  active: boolean;
-  snapshot: ChatRightPanelSnapshot;
-  onCancelGoal: (input: ChatSessionGoalCommand) => Promise<boolean> | boolean;
-  onClearGoal: (input: ChatSessionGoalCommand) => Promise<boolean> | boolean;
-  onCreateGoal: (input: SetChatSessionGoalInput) => Promise<boolean> | boolean;
-  onPauseGoal: (input: ChatSessionGoalCommand) => Promise<boolean> | boolean;
-  onResumeGoal: (input: ChatSessionGoalCommand) => Promise<boolean> | boolean;
-  onUpdateGoal: (input: UpdateChatSessionGoalInput) => Promise<boolean> | boolean;
-}) {
-  const sessionCode = snapshot.session.sessionCode;
-  return <div className="absolute inset-0 min-h-0 overflow-y-auto overscroll-y-contain" data-session-code={sessionCode}><div className="m-4"><SessionApplicationsPanel key={sessionCode} session={snapshot.session} active={active} /><RightWorkspaceSidebar goal={snapshot.goal} goalBusy={snapshot.goalBusy} goalStatus={snapshot.goalStatus} onCancelGoal={onCancelGoal} onClearGoal={onClearGoal} onCreateGoal={onCreateGoal} onPauseGoal={onPauseGoal} onResumeGoal={onResumeGoal} onUpdateGoal={onUpdateGoal} sessionCode={sessionCode} todos={snapshot.todos} todosStatus={snapshot.todosStatus} /></div></div>;
 }
 
 function ChatSessionContextPanel({ snapshot, onCreateCompaction }: { snapshot: ChatRightPanelSnapshot; onCreateCompaction: () => Promise<void> | void }) {
@@ -2441,7 +1914,6 @@ export function ChatManagementPage() {
   const requestedSourceTab = parseChatSessionSourceTab(currentSearchParams.get("sourceTab"));
   const toast = useToast();
   const { agentReplyEffect, agentReplySpeed } = useTheme();
-  const openRightSidebar = useOpenRightSidebar();
   const { i18n, t } = useTranslation("pages");
   const userInputLabels = useMemo<ChatUserInputLabels>(() => ({
     ariaLabel: t("chat.userInput.ariaLabel"),
@@ -3284,16 +2756,49 @@ export function ChatManagementPage() {
     };
   }, []);
 
+  const [overviewOpen, setOverviewOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem("tron.chat.overview-panel.open");
+      if (saved === "true") return true;
+      if (saved === "false") return false;
+    } catch {
+      /* optional preference */
+    }
+    return typeof window !== "undefined" ? window.innerWidth >= 1024 : true;
+  });
+  const toggleOverviewPanel = useCallback(() => {
+    setOverviewOpen((current) => {
+      const next = !current;
+      try {
+        localStorage.setItem("tron.chat.overview-panel.open", String(next));
+      } catch {
+        /* optional preference */
+      }
+      return next;
+    });
+  }, []);
+  const setOverviewPanelOpen = useCallback((next: boolean) => {
+    setOverviewOpen(next);
+    try {
+      localStorage.setItem("tron.chat.overview-panel.open", String(next));
+    } catch {
+      /* optional preference */
+    }
+  }, []);
+  const handleRuntimeProcessError = useStableCallback((message: string) => {
+    toast.error(message);
+  });
+  const runtimeProcesses = useSessionRuntimeProcesses({
+    sessionCode: activeSession?.sessionCode,
+    runActive: currentSessionRunActive,
+    panelOpen: overviewOpen,
+    onError: handleRuntimeProcessError,
+  });
+
   const contextAguiEvents = useMemo<TranscriptAguiEvent[]>(() => (
     mergeTranscriptAguiEvents<TranscriptAguiEvent>(aguiEvents, aguiProtocolEvents)
   ), [aguiEvents, aguiProtocolEvents]);
   const handleCreateCompactionForRightPanel = useStableCallback(handleCreateCompaction);
-  const handleCancelGoalForRightPanel = useStableCallback(handleCancelGoal);
-  const handleClearGoalForRightPanel = useStableCallback(handleClearGoal);
-  const handleCreateGoalForRightPanel = useStableCallback(handleCreateGoal);
-  const handlePauseGoalForRightPanel = useStableCallback(handlePauseGoal);
-  const handleResumeGoalForRightPanel = useStableCallback(handleResumeGoal);
-  const handleUpdateGoalForRightPanel = useStableCallback(handleUpdateGoal);
   const workspaceGoalRunning = Boolean(activeGoal?.goal.status === "ACTIVE" && currentSessionRunActive);
   const activeRightPanelSnapshot = useMemo<ChatRightPanelSnapshot | null>(() => {
     if (!activeSession) return null;
@@ -3343,25 +2848,6 @@ export function ChatManagementPage() {
     ));
   }, [activeRightPanelSnapshot]);
 
-  const rightPanel = useMemo(() => {
-    if (!hasActiveSession) return undefined;
-    const snapshot = rightPanelSnapshots[activeSession?.sessionCode ?? ""];
-    if (!snapshot) return undefined;
-    return (
-      <ChatSessionWorkspacePanel active snapshot={snapshot} onCancelGoal={handleCancelGoalForRightPanel} onClearGoal={handleClearGoalForRightPanel} onCreateGoal={handleCreateGoalForRightPanel} onPauseGoal={handlePauseGoalForRightPanel} onResumeGoal={handleResumeGoalForRightPanel} onUpdateGoal={handleUpdateGoalForRightPanel} />
-    );
-  }, [
-    activeSession?.sessionCode,
-    handleCancelGoalForRightPanel,
-    handleClearGoalForRightPanel,
-    handleCreateCompactionForRightPanel,
-    handleCreateGoalForRightPanel,
-    handlePauseGoalForRightPanel,
-    handleResumeGoalForRightPanel,
-    handleUpdateGoalForRightPanel,
-    hasActiveSession,
-    rightPanelSnapshots,
-  ]);
   // Discover summaries while the sidebar is open, including before its tab exists.
   // The panel consumes this same result instead of starting a second polling loop.
   const subagents = useChatSubagents(
@@ -3373,14 +2859,13 @@ export function ChatManagementPage() {
     const snapshot = rightPanelSnapshots[activeSession?.sessionCode ?? ""];
     if (!snapshot) return [];
     const tabs: EditableTab[] = [
-      { key: "workspace", label: <><WorkspaceTabState goal={snapshot.goal} running={snapshot.workspaceGoalRunning} /><span>{t("chat.shortTermMemory.workspaceTab")}</span></>, closable: false, children: rightPanel },
       { key: "context", label: t("chat.shortTermMemory.shortTermMemoryTab"), closable: false, children: <ChatSessionContextPanel snapshot={snapshot} onCreateCompaction={handleCreateCompactionForRightPanel} /> },
     ];
     if (snapshot.session.workspaceCode && subagents.items.length > 0) {
       tabs.push({ key: "subagents", label: t("chat.subagents.title"), closable: false, children: <ChatSubagentsPanel key={snapshot.session.sessionCode} sessionCode={snapshot.session.sessionCode} workspaceCode={snapshot.session.workspaceCode} data={subagents} workRailLabels={workRailLabels} historyLabels={historyLabels} /> });
     }
     return tabs;
-  }, [activeSession?.sessionCode, handleCreateCompactionForRightPanel, rightPanel, rightPanelSnapshots, subagents, workRailLabels, historyLabels, t]);
+  }, [activeSession?.sessionCode, handleCreateCompactionForRightPanel, rightPanelSnapshots, subagents, workRailLabels, historyLabels, t]);
   const downloadPendingAttachment = useCallback(
     (attachment: ChatMessageAttachment) => {
       const file = draftResources.file(attachment);
@@ -3462,12 +2947,39 @@ export function ChatManagementPage() {
     attachments: t("chat.attachments.attachments"),
   }), [i18n.language, t]);
 
+  const overviewTopbarActions = useMemo(() => {
+    if (!activeSession) return null;
+    const hasActivity = runtimeProcesses.totalRunningCount > 0 || workspaceGoalRunning;
+    return (
+      <Button
+        className="relative"
+        size="icon"
+        type="button"
+        variant={overviewOpen ? "secondary" : "ghost"}
+        aria-label={t("chat.overview.toggle")}
+        aria-expanded={overviewOpen}
+        aria-pressed={overviewOpen}
+        title={t("chat.overview.toggle")}
+        onClick={toggleOverviewPanel}
+      >
+        <FileText size={17} aria-hidden="true" />
+        {hasActivity ? (
+          <span
+            className="absolute right-1.5 top-1.5 size-2 rounded-full bg-emerald-500 ring-2 ring-[var(--color-surface)]"
+            aria-hidden="true"
+          />
+        ) : null}
+      </Button>
+    );
+  }, [activeSession, overviewOpen, runtimeProcesses.totalRunningCount, t, toggleOverviewPanel, workspaceGoalRunning]);
+
   useTabPanelConfig({
     onPageInspectionConfirm: handleInspectionConfirmForRightPanel,
     rightPanelTabs,
     rightPanelBrowserOnly: false,
     rightPanelDefaultFileRoot,
-    rightPanelLabel: t("chat.shortTermMemory.workspaceTab"),
+    rightPanelLabel: t("chat.shortTermMemory.shortTermMemoryTab"),
+    topbarActions: overviewTopbarActions,
   });
 
   const ensureSystemAgentModels = useCallback(async (agentCode: string, force: boolean) => {
@@ -3606,7 +3118,7 @@ export function ChatManagementPage() {
       t("chat.shortTermMemory.messages.goalSet"),
     );
     if (created) {
-      if (showWorkspace) openRightSidebar();
+      if (showWorkspace) setOverviewPanelOpen(true);
       await submitterRef.current?.submit({ content: input.objective });
     }
     return created;
@@ -3713,10 +3225,6 @@ export function ChatManagementPage() {
                 <ChatAgentSelector locked={agentSelectionLocked} loading={agentsLoading}
                   agents={chatAgents} selectedAgentCode={selectedAgentCode} onSelect={handleAgentSelect} />
               </div>
-              <ChatBackgroundCommandsControl
-                sessionCode={activeSession?.sessionCode}
-                runActive={currentSessionRunActive}
-              />
             </fieldset>
             </>}
             footerAddon={transcriptFooterAddon}
@@ -3750,6 +3258,28 @@ export function ChatManagementPage() {
           />
         ) : null}
       </main>
+      {activeSession ? (
+        <ChatSessionOverviewPanel
+          open={overviewOpen}
+          onClose={() => setOverviewPanelOpen(false)}
+          session={activeSession}
+          agentCode={effectiveAgentCode}
+          workspaceCode={activeWorkspaceCode}
+          runActive={currentSessionRunActive}
+          goal={activeGoal}
+          goalBusy={goalActionSessionCode === activeSession.sessionCode || compactingSessionCode === activeSession.sessionCode}
+          goalStatus={goalStatus}
+          todos={shortTermMemoryTodos}
+          todosStatus={shortTermMemoryTodosStatus}
+          runtimeProcesses={runtimeProcesses}
+          onCancelGoal={handleCancelGoal}
+          onClearGoal={handleClearGoal}
+          onCreateGoal={handleCreateGoal}
+          onPauseGoal={handlePauseGoal}
+          onResumeGoal={handleResumeGoal}
+          onUpdateGoal={handleUpdateGoal}
+        />
+      ) : null}
     </div>
     </AgentTerminalSessionContext.Provider>
   );

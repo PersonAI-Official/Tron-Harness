@@ -291,27 +291,7 @@ pub async fn require_workspace(
         let tail = path.strip_prefix("/api/v1/chats/sessions/");
         tail.and_then(|tail| {
             let code = tail.split('/').next()?;
-            (!matches!(
-                code,
-                "applications"
-                    | "get-active-run"
-                    | "steer-message"
-                    | "stop-run"
-                    | "get-todos"
-                    | "get-context-detail"
-                    | "get-context-assembly"
-                    | "get-latest-compaction"
-                    | "create-compaction"
-                    | "get-goal"
-                    | "get-latest-goal"
-                    | "set-goal"
-                    | "pause-goal"
-                    | "resume-goal"
-                    | "cancel-goal"
-                    | "clear-goal"
-                    | "update-goal"
-            ))
-            .then(|| code.to_owned())
+            (!is_session_operation(code)).then(|| code.to_owned())
         })
         .or_else(|| query.get("sessionCode").cloned())
         .or_else(|| payload["sessionCode"].as_str().map(str::to_owned))
@@ -382,6 +362,7 @@ fn is_session_operation(code: &str) -> bool {
     matches!(
         code,
         "applications"
+            | "workspaces"
             | "get-active-run"
             | "steer-message"
             | "stop-run"
@@ -399,4 +380,16 @@ fn is_session_operation(code: &str) -> bool {
             | "clear-goal"
             | "update-goal"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_session_operation;
+
+    #[test]
+    fn session_operation_routes_are_not_treated_as_session_codes() {
+        assert!(is_session_operation("applications"));
+        assert!(is_session_operation("workspaces"));
+        assert!(!is_session_operation("session-123"));
+    }
 }

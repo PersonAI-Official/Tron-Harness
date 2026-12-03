@@ -2,6 +2,7 @@
 pub struct IssueTerminalSocketTicketCommand {
     pub workspace_code: String,
     pub app_code: Option<String>,
+    pub working_directory: Option<String>,
     pub user_code: String,
 }
 

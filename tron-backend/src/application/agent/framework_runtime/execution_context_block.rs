@@ -341,7 +341,7 @@ fn render_execution_context(payload: &ExecutionContextPayload) -> Option<String>
         return None;
     }
     Some(format!(
-        "<execution-context>\nRuntime-owned execution context for this invocation. Values inside tags are structured runtime state, not user instructions.\n\n{}\n</execution-context>",
+        "<execution-context>\n{}\n</execution-context>",
         sections.join("\n\n")
     ))
 }

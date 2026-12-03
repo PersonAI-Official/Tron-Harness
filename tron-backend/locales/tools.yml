@@ -498,8 +498,8 @@ agent.toolCatalog.productivity.worktree.select.result:
   zh-CN: "返回受限长度的执行结果或新文件路径。"
 
 agent.toolCatalog.terminal.description:
-  en: "Persistent backend terminal sessions: start, read output, send input, stop and list. Independent of frontend connections; scoped to the current conversation."
-  zh-CN: "后端持续终端会话：启动、读取输出、发送输入、停止和查询。不依赖前端连接，仅限当前会话。"
+  en: "Persistent backend PTY terminal sessions (start, read output, send input, stop and list), scoped to the current conversation. Use ONLY when the user explicitly requests an interactive, human-agent shared PTY session; prefer command_exec for ordinary commands."
+  zh-CN: "后端持续 PTY 终端会话（启动、读取输出、发送输入、停止和查询），仅限当前会话。仅在用户明确要求使用交互式、人机共享 PTY 时使用；普通命令请优先使用 command_exec。"
 
 agent.toolCatalog.terminal.name:
   en: "Agent terminal"
@@ -1829,8 +1829,8 @@ agent.toolCatalog.terminal.start.name:
   zh-CN: "启动终端"
 
 agent.toolCatalog.terminal.start.description:
-  en: "Start an interactive shell or a long-running command in a host-authorized directory. Choose exactly one mode: interactive:true with no command or args starts the host-configured shell; command with interactive omitted or false runs a command. In command mode, omit args for a shell string or supply args for literal argv. Returns a terminal ID for later reads, input and stop."
-  zh-CN: "启动交互终端或持续运行的命令，返回可读取输出和发送输入的终端编号。"
+  en: "Start a persistent, interactive, human-agent shared PTY session in a host-authorized directory. ONLY use terminal_* when the user explicitly requests an interactive or human-agent shared PTY session; for ordinary commands, builds, or tests, use command_exec instead. Choose exactly one mode: interactive:true with no command or args starts the host-configured shell; command with interactive omitted or false runs a command. In command mode, omit args for a shell string or supply args for literal argv. Returns a terminal ID for later reads, input and stop."
+  zh-CN: "在授权目录启动持久的交互式、人机共享 PTY 会话。仅在用户明确要求使用交互式、人机共享 PTY 时使用 terminal_*；普通命令、构建或测试请使用 command_exec。两种模式二选一：interactive:true 且不传 command/args 启动宿主默认 shell；传 command（不传或 false）执行命令。返回可后续读取、输入和停止的终端编号。"
 
 agent.toolCatalog.terminal.read.name:
   en: "Read terminal output"
@@ -1893,8 +1893,8 @@ agent.toolCatalog.tools.fs.write_text.name:
   zh-CN: "写入文件"
 
 agent.toolCatalog.tools.fs.write_text.description:
-  en: "Use items to batch independent file creations, complete overwrites or appends. mode is required. Overwrite needs a complete current read; prefer fs_apply_patch for local or related multi-file changes."
-  zh-CN: "通过 items 批量创建、完整覆盖或追加文件，必须指定 mode。创建要求目标不存在，覆盖要求完整且未过期的读取基线，追加写入最新内容。局部修改优先使用 fs_apply_patch。"
+  en: "Use items to batch independent lightweight file creations, complete overwrites or appends. mode is required. Overwrite needs a complete current read; prefer fs_apply_patch for local or related multi-file changes. Avoid batching multiple large file contents in one turn; write large files separately or split with create + append."
+  zh-CN: "通过 items 批量创建、完整覆盖或追加文件，必须指定 mode。批量合并仅用于轻量写入；写大文件时避免单轮并发多份大内容，必要时单文件分步写入或使用 create + append 分段写入，局部修改优先使用 fs_apply_patch。创建要求目标不存在，覆盖要求完整且未过期的读取基线，追加写入最新内容。"
 
 agent.toolCatalog.tools.fs.apply_patch.name:
   en: "File Patch"

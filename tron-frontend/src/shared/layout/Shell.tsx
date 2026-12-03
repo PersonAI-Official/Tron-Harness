@@ -92,6 +92,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Content } from "./content";
+import type { BottomPanelHandle } from "./content/BottomPanel";
 import RightPanelContainer from "./content/RightPanelContainer";
 import { TronSidebar } from "./TronSidebar";
 import { WorkspaceLayout } from "./WorkspaceLayout";
@@ -361,14 +362,38 @@ export function TronShell({
   const userMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const userSectionRef = useRef<HTMLDivElement | null>(null);
   const [expandedWorkspaceCodes, setExpandedWorkspaceCodes] = useState<string[]>([]);
-  const [showBottomPanel, setBottomPanel] = useState(false)
-  const terminalSessionCode = new URLSearchParams(search).get("sessionCode") ?? "";
+  const [showBottomPanel, setBottomPanel] = useState(false);
+  const bottomPanelRef = useRef<BottomPanelHandle>(null);
+  const searchParams = useMemo(() => new URLSearchParams(search), [search]);
+  const terminalSessionCode = searchParams.get("sessionCode") ?? "";
+  const [agentTerminalSessionOverride, setAgentTerminalSessionOverride] = useState("");
+  const effectiveTerminalSessionCode = agentTerminalSessionOverride || terminalSessionCode;
+  const terminalDraftDirectoryCode = pathname === "/chats" ? (searchParams.get("directoryCode") ?? "") : "";
+  const terminalDraftProjectCode = pathname === "/chats"
+    ? (searchParams.get("projectCode") ?? "")
+    : pathname.startsWith("/topics/")
+      ? decodeURIComponent(pathname.slice("/topics/".length).split("/")[0] ?? "")
+      : "";
+  useEffect(() => {
+    setAgentTerminalSessionOverride("");
+  }, [terminalSessionCode]);
   useEffect(() => {
     const open = (event: Event) => {
-      if ((event as CustomEvent<{sessionCode:string}>).detail?.sessionCode === terminalSessionCode) setBottomPanel(true);
+      const eventSessionCode = (event as CustomEvent<{ sessionCode?: string }>).detail?.sessionCode;
+      if (eventSessionCode && eventSessionCode !== terminalSessionCode) {
+        setAgentTerminalSessionOverride(eventSessionCode);
+      }
+      setBottomPanel(true);
     };
+    const openPanel = () => setBottomPanel(true);
     window.addEventListener("tron:open-agent-terminal", open);
-    return () => window.removeEventListener("tron:open-agent-terminal", open);
+    window.addEventListener("tron:open-bottom-panel", openPanel);
+    window.addEventListener("tron:open-manual-terminal", openPanel);
+    return () => {
+      window.removeEventListener("tron:open-agent-terminal", open);
+      window.removeEventListener("tron:open-bottom-panel", openPanel);
+      window.removeEventListener("tron:open-manual-terminal", openPanel);
+    };
   }, [terminalSessionCode]);
   const [userPanelStyle, setUserPanelStyle] = useState<CSSProperties | undefined>();
 
@@ -829,7 +854,15 @@ export function TronShell({
   }
 
   function toggleBottomPanel() {
-    setBottomPanel((open) => !open);
+    if (showBottomPanel) {
+      setBottomPanel(false);
+      return;
+    }
+    if (bottomPanelRef.current) {
+      bottomPanelRef.current.open();
+    } else {
+      setBottomPanel(true);
+    }
   }
 
   function activateTabAtIndex(index: number) {
@@ -1423,7 +1456,11 @@ export function TronShell({
               }
             >
               <Content
-                sessionCode={terminalSessionCode}
+                bottomPanelRef={bottomPanelRef}
+                sessionCode={effectiveTerminalSessionCode}
+                workspaceCode={activeWorkspaceCode}
+                draftDirectoryCode={terminalDraftDirectoryCode}
+                draftProjectCode={terminalDraftProjectCode}
                 contentClassName={renderedContentClassName}
                 showBottomPanel={showBottomPanel}
                 changeBottomPanel={setBottomPanel}

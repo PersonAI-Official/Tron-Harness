@@ -16,8 +16,8 @@ mod title;
 
 pub use dto::{
     ChatResumeEntry, ChatSendResult, ChatSessionAttachmentUploadCommand, ChatSessionQuery,
-    ChatSteerResult, CreateChatSessionCommand, SendChatMessageCommand, SteerChatMessageCommand,
-    UpdateChatSessionCommand,
+    ChatSteerResult, CreateChatSessionCommand, SendChatMessageCommand, SessionWorkspace,
+    SteerChatMessageCommand, UpdateChatSessionCommand,
 };
 pub use port::{ChatContainer, ChatContainerSnapshot, ChatRepository, ChatSessionTitle};
 pub use run_control::{

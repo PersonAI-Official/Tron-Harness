@@ -540,6 +540,10 @@ agent_runtime.model.empty_final_output_with_tool_failure:
   en: "Agent completed without an assistant response; last tool failure: %{failure}"
   zh-CN: "智能体运行结束但没有生成助手回复；最后一次工具失败：%{failure}"
 
+agent_runtime.model.output_limit_recovery_prompt:
+  en: "[Runtime recovery notice] Your previous step reached the single-step output token limit (finish_reason=length); its truncated content and tool calls were discarded and not executed. Do not emit multiple large file writes or huge full-file payloads in a single turn. Split the work into smaller targeted edits (prefer fs_apply_patch) or write one file/chunk per step, then continue."
+  zh-CN: "[运行时自恢复提示] 你上一步的输出触发了单步输出上限（finish_reason=length），截断的内容和工具调用已全部丢弃且未执行。请勿在单轮内并发写入多份大文件内容或一次性输出过长正文，请拆分成更小的局部编辑（优先使用 fs_apply_patch）或单文件/分段分步写入，然后继续完成当前任务。"
+
 agent_runtime.tool.authority.unauthorized_tool:
   en: "Unauthorized tool: %{tool}"
   zh-CN: "未授权的工具：%{tool}"

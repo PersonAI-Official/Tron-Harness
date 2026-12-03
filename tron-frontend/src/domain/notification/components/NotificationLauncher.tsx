@@ -41,7 +41,6 @@ export function NotificationLauncher({ className }: { className?: string }) {
     const previousIds = previousNotificationIds.current;
     previousNotificationIds.current = new Set(currentNotifications.map((item) => item.id));
     if (!previousIds || !areBrowserNotificationsEnabled()) return;
-    if (document.visibilityState === "visible" && document.hasFocus()) return;
 
     for (const item of currentNotifications) {
       if (previousIds.has(item.id) || item.readAt !== null || item.archivedAt !== null) continue;

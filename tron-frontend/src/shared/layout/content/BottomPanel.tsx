@@ -1,53 +1,184 @@
 import { Maximize2, Minimize2, Plus, ChevronDown } from "lucide-react";
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type Ref, type SetStateAction, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { EditableTabs, type EditableTab } from "@/components/editable-tabs";
 import { type EditableTabCloseRequest, type EditableTabEditInfo, OperateType } from "@/components/editable-tabs/types";
 import Terminal from "@/components/terminal";
+import { TerminalWorkspacePickerDialog } from "@/components/terminal/TerminalWorkspacePickerDialog";
+import { resolveCurrentSessionWorkspaces } from "@/components/terminal/resolveSessionWorkspaces";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
+import type { SessionWorkspace } from "@/domain/chat/model/SessionApplications";
 import { AgentTerminalTab } from "@/domain/chat/terminal/AgentTerminalPanel";
-import { closeAgentTerminal, openAgentTerminal, refreshAgentTerminals, useAgentTerminals } from "@/domain/chat/terminal/store";
+import { closeAgentTerminal, openAgentTerminal, refreshAgentTerminals, syncRunningAgentTerminals, useAgentTerminals } from "@/domain/chat/terminal/store";
 import { usePanel } from "@/shared/hooks/usePanel";
 
 const agentTabKey = (sessionCode: string, id: string) => `agent-terminal:${sessionCode}:${id}`;
+
+export interface BottomPanelHandle {
+  open: () => void;
+}
+
+interface PendingWorkspacePicker {
+  workspaces: SessionWorkspace[];
+  openPanelAfterSelect: boolean;
+  scopeKey: string;
+}
+
+interface ScopedManualTab {
+  scopeKey: string;
+  tab: EditableTab;
+}
+
+function buildTerminalScopeKey({
+  sessionCode,
+  workspaceCode,
+  draftDirectoryCode,
+  draftProjectCode,
+}: {
+  sessionCode?: string;
+  workspaceCode?: string;
+  draftDirectoryCode?: string;
+  draftProjectCode?: string;
+}): string {
+  if (sessionCode) return `session:${sessionCode}`;
+  if (draftDirectoryCode) return `draft-directory:${workspaceCode ?? ""}:${draftDirectoryCode}`;
+  if (draftProjectCode) return `draft-project:${workspaceCode ?? ""}:${draftProjectCode}`;
+  return `workspace:${workspaceCode ?? ""}`;
+}
 
 export default function BottomPanel({
   visible,
   changeBottomPanel,
   sessionCode,
+  workspaceCode,
+  draftDirectoryCode,
+  draftProjectCode,
+  ref,
 }: {
   visible: boolean;
   changeBottomPanel?: Dispatch<SetStateAction<boolean>>;
   sessionCode?: string;
+  workspaceCode?: string;
+  draftDirectoryCode?: string;
+  draftProjectCode?: string;
+  ref?: Ref<BottomPanelHandle>;
 }) {
   const { t } = useTranslation("pages");
   const nextTabId = useRef(1);
   const nextCloseRequestId = useRef(1);
-  const [manualTabs, setManualTabs] = useState<EditableTab[]>([]);
+  const requestSeqRef = useRef(0);
+  const openRequestAbortRef = useRef<AbortController | null>(null);
+  const terminalScopeKey = useMemo(
+    () => buildTerminalScopeKey({ sessionCode, workspaceCode, draftDirectoryCode, draftProjectCode }),
+    [draftDirectoryCode, draftProjectCode, sessionCode, workspaceCode],
+  );
+  const [manualEntries, setManualEntries] = useState<ScopedManualTab[]>([]);
   const [activeKey, setActiveKey] = useState<string>();
   const [closeTabRequest, setCloseTabRequest] = useState<EditableTabCloseRequest | null>(null);
+  const [pendingPicker, setPendingPicker] = useState<PendingWorkspacePicker | null>(null);
   const [maximized, setMaximized] = useState(false);
+  const [agentSyncSession, setAgentSyncSession] = useState<string | null>(null);
   const restoreSizeRef = useRef<number | null>(null);
   const hasToggledMaximizeRef = useRef(false);
   const session = useAgentTerminals((state) => sessionCode ? state.sessions[sessionCode] : undefined);
-  const runningTerminals = session?.terminals.filter((item) => item.running) ?? [];
+  const allAgentTerminals = useMemo(
+    () => [...(session?.terminals ?? [])].sort((a, b) => Number(b.running) - Number(a.running)),
+    [session?.terminals],
+  );
 
   const requestTabClose = useCallback((key: string) => {
     setCloseTabRequest({ id: nextCloseRequestId.current++, key });
   }, []);
-  const createManualTab = useCallback((): EditableTab => {
+  const createManualTab = useCallback((
+    workspace?: SessionWorkspace | null,
+    targetScopeKey = terminalScopeKey,
+  ): EditableTab => {
     const key = `terminal-${nextTabId.current++}`;
+    const label = workspace?.name ? `tron · ${workspace.name}` : "tron";
     const tab: EditableTab = {
       key,
-      label: "tron",
-      children: <Terminal onExit={() => requestTabClose(key)} />,
+      label,
+      children: <Terminal workingDirectory={workspace?.path ?? null} onExit={() => requestTabClose(key)} />,
       closable: true,
     };
-    setManualTabs((tabs) => [...tabs, tab]);
+    setManualEntries((entries) => [...entries, { scopeKey: targetScopeKey, tab }]);
+    if (targetScopeKey === terminalScopeKey) {
+      setActiveKey(key);
+    }
     return tab;
-  }, [requestTabClose]);
+  }, [requestTabClose, terminalScopeKey]);
+
+  const requestManualTerminal = useCallback(async ({ openPanelOnCreate }: { openPanelOnCreate: boolean }) => {
+    openRequestAbortRef.current?.abort();
+    const controller = new AbortController();
+    openRequestAbortRef.current = controller;
+    const requestId = ++requestSeqRef.current;
+    const targetScopeKey = terminalScopeKey;
+
+    try {
+      const workspaces = await resolveCurrentSessionWorkspaces({
+        sessionCode,
+        workspaceCode,
+        draftDirectoryCode,
+        draftProjectCode,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || requestSeqRef.current !== requestId) return;
+      if (workspaces.length > 1) {
+        setPendingPicker({ workspaces, openPanelAfterSelect: openPanelOnCreate, scopeKey: targetScopeKey });
+        return;
+      }
+      createManualTab(workspaces[0] ?? null, targetScopeKey);
+      if (openPanelOnCreate) {
+        changeBottomPanel?.(true);
+      }
+    } catch {
+      if (!controller.signal.aborted && requestSeqRef.current === requestId) {
+        createManualTab(null, targetScopeKey);
+        if (openPanelOnCreate) {
+          changeBottomPanel?.(true);
+        }
+      }
+    } finally {
+      if (openRequestAbortRef.current === controller) {
+        openRequestAbortRef.current = null;
+      }
+    }
+  }, [changeBottomPanel, createManualTab, draftDirectoryCode, draftProjectCode, sessionCode, terminalScopeKey, workspaceCode]);
+
+  useEffect(() => () => {
+    openRequestAbortRef.current?.abort();
+  }, []);
+
+  useEffect(() => {
+    openRequestAbortRef.current?.abort();
+    openRequestAbortRef.current = null;
+    setPendingPicker(null);
+  }, [terminalScopeKey]);
+
+  useEffect(() => {
+    const handleOpenManualTerminal = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        name?: string;
+        path?: string;
+        directoryCode?: string | null;
+        appCode?: string | null;
+      }>).detail;
+      if (!detail?.path) return;
+      createManualTab({
+        name: detail.name || "tron",
+        path: detail.path,
+        directoryCode: detail.directoryCode ?? null,
+        appCode: detail.appCode ?? null,
+        isPrimary: false,
+      });
+      changeBottomPanel?.(true);
+    };
+    window.addEventListener("tron:open-manual-terminal", handleOpenManualTerminal);
+    return () => window.removeEventListener("tron:open-manual-terminal", handleOpenManualTerminal);
+  }, [changeBottomPanel, createManualTab]);
 
   const agentTabs = useMemo<EditableTab[]>(() => {
     if (!sessionCode) return [];
@@ -65,25 +196,70 @@ export default function BottomPanel({
       };
     });
   }, [activeKey, session?.tabs, session?.terminals, sessionCode, t, visible]);
-  const items = useMemo(() => [...manualTabs, ...agentTabs], [manualTabs, agentTabs]);
+  const scopedManualTabs = useMemo(
+    () => manualEntries.filter((entry) => entry.scopeKey === terminalScopeKey).map((entry) => entry.tab),
+    [manualEntries, terminalScopeKey],
+  );
+  const manualTabsForRender = useMemo<EditableTab[]>(
+    () => manualEntries.map((entry) => (
+      entry.scopeKey === terminalScopeKey
+        ? entry.tab
+        : { ...entry.tab, hidden: true }
+    )),
+    [manualEntries, terminalScopeKey],
+  );
+  const visibleItems = useMemo(() => [...scopedManualTabs, ...agentTabs], [agentTabs, scopedManualTabs]);
+  const items = useMemo(() => [...manualTabsForRender, ...agentTabs], [agentTabs, manualTabsForRender]);
+
+  useImperativeHandle(ref, () => ({
+    open() {
+      if (scopedManualTabs.length || agentTabs.length) {
+        changeBottomPanel?.(true);
+        return;
+      }
+      if (pendingPicker || openRequestAbortRef.current) return;
+      void requestManualTerminal({ openPanelOnCreate: true });
+    },
+  }), [agentTabs.length, changeBottomPanel, pendingPicker, requestManualTerminal, scopedManualTabs.length]);
 
   useEffect(() => {
-    if (!visible || manualTabs.length || agentTabs.length) return;
-    const tab = createManualTab();
-    setActiveKey(tab.key);
-  }, [agentTabs.length, createManualTab, manualTabs.length, visible]);
+    if (!visible) {
+      setAgentSyncSession(null);
+      return;
+    }
+    if (sessionCode && agentSyncSession !== sessionCode) return;
+    if (scopedManualTabs.length || agentTabs.length || pendingPicker || openRequestAbortRef.current) return;
+    void requestManualTerminal({ openPanelOnCreate: false });
+  }, [agentSyncSession, agentTabs.length, pendingPicker, requestManualTerminal, scopedManualTabs.length, sessionCode, visible]);
+
+  function handlePickerSelect(workspace: SessionWorkspace) {
+    const shouldOpenPanel = pendingPicker?.openPanelAfterSelect ?? false;
+    const targetScopeKey = pendingPicker?.scopeKey ?? terminalScopeKey;
+    setPendingPicker(null);
+    createManualTab(workspace, targetScopeKey);
+    if (shouldOpenPanel) {
+      changeBottomPanel?.(true);
+    }
+  }
+
+  function handlePickerCancel() {
+    setPendingPicker(null);
+    if (visible && !scopedManualTabs.length && !agentTabs.length) {
+      changeBottomPanel?.(false);
+    }
+  }
 
   useEffect(() => {
-    if (sessionCode && session?.selected) {
+    if (sessionCode && session?.selected && session.selectionSeq > 0) {
       setActiveKey(agentTabKey(sessionCode, session.selected));
     }
-  }, [sessionCode, session?.selected]);
+  }, [sessionCode, session?.selected, session?.selectionSeq]);
 
   useEffect(() => {
-    setActiveKey((current) => current && items.some((item) => item.key === current)
+    setActiveKey((current) => current && visibleItems.some((item) => item.key === current)
       ? current
-      : items[0]?.key);
-  }, [items]);
+      : visibleItems[0]?.key);
+  }, [visibleItems]);
 
   useEffect(() => {
     if (!sessionCode || !visible) return;
@@ -92,12 +268,19 @@ export default function BottomPanel({
     const refresh = async () => {
       try {
         await refreshAgentTerminals(sessionCode, controller.signal);
+        if (!controller.signal.aborted) {
+          syncRunningAgentTerminals(sessionCode);
+        }
       } catch {
         if (!controller.signal.aborted) {
           useAgentTerminals.getState().update(sessionCode, (value) => ({
             ...value,
             error: t("agentTerminal.unavailable"),
           }));
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setAgentSyncSession(sessionCode);
         }
       }
       if (!controller.signal.aborted) timer = setTimeout(refresh, 2000);
@@ -147,9 +330,9 @@ export default function BottomPanel({
     if (sessionCode && key.startsWith(`agent-terminal:${sessionCode}:`)) {
       closeAgentTerminal(sessionCode, key.slice(`agent-terminal:${sessionCode}:`.length));
     } else {
-      setManualTabs((tabs) => tabs.filter((tab) => tab.key !== key));
+      setManualEntries((entries) => entries.filter((entry) => entry.tab.key !== key));
     }
-    if (remainingTabs?.length === 0) changeBottomPanel?.(false);
+    if (remainingTabs?.filter((tab) => !tab.hidden).length === 0) changeBottomPanel?.(false);
   }
 
   return (
@@ -178,18 +361,24 @@ export default function BottomPanel({
         <EditableTabs
           items={items}
           activeKey={activeKey}
-          createTab={createManualTab}
+          createTab={() => createManualTab()}
           closeTabRequest={closeTabRequest}
           onChange={onChange}
           onEdit={onEdit}
           keepMounted
           preserveInternalTabs={false}
-          renderAddTrigger={({ onAdd }) => (
+          renderAddTrigger={() => (
             <>
-              <button type="button" aria-label={t("agentTerminal.newTab")} title={t("agentTerminal.newTab")} className="shrink-0 rounded p-1 hover:bg-background" onClick={onAdd}>
+              <button
+                type="button"
+                aria-label={t("agentTerminal.newTab")}
+                title={t("agentTerminal.newTab")}
+                className="shrink-0 rounded p-1 hover:bg-background"
+                onClick={() => void requestManualTerminal({ openPanelOnCreate: false })}
+              >
                 <Plus aria-hidden="true" size={16} />
               </button>
-              {sessionCode && runningTerminals.length > 0 ? (
+              {sessionCode && allAgentTerminals.length > 0 ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={
@@ -200,9 +389,13 @@ export default function BottomPanel({
                     }
                   />
                   <DropdownMenuContent align="start" side="top" className="w-max max-w-[min(80vw,32rem)]">
-                    {runningTerminals.map((item) => (
+                    {allAgentTerminals.map((item) => (
                       <DropdownMenuItem key={item.terminalId} onClick={() => openAgentTerminal(sessionCode, item.terminalId)} title={`${item.command} · ${item.cwd}`}>
+                        <span className={`mr-1.5 inline-block size-1.5 shrink-0 rounded-full ${item.running ? "bg-emerald-500" : "bg-muted-foreground/50"}`} aria-hidden="true" />
                         <span className="truncate">{item.command} · {item.cwd}</span>
+                        <span className="ml-2 shrink-0 text-[10px] text-muted-foreground">
+                          {t(item.running ? "agentTerminal.running" : "agentTerminal.exited")}
+                        </span>
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
@@ -223,6 +416,12 @@ export default function BottomPanel({
           )}
         />
       </ResizablePanel>
+      <TerminalWorkspacePickerDialog
+        open={Boolean(pendingPicker)}
+        workspaces={pendingPicker?.workspaces ?? []}
+        onSelect={handlePickerSelect}
+        onCancel={handlePickerCancel}
+      />
     </>
   );
 }

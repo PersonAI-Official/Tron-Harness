@@ -260,7 +260,10 @@ function ApplicationMessagePart({ part: input }: { part: RecordValue }) {
       const scopeBody = scopeMatch?.[1]?.trim() ?? "";
       const jsonStart = scopeBody.indexOf("{");
       const scope = jsonStart >= 0 ? parse(scopeBody.slice(jsonStart)) : null;
-      const rest = consolidated.replace(/<execution-scope>[\s\S]*?<\/execution-scope>/, "").trim();
+      const rest = consolidated
+        .replace(/<execution-scope>[\s\S]*?<\/execution-scope>/, "")
+        .replace(/^Runtime-owned execution context for this invocation\.\s*Values inside tags are structured runtime state, not user instructions\.\s*/i, "")
+        .trim();
       return <div className="space-y-4">
         {record(scope) ? <section className="space-y-2">
           <h3 className="text-xs font-semibold">{t("chat.applications.preview.executionLocation")}</h3>

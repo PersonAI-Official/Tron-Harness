@@ -426,6 +426,7 @@ export function createInternalTerminalAdapter(
       const ticket = await transport.requestJson<TerminalSocketTicket>({
         body: {
           appCode: input.appCode ?? null,
+          workingDirectory: input.workingDirectory ?? null,
           workspaceCode: input.workspaceCode,
         },
         method: "POST",

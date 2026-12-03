@@ -344,6 +344,7 @@ impl ChatService {
                 &updated_at,
             )
             .map_err(ChatSendError::Chat)?;
+        let locale_str = crate::shared::locale::SupportedLocale::from_request(locale.as_deref()).as_str();
         if !awaiting_user_input && !context_compaction && let Some(short_term_memory) = agent.short_term_memory() {
             let goal_result = self
                 .run_goal_continuations(
@@ -370,6 +371,23 @@ impl ChatService {
             .repository()
             .get_session(session_code)
             .map_err(ChatSendError::Chat)?;
+        if let Some(assistants) = self.assistants.get() {
+            if let Err(error) = assistants
+                .resolve_notifications_by_dedup_prefix(&format!("chat-awaiting-input:{session_code}:"))
+            {
+                tracing::warn!(%error, session_code, "failed to resolve prior interaction notifications");
+            }
+            if run.status == "AWAITING_USER_INPUT" {
+                self.notify_awaiting_user_input(
+                    assistants,
+                    &updated_session,
+                    assistant_code,
+                    &run,
+                    user_input_request.as_ref(),
+                    locale_str,
+                );
+            }
+        }
         Ok(ChatSendResult {
             session: updated_session,
             run,
@@ -524,9 +542,147 @@ impl ChatService {
         Ok(message)
     }
 
+    fn notify_awaiting_user_input(
+        &self,
+        assistants: &crate::application::assistant::AssistantService,
+        session: &ChatSession,
+        assistant_code: Option<&str>,
+        run: &AgentInvocationResult,
+        user_input_request: Option<&ChatUserInputRequest>,
+        locale: &str,
+    ) {
+        use crate::domain::agent::AgentNativeInteractionKind;
+        use crate::domain::assistant::AssistantSessionPurpose;
+
+        let interactions = run
+            .native
+            .as_ref()
+            .map(|native| native.interactions.as_slice())
+            .unwrap_or(&[]);
+        let is_approval = interactions
+            .iter()
+            .any(|item| matches!(item.kind, AgentNativeInteractionKind::Approval { .. }));
+        let session_name = {
+            let trimmed = session.title.trim();
+            if trimmed.is_empty() {
+                assistant_code.unwrap_or(session.session_code.as_str())
+            } else {
+                trimmed
+            }
+        };
+        let title = if is_approval {
+            tron_i18n::t!(
+                "tron.chat.notification.approval_required_title",
+                locale = locale,
+                session = session_name
+            )
+        } else {
+            tron_i18n::t!(
+                "tron.chat.notification.input_required_title",
+                locale = locale,
+                session = session_name
+            )
+        };
+        let detail = user_input_request
+            .and_then(|req| {
+                let intro = req.intro.trim();
+                if !intro.is_empty() {
+                    Some(intro.to_owned())
+                } else {
+                    req.questions
+                        .first()
+                        .map(|q| q.question.trim().to_owned())
+                        .filter(|q| !q.is_empty())
+                }
+            })
+            .or_else(|| {
+                interactions.iter().find_map(|item| {
+                    serde_json::from_value::<eliteforge_agent_core::Content>(item.prompt.clone())
+                        .ok()
+                        .map(|content| content.text().trim().to_owned())
+                        .filter(|text| !text.is_empty())
+                        .or_else(|| {
+                            item.prompt
+                                .as_str()
+                                .map(str::trim)
+                                .filter(|text| !text.is_empty())
+                                .map(str::to_owned)
+                        })
+                })
+            })
+            .unwrap_or_else(|| {
+                tron_i18n::t!(
+                    "tron.chat.notification.awaiting_input_default_body",
+                    locale = locale
+                )
+                .into_owned()
+            });
+        let body = if detail.chars().count() > 500 {
+            format!("{}…", detail.chars().take(500).collect::<String>())
+        } else {
+            detail
+        };
+        let href = match assistant_code {
+            Some(assistant) => {
+                let is_interactive = assistants
+                    .session(&session.session_code)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|record| record.purpose == AssistantSessionPurpose::Interactive);
+                if is_interactive {
+                    format!(
+                        "/assistants?assistant={}&tab=conversation",
+                        percent_encode_component(assistant)
+                    )
+                } else {
+                    format!(
+                        "/assistants?assistant={}&session={}&tab=history",
+                        percent_encode_component(assistant),
+                        percent_encode_component(&session.session_code)
+                    )
+                }
+            }
+            None => format!(
+                "/chats?sessionCode={}",
+                percent_encode_component(&session.session_code)
+            ),
+        };
+        let input = crate::application::assistant::NotificationInput {
+            dedup_key: format!("chat-awaiting-input:{}:{}", session.session_code, run.run_code),
+            assistant_code: assistant_code.map(str::to_owned),
+            title,
+            body,
+            category: "Interaction".into(),
+            target: json!({
+                "href": href,
+                "assistantCode": assistant_code,
+                "sessionCode": session.session_code,
+                "workspaceCode": session.workspace_code,
+                "runCode": run.run_code,
+                "changeKind": "NeedsDecision",
+            }),
+        };
+        if let Err(error) = assistants.notify(input) {
+            tracing::warn!(%error, session_code = %session.session_code, "failed to create awaiting-input notification");
+        }
+    }
+
     pub(super) fn repository(&self) -> std::sync::MutexGuard<'_, Box<dyn ChatRepository>> {
         self.repository
             .lock()
             .expect("chat repository mutex poisoned")
     }
+}
+
+fn percent_encode_component(input: &str) -> String {
+    let mut encoded = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push('%');
+            encoded.push_str(&format!("{byte:02X}"));
+        }
+    }
+    encoded
 }

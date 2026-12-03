@@ -208,39 +208,6 @@ impl fw::ChatModel for TronChatModel {
             })
             .collect::<Result<Vec<_>, fw::ModelError>>()?;
         state.context.tools = tools;
-        let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
-        let overflow = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let callback_overflow = overflow.clone();
-        let sink = host.sink.clone();
-        let callback: ModelStreamSink = Arc::new(move |event| {
-            if matches!(
-                event.kind,
-                crate::domain::agent::ModelStreamEventKind::Text
-                    | crate::domain::agent::ModelStreamEventKind::Reasoning
-                    | crate::domain::agent::ModelStreamEventKind::ReasoningSummary
-            ) && (event.delta.is_empty()
-                || (event.kind != crate::domain::agent::ModelStreamEventKind::Text
-                    && event.delta.trim().is_empty()))
-            {
-                return;
-            }
-            // Raw chain-of-thought is internal evidence: present the reasoning
-            // summary to streams, never the raw reasoning itself.
-            if matches!(
-                event.kind,
-                crate::domain::agent::ModelStreamEventKind::Reasoning
-                    | crate::domain::agent::ModelStreamEventKind::ToolCallDelta
-            ) {
-                return;
-            }
-            if event.delta.len() > 256 * 1024 || sender.try_send(event.clone()).is_err() {
-                callback_overflow.store(true, std::sync::atomic::Ordering::Release);
-                return;
-            }
-            if let Some(sink) = &sink {
-                sink(event);
-            }
-        });
         let HostRunState {
             context,
             turn,
@@ -257,16 +224,59 @@ impl fw::ChatModel for TronChatModel {
         // Captured before the native turn borrows `context` mutably; run-failure
         // text still follows the session locale.
         let locale = context.locale.clone();
-        let applied_calibration_bps = self.calibration.factor_bps();
-        let response = {
-            let response = {
+        let base_messages = context.messages.clone();
+        let base_prepared = prepared.take();
+        let base_native_messages = request.messages.clone();
+        let mut attempt_request = request;
+        let mut output_limit_recoveries = 0usize;
+        const MAX_OUTPUT_LIMIT_RECOVERIES: usize = 2;
+        let (response, applied_calibration_bps) = loop {
+            let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
+            let overflow = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let callback_overflow = overflow.clone();
+            let sink = host.sink.clone();
+            let callback: ModelStreamSink = Arc::new(move |event| {
+                if matches!(
+                    event.kind,
+                    crate::domain::agent::ModelStreamEventKind::Text
+                        | crate::domain::agent::ModelStreamEventKind::Reasoning
+                        | crate::domain::agent::ModelStreamEventKind::ReasoningSummary
+                ) && (event.delta.is_empty()
+                    || (event.kind != crate::domain::agent::ModelStreamEventKind::Text
+                        && event.delta.trim().is_empty()))
+                {
+                    return;
+                }
+                // Raw chain-of-thought is internal evidence: present the reasoning
+                // summary to streams, never the raw reasoning itself.
+                if matches!(
+                    event.kind,
+                    crate::domain::agent::ModelStreamEventKind::Reasoning
+                        | crate::domain::agent::ModelStreamEventKind::ToolCallDelta
+                ) {
+                    return;
+                }
+                if event.delta.len() > 256 * 1024 || sender.try_send(event.clone()).is_err() {
+                    callback_overflow.store(true, std::sync::atomic::Ordering::Release);
+                    return;
+                }
+                if let Some(sink) = &sink {
+                    sink(event);
+                }
+            });
+            let applied_calibration_bps = self.calibration.factor_bps();
+            let attempt_prepared = base_prepared.clone().map(|mut p| {
+                p.messages = context.messages.clone();
+                p
+            });
+            let attempt_result = {
                 let invocation = harness.framework_model_turn(
                     context,
                     turn,
                     *usage,
                     Some(callback),
-                    prepared.take(),
-                    Some(&request),
+                    attempt_prepared,
+                    Some(&attempt_request),
                 );
                 tokio::pin!(invocation);
                 loop {
@@ -289,9 +299,37 @@ impl fw::ChatModel for TronChatModel {
                     }
                 }
             };
-            match response {
-                Ok(response) => response,
+            match attempt_result {
+                Ok(ok_response) => {
+                    while let Ok(event) = receiver.try_recv() {
+                        emit_model_event(stream, event).await;
+                    }
+                    if overflow.load(std::sync::atomic::Ordering::Acquire) {
+                        let message =
+                            t!("agent_runtime.model.stream_overflow", locale = &locale)
+                                .into_owned();
+                        context.messages = base_messages;
+                        *native_error = Some(
+                            crate::domain::agent::AgentError::InvalidConfiguration(message.clone()),
+                        );
+                        *last_model_failure = None;
+                        return Err(fw::ModelError::Fatal(message));
+                    }
+                    if output_limit_recoveries > 0 {
+                        // Strip the transient recovery prompt so conversation history stays clean.
+                        let mut clean_messages = base_messages.as_ref().clone();
+                        if ok_response.0.finish == crate::domain::agent::ModelFinish::ToolCalls
+                            && !ok_response.0.assistant.parts.is_empty()
+                        {
+                            clean_messages.extend(ok_response.0.transcript_messages());
+                            turn.apply_model_response(&ok_response.0, clean_messages.len());
+                        }
+                        context.messages = clean_messages.into();
+                    }
+                    break (ok_response, applied_calibration_bps);
+                }
                 Err(error) => {
+                    while receiver.try_recv().is_ok() {}
                     let message = error.to_string();
                     let classification = match &error {
                         crate::domain::agent::AgentError::ModelFailure(message) => {
@@ -299,6 +337,34 @@ impl fw::ChatModel for TronChatModel {
                         }
                         _ => fw::ModelError::Fatal(message.clone()),
                     };
+                    if !overflow.load(std::sync::atomic::Ordering::Acquire)
+                        && output_limit_recoveries < MAX_OUTPUT_LIMIT_RECOVERIES
+                        && is_output_limit_truncation(&error, &classification)
+                    {
+                        output_limit_recoveries += 1;
+                        tracing::warn!(
+                            attempt = output_limit_recoveries,
+                            max_attempts = MAX_OUTPUT_LIMIT_RECOVERIES,
+                            model = %context.model.model_code,
+                            error = %message,
+                            "model hit single-step output token limit; discarding truncated output and retrying with split guidance"
+                        );
+                        let recovery_text = t!(
+                            "agent_runtime.model.output_limit_recovery_prompt",
+                            locale = &locale
+                        )
+                        .into_owned();
+                        let mut retry_messages = base_messages.as_ref().clone();
+                        retry_messages.push(crate::domain::agent::AgentMessage::user(
+                            recovery_text.clone(),
+                        ));
+                        context.messages = retry_messages.into();
+                        let mut retry_native = base_native_messages.clone();
+                        retry_native.push(fw::Message::user(recovery_text));
+                        attempt_request.messages = retry_native;
+                        continue;
+                    }
+                    context.messages = base_messages;
                     *last_model_failure = match &error {
                         crate::domain::agent::AgentError::ModelFailure(message) => {
                             Some(message.clone())
@@ -308,13 +374,17 @@ impl fw::ChatModel for TronChatModel {
                     *native_error = Some(error);
                     if matches!(&classification, fw::ModelError::Provider(error) if error.category == fw::ProviderErrorCategory::Quota)
                         && let Some(retry) =
-                            request.extensions.get::<Arc<retry::SessionModelRetry>>()
+                            attempt_request
+                                .extensions
+                                .get::<Arc<retry::SessionModelRetry>>()
                     {
                         retry.exhaust(&self.reference);
                     }
                     if classification.is_transient()
                         && let Some(retry) =
-                            request.extensions.get::<Arc<retry::SessionModelRetry>>()
+                            attempt_request
+                                .extensions
+                                .get::<Arc<retry::SessionModelRetry>>()
                     {
                         retry.failed();
                     }
@@ -322,20 +392,12 @@ impl fw::ChatModel for TronChatModel {
                 }
             }
         };
-        while let Ok(event) = receiver.try_recv() {
-            emit_model_event(stream, event).await;
-        }
-        if overflow.load(std::sync::atomic::Ordering::Acquire) {
-            let message = t!("agent_runtime.model.stream_overflow", locale = &locale).into_owned();
-            *native_error = Some(crate::domain::agent::AgentError::InvalidConfiguration(
-                message.clone(),
-            ));
-            *last_model_failure = None;
-            return Err(fw::ModelError::Fatal(message));
-        }
         *last_model_failure = None;
         *native_error = None;
-        if let Some(retry) = request.extensions.get::<Arc<retry::SessionModelRetry>>() {
+        if let Some(retry) = attempt_request
+            .extensions
+            .get::<Arc<retry::SessionModelRetry>>()
+        {
             retry.succeeded();
         }
         let (response, request_estimate, usage_audit, total_usage) = response;
@@ -532,6 +594,27 @@ async fn emit_model_event(
             }
         }
     }
+}
+
+fn is_output_limit_truncation(
+    error: &crate::domain::agent::AgentError,
+    classification: &fw::ModelError,
+) -> bool {
+    if matches!(classification, fw::ModelError::ContextOverflow(_)) {
+        return false;
+    }
+    let crate::domain::agent::AgentError::ModelFailure(raw) = error else {
+        return false;
+    };
+    let lower = raw.to_ascii_lowercase();
+    lower.contains("finish_reason=length")
+        || lower.contains("output token limit reached")
+        || lower.contains("finish=length")
+        || lower.contains("max_output_tokens")
+        || lower.contains("stop_reason=max_tokens")
+        || lower.contains("\"stop_reason\":\"max_tokens\"")
+        || lower.contains("\"finish_reason\":\"length\"")
+        || lower.contains("\"finish_reason\":\"max_tokens\"")
 }
 
 fn provider_scope(

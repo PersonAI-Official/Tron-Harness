@@ -15,6 +15,9 @@ pub struct ProjectInstructionFile {
 /// Read-only local directory inspection; implementations must never change HEAD or cwd.
 pub trait ApplicationDirectoryInspector: Send + Sync {
     fn inspect(&self, directory: &str) -> ApplicationDirectoryContext;
+    fn list_child_git_directories(&self, _directory: &str) -> Vec<ApplicationDirectoryContext> {
+        Vec::new()
+    }
     fn instruction_files(&self, _directory: &str) -> Result<Vec<ProjectInstructionFile>, String> {
         Ok(Vec::new())
     }

@@ -1,7 +1,9 @@
 import { useComposerDisabled } from "@personai/agent-ui-composer-react";
 import { defaultChatAnnotationLabels, zhChatAnnotationLabels } from "@personai/agent-ui-chat-core";
 import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { notificationQueryKey } from "@/domain/notification/api/notificationApi";
 import { useChatWorkRailLabels, useChatHistoryLabels } from "../hooks/useChatWorkRailLabels";
 import { ChatRuntimeWindow, type ChatRuntimeWindowProps, type ChatRuntimeSubmitter } from "@personai/agent-ui-chat-react";
 import type * as Ui from "@personai/agent-ui-chat-core";
@@ -27,6 +29,16 @@ import { SudoPasswordDialog } from "./SudoPasswordDialog";
 import { ChatSpeechButton } from "./ChatSpeechButton";
 import { useTabVisibility } from "@/components/editable-tabs";
 import { ChatAttachmentButton } from "./ChatAttachmentButton";
+import {
+  createLiveTerminalEventTracker,
+  observeAgentTerminalEvent,
+} from "../terminal/store";
+import {
+  createLiveActivityTracker,
+  extractActivatedSkillsFromHistory,
+  observeSessionActivityEvent,
+  useSessionActivityStore,
+} from "../overview/sessionActivityStore";
 
 const ChatContextInspector = lazy(() => import("./ChatContextInspector").then(module => ({ default: module.ChatContextInspector })));
 
@@ -287,9 +299,15 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
   const baseUiAdapter = useMemo(() => createAgentUiAdapter(adapter, config,
     identityCode && identityName ? { agentCode: identityCode, name: identityName, sessionId: identitySessionId } : undefined),
     [adapter, config.workspaceCode, config.appCode, config.taskCode, config.agentCode, identityCode, identityName, identitySessionId]);
+  const queryClient = useQueryClient();
   const observeExternalEvent = useCallback((event: Ui.ChatAguiStreamEvent) => {
     const type = typeof event.type === "string" ? event.type.toUpperCase() : "";
-    if (type === "TEXT_MESSAGE_CONTENT" || type === "RUN_FINISHED" || type === "RUN_ERROR") {
+    if (type === "RUN_FINISHED" || type === "RUN_ERROR") {
+      setExternalStatus(null);
+      void queryClient.invalidateQueries({ queryKey: notificationQueryKey });
+      return;
+    }
+    if (type === "TEXT_MESSAGE_CONTENT") {
       setExternalStatus(null);
       return;
     }
@@ -303,14 +321,22 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
     const parsed = parseExternalStatusPayload(value.Status);
     if (!parsed) return;
     setExternalStatus("clear" in parsed ? null : parsed);
-  }, []);
+  }, [queryClient]);
+  const terminalTrackerRef = useRef(createLiveTerminalEventTracker());
+  const activityTrackerRef = useRef(createLiveActivityTracker());
   const uiAdapter = useMemo<Ui.ChatAdapter>(() => {
-    const wrapHandlers = (events?: Ui.ChatStreamHandlers): Ui.ChatStreamHandlers | undefined => {
+    const wrapHandlers = (sessionId: string, events?: Ui.ChatStreamHandlers): Ui.ChatStreamHandlers | undefined => {
       if (!events) return undefined;
       return {
         ...events,
         onAguiEvent: (event) => {
           observeExternalEvent(event);
+          const rawEvent = event as unknown as Record<string, unknown>;
+          const targetSession = (typeof rawEvent.threadId === "string" && rawEvent.threadId) || sessionId;
+          if (targetSession) {
+            observeAgentTerminalEvent(targetSession, rawEvent, terminalTrackerRef.current, { revealPanel: false });
+            observeSessionActivityEvent(targetSession, rawEvent, activityTrackerRef.current);
+          }
           events.onAguiEvent?.(event);
         },
       };
@@ -319,6 +345,7 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
       ...baseUiAdapter,
       loadHistory: baseUiAdapter.loadHistory ? async (...args) => {
         const history = await baseUiAdapter.loadHistory!(...args);
+        extractActivatedSkillsFromHistory(args[0], history);
         // Fetch this once per initial history page. Failures here must not
         // prevent the durable conversation history itself from rendering.
         if (!args[1].cursor && baseUiAdapter.loadProtocolEvents) {
@@ -327,12 +354,20 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
         }
         return history;
       } : undefined,
-      streamMessage: (s, i, events, signal) => baseUiAdapter.streamMessage(s, i, wrapHandlers(events), signal),
+      streamMessage: (s, i, events, signal) => {
+        if (i.requestedSkills?.length) {
+          useSessionActivityStore.getState().recordSkills(
+            s.sessionId,
+            i.requestedSkills.map((name) => ({ name, source: "requested" })),
+          );
+        }
+        return baseUiAdapter.streamMessage(s, i, wrapHandlers(s.sessionId, events), signal);
+      },
       answerUserInputRequestStream: baseUiAdapter.answerUserInputRequestStream
-        ? (s, id, i, events, signal) => baseUiAdapter.answerUserInputRequestStream!(s, id, i, wrapHandlers(events), signal)
+        ? (s, id, i, events, signal) => baseUiAdapter.answerUserInputRequestStream!(s, id, i, wrapHandlers(s.sessionId, events), signal)
         : undefined,
       sendA2uiActionStream: baseUiAdapter.sendA2uiActionStream
-        ? (s, i, events, signal) => baseUiAdapter.sendA2uiActionStream!(s, i, wrapHandlers(events), signal)
+        ? (s, i, events, signal) => baseUiAdapter.sendA2uiActionStream!(s, i, wrapHandlers(s.sessionId, events), signal)
         : undefined,
     };
   }, [baseUiAdapter, observeExternalEvent, rememberHistoryFailureTraces]);

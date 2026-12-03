@@ -40,9 +40,10 @@ export type TerminalHandle = Pick<ReturnType<typeof initTerminal>, "clear" | "ge
 interface TerminalProps {
   onExit?: () => void;
   ref?: Ref<TerminalHandle>;
+  workingDirectory?: string | null;
 }
 
-const Terminal = ({ onExit, ref }: TerminalProps) => {
+const Terminal = ({ onExit, ref, workingDirectory }: TerminalProps) => {
   const { theme, activeSkin } = useTheme();
   const { currentLocale } = useLocale();
   const { selectedPrimarySpaceId, selectedSecondarySpaceId } = useWorkspaceSpaces();
@@ -132,6 +133,7 @@ const Terminal = ({ onExit, ref }: TerminalProps) => {
       }
       const socketConnection = await terminalAdapter.createSocketTicket({
         appCode: TERMINAL_APP_CODE,
+        workingDirectory: workingDirectory ?? null,
         workspaceCode,
       });
       if (disposed) return;
@@ -262,6 +264,7 @@ const Terminal = ({ onExit, ref }: TerminalProps) => {
       terminalInstanceRef.current = terminalInstance;
       terminalInstance.refreshTheme();
       terminalInstance.setLocale(currentLocaleRef.current);
+      terminalInstance.focus();
     })().catch((error: unknown) => {
       terminalChatLease.release();
       if (!disposed) console.error("Terminal initialization failed", error);
@@ -276,7 +279,7 @@ const Terminal = ({ onExit, ref }: TerminalProps) => {
       }
       terminalChatLease.release();
     };
-  }, [acquireTerminalChatContext, onExit, workspaceCode]);
+  }, [acquireTerminalChatContext, onExit, workingDirectory, workspaceCode]);
 
   useEffect(() => {
     currentThemeRef.current = theme;

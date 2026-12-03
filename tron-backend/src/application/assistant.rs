@@ -192,6 +192,13 @@ pub trait AssistantRepository: Send {
     fn resolve_notification(&mut self, _id: &str, _now: i64) -> Result<(), AssistantError> {
         Ok(())
     }
+    fn resolve_notifications_by_dedup_prefix(
+        &mut self,
+        _prefix: &str,
+        _now: i64,
+    ) -> Result<(), AssistantError> {
+        Ok(())
+    }
     fn list_heartbeat_check_states(
         &mut self,
         _assistant_code: &str,
@@ -670,6 +677,13 @@ impl AssistantService {
     }
     pub fn resolve_notification(&self, id: &str, now: i64) -> Result<(), AssistantError> {
         self.repo()?.resolve_notification(id, now)
+    }
+    pub fn resolve_notifications_by_dedup_prefix(
+        &self,
+        prefix: &str,
+    ) -> Result<(), AssistantError> {
+        self.repo()?
+            .resolve_notifications_by_dedup_prefix(prefix, chrono::Utc::now().timestamp_millis())
     }
     pub fn pending_work_changes(
         &self,

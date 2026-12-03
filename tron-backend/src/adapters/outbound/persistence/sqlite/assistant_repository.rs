@@ -856,6 +856,40 @@ tx.commit().map_err(storage)})
             tx.commit().map_err(storage)
         })
     }
+    fn resolve_notifications_by_dedup_prefix(
+        &mut self,
+        prefix: &str,
+        now: i64,
+    ) -> Result<(), AssistantError> {
+        let pattern = format!("{prefix}%");
+        self.call(move |connection| {
+            let tx = business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
+                .map_err(storage)?;
+            let rows = {
+                let mut stmt = tx
+                    .prepare("SELECT notification_id, record_json FROM platform_notifications WHERE dedup_key LIKE ?1")
+                    .map_err(storage)?;
+                stmt.query_map([&pattern], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(storage)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(storage)?
+            };
+            for (id, json) in rows {
+                let mut current: PlatformNotification = decode(json)?;
+                if current.resolved_at.is_none() {
+                    current.resolved_at = Some(now);
+                    tx.execute(
+                        "UPDATE platform_notifications SET record_json=?2 WHERE notification_id=?1",
+                        params![id, encode(&current)?],
+                    )
+                    .map_err(storage)?;
+                }
+            }
+            tx.commit().map_err(storage)
+        })
+    }
     fn list_heartbeat_check_states(
         &mut self,
         assistant_code: &str,

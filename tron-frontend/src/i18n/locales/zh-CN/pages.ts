@@ -1060,6 +1060,13 @@ export const pages = {
     terminal_write: "发送终端输入",
     terminal_stop: "停止终端",
     terminal_list: "查询终端",
+    workspacePicker: {
+      title: "选择终端工作区",
+      description: "当前会话包含多个工作区，请选择打开终端的目录。",
+      primary: "当前",
+      hint: "↑ / ↓ 选择，Enter 确认",
+      cancel: "取消",
+    },
   },
   apps: {
     permanentDelete: {"action": "永久删除", "description": "永久删除应用“{{name}}”及其标签，不可撤销。本地目录、代码仓库和聊天记录保留。", "success": "应用已永久删除", "failed": "删除应用失败", "inUse": "请先解除工作主题和任务与此应用的关联，再永久删除。"},
@@ -2147,6 +2154,22 @@ export const pages = {
         Planned: "待执行",
         Approved: "已批准",
       },
+    },
+    overview: {
+      title: "概览",
+      toggle: "切换会话概览面板",
+      refresh: "刷新概览",
+      close: "收起概览",
+      workspaceAndBranch: "工作目录",
+      openDirectoryTerminal: "在此目录打开终端",
+      backgroundCommandsAndTerminals: "后台命令与终端",
+      asyncCommands: "后台异步命令",
+      agentTerminals: "Agent 终端",
+      runningCount: "{{count}} 运行中",
+      noBackgroundRuntime: "暂无运行中的后台命令或终端",
+      clickToViewTerminal: "点击在底部终端查看输出",
+      view: "查看",
+      effectiveSkills: "生效技能",
     },
     shortTermMemory: {
       workspace: "执行",
@@ -3550,7 +3573,7 @@ export const pages = {
     browserNotifications: {
       title: "系统通知",
       status: {
-        enabled: "已开启。新通知会在此应用位于后台时以系统通知显示；若未显示，请检查系统通知设置。",
+        enabled: "已开启。通知中心收到新通知时会触发系统通知；若未显示，请检查系统通知设置。",
         authorized: "浏览器已授权，启用后即可接收后台通知。",
         disabled: "授权后，可在此应用位于后台时接收新通知提醒。",
         denied: "浏览器已阻止通知，请在浏览器的网站设置中允许通知。",

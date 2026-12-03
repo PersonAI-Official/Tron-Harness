@@ -94,6 +94,7 @@ pub async fn issue_socket_ticket(
         .issue_socket_ticket(IssueTerminalSocketTicketCommand {
             workspace_code: request.workspace_code,
             app_code: request.app_code,
+            working_directory: request.working_directory,
             user_code: auth.user().user_code.clone(),
         }) {
         Ok(ticket) => Json(ApiResponse::success(
