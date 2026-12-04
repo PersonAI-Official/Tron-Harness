@@ -17,7 +17,9 @@ import { ShinyText } from "@/shared/motion";
 import { createTronMockChatAdapter } from "@/domain/chat/mock/adapter";
 import { ChatSubagentsPanel } from "../components/ChatSubagentsPanel";
 import { useChatSubagents } from "../hooks/useChatSubagents";
-import { useTabPanelScopeId } from "@/shared/layout/content/TabPanelRegistry";
+import { useTabPanelRegistry, useTabPanelScopeId } from "@/shared/layout/content/TabPanelRegistry";
+import { useOpenRightSidebar } from "@/shared/hooks/useOpenRightSidebar";
+import { useFileTabsStore } from "@/store/fileTabsStore";
 import { useTabVisibility } from "@/components/editable-tabs";
 import { AgentTerminalSessionContext } from "../terminal/AgentTerminalToolCard";
 import { ChatSessionOverviewPanel } from "@/domain/chat/components/ChatSessionOverviewPanel";
@@ -55,7 +57,7 @@ import {
 } from "@/domain/chat/hooks";
 import { useAuthSession } from "@/domain/auth";
 import { useTranslation } from "react-i18next";
-import { useTabStore } from "@/store/tabStore";
+import { panelTabId, useTabStore } from "@/store/tabStore";
 import { INTERNAL_AGENT_REGISTRY_CHANGED_EVENT } from "@/domain/agent/model";
 import {
   fetchWorkspaceInternalAgents,
@@ -1890,6 +1892,8 @@ function ChatAgentSelector({
 
 export function ChatManagementPage() {
   const scopeTabId = useTabPanelScopeId();
+  const tabPanelRegistry = useTabPanelRegistry();
+  const openRightSidebar = useOpenRightSidebar();
   const tabVisible = useTabVisibility();
   const [initialChatMessage] = useState(() => useTabStore.getState().tabs.find((tab) => tab.id === scopeTabId)?.initialChatMessage);
   const initialMessageSubmitted = useRef(false);
@@ -2116,6 +2120,7 @@ export function ChatManagementPage() {
   const [chatAgents, setChatAgents] = useState<ChatAgentOption[]>([]);
   const [selectedAgentCode, setSelectedAgentCode] = useState(mainChatAgentOption.agentCode);
   const agentSelectionSessionRef = useRef("");
+  const manualAgentOverrideRef = useRef<{ sessionKey: string; agentCode: string } | null>(null);
   const [agentsLoading, setAgentsLoading] = useState(false);
   const [systemModelsRefreshingCode, setSystemModelsRefreshingCode] = useState("");
   const compactingSessionCode = runtimeRunState?.active && runtimeRunState.operationKind === "ContextCompaction" ? runtimeRunState.sessionCode : "";
@@ -2206,18 +2211,28 @@ export function ChatManagementPage() {
   const effectiveAgentCode = selectedModelAgentCode || selectedAgentCode || mainChatAgentOption.agentCode;
   const selectedMainAgentModel = selectedModel?.source === "internal-agent" ? selectedModel : null;
   const selectedReasoningEffortOptions = useMemo(() => {
-    const supported = new Set(selectedMainAgentModel?.supportedReasoningEfforts ?? []);
+    const rawEfforts = selectedModel?.supportedReasoningEfforts?.length
+      ? selectedModel.supportedReasoningEfforts
+      : selectedModel?.source === "system-agent" && effectiveAgentCode === "codex"
+        ? (["Minimal", "Low", "Medium", "High", "XHigh"] as const)
+        : [];
+    const supported = new Set(rawEfforts);
     return reasoningEffortOptions
       .filter((option) => supported.has(option.value))
       .map((option) => ({
         ...option,
         label: t(`common:reasoningEffort.values.${option.value}`, option.label),
       }));
-  }, [selectedMainAgentModel?.supportedReasoningEfforts, t]);
+  }, [effectiveAgentCode, selectedModel?.source, selectedModel?.supportedReasoningEfforts, t]);
   const selectedModelDefaultReasoningEffort = selectedMainAgentModel?.defaultReasoningEffort ?? null;
   const hasActiveSession = Boolean(activeSession);
-  const sessionStarted = Boolean(activeSession?.lastRunCode);
-  const agentSelectionLocked = Boolean(activeSession && sessionStarted);
+  const agentSelectionLocked = Boolean(
+    agentsLoading
+    || chatAgents.length === 0
+    || creatingSession
+    || currentSessionRunActive
+    || (activeSession?.sessionCode && compactingSessionCode === activeSession.sessionCode),
+  );
   const modelEmptyLabel = isMainChatAgent(effectiveAgentCode)
     ? t("chat.management.modelEmpty.noTextModel")
     : t("chat.management.modelEmpty.noneForAgent", { name: selectedAgent?.name ?? effectiveAgentCode });
@@ -2232,7 +2247,6 @@ export function ChatManagementPage() {
     if (savingExecutionMode || !selectedModel || !selectedModel.enabled) return null;
     const input: SendChatMessageInput = {
       agentCode: effectiveAgentCode,
-      appCode: session.appCode,
       clientCapabilities: { userInputRequests: true },
       content,
       taskCode: session.taskCode,
@@ -2241,6 +2255,7 @@ export function ChatManagementPage() {
     if (attachments.length) input.attachments = attachments;
     if (selectedModel.source === "system-agent") {
       input.systemModelId = selectedModel.modelName;
+      input.reasoningEffort = selectedReasoningEffort;
     } else {
       // The selector always sends the complete selection. In particular Auto
       // intentionally does not include a physical modelCode.
@@ -2318,6 +2333,12 @@ export function ChatManagementPage() {
   }, [activeSession?.sessionCode, currentSessionRunActive]);
   const handleRuntimeRunStateChange = useStableCallback((state: ChatRuntimeRunState) => {
     setRuntimeRunState(state);
+    if (!state.active && state.sessionCode) {
+      const finishedKey = `${activeWorkspaceCode}:${state.sessionCode}`;
+      if (manualAgentOverrideRef.current?.sessionKey === finishedKey) {
+        manualAgentOverrideRef.current = null;
+      }
+    }
     if (state.sessionCode) {
       setActiveChatDataRefreshKey((current) => current + 1);
       setShortTermMemoryRefreshKey((current) => current + 1);
@@ -2638,8 +2659,17 @@ export function ChatManagementPage() {
   }, [activeWorkspaceCode, toast]);
 
   useEffect(() => {
+    const sessionScopeKey = `${activeWorkspaceCode}:${composerSessionCode}`;
+    const manualOverride = manualAgentOverrideRef.current?.sessionKey === sessionScopeKey
+      ? manualAgentOverrideRef.current.agentCode
+      : null;
+    if (manualOverride && chatAgents.some((agent) => agent.agentCode === manualOverride)) {
+      setSelectedAgentCode((current) => (current === manualOverride ? current : manualOverride));
+      return;
+    }
+
     const sessionAgentCode = activeSession?.agentCode ?? mainChatAgentOption.agentCode;
-    const identity = `${activeWorkspaceCode}:${composerSessionCode}:${sessionAgentCode}`;
+    const identity = `${sessionScopeKey}:${activeSession?.agentCode ? sessionAgentCode : ""}`;
     const shouldSync = agentSelectionSessionRef.current !== identity
       && chatAgents.some((agent) => agent.agentCode === sessionAgentCode);
     if (shouldSync) agentSelectionSessionRef.current = identity;
@@ -2650,7 +2680,7 @@ export function ChatManagementPage() {
 
   useEffect(() => {
     const sessionCode = composerSessionCode;
-    const sessionAgentCode = (activeSession?.agentCode ?? selectedAgentCode ?? mainChatAgentOption.agentCode).toLowerCase();
+    const sessionAgentCode = (selectedAgentCode || activeSession?.agentCode || mainChatAgentOption.agentCode).toLowerCase();
     const selectionKey = sessionCode ? sessionModelSelectionKey(sessionCode, sessionAgentCode) : "";
     const switchedSession = modelSelectionSessionRef.current !== sessionCode;
 
@@ -2680,10 +2710,9 @@ export function ChatManagementPage() {
   useEffect(() => {
     const sessionCode = activeSession?.sessionCode;
     if (!sessionCode || !selectedModelCode) return;
-    const activeSessionAgentCode = activeSession.agentCode ?? mainChatAgentOption.agentCode;
-    if (selectedAgentCode !== activeSessionAgentCode) return;
+    const targetAgentCode = selectedAgentCode || activeSession.agentCode || mainChatAgentOption.agentCode;
     if (!agentScopedModels.some((model) => model.optionCode === selectedModelCode)) return;
-    const selectionKey = sessionModelSelectionKey(sessionCode, activeSessionAgentCode);
+    const selectionKey = sessionModelSelectionKey(sessionCode, targetAgentCode);
     setSessionModelSelections((current) => (
       current[selectionKey] === selectedModelCode
         ? current
@@ -2845,24 +2874,34 @@ export function ChatManagementPage() {
     ));
   }, [activeRightPanelSnapshot]);
 
-  // Discover summaries while the sidebar is open, including before its tab exists.
+  // Discover summaries while either panel is open, including before the tab exists.
   // The panel consumes this same result instead of starting a second polling loop.
   const subagents = useChatSubagents(
     activeSession?.sessionCode ?? "",
     activeSession?.workspaceCode ?? "",
-    contextPanelOpen && Boolean(activeSession?.workspaceCode),
+    tabVisible && (contextPanelOpen || overviewOpen) && Boolean(activeSession?.workspaceCode),
   );
+  const [subagentSelection, setSubagentSelection] = useState<{ sessionCode: string; runId: string } | null>(null);
+  const openSubagent = useCallback((runId: string) => {
+    if (!activeSession) return;
+    const panelId = panelTabId(scopeTabId, useTabStore.getState().workspaceCode);
+    setSubagentSelection({ sessionCode: activeSession.sessionCode, runId });
+    useFileTabsStore.getState().setActiveFileTab(null, panelId);
+    tabPanelRegistry.setRightPanelActiveKey(panelId, "subagents");
+    openRightSidebar();
+  }, [activeSession, openRightSidebar, scopeTabId, tabPanelRegistry]);
   const rightPanelTabs = useMemo<EditableTab[]>(() => {
     const snapshot = rightPanelSnapshots[activeSession?.sessionCode ?? ""];
     if (!snapshot) return [];
-    const tabs: EditableTab[] = [
-      { key: "context", label: t("chat.shortTermMemory.shortTermMemoryTab"), closable: false, children: <ChatSessionContextPanel snapshot={snapshot} onCreateCompaction={handleCreateCompactionForRightPanel} /> },
-    ];
+    const tabs: EditableTab[] = [];
+    if (selectedAgent?.kind !== "system") {
+      tabs.push({ key: "context", label: t("chat.shortTermMemory.shortTermMemoryTab"), closable: false, children: <ChatSessionContextPanel snapshot={snapshot} onCreateCompaction={handleCreateCompactionForRightPanel} /> });
+    }
     if (snapshot.session.workspaceCode && subagents.items.length > 0) {
-      tabs.push({ key: "subagents", label: t("chat.subagents.title"), closable: false, children: <ChatSubagentsPanel key={snapshot.session.sessionCode} sessionCode={snapshot.session.sessionCode} workspaceCode={snapshot.session.workspaceCode} data={subagents} workRailLabels={workRailLabels} historyLabels={historyLabels} /> });
+      tabs.push({ key: "subagents", label: t("chat.subagents.title"), closable: false, children: <ChatSubagentsPanel key={snapshot.session.sessionCode} sessionCode={snapshot.session.sessionCode} workspaceCode={snapshot.session.workspaceCode} data={subagents} selectionRequest={subagentSelection} workRailLabels={workRailLabels} historyLabels={historyLabels} /> });
     }
     return tabs;
-  }, [activeSession?.sessionCode, handleCreateCompactionForRightPanel, rightPanelSnapshots, subagents, workRailLabels, historyLabels, t]);
+  }, [activeSession?.sessionCode, handleCreateCompactionForRightPanel, rightPanelSnapshots, selectedAgent?.kind, subagents, subagentSelection, workRailLabels, historyLabels, t]);
   const downloadPendingAttachment = useCallback(
     (attachment: ChatMessageAttachment) => {
       const file = draftResources.file(attachment);
@@ -2888,11 +2927,13 @@ export function ChatManagementPage() {
           uploading={attachmentUploadPending}
           onClick={() => attachmentFileInputRef.current?.click()}
         />
-        <ChatExecutionModeSelector
-          value={executionMode}
-          disabled={(!activeSession && !isDraft) || activeSession?.status === "ARCHIVED" || creatingSession || savingExecutionMode}
-          onChange={(mode) => { void changeExecutionMode(mode); }}
-        />
+        {selectedAgent?.kind !== "system" && (
+          <ChatExecutionModeSelector
+            value={executionMode}
+            disabled={(!activeSession && !isDraft) || activeSession?.status === "ARCHIVED" || creatingSession || savingExecutionMode}
+            onChange={(mode) => { void changeExecutionMode(mode); }}
+          />
+        )}
         <ChatModelEffortSelector
           defaultEffort={selectedModelDefaultReasoningEffort}
           disabled={selectedAgent?.kind === "system" ? false : (modelsLoading || agentScopedModels.length === 0)}
@@ -3027,6 +3068,10 @@ export function ChatManagementPage() {
   }
 
   function handleAgentSelect(agentCode: string) {
+    manualAgentOverrideRef.current = {
+      sessionKey: `${activeWorkspaceCode}:${composerSessionCode}`,
+      agentCode,
+    };
     setSelectedAgentCode(agentCode);
     const targetAgent = chatAgents.find((agent) => agent.agentCode === agentCode);
     if (targetAgent?.kind === "system" && (targetAgent.modelCacheState !== "READY" || targetAgent.models.length === 0)) {
@@ -3047,6 +3092,12 @@ export function ChatManagementPage() {
     setSelectedModelCode(optionCode);
     const selectedOption = agentScopedModels.find((model) => model.optionCode === optionCode) ?? null;
     const nextAgentCode = inferChatAgentCodeFromModel(selectedOption, selectedAgentCode || mainChatAgentOption.agentCode);
+    if (nextAgentCode !== selectedAgentCode) {
+      manualAgentOverrideRef.current = {
+        sessionKey: `${activeWorkspaceCode}:${composerSessionCode}`,
+        agentCode: nextAgentCode,
+      };
+    }
     setSelectedAgentCode((current) => (current === nextAgentCode ? current : nextAgentCode));
     if (activeSession) {
       const nextSession = {
@@ -3164,8 +3215,9 @@ export function ChatManagementPage() {
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {activeSession || isDraft ? (
           <AgentChatWindow
+              className="tron-session-detail-chat"
             speechScope={requestedSessionCode || requestedDraftCode || activeSession?.sessionCode}
-            agentIdentity={selectedAgent?.kind === "system" && (!activeSession || activeSession.agentCode === selectedAgent.agentCode)
+            agentIdentity={selectedAgent?.kind === "system"
               ? { agentCode: selectedAgent.agentCode, name: selectedAgent.name } : undefined}
             allowDraftSession={isDraft}
             agentReplyEffect={agentReplyEffect}
@@ -3251,6 +3303,8 @@ export function ChatManagementPage() {
           todos={shortTermMemoryTodos}
           todosStatus={shortTermMemoryTodosStatus}
           runtimeProcesses={runtimeProcesses}
+          subagents={subagents}
+          onOpenSubagent={openSubagent}
           onCancelGoal={handleCancelGoal}
           onClearGoal={handleClearGoal}
           onCreateGoal={handleCreateGoal}

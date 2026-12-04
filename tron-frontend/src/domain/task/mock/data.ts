@@ -1,4 +1,3 @@
-import { isKnownAppCode } from "@/domain/app/mock";
 import { appendMockTaskRunTranscript, createMockChatSession } from "@/domain/chat/mock/data";
 import type { TaskListQuery } from "@/domain/task/api";
 import {
@@ -62,7 +61,6 @@ let tasks: TaskDetailData[] = [
   {
     agentCode: "main-agent",
     agentCodes: [],
-    appCodes: [],
     archivedAt: null,
     assigneeUserCodes: ["USR-AUTH-0001"],
     createdAt: NOW,
@@ -89,7 +87,6 @@ let tasks: TaskDetailData[] = [
   {
     agentCode: "main-agent",
     agentCodes: ["agent-reviewer"],
-    appCodes: ["APP-TRON-API"],
     archivedAt: null,
     assigneeUserCodes: ["USR-AUTH-0001"],
     createdAt: NOW,
@@ -116,7 +113,6 @@ let tasks: TaskDetailData[] = [
   {
     agentCode: "main-agent",
     agentCodes: [],
-    appCodes: ["APP-TRON-CONSOLE", "github"],
     archivedAt: null,
     assigneeUserCodes: ["USR-AUTH-0001"],
     createdAt: NOW,
@@ -143,7 +139,6 @@ let tasks: TaskDetailData[] = [
   {
     agentCode: "main-agent",
     agentCodes: [],
-    appCodes: [],
     archivedAt: NOW,
     assigneeUserCodes: [],
     createdAt: NOW,
@@ -262,13 +257,11 @@ export function getTaskDetail(taskCode = "TSK-SEED-FEATURE") {
 }
 
 export function createMockTask(payload: CreateTaskPayload) {
-  validateAppCodes(payload.workspaceCode, payload.appCodes);
   const taskCode = `TSK-MOCK-${nextTaskId++}`;
   const flow = flowForWorkspace(payload.workspaceCode);
   const task: TaskDetailData = {
     agentCode: payload.agentCode?.trim() || "main-agent",
     agentCodes: uniqueCodes(payload.agentCodes),
-    appCodes: uniqueCodes(payload.appCodes),
     archivedAt: null,
     assigneeUserCodes: uniqueCodes(payload.assigneeUserCodes),
     createdAt: NOW,
@@ -298,13 +291,11 @@ export function createMockTask(payload: CreateTaskPayload) {
 
 export function updateMockTask(taskCode: string, payload: UpdateTaskPayload) {
   const current = getTaskDetail(taskCode);
-  if (payload.appCodes) validateAppCodes(current.workspaceCode, payload.appCodes);
   tasks = tasks.map((task) => task.taskCode !== taskCode || task.archivedAt ? task : {
     ...task,
     ...payload,
     agentCode: payload.agentCode === undefined ? task.agentCode : (payload.agentCode.trim() || "main-agent"),
     agentCodes: payload.agentCodes ? uniqueCodes(payload.agentCodes) : task.agentCodes,
-    appCodes: payload.appCodes ? uniqueCodes(payload.appCodes) : task.appCodes,
     assigneeUserCodes: payload.assigneeUserCodes ? uniqueCodes(payload.assigneeUserCodes) : task.assigneeUserCodes,
     description: payload.description === undefined ? task.description : payload.description,
     modelCode: payload.modelCode === undefined ? task.modelCode : (payload.modelCode?.trim() || null),
@@ -462,7 +453,6 @@ function toListItem(task: TaskDetailData): TaskListItem {
   return {
     agentCode: task.agentCode,
     agentCodes: task.agentCodes,
-    appCodes: task.appCodes,
     archivedAt: task.archivedAt,
     assigneeUserCodes: task.assigneeUserCodes,
     flowCode: task.flowCode,
@@ -506,9 +496,4 @@ function withRelationships(task: TaskDetailData): TaskDetailData {
 
 function uniqueCodes(codes: string[]) {
   return Array.from(new Set(codes.map((code) => code.trim()).filter(Boolean)));
-}
-
-function validateAppCodes(workspaceCode: string, appCodes: string[]) {
-  if (appCodes.every((code) => isKnownAppCode(workspaceCode, code))) return;
-  throw new Error("One or more selected apps are invalid for this workspace");
 }

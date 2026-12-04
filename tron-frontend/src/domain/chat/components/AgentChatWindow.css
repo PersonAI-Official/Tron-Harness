@@ -8,6 +8,16 @@
   font-size: var(--tron-system-font-size);
 }
 
+/* Keep session detail conversations and composers readable on ultrawide displays. */
+.tron-session-detail-chat > .ef-chat__footer {
+  width: min(100%, 72rem);
+  margin-inline: auto;
+}
+
+.tron-session-detail-chat .ef-chat__transcript-inner {
+  max-width: 72rem;
+}
+
 /* Keep long structured values and code within the transcript width. */
 .ef-chat .ef-chat__transcript {
   overflow-x: hidden;

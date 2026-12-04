@@ -39,7 +39,6 @@ impl GrafeoRagStore {
             storage_dimensions: GraphStorageDimensions {
                 namespace,
                 workspace_code: key,
-                app_code: "__NONE__".into(),
                 user_code: "__NONE__".into(),
             },
         };

@@ -15,7 +15,6 @@ mod short_term_memory_tools;
 use crate::domain::agent::{EffectiveTool, Tool, ToolError, ToolRegistry};
 use crate::{
     application::{
-        app::AppService,
         automation::AutomationService,
         mcp::McpService,
         memory::MemoryService,
@@ -50,7 +49,6 @@ pub fn tool_record_to_effective_tool(record: ToolCatalogRecord) -> EffectiveTool
 pub fn register_default_agent_tools<R, E>(
     registry: &ToolRegistry,
     workspaces: WorkspaceService,
-    apps: AppService,
     automations: AutomationService,
     tasks: TaskService,
     skills: SkillRegistryService,
@@ -78,7 +76,6 @@ where
 {
     let mut tools: Vec<std::sync::Arc<dyn Tool>> = platform_tools::platform_business_tools(
         workspaces,
-        apps,
         automations,
         tasks,
         skills,

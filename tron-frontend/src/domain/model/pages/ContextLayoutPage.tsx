@@ -132,7 +132,7 @@ export function ContextLayoutPage() {
     : null;
 
   return (
-    <div className="@container min-w-0 pb-8">
+    <div className="@container min-w-0">
       <PageHeader title={t("contextLayout.title")} actions={<>
         <Button variant="outline" disabled={loading || saving || !canReset} onClick={() => setResetOpen(true)}>{t("contextLayout.reset")}</Button>
         <Button variant="outline" disabled={loading || saving} onClick={() => setRefreshKey(value => value + 1)}>{t("contextLayout.refresh")}</Button>
@@ -152,7 +152,7 @@ export function ContextLayoutPage() {
           highlightedId={highlightedId}
           onHighlightChange={setHighlightedId}
         />
-        <section aria-label={t("contextLayout.compactionTitle")} className="mb-5 divide-y divide-[var(--color-outline-variant)] rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-elevated-surface)]">
+        <section aria-label={t("contextLayout.compactionTitle")} className="mb-3 divide-y divide-[var(--color-outline-variant)] rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-elevated-surface)]">
           <div
             onMouseEnter={() => setHighlightedId("protocol")}
             onMouseLeave={() => setHighlightedId(null)}
@@ -202,7 +202,7 @@ export function ContextLayoutPage() {
         </section>
         <div className="overflow-x-auto">
           <section data-settings-section aria-label={t("contextLayout.title")} className="min-w-0 overflow-hidden rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-elevated-surface)]">
-            <div className={`hidden @min-[54rem]:grid ${columns} border-b border-[var(--color-outline-variant)] px-4 py-3 text-xs text-[var(--color-on-surface-variant)]`}>
+            <div className={`hidden @min-[54rem]:grid ${columns} border-b border-[var(--color-outline-variant)] px-4 py-2.5 text-xs text-[var(--color-on-surface-variant)]`}>
               <span className="pl-6">{t("contextLayout.blockColumn")}</span>
               <span className="text-center">{t("contextLayout.updateMode")}</span>
               <span className="flex items-center justify-center gap-1">{t("contextLayout.compressionColumn")} <InfoTooltip ariaLabel={t("contextLayout.compressionColumn")}>{t("contextLayout.compressionHelp")}</InfoTooltip></span>
@@ -226,7 +226,7 @@ export function ContextLayoutPage() {
                     if (!movable || saving || !draggedId) return;
                     event.preventDefault(); moveBlock(draggedId, id); setDraggedId(null);
                   }}
-                  className={`group grid ${columns} min-h-14 px-4 py-2 hover:bg-[var(--color-hover-surface)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] ${draggedId === id ? "opacity-50" : ""}`}>
+                  className={`group grid ${columns} min-h-11 px-4 py-1.5 hover:bg-[var(--color-hover-surface)] focus-visible:outline-2 focus-visible:outline-[var(--color-focus-ring)] ${draggedId === id ? "opacity-50" : ""}`}>
                   <div className="col-span-2 flex min-w-0 items-center gap-2 @min-[54rem]:col-span-1">
                     <span className="flex w-4 shrink-0 justify-center">{movable ? <Button
                       variant="ghost" size="icon-xs" disabled={saving} draggable={!saving}

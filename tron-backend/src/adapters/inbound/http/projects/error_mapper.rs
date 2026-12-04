@@ -36,25 +36,10 @@ pub fn project_error_response(error: ProjectError) -> Response {
             "PROJECT_NAME_REQUIRED",
             "projects.name_required",
         ),
-        ProjectError::DuplicateApp => (
-            StatusCode::BAD_REQUEST,
-            "PROJECT_APP_DUPLICATE",
-            "projects.duplicate_app",
-        ),
         ProjectError::DuplicateName => (
             StatusCode::CONFLICT,
             "PROJECT_NAME_DUPLICATE",
             "projects.name_duplicate",
-        ),
-        ProjectError::PrimaryAppInvalid => (
-            StatusCode::BAD_REQUEST,
-            "PROJECT_PRIMARY_APP_INVALID",
-            "projects.primary_app_invalid",
-        ),
-        ProjectError::AppInvalid => (
-            StatusCode::BAD_REQUEST,
-            "PROJECT_APP_INVALID",
-            "projects.app_invalid",
         ),
         ProjectError::WorkspaceInvalid => (
             StatusCode::BAD_REQUEST,

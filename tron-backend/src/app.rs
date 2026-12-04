@@ -31,7 +31,7 @@ use crate::{
             },
             persistence::{
                 GrafeoStoreCore, SqliteAgentEventReplayStore, SqliteAgentManagementRepository,
-                SqliteAgentRunRepository, SqliteAppRepository, SqliteAutomationRepository,
+                SqliteAgentRunRepository, SqliteAutomationRepository,
                 SqliteChatRepository, SqliteConnectionRepository, SqliteDirectoryRepository,
                 SqliteMcpRepository, SqliteMemoryWorkDomainRepository, SqliteModelRepository,
                 SqliteNavigationRepository, SqliteProjectRepository, SqlitePromptRepository,
@@ -47,7 +47,6 @@ use crate::{
         ActiveRunRegistry, AgentAguiReplayStore, AgentAguiStreamService, AgentInvocationService,
         AgentManagementService, AgentRunHistoryService, ModelClient, register_default_agent_tools,
     },
-    application::app::AppService,
     application::automation::AutomationService,
     application::chat::ChatService,
     application::connector::IntegrationService,
@@ -133,13 +132,13 @@ pub struct AppStateInner {
     pub agent_framework: crate::application::agent::FrameworkHost,
     pub agent_terminal: Arc<dyn crate::application::agent::AgentTerminal>,
     pub active_runs: ActiveRunRegistry,
-    pub apps: AppService,
     pub projects: ProjectService,
     pub directories: DirectoryService,
     pub integrations: IntegrationService,
     pub topics: TopicService,
     pub automations: AutomationService,
     pub chats: ChatService,
+    pub session_imports: crate::application::session_import::SessionImportService,
     pub short_term_memory: ShortTermMemoryService,
     pub event_bus: EventBusHandle,
     pub graphs: GraphService,
@@ -238,7 +237,6 @@ impl AppState {
     pub(crate) fn assistant_invocation_service(&self) -> AgentInvocationService {
         AgentInvocationService::new(
             self.workspaces.clone(),
-            self.apps.clone(),
             self.variables.clone(),
             self.skills.clone(),
             self.agent_management.clone(),
@@ -322,9 +320,8 @@ impl AppState {
         let navigation =
             build_navigation_service(&config.database_url, config.navigation.max_depth)
                 .with_runtime_config(runtime_config.clone());
-        let apps = build_app_service(&config.database_url, workspaces.clone());
         let projects =
-            build_project_service(&config.database_url, workspaces.clone(), apps.clone());
+            build_project_service(&config.database_url, workspaces.clone());
         let directories = DirectoryService::new(
             SqliteDirectoryRepository::connect(&config.database_url)
                 .expect("directory SQLite repository should initialize"),
@@ -334,11 +331,9 @@ impl AppState {
         let tasks = build_task_service(
             &config.database_url,
             workspaces.clone(),
-            apps.clone(),
             event_bus.clone(),
         );
         let terminal = TerminalService::new(
-            apps.clone(),
             workspaces.clone(),
             config.terminal_working_directory.clone(),
         )
@@ -586,7 +581,6 @@ impl AppState {
         let agent_collaboration_builder = Arc::new(
             crate::application::agent::AgentRunContextBuilder::new(
                 workspaces.clone(),
-                apps.clone(),
                 variables.clone(),
                 skills.clone(),
                 agent_management.clone(),
@@ -612,7 +606,6 @@ impl AppState {
         register_default_agent_tools(
             agent_tool_registry.as_ref(),
             workspaces.clone(),
-            apps.clone(),
             automations.clone(),
             tasks.clone(),
             skills.clone(),
@@ -665,7 +658,7 @@ impl AppState {
         let chats = ChatService::with_id_provider(
             SqliteChatRepository::with_host(agent_framework.clone())
                 .expect("Framework chat storage"),
-            id_provider,
+            id_provider.clone(),
         )
         .with_active_runs(active_runs.clone())
         .with_framework_host(agent_framework.clone())
@@ -690,7 +683,6 @@ impl AppState {
             model_providers.clone(),
             AgentInvocationService::new(
                 workspaces.clone(),
-                apps.clone(),
                 variables.clone(),
                 skills.clone(),
                 agent_management.clone(),
@@ -783,6 +775,13 @@ impl AppState {
             runtime_http_client.clone(),
         );
         let remote_access = Arc::new(std::sync::RwLock::new(config.remote_access.clone()));
+        let session_imports = crate::application::session_import::SessionImportService::new(
+            agent_framework.clone(),
+            workspaces.clone(),
+            directories.clone(),
+            agent_management.clone(),
+            id_provider,
+        );
         let state = Self(Arc::new(AppStateInner {
             assistant_memory,
             assistants,
@@ -806,13 +805,13 @@ impl AppState {
             agent_framework,
             agent_terminal,
             active_runs,
-            apps,
             projects,
             directories,
             integrations,
             topics,
             automations,
             chats,
+            session_imports,
             short_term_memory,
             event_bus,
             graphs,

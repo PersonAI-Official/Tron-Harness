@@ -75,7 +75,6 @@ function BusinessGraphInspector({ edges, node, onClose, onExpandNode, scope }: B
           ["workspaceCode", scope.workspaceCode],
           ["scopeModes", scope.scopeModes.join(", ")],
           ["inheritanceMode", scope.inheritanceMode],
-          ["appCode", scope.appCode],
           ["userCode", scope.userCode],
         ]} />
       </section>

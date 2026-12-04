@@ -361,7 +361,7 @@ pub async fn require_workspace(
 fn is_session_operation(code: &str) -> bool {
     matches!(
         code,
-        "applications"
+        "directory-context"
             | "workspaces"
             | "get-active-run"
             | "steer-message"
@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn session_operation_routes_are_not_treated_as_session_codes() {
-        assert!(is_session_operation("applications"));
+        assert!(is_session_operation("directory-context"));
         assert!(is_session_operation("workspaces"));
         assert!(!is_session_operation("session-123"));
     }

@@ -23,6 +23,7 @@ pub(super) fn parse_source_type(value: &str) -> Option<SkillSourceType> {
         "url" => Some(SkillSourceType::Url),
         "local" => Some(SkillSourceType::Local),
         "manual" => Some(SkillSourceType::Manual),
+        "mem-assist" | "memory-assist" => Some(SkillSourceType::MemAssist),
         _ => None,
     }
 }

@@ -76,7 +76,7 @@ impl GrafeoOntologyStore {
                 "INSERT (:TronOntologyResource { \
                     resourceType: $resourceType, resourceCode: $resourceCode, ontologyDomainKey: $ontologyDomainKey, \
                     resourceLabel: $resourceLabel, targetClassCode: $targetClassCode, resourceJson: $resourceJson, \
-                    namespace: $namespace, workspaceCode: $workspaceCode, appCode: $appCode, userCode: $userCode \
+                    namespace: $namespace, workspaceCode: $workspaceCode, userCode: $userCode \
                 })",
                 resource_params(scope, &record),
             )
@@ -108,7 +108,7 @@ impl GrafeoOntologyStore {
                 "MATCH (n:TronOntologyResource) \
                  WHERE n.resourceType = $resourceType AND n.resourceCode = $resourceCode \
                    AND n.namespace = $namespace AND n.workspaceCode = $workspaceCode \
-                   AND n.appCode = $appCode AND n.userCode = $userCode \
+                   AND n.userCode = $userCode \
                  SET n.ontologyDomainKey = $ontologyDomainKey, n.resourceLabel = $resourceLabel, \
                      n.targetClassCode = $targetClassCode, n.resourceJson = $resourceJson",
                 resource_params(scope, &record),
@@ -151,7 +151,7 @@ impl GrafeoOntologyStore {
                 "MATCH (n:TronOntologyResource) \
                  WHERE n.resourceType = $resourceType AND n.resourceCode = $resourceCode \
                    AND n.namespace = $namespace AND n.workspaceCode = $workspaceCode \
-                   AND n.appCode = $appCode AND n.userCode = $userCode \
+                   AND n.userCode = $userCode \
                  DELETE n",
                 params,
             )

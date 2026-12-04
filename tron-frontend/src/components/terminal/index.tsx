@@ -18,7 +18,6 @@ import "@personai/agent-ui-terminal/styles.css";
 import "@xterm/xterm/css/xterm.css";
 
 const CONFIGURED_TERMINAL_WORKSPACE_CODE = import.meta.env.VITE_TRON_TERMINAL_WORKSPACE_CODE?.trim() || null;
-const TERMINAL_APP_CODE = import.meta.env.VITE_TRON_TERMINAL_APP_CODE?.trim() || null;
 const TERMINAL_MODEL_CODE = import.meta.env.VITE_TRON_TERMINAL_MODEL_CODE?.trim() || null;
 const TERMINAL_API_BASE_URL = getApiBaseUrl();
 
@@ -132,7 +131,6 @@ const Terminal = ({ onExit, ref, workingDirectory }: TerminalProps) => {
         return;
       }
       const socketConnection = await terminalAdapter.createSocketTicket({
-        appCode: TERMINAL_APP_CODE,
         workingDirectory: workingDirectory ?? null,
         workspaceCode,
       });

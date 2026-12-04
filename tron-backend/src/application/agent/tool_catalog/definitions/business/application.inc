@@ -31,56 +31,6 @@ fn workspace_get_definition() -> ToolCatalogDefinition {
     )
 }
 
-fn app_page_definition() -> ToolCatalogDefinition {
-    definition(
-        "app.page",
-        "harness_app",
-        ToolOperationKind::Query,
-        schema(
-            "agent.toolCatalog.tools.app.page.description",
-            json!([{ "workspaceCode": "TRON_CORE", "current": 1, "size": 20, "search": "web", "includeArchived": false }]),
-            workspace_scoped_page_schema(json!({
-                "search": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.app.page.params.search" },
-                "includeArchived": { "type": "boolean", "default": false, "x-i18n-description-key": "agent.toolCatalog.tools.app.page.params.includeArchived" }
-            })),
-        ),
-    )
-}
-
-fn app_create_definition() -> ToolCatalogDefinition {
-    definition(
-        "app.create",
-        "harness_app",
-        ToolOperationKind::Command,
-        schema(
-            "agent.toolCatalog.tools.app.create.description",
-            json!([{ "workspaceCode": "TRON_CORE", "name": "tron-web", "localDirectory": "/repo/tron-web", "runtimeRole": "frontend" }]),
-            app_mutation_schema(true),
-        ),
-    )
-}
-
-fn app_update_definition() -> ToolCatalogDefinition {
-    definition(
-        "app.update",
-        "harness_app",
-        ToolOperationKind::Command,
-        schema(
-            "agent.toolCatalog.tools.app.update.description",
-            json!([{ "workspaceCode": "TRON_CORE", "appCode": "APP-1", "name": "tron-web", "defaultBranch": "main" }]),
-            app_update_schema(),
-        ),
-    )
-}
-
-fn app_delete_definition() -> ToolCatalogDefinition {
-    app_code_definition("app.delete", ToolOperationKind::Command)
-}
-
-fn app_restore_definition() -> ToolCatalogDefinition {
-    app_code_definition("app.restore", ToolOperationKind::Command)
-}
-
 fn automation_page_definition() -> ToolCatalogDefinition {
     definition(
         "automation.page",

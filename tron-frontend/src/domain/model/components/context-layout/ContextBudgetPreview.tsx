@@ -111,7 +111,7 @@ export function ContextBudgetPreview({
   const label = (segment: BarSegment) => `${segment.name} · ${number.format(segment.tokens)} tokens · ${percentage(segment.tokens)}`;
 
   return (
-    <section aria-label={t("contextLayout.previewTitle")} className="mb-5 min-w-0 rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-elevated-surface)] p-4">
+    <section aria-label={t("contextLayout.previewTitle")} className="mb-3 min-w-0 rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-elevated-surface)] p-4">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-sm font-medium">
           {t("contextLayout.previewTitle")}

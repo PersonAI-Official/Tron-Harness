@@ -1,4 +1,3 @@
-mod app;
 mod automation;
 mod common;
 mod platform_mcp;
@@ -17,7 +16,7 @@ use std::sync::Arc;
 
 use crate::{
     application::{
-        app::AppService, automation::AutomationService, mcp::McpService, prompt::PromptService,
+        automation::AutomationService, mcp::McpService, prompt::PromptService,
         resource::ResourceService, skill::SkillRegistryService, task::TaskService,
         variable::VariableService, workspace::WorkspaceService,
     },
@@ -26,7 +25,6 @@ use crate::{
 
 pub(super) fn platform_business_tools(
     workspaces: WorkspaceService,
-    apps: AppService,
     automations: AutomationService,
     tasks: TaskService,
     skills: SkillRegistryService,
@@ -37,7 +35,6 @@ pub(super) fn platform_business_tools(
 ) -> Vec<Arc<dyn Tool>> {
     let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
     tools.extend(workspace::tools(workspaces));
-    tools.extend(app::tools(apps));
     tools.extend(automation::tools(automations));
     tools.extend(task::tools(tasks));
     tools.extend(platform_mcp::tools(mcp));

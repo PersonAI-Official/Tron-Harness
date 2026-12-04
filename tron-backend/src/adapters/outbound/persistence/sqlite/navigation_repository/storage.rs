@@ -49,7 +49,7 @@ impl<'a> SqliteNavigationRepositorySql<'a> {
 
     fn all_menu_trees(&self) -> Result<Vec<NavigationMenuTree>, NavigationError> {
         let mut statement = self.connection.prepare(
-            "SELECT t.id, t.tree_code, t.tree_type, t.built_in, t.enabled, t.created_at, t.updated_at,
+            "SELECT t.id, t.tree_code, t.tree_type, t.built_in, t.enabled, t.pinned_top_count, t.created_at, t.updated_at,
                     COALESCE(
                         (SELECT name FROM navigation_domain_translations WHERE domain_id = t.domain_id AND locale = 'zh-CN'),
                         (SELECT name FROM navigation_menu_tree_translations WHERE tree_id = t.id AND locale = 'zh-CN')
@@ -79,15 +79,16 @@ impl<'a> SqliteNavigationRepositorySql<'a> {
                         .map_err(|_| rusqlite::Error::InvalidQuery)?,
                     built_in: row.get::<_, i64>(3)? == 1,
                     enabled: row.get::<_, i64>(4)? == 1,
-                    created_at: row.get(5)?,
-                    updated_at: row.get(6)?,
+                    pinned_top_count: row.get(5)?,
+                    created_at: row.get(6)?,
+                    updated_at: row.get(7)?,
                     name: LocalizedText {
-                        zh_cn: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
-                        en_us: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                        zh_cn: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                        en_us: row.get::<_, Option<String>>(9)?.unwrap_or_default(),
                     },
                     description: LocalizedText {
-                        zh_cn: row.get::<_, Option<String>>(9)?.unwrap_or_default(),
-                        en_us: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
+                        zh_cn: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
+                        en_us: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
                     },
                 })
             })

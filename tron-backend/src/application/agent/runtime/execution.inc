@@ -118,9 +118,6 @@ impl ReactAgent {
         if let Some(user_code) = &context.user_code {
             draft = draft.attr("user_code", user_code.clone());
         }
-        if let Some(app_code) = &context.execution_scope.app_code {
-            draft = draft.attr("app_code", app_code.clone());
-        }
         if let Some(task_code) = &context.execution_scope.task_code {
             draft = draft.attr("task_code", task_code.clone());
         }

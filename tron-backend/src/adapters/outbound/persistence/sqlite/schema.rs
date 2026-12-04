@@ -10,6 +10,7 @@ const BUSINESS_MIGRATIONS: &[&str] = &[
     include_str!("../../../../../migrations/0010_task_execution_records.sql"),
     include_str!("../../../../../migrations/0011_automation_concurrency_mode.sql"),
     include_str!("../../../../../migrations/0012_1_1_2.sql"),
+    include_str!("../../../../../migrations/0013_session_imports.sql"),
 ];
 const MIGRATION_SECTION: &str = "-- tron:migration:";
 

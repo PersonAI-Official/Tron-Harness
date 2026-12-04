@@ -22,6 +22,7 @@ struct MenuTreeVo {
     description: LocalizedTextVo,
     built_in: bool,
     enabled: bool,
+    pinned_top_count: i64,
     created_at: i64,
     updated_at: i64,
 }

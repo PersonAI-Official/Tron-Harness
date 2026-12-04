@@ -5,7 +5,7 @@ use crate::domain::agent::ToolOperationKind;
 
 use super::{ToolCatalogDefinition, schema};
 use helpers::{
-    app_code_definition, app_mutation_schema, app_update_schema, definition,     page_properties, task_code_definition, task_mutation_schema,
+    definition, page_properties, task_code_definition, task_mutation_schema,
     variable_mutation_schema, workspace_code_schema, workspace_scoped_page_schema,
 };
 
@@ -13,11 +13,6 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
     vec![
         workspace_page_definition(),
         workspace_get_definition(),
-        app_page_definition(),
-        app_create_definition(),
-        app_update_definition(),
-        app_delete_definition(),
-        app_restore_definition(),
         automation_page_definition(),
         automation_get_definition(),
         automation_create_definition(),

@@ -397,7 +397,6 @@ export function getKnowledgeGraphMock(): KnowledgeGraphView {
       },
     ],
     scope: {
-      appCode: "__NONE__",
       currentWorkspaceCode: "TRON_CORE",
       inheritanceMode: "WORKSPACE_LINEAGE",
       namedGraph: "WS-ROOT",

@@ -5,12 +5,6 @@ export const consoleMessages = {
       internal: "内部智能体",
       system: "系统智能体",
     },
-    apps: {
-      index: "应用管理",
-      new: "新建应用",
-      detail: "应用详情",
-      edit: "编辑应用",
-    },
     admin: {
       auditLogs: "审计日志",
       navigationDomains: "菜单领域",

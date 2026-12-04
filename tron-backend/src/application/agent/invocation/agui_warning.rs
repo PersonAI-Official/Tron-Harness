@@ -13,7 +13,6 @@ pub(super) struct McpWarningPublishContext<'a> {
     pub user_code: Option<&'a str>,
     pub agent_kind: AgentKind,
     pub model: &'a AgentModelConfig,
-    pub app_code: Option<&'a str>,
     pub task_code: Option<&'a str>,
 }
 
@@ -49,7 +48,6 @@ pub(super) fn publish_mcp_runtime_warnings(
         for (key, value) in [
             ("conversation_code", context.conversation_code),
             ("user_code", context.user_code),
-            ("app_code", context.app_code),
             ("task_code", context.task_code),
         ] {
             if let Some(value) = value {

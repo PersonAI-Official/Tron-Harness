@@ -375,7 +375,7 @@ function watchStorageOptimization(window) {
     restoreWindowedMode = window.isVisible() && !window.isFullScreen();
     if (restoreWindowedMode) window.setFullScreen(true);
     const html = `<!doctype html><html lang="${zh ? "zh-CN" : "en"}"><meta charset="utf-8"><title>${title}</title>
-      <body style="margin:0;min-height:100vh;display:grid;place-items:center;background:${background};color:${foreground};font:500 24px system-ui">
+      <body style="margin:0;min-height:100vh;display:grid;place-items:center;background:${background};color:${foreground};font:500 24px system-ui;user-select:none;-webkit-user-select:none">
       <main role="status">${title}</main></body></html>`;
     try {
       await overlay.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
@@ -554,7 +554,32 @@ async function bootstrapRuntime() {
   state.backendLogPath = resolveBackendLogPath(appDataDir);
   state.graphPath = resolveSharedGraphStoragePath(appDataDir);
   state.frontendDistDir = resolveFrontendDistDir(resourcesDir);
-  if (process.platform !== "darwin") Menu.setApplicationMenu(null);
+  if (process.platform === "darwin") {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: "appMenu" },
+      {
+        label: "File",
+        submenu: [{
+          label: "Close Window",
+          accelerator: "CmdOrCtrl+W",
+          click: (_menuItem, focusedWindow) => {
+            const target = focusedWindow || BrowserWindow.getFocusedWindow();
+            if (!target) return;
+            if (target === state.mainWindow && state.backendReady) {
+              target.webContents.send("tron-desktop:close-tab-or-window");
+              return;
+            }
+            target.close();
+          }
+        }]
+      },
+      { role: "editMenu" },
+      { role: "viewMenu" },
+      { role: "windowMenu" }
+    ]));
+  } else {
+    Menu.setApplicationMenu(null);
+  }
   if (process.platform === "win32") {
     const { WslBackend } = require("./wsl-backend.cjs");
     const { fetchWslDownload } = require("./wsl-download.cjs");

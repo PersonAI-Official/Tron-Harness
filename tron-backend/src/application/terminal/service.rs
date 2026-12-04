@@ -7,12 +7,8 @@ use std::{
 use chrono::Utc;
 
 use crate::{
-    application::app::AppService,
     application::workspace::WorkspaceService,
-    domain::{
-        app::{AppError, AppStatus},
-        workspace::WorkspaceError,
-    },
+    domain::workspace::WorkspaceError,
     shared::random::random_base64url,
 };
 
@@ -28,7 +24,6 @@ const TERMINAL_TICKET_TTL_MILLIS: i64 = 60_000;
 
 #[derive(Clone)]
 pub struct TerminalService {
-    apps: AppService,
     terminal_working_directory: String,
     runtime_config: Option<crate::application::system_config::BackendRuntimeConfig>,
     tickets: Arc<Mutex<HashMap<String, StoredTerminalSocketTicket>>>,
@@ -43,12 +38,10 @@ struct StoredTerminalSocketTicket {
 
 impl TerminalService {
     pub fn new(
-        apps: AppService,
         workspaces: WorkspaceService,
         terminal_working_directory: String,
     ) -> Self {
         Self {
-            apps,
             terminal_working_directory,
             runtime_config: None,
             tickets: Arc::new(Mutex::new(HashMap::new())),
@@ -70,16 +63,11 @@ impl TerminalService {
     ) -> Result<TerminalSocketTicket, TerminalError> {
         let workspace_code = required(command.workspace_code, TerminalError::WorkspaceRequired)?;
         let user_code = required(command.user_code, TerminalError::UserRequired)?;
-        let (app_code, current_directory) = self.resolve_terminal_directory(
-            &workspace_code,
-            command.app_code,
-            command.working_directory,
-        )?;
+        let current_directory = self.resolve_terminal_directory(command.working_directory)?;
         self.authorize_workspace(&workspace_code)?;
         let expires_at = Utc::now().timestamp_millis() + TERMINAL_TICKET_TTL_MILLIS;
         let ticket = random_base64url(32);
         let authorization = TerminalSessionAuthorization {
-            app_code,
             current_directory,
             user_code,
             workspace_code,
@@ -108,32 +96,14 @@ impl TerminalService {
 
     fn resolve_terminal_directory(
         &self,
-        workspace_code: &str,
-        app_code: Option<String>,
         working_directory: Option<String>,
-    ) -> Result<(Option<String>, String), TerminalError> {
-        let Some(app_code) = optional(app_code) else {
-            let fallback = self
-                .runtime_config
-                .as_ref()
-                .map(|runtime| runtime.snapshot().terminal_working_directory)
-                .unwrap_or_else(|| self.terminal_working_directory.clone());
-            let directory = resolve_non_app_terminal_directory(working_directory, &fallback)?;
-            return Ok((None, directory));
-        };
-        let app = self.apps.get_app(&app_code).map_err(map_app_error)?;
-
-        if app.workspace_code != workspace_code {
-            return Err(TerminalError::AppWorkspaceMismatch);
-        }
-        if app.status != AppStatus::Active {
-            return Err(TerminalError::AppArchived);
-        }
-        let current_directory = required(
-            app.local_directory,
-            TerminalError::LocalDirectoryUnavailable,
-        )?;
-        Ok((Some(app_code), current_directory))
+    ) -> Result<String, TerminalError> {
+        let fallback = self
+            .runtime_config
+            .as_ref()
+            .map(|runtime| runtime.snapshot().terminal_working_directory)
+            .unwrap_or_else(|| self.terminal_working_directory.clone());
+        resolve_non_app_terminal_directory(working_directory, &fallback)
     }
 
     pub fn consume_socket_ticket(
@@ -199,21 +169,6 @@ fn resolve_non_app_terminal_directory(
         return Err(TerminalError::WorkingDirectoryUnavailable);
     }
     Ok(directory)
-}
-
-fn map_app_error(error: AppError) -> TerminalError {
-    match error {
-        AppError::NotFound => TerminalError::AppNotFound,
-        AppError::StorageFailure => TerminalError::StorageFailure,
-        AppError::InvalidAppCode
-        | AppError::WorkspaceRequired
-        | AppError::InvalidWorkspace
-        | AppError::NameRequired
-        | AppError::LocalDirectoryRequired
-        | AppError::DuplicateName
-        | AppError::InUse
-        | AppError::ArchivedMutationDenied => TerminalError::AppNotFound,
-    }
 }
 
 fn map_workspace_error(error: WorkspaceError) -> TerminalError {

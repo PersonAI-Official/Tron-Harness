@@ -1,5 +1,6 @@
 import { installBrowserTracing } from "@tron/chat-core";
 import { buildApiUrl } from "@/shared/api/httpClient";
+import { DesktopBridge } from "@/shared/desktop/DesktopBridge";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { AnchoredToastProvider, ToastProvider } from "@/components/ui/toast"
@@ -22,6 +23,7 @@ if (!root) {
 root.dataset.tronApp = "";
 root.dataset.themePart = "app-shell";
 document.body.dataset.tronApp = "";
+document.documentElement.toggleAttribute("data-tron-electron", new DesktopBridge().isElectron());
 
 createRoot(root).render(
   <StrictMode>

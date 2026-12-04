@@ -25,7 +25,6 @@ impl ChatService {
         session_code: &str,
         session: &ChatSession,
         effective_agent_code: &str,
-        app_code: Option<String>,
         task_code: Option<String>,
         system_model_id: Option<String>,
         resolved_model: AgentModelConfig,
@@ -60,12 +59,14 @@ impl ChatService {
         // receive a fresh automatic allowance. A manual goal resume remains a
         // separate user admission through the existing product protocol.
         let Some(observation) = last_run.sdk_execution.clone() else {
+            tracing::warn!(session_code, run_code = %last_run.run_code, "goal evaluation skipped: execution snapshot missing");
             pause_goal(&memory, session_code)?;
             return Ok(empty_result());
         };
         let initial_execution: fw::RunExecutionSnapshot = match observation.try_into() {
             Ok(snapshot) => snapshot,
-            Err(_) => {
+            Err(error) => {
+                tracing::warn!(session_code, run_code = %last_run.run_code, ?error, "goal evaluation skipped: invalid execution snapshot");
                 pause_goal(&memory, session_code)?;
                 return Ok(empty_result());
             }
@@ -77,7 +78,6 @@ impl ChatService {
             session_code: session_code.into(),
             session: session.clone(),
             effective_agent_code: effective_agent_code.into(),
-            app_code,
             task_code,
             system_model_id,
             resolved_model,
@@ -95,15 +95,17 @@ impl ChatService {
             }),
             failure: Mutex::new(None),
         });
-        let max_rounds = active
-            .as_ref()
-            .map(|view| {
-                view.goal
-                    .max_runs
-                    .saturating_sub(view.goal.runs_used)
-                    .max(1) as usize
-            })
-            .unwrap_or(1);
+        // Existing goals created before unlimited rounds were introduced can
+        // still contain a finite limit. Clear it before the next judgement.
+        if let Some(view) = active.as_ref().filter(|view| view.goal.max_runs != 0) {
+            let framework = policy.memory.framework().await.map_err(memory_error)?;
+            let goals = framework.goals().map_err(memory_error)?;
+            let mut goal = goals.get(&view.goal.goal_code).await.map_err(memory_error)?;
+            let revision = goal.revision;
+            goal.max_runs = 0;
+            goals.update(goal, revision).await.map_err(memory_error)?;
+        }
+        let max_rounds = 0;
         let mut request = fw::RunRequest::new(session_code, "");
         request.goal_id = active.map(|view| view.goal.goal_code);
         // Each admitted user run gets its own journal. Reusing the session-wide
@@ -115,7 +117,8 @@ impl ChatService {
             initial_execution,
             max_rounds,
         };
-        if continuation.attach(&mut request).is_err() {
+        if let Err(error) = continuation.attach(&mut request) {
+            tracing::warn!(session_code, run_code = %previous_run, %error, "goal evaluation skipped: continuation admission failed");
             pause_goal(&policy.memory, session_code)?;
             return Ok(empty_result());
         }
@@ -198,7 +201,6 @@ struct GoalHarness {
     session_code: String,
     session: ChatSession,
     effective_agent_code: String,
-    app_code: Option<String>,
     task_code: Option<String>,
     system_model_id: Option<String>,
     resolved_model: AgentModelConfig,
@@ -322,20 +324,18 @@ impl GoalHarness {
             .chat
             .invocation_execution_scope(&self.session, None, true)
             .map_err(ChatSendError::Chat)?;
-        let invocation_app_code = match project_scope.as_ref() {
-            Some(scope) => scope.app_code.clone(),
-            None => self.app_code.clone(),
-        };
         let invocation = AgentInvocationCommand {
             run_code: None,
             prompt: Some(plan.prompt),
             workspace_code: Some(self.session.workspace_code.clone()),
             conversation_code: Some(self.session.session_code.clone()),
             agent_code: Some(self.effective_agent_code.clone()),
-            system_agent_session_id: runtime_session_id
-                .clone()
-                .or(self.session.system_agent_session_id.clone()),
-            app_code: invocation_app_code,
+            system_agent_session_id: resolve_goal_runtime_session_id(
+                runtime_session_id.clone(),
+                self.session.agent_code.as_deref(),
+                &self.effective_agent_code,
+                self.session.system_agent_session_id.as_deref(),
+            ),
             execution_scope_override: project_scope,
             task_code: self.task_code.clone(),
             model: Some(self.resolved_model.clone()),
@@ -438,6 +438,9 @@ impl GoalHarness {
 }
 #[async_trait::async_trait]
 impl ContinuationPolicy for GoalHarness {
+    fn is_goal_continuation(&self) -> bool {
+        true
+    }
     async fn evaluate(
         &self,
         _: &Value,
@@ -454,5 +457,48 @@ impl ContinuationPolicy for GoalHarness {
     }
     async fn budget_exhausted(&self, _: &Value, _: &fw::RunContext) -> Result<(), fw::AgentError> {
         self.native(pause_goal(&self.memory, &self.session_code))
+    }
+}
+
+fn resolve_goal_runtime_session_id(
+    runtime_session_id: Option<String>,
+    session_agent_code: Option<&str>,
+    effective_agent_code: &str,
+    legacy_session_runtime_id: Option<&str>,
+) -> Option<String> {
+    runtime_session_id.or_else(|| {
+        (session_agent_code == Some(effective_agent_code))
+            .then(|| legacy_session_runtime_id.map(str::to_owned))
+            .flatten()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_goal_runtime_session_id;
+
+    #[test]
+    fn goal_loop_never_leaks_previous_agent_session_id_across_agents() {
+        assert_eq!(
+            resolve_goal_runtime_session_id(None, Some("codex"), "main-agent", Some("codex-1")),
+            None
+        );
+        assert_eq!(
+            resolve_goal_runtime_session_id(None, Some("codex"), "opencode", Some("codex-1")),
+            None
+        );
+        assert_eq!(
+            resolve_goal_runtime_session_id(
+                Some("opencode-2".into()),
+                Some("codex"),
+                "opencode",
+                Some("codex-1"),
+            ),
+            Some("opencode-2".into())
+        );
+        assert_eq!(
+            resolve_goal_runtime_session_id(None, Some("codex"), "codex", Some("codex-1")),
+            Some("codex-1".into())
+        );
     }
 }

@@ -70,6 +70,8 @@ pub async fn approve(
         &code,
         body.revision,
         &body.artifact_hash,
+        body.assignment_scope,
+        body.target_agent_codes,
     ) {
         Ok(item) => {
             let item = index_if_installed(&state, &item).await;

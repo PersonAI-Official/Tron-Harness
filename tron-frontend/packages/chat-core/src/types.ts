@@ -31,7 +31,6 @@ export interface ChatSession {
   sessionCode: string;
   workspaceCode: string | null;
   userCode?: string | null;
-  appCode?: string | null;
   taskCode?: string | null;
   sourceType?: string | null;
   agentCode?: string | null;
@@ -58,7 +57,6 @@ export interface CreateChatSessionInput {
   executionMode?: ToolExecutionMode;
   workspaceCode: string | null;
   title?: string | null;
-  appCode?: string | null;
   taskCode?: string | null;
   sourceType?: ChatSessionSourceType | null;
   agentCode?: string | null;
@@ -300,7 +298,6 @@ export interface SendChatMessageInput {
   taskExecution?: boolean;
   workspaceCode: string | null;
   pageContext?: ChatPageContext | null;
-  appCode?: string | null;
   taskCode?: string | null;
   agentCode?: string | null;
   modelSelection?: ChatModelSelection | null;
@@ -518,7 +515,6 @@ export interface ChatClientConfig {
   skillSuggestionTriggers?: Array<"$" | "/">;
   accept?: string;
   agentCode?: string;
-  appCode?: string;
   appKey?: string;
   baseUrl?: string;
   defaultSessionCode?: string;

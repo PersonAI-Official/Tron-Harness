@@ -97,8 +97,6 @@ impl TaskService {
             command.assignee_user_codes,
         )?;
         let agent_links = normalized_code_links(command.agent_codes);
-        let app_links =
-            self.validate_scope_app_links(workspace_code.as_deref(), command.app_codes)?;
         let now_ms = chrono::Utc::now().timestamp_millis();
         let planned_start_at = owner_assistant_code
             .as_ref()
@@ -141,7 +139,7 @@ impl TaskService {
             updated_at: current_timestamp(),
             archived_at: None,
         };
-        repository.create_task_with_links(&task, &assignees, &agent_links, &app_links)?;
+        repository.create_task_with_links(&task, &assignees, &agent_links)?;
         drop(repository);
         let detail = self.get_task(&task_code)?;
         self.publish_task_detail_event("task.created", "Created task", &detail);
@@ -244,10 +242,6 @@ impl TaskService {
             })
             .transpose()?;
         let agent_links = command.agent_codes.map(normalized_code_links);
-        let app_links = command
-            .app_codes
-            .map(|codes| self.validate_scope_app_links(task.workspace_code.as_deref(), codes))
-            .transpose()?;
         {
             let mut repository = self
                 .repository
@@ -257,7 +251,6 @@ impl TaskService {
                 &task,
                 assignees.as_deref(),
                 agent_links.as_deref(),
-                app_links.as_deref(),
             )?;
         }
         let detail = self.get_task(task_code)?;

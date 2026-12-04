@@ -129,10 +129,3 @@ pub(super) fn map_workspace_error(error: WorkspaceError) -> TaskError {
         _ => TaskError::StorageFailure,
     }
 }
-
-pub(super) fn map_app_error(error: AppError) -> TaskError {
-    match error {
-        AppError::StorageFailure => TaskError::StorageFailure,
-        _ => TaskError::InvalidApp,
-    }
-}

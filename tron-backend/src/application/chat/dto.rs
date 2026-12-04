@@ -32,7 +32,6 @@ pub struct CreateChatSessionCommand {
     pub directory_code: Option<String>,
     pub working_directory_code: Option<String>,
     pub title: Option<String>,
-    pub app_code: Option<String>,
     pub task_code: Option<String>,
     pub source_type: Option<ChatSessionSourceType>,
     pub source_code: Option<String>,
@@ -67,7 +66,6 @@ pub struct SendChatMessageCommand {
     pub a2ui_metadata: Option<Value>,
     pub content: Option<String>,
     pub workspace_code: Option<String>,
-    pub app_code: Option<String>,
     pub task_code: Option<String>,
     pub agent_code: Option<String>,
     /// First-party clients send the full selection. `modelCode` remains for
@@ -139,6 +137,5 @@ pub struct SessionWorkspace {
     pub name: String,
     pub path: String,
     pub directory_code: Option<String>,
-    pub app_code: Option<String>,
     pub is_primary: bool,
 }

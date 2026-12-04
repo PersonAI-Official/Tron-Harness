@@ -3,7 +3,6 @@ export type GraphPropertyValue = string | number | boolean | null;
 export type GraphLayoutMode = "Radial" | "Smart" | "Force" | "Hierarchy" | "Grid";
 
 export interface GraphScopeView {
-  appCode: string;
   currentWorkspaceCode: string;
   inheritanceMode: "WORKSPACE_LINEAGE";
   namedGraph: string;

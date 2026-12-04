@@ -94,6 +94,18 @@ html[data-tron-window-chrome] .tron-settings-frame > header {
 .tron-shell-navigation [data-slot="sidebar-content"] {
   padding-top: 0.75rem;
 }
+.tron-sidebar-pinned {
+  padding-top: 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+  transition: box-shadow 150ms ease, border-color 150ms ease;
+}
+.tron-sidebar-pinned[data-scrolled="true"] {
+  border-bottom-color: var(--color-outline-variant);
+  box-shadow: 0 4px 10px -6px color-mix(in srgb, var(--color-on-surface) 18%, transparent);
+}
+.tron-sidebar-pinned + [data-slot="sidebar-content"] {
+  padding-top: 0.375rem;
+}
 html[data-tron-window-chrome] .tron-shell-navigation[data-position="flow"] .tron-sidebar-brand {
   -webkit-app-region: drag;
 }

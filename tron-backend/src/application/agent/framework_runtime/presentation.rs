@@ -171,7 +171,7 @@ fn project_native_event(
         "eventId": format!("native:{execution}:{sequence}:{ordinal}"), "sourceOrdinal": ordinal,
         "runCode": context.run_code, "nativeRunId": native_run,
         "workspaceCode": context.workspace_code, "userCode": context.user_code,
-        "appCode": context.execution_scope.app_code, "taskCode": context.execution_scope.task_code,
+        "taskCode": context.execution_scope.task_code,
     }));
     Some(AgentAguiProtocolEvent { sse_event, data })
 }

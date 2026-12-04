@@ -4,10 +4,6 @@ use std::{error::Error, fmt};
 pub enum TerminalError {
     WorkspaceRequired,
     UserRequired,
-    AppNotFound,
-    AppWorkspaceMismatch,
-    AppArchived,
-    LocalDirectoryUnavailable,
     WorkingDirectoryUnavailable,
     WorkspaceArchived,
     WorkspaceNotFound,
@@ -21,14 +17,6 @@ impl fmt::Display for TerminalError {
         match self {
             Self::WorkspaceRequired => formatter.write_str("workspaceCode is required"),
             Self::UserRequired => formatter.write_str("authenticated user is required"),
-            Self::AppNotFound => formatter.write_str("terminal app was not found"),
-            Self::AppWorkspaceMismatch => {
-                formatter.write_str("appCode does not belong to workspaceCode")
-            }
-            Self::AppArchived => formatter.write_str("terminal app must be active"),
-            Self::LocalDirectoryUnavailable => {
-                formatter.write_str("terminal app does not define a local directory")
-            }
             Self::WorkingDirectoryUnavailable => {
                 formatter.write_str("terminal working directory is unavailable")
             }

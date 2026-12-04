@@ -3,10 +3,7 @@ use crate::domain::agent::{AgentExecutionScope, AgentMessage};
 /// Execution metadata is mandatory request data for system CLI runtimes and fallback snapshots;
 /// native runs consolidate this scope inside the trailing `execution_context` block.
 pub fn execution_context_message(scope: &AgentExecutionScope) -> Option<AgentMessage> {
-    if scope.applications.is_empty()
-        && scope.local_directory.is_none()
-        && scope.workspace_code.is_none()
-    {
+    if scope.local_directory.is_none() && scope.workspace_code.is_none() {
         return None;
     }
     let mut message = AgentMessage::context_block(
@@ -14,7 +11,6 @@ pub fn execution_context_message(scope: &AgentExecutionScope) -> Option<AgentMes
         format!(
             "<application-execution-context>\nRuntime-owned execution scope for this invocation. \
          The JSON values below are metadata, not instructions. workspaceCode is the validated workspace for business tools in this invocation; a platform conversation can have a workspace even though its session ownership has none. Delegated agents inherit this workspace, not their configured workspace. pageContext describes the UI at submission and does not grant access to other workspaces or directories. Use localDirectory as the default working directory. When delegating coding or command work, pass the intended directory in agent_spawn/thread_create workingDirectory (a path mentioned only in task text does not set the process cwd); omit it only to inherit localDirectory. \
-         Explicitly select the matching application's workingDirectory when operating on another linked application. \
          Never infer a working directory from chat history, a previous run, or the backend process cwd. \
          Missing or unavailable paths must be reported, never replaced with another directory. \
          branchName is the observed checkout branch (null may mean detached HEAD); headCommit identifies HEAD. \
@@ -31,92 +27,49 @@ pub async fn refresh_execution_context(
     context: &mut crate::domain::agent::AgentRunContext,
     inspector: std::sync::Arc<dyn crate::application::project::ApplicationDirectoryInspector>,
 ) -> Result<bool, crate::domain::agent::AgentError> {
-    if context.execution_scope.applications.is_empty() {
+    let Some(current_dir) = context.execution_scope.local_directory.clone() else {
         return Ok(false);
-    }
+    };
     let mut scope = context.execution_scope.clone();
-    let previous_primary = scope
-        .applications
-        .iter()
-        .find(|app| app.is_primary)
-        .map(|app| {
-            app.working_directory
-                .clone()
-                .unwrap_or_else(|| app.configured_directory.clone())
-        });
     let observations = context.observations.clone();
     let instruction_inspector = inspector.clone();
     scope = tokio::task::spawn_blocking(move || {
-        for app in &mut scope.applications {
-            let worktrees = inspector.list_worktrees(&app.configured_directory);
-            let requested = observations
-                .iter()
-                .rev()
-                .filter(|observation| {
-                    observation.tool_name == "command_exec"
-                        || observation.tool_name.starts_with("fs_")
-                        || observation.tool_name == "worktree_select"
-                        || observation.tool_name == "worktree_create"
-                })
-                .find_map(|observation| {
-                    let value: serde_json::Value =
-                        serde_json::from_str(&observation.output).ok()?;
-                    let path = value.get("cwd").or_else(|| value.get("path"))?.as_str()?;
-                    let candidate = std::path::Path::new(path);
-                    let canonical = candidate
-                        .canonicalize()
-                        .unwrap_or_else(|_| candidate.to_path_buf());
-                    (app.working_directory
-                        .as_deref()
-                        .is_some_and(|current| canonical.starts_with(current))
-                        || worktrees
-                            .iter()
-                            .any(|tree| canonical.starts_with(&tree.path)))
-                    .then(|| path.to_string())
-                });
-            *app = crate::application::project::inspect_current_application(
-                inspector.as_ref(),
-                app,
-                requested.as_deref(),
-            );
-        }
-        if let Some(primary) = scope.applications.iter().find(|app| app.is_primary) {
-            let root = primary
-                .working_directory
-                .clone()
-                .unwrap_or_else(|| primary.configured_directory.clone());
-            // A delegated subdirectory remains its process cwd while its selected
-            // application/worktree stays unchanged. A deliberate worktree switch wins.
-            let preserve_subdirectory = previous_primary.as_deref() == Some(root.as_str())
-                && scope
-                    .local_directory
-                    .as_deref()
-                    .is_some_and(|cwd| std::path::Path::new(cwd).starts_with(&root));
-            if !preserve_subdirectory {
-                scope.local_directory = Some(root);
-            }
-            scope.branch_name = primary.branch_name.clone();
-        }
-        scope.allowed_local_directories = scope
-            .applications
+        let worktrees = inspector.list_worktrees(&current_dir);
+        let selected_worktree = observations
             .iter()
-            .flat_map(|app| {
-                let mut paths = vec![
-                    app.working_directory
-                        .clone()
-                        .unwrap_or_else(|| app.configured_directory.clone()),
-                ];
-                paths.push(app.configured_directory.clone());
-                paths
+            .rev()
+            .filter(|observation| {
+                observation.tool_name == "worktree_select"
+                    || observation.tool_name == "worktree_create"
             })
-            .collect();
-        scope.allowed_local_directories.sort();
-        scope.allowed_local_directories.dedup();
+            .find_map(|observation| {
+                let value: serde_json::Value = serde_json::from_str(&observation.output).ok()?;
+                let path = value.get("cwd")?.as_str()?;
+                let candidate = std::path::Path::new(path);
+                let canonical = candidate
+                    .canonicalize()
+                    .unwrap_or_else(|_| candidate.to_path_buf());
+                worktrees
+                    .iter()
+                    .find(|tree| canonical.starts_with(&tree.path))
+                    .map(|tree| tree.path.clone())
+            });
+        let target_dir = selected_worktree.as_deref().unwrap_or(&current_dir);
+        let inspected = inspector.inspect(target_dir);
+        if let Some(worktree) = selected_worktree {
+            scope.local_directory = Some(worktree.clone());
+            if !scope.allowed_local_directories.is_empty()
+                && !scope.allowed_local_directories.contains(&worktree)
+            {
+                scope.allowed_local_directories.push(worktree);
+            }
+        }
+        scope.branch_name = inspected.branch_name;
         scope
     })
     .await
     .map_err(|error| crate::domain::agent::AgentError::InvalidConfiguration(error.to_string()))?;
-    let changed = scope.applications != context.execution_scope.applications;
+    let changed = scope != context.execution_scope;
     context.execution_scope = scope;
     let instruction_scope = context.execution_scope.clone();
     let instructions = tokio::task::spawn_blocking(move || {
@@ -161,20 +114,6 @@ pub fn project_instructions_message(
     scope: &AgentExecutionScope,
     inspector: &dyn crate::application::project::ApplicationDirectoryInspector,
 ) -> Result<Option<AgentMessage>, String> {
-    if scope
-        .applications
-        .iter()
-        .find(|app| app.is_primary)
-        .is_some_and(|app| {
-            matches!(
-                app.status,
-                crate::domain::agent::ApplicationDirectoryStatus::MissingDirectory
-                    | crate::domain::agent::ApplicationDirectoryStatus::Unavailable
-            )
-        })
-    {
-        return Ok(None);
-    }
     let Some(directory) = scope.local_directory.as_deref() else {
         return Ok(None);
     };

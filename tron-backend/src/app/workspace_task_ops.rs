@@ -74,7 +74,6 @@ impl PlatformWorkspaceTaskOps {
     fn build_workspace_agent_service(state: &AppState) -> AgentInvocationService {
         AgentInvocationService::new(
             state.workspaces.clone(),
-            state.apps.clone(),
             state.variables.clone(),
             state.skills.clone(),
             state.agent_management.clone(),
@@ -298,7 +297,6 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
                         locale = locale,
                         title = task.title
                     )),
-                    app_code: None,
                     task_code: Some(task.task_code.clone()),
                     source_type: Some(ChatSessionSourceType::Task),
                     source_code: Some(task.task_code.clone()),
@@ -323,7 +321,6 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
             run_code: Some(run_code.clone()),
             content: Some(prompt),
             workspace_code: Some(workspace_code),
-            app_code: None,
             task_code: Some(task.task_code.clone()),
             agent_code: Some(task.agent_code.clone()),
             model_selection,
@@ -472,7 +469,6 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
             run_code: Some(run_code.clone()),
             content,
             workspace_code: Some(workspace_code),
-            app_code: None,
             task_code: Some(task.task_code.clone()),
             agent_code: session
                 .agent_code
@@ -653,11 +649,6 @@ fn task_execution_runtime_values(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or("No description provided.");
-    let apps = if task.app_codes.is_empty() {
-        "None".to_string()
-    } else {
-        task.app_codes.join(", ")
-    };
     let source_url = task
         .source_url
         .as_deref()
@@ -665,7 +656,7 @@ fn task_execution_runtime_values(
         .filter(|value| !value.is_empty())
         .unwrap_or("None");
     let task_context = format!(
-        "Task code: {}\nTitle: {}\nType: {:?}\nStatus: {:?}\nPriority: {:?}\nProgress: {}%\nSource type: {:?}\nSource URL: {}\nApps: {}\n\nDescription:\n{}",
+        "Task code: {}\nTitle: {}\nType: {:?}\nStatus: {:?}\nPriority: {:?}\nProgress: {}%\nSource type: {:?}\nSource URL: {}\n\nDescription:\n{}",
         task.task_code,
         task.title,
         task.task_type,
@@ -674,7 +665,6 @@ fn task_execution_runtime_values(
         task.progress,
         task.source_type,
         source_url,
-        apps,
         description,
     );
     HashMap::from([(

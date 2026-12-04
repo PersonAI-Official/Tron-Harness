@@ -77,6 +77,9 @@ impl FrameworkHost {
             .conversation_code
             .clone()
             .unwrap_or_else(|| context.run_code.clone());
+        self.restore_legacy_external_transcript(&session)
+            .await
+            .map_err(|error| AgentError::InvalidConfiguration(error.to_string()))?;
         let memory_input = context
             .short_term_memory
             .as_ref()
@@ -439,7 +442,6 @@ impl FrameworkHost {
             workspace_code: context.workspace_code.clone(),
             session_code: session.clone(),
             run_code: context.run_code.clone(),
-            app_code: context.execution_scope.app_code.clone(),
             task_code: context.execution_scope.task_code.clone(),
             agent_code: context.agent_code.clone().or_else(|| {
                 context
@@ -505,7 +507,7 @@ impl FrameworkHost {
         let parent = eliteforge_agent_framework::current_continuation_parent();
         let result = if let Some(parent) = parent {
             let started = agent
-                .start_child_with_output_owned::<eliteforge_agent_official_plugin_agui::AgUiStream>(
+                .start_continuation_with_output_owned::<eliteforge_agent_official_plugin_agui::AgUiStream>(
                     request, &parent,
                 )
                 .await;

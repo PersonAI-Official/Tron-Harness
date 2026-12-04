@@ -122,7 +122,6 @@ fn namespace_has_visible_data(
             namespace,
             &record.namespace,
             &record.workspace_code,
-            &record.app_code,
             &record.user_code,
             scope,
         )
@@ -131,7 +130,6 @@ fn namespace_has_visible_data(
             namespace,
             &record.namespace,
             &record.workspace_code,
-            &record.app_code,
             &record.user_code,
             scope,
         )
@@ -142,12 +140,10 @@ fn namespace_record_visible(
     namespace: &str,
     record_namespace: &str,
     workspace_code: &str,
-    app_code: &str,
     user_code: &str,
     scope: &GraphExplorerNamespaceScope,
 ) -> bool {
     record_namespace == namespace
-        && app_code == STORAGE_ABSENT_SENTINEL
         && scope
             .visible_workspace_codes
             .iter()
@@ -169,7 +165,6 @@ fn preferred_nodes(
         if !record_visible(
             &record.namespace,
             &record.workspace_code,
-            &record.app_code,
             &record.user_code,
             scope,
             visible_users,
@@ -207,7 +202,6 @@ fn preferred_edges(
         if !record_visible(
             &record.namespace,
             &record.workspace_code,
-            &record.app_code,
             &record.user_code,
             scope,
             visible_users,
@@ -241,13 +235,11 @@ fn preferred_edges(
 fn record_visible(
     namespace: &str,
     workspace_code: &str,
-    app_code: &str,
     user_code: &str,
     scope: &GraphExplorerResolvedScope,
     visible_users: &BTreeSet<String>,
 ) -> bool {
     namespace == scope.graph.storage_dimensions.namespace
-        && app_code == STORAGE_ABSENT_SENTINEL
         && scope
             .graph
             .visible_workspace_codes

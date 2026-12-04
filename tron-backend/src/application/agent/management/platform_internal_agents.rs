@@ -111,6 +111,16 @@ impl AgentManagementService {
             .map(|c| c.agent_code)
             .collect())
     }
+    /// Lightweight summary listing for agent selection without resolving tool policies.
+    pub fn platform_internal_agent_summaries(
+        &self,
+    ) -> Result<Vec<(String, String, String)>, AgentManagementError> {
+        Ok(self
+            .platform_internal_agent_configs()?
+            .into_iter()
+            .map(|c| (c.agent_code, c.name, c.description))
+            .collect())
+    }
     pub fn all_platform_internal_agents(
         &self,
     ) -> Result<Vec<InternalAgentToolPolicy>, AgentManagementError> {

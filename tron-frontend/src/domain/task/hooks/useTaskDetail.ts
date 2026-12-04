@@ -13,7 +13,6 @@ function emptyTaskDetail(taskCode: string): TaskDetailData {
   return {
     agentCode: "main-agent",
     agentCodes: [],
-    appCodes: [],
     archivedAt: null,
     assigneeUserCodes: [],
     createdAt: "",

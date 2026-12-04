@@ -110,9 +110,16 @@ impl ChatService {
             return Err(ChatSendError::Chat(ChatError::SessionArchived));
         }
         self.repository().validate_annotation_sources(session_code, &annotations).map_err(ChatSendError::Chat)?;
-        // Session ownership comes from persisted server state, not the caller's requested agent.
-        let agent = agent.with_tool_execution_mode(session.execution_mode);
+        // Platform-special sessions (__assistant:*, __knowledge:*) stay bound to their persisted agent.
         let assistant_code = session.source_code.as_deref().and_then(|source| source.strip_prefix("__assistant:"));
+        let execution_mode = if assistant_code == Some("memory-assistant") {
+            // Memory maintenance runs unattended; auto-approve Ask tools while
+            // the platform policy continues to deny tools configured as No.
+            crate::domain::agent::ToolExecutionMode::AutoApprove
+        } else {
+            session.execution_mode
+        };
+        let agent = agent.with_tool_execution_mode(execution_mode);
         let knowledge_context=self.knowledge_quality_context(&session,user_code.as_deref()).map_err(ChatSendError::Chat)?;
         let knowledge_bound=knowledge_context.is_some();
         let agent = if let Some(assistant_code) = assistant_code {
@@ -144,7 +151,7 @@ impl ChatService {
         } else {
             ChatMessageChannel::MainAgent
         };
-        let effective_agent_code = if session.last_run_code.is_some() || assistant_code.is_some() || knowledge_bound {
+        let effective_agent_code = if assistant_code.is_some() || knowledge_bound {
             session.agent_code.clone()
         } else {
             normalized_optional(command.agent_code.clone()).or(session.agent_code.clone())
@@ -171,7 +178,6 @@ impl ChatService {
         if admitted.status != session.status || admitted.project_code != session.project_code
             || admitted.directory_code != session.directory_code
             || admitted.working_directory_code != session.working_directory_code
-            || admitted.app_code != session.app_code
         {
             return Err(ChatSendError::Chat(ChatError::SessionLocationChanged));
         }
@@ -226,10 +232,6 @@ impl ChatService {
         let project_scope = self
             .invocation_execution_scope(&session, command.workspace_code.as_deref(), !command.resume.is_empty())
             .map_err(ChatSendError::Chat)?;
-        let app_code_for_invocation = match project_scope.as_ref() {
-            Some(scope) => scope.app_code.clone(),
-            None => command.app_code.or(session.app_code.clone()),
-        };
         let task_code_for_invocation = command.task_code.or(session.task_code.clone());
         let supports_user_input_requests = command
             .client_capabilities
@@ -244,9 +246,13 @@ impl ChatService {
             workspace_code: Some(workspace_code.clone()),
             conversation_code: Some(session.session_code.clone()),
             agent_code: Some(effective_agent_code.clone()),
-            system_agent_session_id: mapped_runtime_session_id
-                .or(session.system_agent_session_id.clone()),
-            app_code: app_code_for_invocation.clone(),
+            system_agent_session_id: resolve_system_agent_session_id(
+                runtime_type != crate::domain::agent::AgentRuntimeType::React,
+                session.agent_code.as_deref(),
+                &effective_agent_code,
+                mapped_runtime_session_id,
+                session.system_agent_session_id.as_deref(),
+            ),
             execution_scope_override: project_scope,
             task_code: task_code_for_invocation.clone(),
             model: Some(resolved_model.clone()),
@@ -351,7 +357,6 @@ impl ChatService {
                     session_code,
                     &session,
                     &effective_agent_code,
-                    app_code_for_invocation,
                     task_code_for_invocation,
                     system_model_id_for_invocation,
                     resolved_model,
@@ -674,6 +679,23 @@ impl ChatService {
     }
 }
 
+fn resolve_system_agent_session_id(
+    is_external_runtime: bool,
+    session_agent_code: Option<&str>,
+    effective_agent_code: &str,
+    mapped_runtime_session_id: Option<String>,
+    legacy_session_runtime_id: Option<&str>,
+) -> Option<String> {
+    if !is_external_runtime {
+        return None;
+    }
+    mapped_runtime_session_id.or_else(|| {
+        (session_agent_code == Some(effective_agent_code))
+            .then(|| legacy_session_runtime_id.map(str::to_owned))
+            .flatten()
+    })
+}
+
 fn percent_encode_component(input: &str) -> String {
     let mut encoded = String::with_capacity(input.len());
     for byte in input.bytes() {
@@ -685,4 +707,71 @@ fn percent_encode_component(input: &str) -> String {
         }
     }
     encoded
+}
+
+#[cfg(test)]
+mod agent_switch_session_id_tests {
+    use super::resolve_system_agent_session_id;
+
+    #[test]
+    fn internal_agent_always_receives_none_even_if_session_had_external_id() {
+        assert_eq!(
+            resolve_system_agent_session_id(
+                false,
+                Some("codex"),
+                "main-agent",
+                Some("codex-thread-1".into()),
+                Some("codex-thread-1"),
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn switching_external_a_to_external_b_never_leaks_a_session_id() {
+        assert_eq!(
+            resolve_system_agent_session_id(
+                true,
+                Some("codex"),
+                "opencode",
+                None,
+                Some("codex-thread-1"),
+            ),
+            None
+        );
+        assert_eq!(
+            resolve_system_agent_session_id(
+                true,
+                Some("codex"),
+                "opencode",
+                Some("opencode-session-2".into()),
+                Some("codex-thread-1"),
+            ),
+            Some("opencode-session-2".into())
+        );
+    }
+
+    #[test]
+    fn resuming_same_external_agent_falls_back_to_legacy_session_id_only_when_unmapped() {
+        assert_eq!(
+            resolve_system_agent_session_id(
+                true,
+                Some("codex"),
+                "codex",
+                None,
+                Some("codex-thread-1"),
+            ),
+            Some("codex-thread-1".into())
+        );
+        assert_eq!(
+            resolve_system_agent_session_id(
+                true,
+                Some("codex"),
+                "codex",
+                Some("codex-thread-mapped".into()),
+                Some("codex-thread-1"),
+            ),
+            Some("codex-thread-mapped".into())
+        );
+    }
 }

@@ -1,5 +1,6 @@
 import { PlatformWorkspaceScope } from "@/domain/settings/components/PlatformWorkspaceScope";
 import { AuthUserMenuPanel } from "@/domain/auth";
+import { SessionImportOnboardingPrompt } from "@/domain/session-import/components/SessionImportOnboardingPrompt";
 import { settingsNavigation } from "@/domain/settings/constants/settingsNavigation";
 import { SettingsShell } from "@/shared/layout/SettingsShell";
 import { TronShell } from "@/shared/layout/Shell";
@@ -411,6 +412,7 @@ export default function AppRoutePage() {
     >
       {cachedRouteContents}
       {!resolved && pathname !== "/workspace" ? <ConsoleFallbackPage /> : null}
+      <SessionImportOnboardingPrompt enabled={pathname === "/workspace"} />
     </TronShell>
   );
 }

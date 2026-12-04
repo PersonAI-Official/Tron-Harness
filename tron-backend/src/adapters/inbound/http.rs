@@ -1,6 +1,5 @@
 pub mod admin;
 pub mod agents;
-pub mod apps;
 pub mod auth;
 pub mod automations;
 pub mod capabilities;
@@ -20,6 +19,7 @@ pub mod prompts;
 pub mod rag;
 pub mod remote_access;
 pub mod resources;
+pub mod session_imports;
 pub mod skills;
 pub mod system_config;
 pub mod tasks;

@@ -88,7 +88,6 @@ export function createInternalChatAdapter(options: InternalChatAdapterOptions): 
       return transport.requestJson<ChatSession>({
         body: {
           agentCode: input.agentCode,
-          appCode: input.appCode,
           sourceType: input.sourceType ?? null,
           taskCode: input.taskCode,
           title: input.title,
@@ -425,7 +424,6 @@ export function createInternalTerminalAdapter(
     async createSocketTicket(input, signal) {
       const ticket = await transport.requestJson<TerminalSocketTicket>({
         body: {
-          appCode: input.appCode ?? null,
           workingDirectory: input.workingDirectory ?? null,
           workspaceCode: input.workspaceCode,
         },

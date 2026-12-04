@@ -36,7 +36,6 @@ function emptyKnowledgeGraph(workspaceCode: string, namespace: string): Knowledg
     nodes: [],
     paths: [],
     scope: {
-      appCode: "",
       currentWorkspaceCode: workspaceCode,
       inheritanceMode: "WORKSPACE_LINEAGE",
       namedGraph: "",

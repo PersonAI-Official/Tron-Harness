@@ -98,7 +98,7 @@ function resolveReturnTo(state: unknown, tabs: TabItem[], activeTabId: string | 
     }
   }
 
-  return "/apps";
+  return "/assistants";
 }
 
 export function SettingsShell({ activeItem, children, contentClassName, items }: SettingsShellProps) {
@@ -121,7 +121,7 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
   const previousActiveGroupKeyRef = useRef(activeGroupKey);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && returnTo !== "/apps") {
+    if (typeof window !== "undefined" && returnTo !== "/assistants") {
       window.sessionStorage.setItem(settingsReturnToStorageKey, returnTo);
     }
   }, [returnTo]);

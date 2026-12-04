@@ -70,7 +70,7 @@ export function SharedShellPreviewPage() {
     >
       <PageHeader
         breadcrumbs={[
-          { label: "Tron", href: "/apps" },
+          { label: "Tron", href: "/assistants" },
           { label: t("pages:sharedShell.title", "Shared Shell Preview") },
         ]}
         title={t("pages:sharedShell.pageTitle", "Workspace console foundation")}

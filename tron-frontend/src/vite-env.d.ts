@@ -8,7 +8,6 @@ declare const __TRON_RELEASE_NOTES__: Readonly<Record<"zh-CN" | "en-US", readonl
 
 interface ImportMetaEnv {
   readonly VITE_TRON_API_BASE_URL?: string;
-  readonly VITE_TRON_TERMINAL_APP_CODE?: string;
   readonly VITE_TRON_TERMINAL_MODEL_CODE?: string;
   readonly VITE_TRON_TERMINAL_WORKSPACE_CODE?: string;
   readonly VITE_TRON_AUTH_DATA_SOURCE?: "mock" | "api";
@@ -20,6 +19,7 @@ interface Window {
   tronDesktop?: {
     targetPreloadUrl?: string;
     invoke?: (command: string, payload?: Record<string, unknown>) => Promise<unknown>;
+    onCloseTabOrWindow?: (listener: () => void) => () => void;
   };
   __TAURI__?: {
     core?: {

@@ -246,9 +246,7 @@ export async function streamChatMessage(
     const firstReasoningEndOffset = 3 + firstReasoningContentEvents.length;
     const toolCallDefinitions = [
       { name: "workspace.page", args: {}, result: "Listed workspaces" },
-      { name: "app.page", args: {}, result: "Listed apps" },
       { name: "task.page", args: {}, result: "Listed tasks" },
-      { name: "app_page", args: {}, result: "Listed apps" },
       { name: "skill.page", args: {}, result: "Listed skills" },
       { name: "variable.page", args: {}, result: "Listed variables" },
     ];

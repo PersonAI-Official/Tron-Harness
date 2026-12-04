@@ -1,6 +1,6 @@
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { ShinyText } from "@/shared/motion";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { historyMessages, type ChatWorkRailLabels, type ChatHistoryLabels, type SessionHistory } from "@personai/agent-ui-chat-core";
@@ -14,11 +14,12 @@ import type { ChatSubagent, ChatSubagentDetail } from "../model/ChatSubagent";
 import { SubagentAvatar } from "./SubagentAvatar";
 import { useAguiWorkReplayPreferences } from "@/domain/settings/model/aguiWorkReplayPreferences";
 
-export function ChatSubagentsPanel({ sessionCode, workspaceCode, ownerAssistantCode, data, workRailLabels, historyLabels }: {
+export function ChatSubagentsPanel({ sessionCode, workspaceCode, ownerAssistantCode, data, selectionRequest, workRailLabels, historyLabels }: {
   sessionCode: string;
   workspaceCode?: string | null;
   ownerAssistantCode?: string | null;
   data?: ReturnType<typeof useChatSubagents>;
+  selectionRequest?: { sessionCode: string; runId: string } | null;
   workRailLabels?: ChatWorkRailLabels;
   historyLabels?: ChatHistoryLabels;
 }) {
@@ -26,7 +27,10 @@ export function ChatSubagentsPanel({ sessionCode, workspaceCode, ownerAssistantC
   const visible = useTabVisibility();
   const queried = useChatSubagents(sessionCode, workspaceCode, visible && !data, ownerAssistantCode);
   const { items, loading, error } = data ?? queried;
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(() => selectionRequest?.sessionCode === sessionCode ? selectionRequest.runId : "");
+  useEffect(() => {
+    if (selectionRequest?.sessionCode === sessionCode) setSelected(selectionRequest.runId);
+  }, [selectionRequest, sessionCode]);
   const item = items.find((item) => item.runId === selected);
   if (item) return <SubagentSession key={`${sessionCode}:${selected}`} parent={sessionCode} workspace={workspaceCode} ownerAssistantCode={ownerAssistantCode} item={item} workRailLabels={workRailLabels} historyLabels={historyLabels} onBack={() => setSelected("")} />;
   return <section className="tron-scrollbar h-full min-h-0 overflow-y-auto p-4" aria-label={t("chat.subagents.title")}>

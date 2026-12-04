@@ -102,6 +102,7 @@ export function mapNavigationTree(tree: NavigationRuntimeTree): TronNavSection[]
     id: menu.menuCode,
     standalone: menu.menuType !== "Group" && menu.children.length === 0,
     flyout: menu.menuType === "Group" && menu.childDisplay === "Flyout",
+    pinned: Boolean(menu.pinned),
     icon: getNavigationIcon(menu.icon) ?? Folder,
     items: menu.menuType === "Group"
       ? menu.children.map((child) => mapMenu(child, tree.locale))

@@ -4,9 +4,8 @@ use std::{
 };
 
 use crate::{
-    application::{app::AppService, workspace::WorkspaceService},
+    application::workspace::WorkspaceService,
     domain::{
-        app::AppError,
         task::{
             PagedTaskRecords, Task, TaskCodeLink, TaskDetail, TaskError, TaskExecutionRecord,
             TaskExecutionStatus, TaskFlow, TaskFlowDraft, TaskKanbanColumn, TaskLifecycleResult,
@@ -52,7 +51,6 @@ pub struct CreateTaskCommand {
     pub model_code: Option<String>,
     pub assignee_user_codes: Vec<String>,
     pub agent_codes: Vec<String>,
-    pub app_codes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -68,7 +66,6 @@ pub struct UpdateTaskCommand {
     pub model_code: Option<Option<String>>,
     pub assignee_user_codes: Option<Vec<String>>,
     pub agent_codes: Option<Vec<String>>,
-    pub app_codes: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -81,7 +78,6 @@ pub struct UpdateTaskStatusCommand {
 pub struct TaskRelations {
     pub assignees: Vec<TaskUserAssignment>,
     pub agents: Vec<TaskCodeLink>,
-    pub apps: Vec<TaskCodeLink>,
 }
 
 /// A bounded list page and only the descendants needed to compute its progress.
@@ -178,7 +174,6 @@ pub trait TaskRepository: Send {
         task: &Task,
         user_assignments: &[TaskUserAssignment],
         agent_links: &[TaskCodeLink],
-        app_links: &[TaskCodeLink],
     ) -> Result<(), TaskError>;
     /// Update the task row and replace only the provided link sets, all in one
     /// storage transaction.
@@ -187,7 +182,6 @@ pub trait TaskRepository: Send {
         task: &Task,
         user_assignments: Option<&[TaskUserAssignment]>,
         agent_links: Option<&[TaskCodeLink]>,
-        app_links: Option<&[TaskCodeLink]>,
     ) -> Result<(), TaskError>;
     fn list_user_assignments(
         &mut self,
@@ -204,12 +198,6 @@ pub trait TaskRepository: Send {
         task_code: &str,
         entries: &[TaskCodeLink],
     ) -> Result<Vec<TaskCodeLink>, TaskError>;
-    fn list_app_links(&mut self, task_code: &str) -> Result<Vec<TaskCodeLink>, TaskError>;
-    fn replace_app_links(
-        &mut self,
-        task_code: &str,
-        entries: &[TaskCodeLink],
-    ) -> Result<Vec<TaskCodeLink>, TaskError>;
 }
 
 #[derive(Clone)]
@@ -217,7 +205,6 @@ pub struct TaskService {
     repository: Arc<Mutex<Box<dyn TaskRepository>>>,
     reader: Arc<dyn TaskReadRepository>,
     workspaces: WorkspaceService,
-    apps: AppService,
     event_bus: EventBusHandle,
 }
 
@@ -225,15 +212,13 @@ impl TaskService {
     pub fn new(
         repository: impl TaskRepository + 'static,
         workspaces: WorkspaceService,
-        apps: AppService,
     ) -> Self {
-        Self::with_event_bus(repository, workspaces, apps, EventBusHandle::disabled())
+        Self::with_event_bus(repository, workspaces, EventBusHandle::disabled())
     }
 
     pub fn with_event_bus(
         repository: impl TaskRepository + 'static,
         workspaces: WorkspaceService,
-        apps: AppService,
         event_bus: EventBusHandle,
     ) -> Self {
         let reader = repository.reader();
@@ -241,7 +226,6 @@ impl TaskService {
             repository: Arc::new(Mutex::new(Box::new(repository))),
             reader,
             workspaces,
-            apps,
             event_bus,
         }
     }

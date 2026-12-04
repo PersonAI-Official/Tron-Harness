@@ -95,7 +95,6 @@ const sessions: ChatSession[] = [
     sessionCode: "SESSION-8842",
     workspaceCode: "TRON_CORE",
     userCode: "USER-AUTH",
-    appCode: "TRON",
     taskCode: "TASK-8842",
     sourceCode: "TASK-8842",
     sourceType: "Task",
@@ -113,7 +112,6 @@ const sessions: ChatSession[] = [
     sessionCode: "SESSION-REFACTOR",
     workspaceCode: "TRON_CORE",
     userCode: "USER-AUTH",
-    appCode: "TRON",
     taskCode: "TASK-8842",
     sourceCode: "TASK-8842",
     sourceType: "Task",
@@ -131,7 +129,6 @@ const sessions: ChatSession[] = [
     sessionCode: "SESSION-UNASSIGNED",
     workspaceCode: "TRON_CORE",
     userCode: "USER-AUTH",
-    appCode: null,
     taskCode: null,
     sourceCode: null,
     sourceType: "Manual",
@@ -265,7 +262,7 @@ const goalsBySession: Record<string, ChatSessionGoalView | null> = {
       objectiveMarkdown: "Finish the auth latency rollback investigation with evidence.",
       status: "ACTIVE",
       runsUsed: 2,
-      maxRuns: 20,
+      maxRuns: 0,
       lastRunCode: "RUN-42",
       lastInputCode: null,
       lastVerdict: "CONTINUE",
@@ -373,7 +370,7 @@ export function setMockChatSessionGoal(input: SetChatSessionGoalInput): ChatSess
       objectiveMarkdown: input.objective.trim(),
       status: "ACTIVE",
       runsUsed: 0,
-      maxRuns: input.maxRuns ?? 20,
+      maxRuns: 0,
       lastRunCode: null,
       lastInputCode: null,
       lastVerdict: null,
@@ -421,7 +418,7 @@ export function updateMockChatSessionGoal(input: UpdateChatSessionGoalInput): Ch
   if (!objective) throw new Error("goal objective is required");
   const now = new Date().toISOString();
   goal.goal.objectiveMarkdown = objective;
-  goal.goal.maxRuns = Math.max(1, input.maxRuns ?? goal.goal.maxRuns);
+  goal.goal.maxRuns = 0;
   goal.goal.updatedAt = now;
   return cloneGoalView(goal);
 }
@@ -445,7 +442,6 @@ export function getChatAguiEvents(sessionCode: string): ChatAguiEvent[] {
       occurredAt: session.updatedAt,
       outcome: session.lastRunStatus ?? "COMPLETED",
       metadata: {
-        appCode: session.appCode ?? "unavailable",
         budgetBreakdown: JSON.stringify(mockContextBudgetBreakdown),
         taskCode: session.taskCode ?? "unavailable",
         localDirectory: "/Users/clouds3n/.codex/worktrees/Tron/feature/clouds3n/chat-management/base",
@@ -493,7 +489,6 @@ export function createMockChatSession(input: CreateChatSessionInput): ChatSessio
     sessionCode: `SESSION-${id}`,
     workspaceCode: input.workspaceCode,
     userCode: "USER-AUTH",
-    appCode: input.appCode ?? null,
     taskCode: input.taskCode ?? null,
     agentCode: input.agentCode ?? "main-agent",
     systemAgentSessionId: null,

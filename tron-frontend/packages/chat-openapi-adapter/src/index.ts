@@ -175,7 +175,6 @@ export function createOpenApiChatAdapter(options: OpenApiAdapterOptions = {}): C
       return transport.requestJson<ChatSession>({
         body: {
           agentCode: input.agentCode,
-          appCode: input.appCode,
           sourceType: input.sourceType ?? null,
           taskCode: input.taskCode,
           title: input.title,
@@ -399,7 +398,6 @@ export function createOpenApiTerminalAdapter(
     async createSocketTicket(input, signal) {
       const ticket = await transport.requestJson<TerminalSocketTicket>({
         body: {
-          appCode: input.appCode ?? null,
           workspaceCode: input.workspaceCode,
         },
         method: "POST",

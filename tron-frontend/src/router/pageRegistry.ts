@@ -68,26 +68,6 @@ export const routePages: Record<string, RoutePageComponent> = {
       default: module.SystemAgentsPage,
     }))
   ),
-  "apps.index": lazy(() =>
-    import("@/domain/app/pages/AppsPage").then((module) => ({
-      default: module.AppsPage,
-    }))
-  ),
-  "apps.new": lazy(() =>
-    import("@/domain/app/pages/CreateAppPage").then((module) => ({
-      default: module.CreateAppPage,
-    }))
-  ),
-  "apps.detail": lazy(() =>
-    import("@/domain/app/pages/AppDetailsPage").then((module) => ({
-      default: module.AppDetailsPage,
-    }))
-  ),
-  "apps.edit": lazy(() =>
-    import("@/domain/app/pages/EditAppPage").then((module) => ({
-      default: module.EditAppPage,
-    }))
-  ),
   "automations.detail": lazy(() =>
     import("@/domain/automation/pages/AutomationDetailsPage").then(
       (module) => ({ default: module.AutomationDetailsPage })

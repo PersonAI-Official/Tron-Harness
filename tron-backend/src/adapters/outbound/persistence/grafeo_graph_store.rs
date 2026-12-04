@@ -48,7 +48,7 @@ impl GraphStore for GrafeoGraphStore {
                 "INSERT (:TronGraphNode { \
                     nodeCode: $nodeCode, recordLabels: $recordLabels, businessProps: $businessProps, \
                     fullText: $fullText, embeddingText: $embeddingText, semanticPayload: $semanticPayload, \
-                    namespace: $namespace, workspaceCode: $workspaceCode, appCode: $appCode, userCode: $userCode, \
+                    namespace: $namespace, workspaceCode: $workspaceCode, userCode: $userCode, \
                     createdAt: $createdAt, updatedAt: $updatedAt \
                 })",
                 build_node_params(scope, &command, &created_at, &created_at),
@@ -88,7 +88,7 @@ impl GraphStore for GrafeoGraphStore {
             .execute_with_params(
                 "MATCH (n:TronGraphNode) \
                  WHERE n.nodeCode = $nodeCode AND n.namespace = $namespace AND n.workspaceCode = $workspaceCode \
-                   AND n.appCode = $appCode AND n.userCode = $userCode \
+                   AND n.userCode = $userCode \
                  SET n.recordLabels = $recordLabels, n.businessProps = $businessProps, \
                      n.fullText = $fullText, n.embeddingText = $embeddingText, \
                      n.semanticPayload = $semanticPayload, n.updatedAt = $updatedAt",
@@ -115,7 +115,7 @@ impl GraphStore for GrafeoGraphStore {
             .execute_with_params(
                 "MATCH (n:TronGraphNode) \
                  WHERE n.nodeCode = $nodeCode AND n.namespace = $namespace AND n.workspaceCode = $workspaceCode \
-                   AND n.appCode = $appCode AND n.userCode = $userCode \
+                   AND n.userCode = $userCode \
                  DETACH DELETE n",
                 params,
             )
@@ -163,15 +163,15 @@ impl GraphStore for GrafeoGraphStore {
             .execute_with_params(
                 "MATCH (a:TronGraphNode), (b:TronGraphNode) \
                  WHERE a.nodeCode = $sourceNodeCode AND a.namespace = $namespace AND a.workspaceCode = $sourceWorkspaceCode \
-                   AND a.appCode = $appCode AND a.userCode = $userCode \
+                   AND a.userCode = $userCode \
                    AND b.nodeCode = $targetNodeCode AND b.namespace = $namespace AND b.workspaceCode = $targetWorkspaceCode \
-                   AND b.appCode = $appCode AND b.userCode = $userCode \
+                   AND b.userCode = $userCode \
                  INSERT (a)-[:TRON_EDGE { \
                     edgeCode: $edgeCode, sourceNodeCode: $sourceNodeCode, targetNodeCode: $targetNodeCode, \
                     relationship: $relationship, businessProps: $businessProps, fullText: $fullText, \
                     embeddingText: $embeddingText, semanticPayload: $semanticPayload, \
                     namespace: $namespace, workspaceCode: $workspaceCode, \
-                    appCode: $appCode, userCode: $userCode, createdAt: $createdAt, updatedAt: $updatedAt \
+                    userCode: $userCode, createdAt: $createdAt, updatedAt: $updatedAt \
                  }]->(b)",
                 build_edge_params(
                     scope,
@@ -226,7 +226,7 @@ impl GraphStore for GrafeoGraphStore {
             .execute_with_params(
                 "MATCH ()-[e:TRON_EDGE]->() \
                  WHERE e.edgeCode = $edgeCode AND e.namespace = $namespace AND e.workspaceCode = $workspaceCode \
-                   AND e.appCode = $appCode AND e.userCode = $userCode \
+                   AND e.userCode = $userCode \
                  SET e.sourceNodeCode = $sourceNodeCode, e.targetNodeCode = $targetNodeCode, \
                      e.relationship = $relationship, e.businessProps = $businessProps, \
                      e.fullText = $fullText, e.embeddingText = $embeddingText, \
@@ -254,7 +254,7 @@ impl GraphStore for GrafeoGraphStore {
             .execute_with_params(
                 "MATCH ()-[e:TRON_EDGE]->() \
                  WHERE e.edgeCode = $edgeCode AND e.namespace = $namespace AND e.workspaceCode = $workspaceCode \
-                   AND e.appCode = $appCode AND e.userCode = $userCode \
+                   AND e.userCode = $userCode \
                  DELETE e",
                 params,
             )

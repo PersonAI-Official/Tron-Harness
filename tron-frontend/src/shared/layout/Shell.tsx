@@ -630,7 +630,14 @@ export function TronShell({
 
   useEffect(() => {
     void refreshWorkspaceSwitcher();
-    return () => workspaceSwitcherControllerRef.current?.abort();
+    const handleWorkspacesUpdated = () => {
+      void refreshWorkspaceSwitcher();
+    };
+    window.addEventListener("tron:workspaces-updated", handleWorkspacesUpdated);
+    return () => {
+      workspaceSwitcherControllerRef.current?.abort();
+      window.removeEventListener("tron:workspaces-updated", handleWorkspacesUpdated);
+    };
   }, [refreshWorkspaceSwitcher]);
 
   useEffect(() => {
@@ -911,6 +918,19 @@ export function TronShell({
       document.querySelectorAll<HTMLElement>('[role="dialog"]'),
     ).some((dialog) => dialog.offsetWidth > 0 || dialog.offsetHeight > 0);
   }
+
+  useEffect(() => {
+    const unsubscribe = window.tronDesktop?.onCloseTabOrWindow?.(() => {
+      const { activeTabId: currentTabId, closeTab: closeCurrentTab } = useTabStore.getState();
+      if (currentTabId && currentTabId !== DEFAULT_TAB_ID) {
+        const redirect = closeCurrentTab(currentTabId);
+        if (redirect !== null) navigate(redirect);
+        return;
+      }
+      window.close();
+    });
+    return () => unsubscribe?.();
+  }, [navigate]);
 
   useShellShortcuts({
     closeAllTabs: () => closeVisibleTabs(false),

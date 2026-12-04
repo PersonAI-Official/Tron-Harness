@@ -47,7 +47,6 @@ pub(crate) fn assistant_workspace_tool(tool: &ToolCatalogRecord) -> bool {
         || matches!(
             tool.domain_code.as_str(),
             "harness_rag"
-                | "harness_app"
                 | "harness_resource"
                 | "harness_variable"
                 | "harness_automation"

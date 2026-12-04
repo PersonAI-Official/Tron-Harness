@@ -39,7 +39,6 @@ impl ChatService {
             directory_code: None,
             working_directory_code: None,
             user_code: Some(user.into()),
-            app_code: None,
             task_code: None,
             source_type: ChatSessionSourceType::Manual,
             source_code: Some(source),

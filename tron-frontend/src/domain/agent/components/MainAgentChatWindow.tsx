@@ -197,7 +197,6 @@ export function MainAgentChatWindow({
       const pageContext = getPageContext?.() ?? null;
       return {
         agentCode: session.agentCode,
-        appCode: session.appCode,
         attachments: attachments.length ? attachments : undefined,
         clientCapabilities: { userInputRequests: true },
         content,

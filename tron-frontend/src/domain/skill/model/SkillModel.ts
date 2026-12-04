@@ -7,7 +7,8 @@ export type SkillSourceType =
   | "Url"
   | "Local"
   | "Manual"
-  | "BuiltIn";
+  | "BuiltIn"
+  | "MemAssist";
 
 export type SkillUpdateStatus =
   | "Unknown"

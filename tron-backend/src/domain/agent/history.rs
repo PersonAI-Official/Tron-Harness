@@ -17,7 +17,6 @@ pub struct AgentRunHistoryRecord {
     pub conversation_code: Option<String>,
     pub workspace_code: String,
     pub user_code: Option<String>,
-    pub app_code: Option<String>,
     pub task_code: Option<String>,
     pub model_code: String,
     pub reasoning_effort: Option<ReasoningEffort>,

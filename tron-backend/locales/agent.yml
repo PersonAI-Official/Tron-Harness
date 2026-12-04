@@ -912,10 +912,6 @@ agent_runtime.tool.worktree.git_output_too_large:
   en: "Git output exceeds the limit; narrow the query"
   zh-CN: "Git 输出超过上限；请缩小查询范围"
 
-agent_runtime.tool.worktree.project_application_required:
-  en: "Worktree selection requires a project-linked application"
-  zh-CN: "选择工作树需要关联项目的应用"
-
 agent_runtime.tool.worktree.not_registered:
   en: "The path is not a registered worktree of the current repository"
   zh-CN: "该路径不是当前仓库已注册的工作树"

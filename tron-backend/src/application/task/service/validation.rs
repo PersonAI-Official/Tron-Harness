@@ -45,34 +45,4 @@ impl TaskService {
             })
             .collect()
     }
-
-    pub(super) fn validate_scope_app_links(
-        &self,
-        workspace_code: Option<&str>,
-        codes: Vec<String>,
-    ) -> Result<Vec<TaskCodeLink>, TaskError> {
-        let links = normalized_code_links(codes);
-        match workspace_code {
-            Some(workspace) => self.validated_app_links(workspace, links),
-            None if links.is_empty() => Ok(links),
-            None => Err(TaskError::InvalidApp),
-        }
-    }
-
-    pub(super) fn validated_app_links(
-        &self,
-        workspace_code: &str,
-        app_links: Vec<TaskCodeLink>,
-    ) -> Result<Vec<TaskCodeLink>, TaskError> {
-        let allowed_codes = self
-            .apps
-            .assignable_app_codes(workspace_code)
-            .map_err(map_app_error)?;
-        for app_link in &app_links {
-            if !allowed_codes.contains(&app_link.code) {
-                return Err(TaskError::InvalidApp);
-            }
-        }
-        Ok(app_links)
-    }
 }

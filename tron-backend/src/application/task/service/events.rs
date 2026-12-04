@@ -30,8 +30,7 @@ impl TaskService {
                     "assigneeCount",
                     detail.assignee_user_codes.len().to_string(),
                 )
-                .attr("agentCount", detail.agent_codes.len().to_string())
-                .attr("appCount", detail.app_codes.len().to_string()),
+                .attr("agentCount", detail.agent_codes.len().to_string()),
         );
     }
 

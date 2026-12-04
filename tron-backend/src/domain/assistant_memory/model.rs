@@ -9,6 +9,8 @@ pub struct MemorySource {
     pub excerpt: String,
     pub root_owner_assistant_code: Option<String>,
     pub lineage_assistant_codes: Vec<String>,
+    #[serde(default)]
+    pub agent_code: Option<String>,
     pub kind: MemorySourceKind,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +96,12 @@ pub enum CandidateOperation {
     Create,
     Update,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SkillAssignmentScope {
+    #[default]
+    AllAgents,
+    SpecificAgents,
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SkillCandidateStatus {
     WaitingDependency,
@@ -177,6 +185,10 @@ pub struct SkillCandidate {
     pub files: Vec<SkillArtifactFile>,
     pub installed_files: Vec<SkillArtifactFile>,
     pub evidence: Vec<SkillEvidence>,
+    #[serde(default)]
+    pub assignment_scope: SkillAssignmentScope,
+    #[serde(default)]
+    pub target_agent_codes: Vec<String>,
     pub validation: Option<SkillValidation>,
     pub approved_hash: Option<String>,
     pub reason: Option<String>,

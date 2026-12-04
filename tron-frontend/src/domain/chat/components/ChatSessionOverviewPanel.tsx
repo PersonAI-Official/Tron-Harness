@@ -1,12 +1,17 @@
 import {
   ChevronDown,
   ChevronRight,
+  Bot,
   CircleAlert,
   CircleDot,
   Folder,
   GitBranch,
   LoaderCircle,
   Pause,
+  Pencil,
+  Play,
+  Trash2,
+  Ban,
   Plus,
   RefreshCw,
   Sparkles,
@@ -22,7 +27,8 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useChatEffectiveSkillsQuery } from "@/domain/chat/hooks/useChatInputSuggestions";
-import { useSessionApplications } from "@/domain/chat/hooks/useSessionApplications";
+import { useSessionDirectoryContext } from "@/domain/chat/hooks/useSessionDirectoryContext";
+import type { ChatSubagent } from "@/domain/chat/model/ChatSubagent";
 import type {
   ChatSession,
   ChatSessionGoalCommand,
@@ -80,14 +86,9 @@ function isFoldedTodo(todo: ChatSessionTodo) {
   return todo.status === "completed" || todo.status === "cancelled";
 }
 
-function parseGoalMaxRunsDraft(value: string, fallback: number) {
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) ? Math.max(1, parsed) : fallback;
-}
-
 function goalVerdictLabel(value: string | null | undefined, translate: (key: string) => string) {
   const normalized = value?.trim().toUpperCase();
-  if (!normalized) return translate("chat.shortTermMemory.goalVerdicts.UNKNOWN");
+  if (!normalized || normalized === "UNKNOWN") return null;
   if (normalized === "CONTINUE") return translate("chat.shortTermMemory.goalVerdicts.CONTINUE");
   if (normalized === "COMPLETE" || normalized === "COMPLETED") return translate("chat.shortTermMemory.goalVerdicts.COMPLETED");
   if (normalized === "BLOCKED") return translate("chat.shortTermMemory.goalVerdicts.BLOCKED");
@@ -115,7 +116,6 @@ function openManualTerminalInDirectory(workspace: {
   name: string;
   path: string;
   directoryCode?: string | null;
-  appCode?: string | null;
 }) {
   window.dispatchEvent(
     new CustomEvent("tron:open-manual-terminal", {
@@ -147,8 +147,10 @@ function OverviewSection({
         onClick={() => setExpanded((current) => !current)}
       >
         <span className="shrink-0 text-[var(--color-on-surface-variant)]">{icon}</span>
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--color-on-surface)]">{title}</span>
-        {badge ? <span className="shrink-0">{badge}</span> : null}
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="truncate text-xs font-medium text-[var(--color-on-surface)]">{title}</span>
+          {badge ? <span className="shrink-0">{badge}</span> : null}
+        </span>
         {expanded
           ? <ChevronDown className={cn("size-3.5 shrink-0 text-[var(--color-on-surface-variant)]", HOVER_REVEAL_CLASS, "group-focus-visible:opacity-100")} aria-hidden="true" />
           : <ChevronRight className={cn("size-3.5 shrink-0 text-[var(--color-on-surface-variant)]", HOVER_REVEAL_CLASS, "group-focus-visible:opacity-100")} aria-hidden="true" />}
@@ -174,6 +176,8 @@ export function ChatSessionOverviewPanel({
   goalStatus,
   todos,
   runtimeProcesses,
+  subagents,
+  onOpenSubagent,
   onCancelGoal,
   onClearGoal,
   onCreateGoal,
@@ -193,6 +197,8 @@ export function ChatSessionOverviewPanel({
   todos?: ChatSessionTodo[];
   todosStatus?: OverviewQueryStatus;
   runtimeProcesses: SessionRuntimeProcessesState;
+  subagents: { items: ChatSubagent[]; error: boolean; refresh: () => void };
+  onOpenSubagent: (runId: string) => void;
   onCancelGoal?: (input: ChatSessionGoalCommand) => Promise<boolean> | boolean;
   onClearGoal?: (input: ChatSessionGoalCommand) => Promise<boolean> | boolean;
   onCreateGoal?: (input: SetChatSessionGoalInput) => Promise<boolean> | boolean;
@@ -207,14 +213,12 @@ export function ChatSessionOverviewPanel({
   const [creatingGoal, setCreatingGoal] = useState(false);
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState("");
-  const [goalMaxRunsDraft, setGoalMaxRunsDraft] = useState("20");
   const syncedGoalSourceRef = useRef<string | null>(null);
   const goalDraftSource = useMemo(() => JSON.stringify({
     goalCode: goal?.goal.goalCode ?? "",
-    maxRuns: goal?.goal.maxRuns ?? 0,
     objective: goal?.goal.objectiveMarkdown ?? "",
     sessionCode,
-  }), [goal?.goal.goalCode, goal?.goal.maxRuns, goal?.goal.objectiveMarkdown, sessionCode]);
+  }), [goal?.goal.goalCode, goal?.goal.objectiveMarkdown, sessionCode]);
 
   useEffect(() => {
     setCreatingGoal(false);
@@ -226,10 +230,9 @@ export function ChatSessionOverviewPanel({
     if (syncedGoalSourceRef.current === goalDraftSource) return;
     syncedGoalSourceRef.current = goalDraftSource;
     setGoalDraft(goal?.goal.objectiveMarkdown ?? "");
-    setGoalMaxRunsDraft(goal ? String(goal.goal.maxRuns) : "20");
   }, [creatingGoal, editingGoal, goal, goalDraftSource]);
 
-  const applicationsQuery = useSessionApplications(
+  const directoryContextQuery = useSessionDirectoryContext(
     sessionCode,
     open && Boolean(sessionCode),
     `${session?.lastRunCode ?? ""}:${session?.lastRunStatus ?? ""}`,
@@ -282,12 +285,10 @@ export function ChatSessionOverviewPanel({
     const saved = await onCreateGoal({
       sessionCode,
       objective,
-      maxRuns: parseGoalMaxRunsDraft(goalMaxRunsDraft, 20),
     });
     if (saved !== false) {
       setGoalDraft("");
-      setGoalMaxRunsDraft("20");
-      setCreatingGoal(false);
+        setCreatingGoal(false);
     }
   }
 
@@ -299,21 +300,18 @@ export function ChatSessionOverviewPanel({
       sessionCode: goal.goal.sessionCode,
       goalCode: goal.goal.goalCode,
       objective,
-      maxRuns: parseGoalMaxRunsDraft(goalMaxRunsDraft, goal.goal.maxRuns),
     });
     if (saved !== false) setEditingGoal(false);
   }
 
   function startCreateGoal() {
     setGoalDraft("");
-    setGoalMaxRunsDraft("20");
     setEditingGoal(false);
     setCreatingGoal(true);
   }
 
   function startEditGoal() {
     setGoalDraft(goal?.goal.objectiveMarkdown ?? "");
-    setGoalMaxRunsDraft(goal ? String(goal.goal.maxRuns) : "20");
     setCreatingGoal(false);
     setEditingGoal(true);
   }
@@ -323,13 +321,10 @@ export function ChatSessionOverviewPanel({
   const { commands, terminals, totalRunningCount } = runtimeProcesses;
   const sortedTerminals = [...terminals].sort((a, b) => Number(b.running) - Number(a.running));
 
-  const directories = applicationsQuery.data.directories ?? [];
-  const applications = [...applicationsQuery.data.applications].sort(
-    (left, right) => Number(right.isPrimary) - Number(left.isPrimary),
-  );
-  const standaloneDirInfo = applicationsQuery.data.workingDirectoryInfo ?? null;
-  const standaloneDirPath = standaloneDirInfo?.workingDirectory ?? applicationsQuery.data.workingDirectory ?? null;
-  const hasDirectoryContext = directories.length > 0 || applications.length > 0 || Boolean(standaloneDirPath);
+  const directories = directoryContextQuery.data.directories ?? [];
+  const standaloneDirInfo = directoryContextQuery.data.workingDirectoryInfo ?? null;
+  const standaloneDirPath = standaloneDirInfo?.workingDirectory ?? directoryContextQuery.data.workingDirectory ?? null;
+  const hasDirectoryContext = directories.length > 0 || Boolean(standaloneDirPath);
 
   return (
     <aside
@@ -357,8 +352,9 @@ export function ChatSessionOverviewPanel({
             title={t("chat.overview.refresh")}
             onClick={() => {
               void runtimeProcesses.refresh();
-              applicationsQuery.retry();
+              directoryContextQuery.retry();
               goalStatus?.retry?.();
+              subagents.refresh();
               void effectiveSkillsQuery.refetch();
             }}
           >
@@ -380,16 +376,23 @@ export function ChatSessionOverviewPanel({
 
       <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-y-contain px-1.5 pb-2 text-xs">
         {/* 1. 目标（默认展开） */}
-        <OverviewSection
-          title={t("chat.shortTermMemory.goal")}
+        {goal || (todos ?? []).length > 0 || goalStatus?.error || creatingGoal ? <OverviewSection
+          title={t(goal || goalStatus?.error || creatingGoal ? "chat.shortTermMemory.goal" : "chat.shortTermMemory.todo")}
           defaultOpen
           icon={goalIsRunning
             ? <LoaderCircle className="size-3.5 animate-spin text-[var(--color-focus-ring)]" />
             : <Target className="size-3.5" />}
           badge={goal ? (
-            <Badge className="h-4 rounded px-1.5 text-[10px]" variant={goalStatusTone(goal.goal.status)}>
-              {goalStatusLabel}
-            </Badge>
+            <span className="inline-flex items-center gap-1.5">
+              <Badge className="h-4 rounded px-1.5 text-[10px]" variant={goalStatusTone(goal.goal.status)}>
+                {goalStatusLabel}
+              </Badge>
+              {goal.goal.runsUsed > 0 ? (
+                <span className="text-[11px] font-normal text-[var(--color-on-surface-variant)]">
+                  {t("chat.shortTermMemory.goalRunCount", { used: goal.goal.runsUsed })}
+                </span>
+              ) : null}
+            </span>
           ) : null}
         >
           {!goal && goalStatus?.loading ? (
@@ -412,22 +415,11 @@ export function ChatSessionOverviewPanel({
                 onChange={(event) => setGoalDraft(event.target.value)}
               />
               <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5 text-[11px] text-[var(--color-on-surface-variant)]">
-                  <span>{t("chat.shortTermMemory.goalMaxRuns")}</span>
-                  <input
-                    className="h-6 w-14 rounded border border-[var(--color-outline-variant)] bg-[var(--color-elevated-surface)] px-1.5 text-xs text-[var(--color-on-surface)] outline-none focus:border-[var(--color-primary)]"
-                    disabled={goalBusy}
-                    type="text"
-                    inputMode="numeric"
-                    value={goalMaxRunsDraft}
-                    onChange={(event) => { if (/^\d*$/.test(event.target.value)) setGoalMaxRunsDraft(event.target.value); }}
-                  />
-                </label>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     className={smallActionBtn()}
-                    disabled={goalBusy || !goalDraft.trim() || !goalMaxRunsDraft || Number(goalMaxRunsDraft) < 1}
+                    disabled={goalBusy || !goalDraft.trim()}
                     onClick={() => void (creatingGoal ? handleSaveNewGoal() : handleSaveEditedGoal())}
                   >
                     {goalBusy ? t("chat.shortTermMemory.savingGoal") : t(creatingGoal ? "chat.shortTermMemory.setGoal" : "chat.shortTermMemory.saveGoal")}
@@ -448,10 +440,11 @@ export function ChatSessionOverviewPanel({
               <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words leading-relaxed text-[var(--color-on-surface)]">
                 {goal.goal.objectiveMarkdown}
               </p>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--color-on-surface-variant)]">
-                <span>{goalVerdictLabel(goal.goal.lastVerdict, t)}</span>
-                <span>{t("chat.shortTermMemory.goalRunCount", { used: goal.goal.runsUsed, max: goal.goal.maxRuns })}</span>
-              </div>
+              {goalVerdictLabel(goal.goal.lastVerdict, t) ? (
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--color-on-surface-variant)]">
+                  <span>{goalVerdictLabel(goal.goal.lastVerdict, t)}</span>
+                </div>
+              ) : null}
               {goal.goal.status === "BLOCKED" && goal.goal.blockedReason ? (
                 <div className="border-l-2 border-[var(--color-warning)] pl-2 text-[11px] text-[var(--color-on-surface)]">
                   <div className="font-medium text-[var(--color-on-surface-variant)]">{t("chat.shortTermMemory.blockedReason")}</div>
@@ -465,58 +458,40 @@ export function ChatSessionOverviewPanel({
                 </div>
               ) : null}
               <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                {canEditGoal ? <button type="button" className={smallActionBtn()} disabled={goalBusy} onClick={startEditGoal}>{t("chat.shortTermMemory.editGoal")}</button> : null}
+                {canEditGoal ? <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.editGoal")} title={t("chat.shortTermMemory.editGoal")} onClick={startEditGoal}><Pencil className="size-3.5" aria-hidden="true" /></button> : null}
                 {goal.goal.status === "ACTIVE" && onPauseGoal ? (
-                  <button type="button" className={smallActionBtn()} disabled={goalBusy} onClick={() => void onPauseGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
-                    <Pause className="mr-1 size-3" />{t("chat.shortTermMemory.pauseGoal")}
+                  <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.pauseGoal")} title={t("chat.shortTermMemory.pauseGoal")} onClick={() => void onPauseGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
+                    <Pause className="size-3.5" aria-hidden="true" />
                   </button>
                 ) : null}
                 {(goal.goal.status === "PAUSED" || goal.goal.status === "BLOCKED") && onResumeGoal ? (
-                  <button type="button" className={smallActionBtn()} disabled={goalBusy} onClick={() => void onResumeGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
-                    <CircleDot className="mr-1 size-3" />{t("chat.shortTermMemory.resumeGoal")}
+                  <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.resumeGoal")} title={t("chat.shortTermMemory.resumeGoal")} onClick={() => void onResumeGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
+                    <Play className="size-3.5" aria-hidden="true" />
                   </button>
                 ) : null}
                 {isEditableGoalStatus(goal.goal.status) && onCancelGoal ? (
-                  <button type="button" className={smallActionBtn()} disabled={goalBusy} onClick={() => void onCancelGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
-                    {t("chat.shortTermMemory.cancelGoal")}
+                  <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.cancelGoal")} title={t("chat.shortTermMemory.cancelGoal")} onClick={() => void onCancelGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
+                    <Ban className="size-3.5" aria-hidden="true" />
                   </button>
                 ) : null}
                 {canClearGoalStatus(goal.goal.status) && onClearGoal ? (
-                  <button type="button" className={smallActionBtn()} disabled={goalBusy} onClick={() => void onClearGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
-                    {t("chat.shortTermMemory.clearGoal")}
+                  <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.clearGoal")} title={t("chat.shortTermMemory.clearGoal")} onClick={() => void onClearGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
+                    <Trash2 className="size-3.5" aria-hidden="true" />
                   </button>
                 ) : null}
                 {canCreateGoal ? (
-                  <button type="button" className={smallActionBtn()} disabled={goalBusy} onClick={startCreateGoal}>
-                    {t("chat.shortTermMemory.newGoal")}
+                  <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.newGoal")} title={t("chat.shortTermMemory.newGoal")} onClick={startCreateGoal}>
+                    <Plus className="size-3.5" aria-hidden="true" />
                   </button>
                 ) : null}
               </div>
             </div>
-          ) : (
-            <div className="group flex items-center justify-between gap-2 rounded-md px-1.5 py-0.5 transition hover:bg-[var(--color-hover-surface)]/50">
-              <span className="text-[11px] text-[var(--color-on-surface-variant)]">{t("chat.shortTermMemory.noGoal")}</span>
-              {canCreateGoal ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className={cn("size-6 shrink-0 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]", HOVER_REVEAL_CLASS)}
-                  aria-label={t("chat.shortTermMemory.setGoal")}
-                  title={t("chat.shortTermMemory.setGoal")}
-                  disabled={goalBusy}
-                  onClick={startCreateGoal}
-                >
-                  <Plus className="size-3.5" aria-hidden="true" />
-                </Button>
-              ) : null}
-            </div>
-          )}
+          ) : null}
 
           {(todos ?? []).length > 0 ? (
             <div className="mt-2 space-y-1 pt-1">
               <div className="flex items-center justify-between text-[11px] font-medium text-[var(--color-on-surface-variant)]">
-                <span>{t("chat.shortTermMemory.todo")}</span>
+                {goal ? <span>{t("chat.shortTermMemory.todo")}</span> : <span />}
                 {activeTodos.length > 0 ? (
                   <span>{t("chat.shortTermMemory.activeTodoCount", { count: activeTodos.length })}</span>
                 ) : null}
@@ -542,7 +517,7 @@ export function ChatSessionOverviewPanel({
               ) : null}
             </div>
           ) : null}
-        </OverviewSection>
+        </OverviewSection> : null}
 
         {/* 2. 工作目录（默认展开，不展示全路径，每项右侧提供打开终端按钮） */}
         {hasDirectoryContext ? (
@@ -566,7 +541,7 @@ export function ChatSessionOverviewPanel({
                           ? null
                           : t(`chat.applications.status.${dir.status}`);
                   return (
-                    <div key={`${dir.directoryCode ?? ""}:${dir.appCode ?? ""}:${dir.path}`} className="space-y-0.5">
+                    <div key={`${dir.directoryCode ?? ""}:${dir.path}`} className="space-y-0.5">
                       <div className="group flex items-center gap-2 rounded-md px-1.5 py-1 transition hover:bg-[var(--color-hover-surface)]/50">
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-medium text-[var(--color-on-surface)]" title={dir.path}>
@@ -595,7 +570,6 @@ export function ChatSessionOverviewPanel({
                             name: dir.name,
                             path: dir.path,
                             directoryCode: dir.directoryCode,
-                            appCode: dir.appCode,
                           })}
                         >
                           <SquareTerminal className="size-3.5" aria-hidden="true" />
@@ -633,7 +607,6 @@ export function ChatSessionOverviewPanel({
                                     name: sub.name,
                                     path: sub.path,
                                     directoryCode: dir.directoryCode,
-                                    appCode: dir.appCode,
                                   })}
                                 >
                                   <SquareTerminal className="size-3.5" aria-hidden="true" />
@@ -643,50 +616,6 @@ export function ChatSessionOverviewPanel({
                           })}
                         </div>
                       ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : applications.length > 0 ? (
-              <div className="space-y-0.5">
-                {applications.map((app) => {
-                  const appKey = `${app.appCode}:${app.configuredDirectory}`;
-                  const targetPath = app.workingDirectory ?? app.configuredDirectory;
-                  const branch = app.branchName ?? (app.status === "Ready" && app.headCommit ? t("chat.applications.detached", { commit: app.headCommit.slice(0, 8) }) : null);
-                  const kind = app.status === "MissingDirectory" || app.status === "Unavailable"
-                    ? t("chat.applications.unknown")
-                    : app.isWorktree ? t("chat.applications.worktree") : t("chat.applications.local");
-                  return (
-                    <div key={appKey} className="group flex items-center gap-2 rounded-md px-1.5 py-1 transition hover:bg-[var(--color-hover-surface)]/50">
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-medium text-[var(--color-on-surface)]" title={targetPath}>
-                          {app.appName}
-                        </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--color-on-surface-variant)]">
-                          {branch ? (
-                            <span className="inline-flex min-w-0 items-center gap-1 font-mono text-[var(--color-on-surface)]">
-                              <GitBranch className="size-3 shrink-0" aria-hidden="true" />
-                              <span className="truncate">{branch}</span>
-                            </span>
-                          ) : null}
-                          <span>{kind}</span>
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className={cn("size-6 shrink-0 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]", HOVER_REVEAL_CLASS)}
-                        aria-label={t("chat.overview.openDirectoryTerminal")}
-                        title={t("chat.overview.openDirectoryTerminal")}
-                        onClick={() => openManualTerminalInDirectory({
-                          name: app.appName,
-                          path: targetPath,
-                          appCode: app.appCode,
-                        })}
-                      >
-                        <SquareTerminal className="size-3.5" aria-hidden="true" />
-                      </Button>
                     </div>
                   );
                 })}
@@ -736,7 +665,7 @@ export function ChatSessionOverviewPanel({
         ) : null}
 
         {/* 3. 后台命令与终端（默认折叠） */}
-        <OverviewSection
+        {commands.length > 0 || sortedTerminals.length > 0 ? <OverviewSection
           title={t("chat.overview.backgroundCommandsAndTerminals")}
           defaultOpen={false}
           icon={<Terminal className="size-3.5" />}
@@ -847,7 +776,31 @@ export function ChatSessionOverviewPanel({
               ) : null}
             </div>
           )}
-        </OverviewSection>
+        </OverviewSection> : null}
+
+        {subagents.items.length > 0 || subagents.error ? (
+          <OverviewSection
+            title={t("chat.subagents.title")}
+            icon={<Bot className="size-3.5" />}
+            badge={subagents.items.length > 0 ? <Badge className="h-4 rounded px-1.5 text-[10px]" variant="secondary">{subagents.items.length}</Badge> : null}
+          >
+            {subagents.error ? <p role="alert" className="text-[11px] text-[var(--color-error)]">{t("chat.subagents.loadFailed")}</p> : null}
+            <ul className="max-h-48 space-y-0.5 overflow-y-auto">
+              {subagents.items.map((item) => (
+                <li key={item.runId}>
+                  <button type="button" className="flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left transition hover:bg-[var(--color-hover-surface)]/70" onClick={() => onOpenSubagent(item.runId)}>
+                    <span className={cn("size-1.5 shrink-0 rounded-full", item.status === "Running" ? "animate-pulse bg-emerald-500" : item.status === "Failed" ? "bg-[var(--color-error)]" : "bg-[var(--color-outline)]")} aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[11px] font-medium">{item.agentName}</span>
+                      <span className="block truncate text-[10px] text-[var(--color-on-surface-variant)]" title={item.task}>{item.task}</span>
+                    </span>
+                    <span className="shrink-0 text-[10px] text-[var(--color-on-surface-variant)]">{t(`chat.subagents.statuses.${item.status}`)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </OverviewSection>
+        ) : null}
 
         {/* 4. 生效技能（默认折叠，展开直接显示技能名列表） */}
         {skillNames.length > 0 ? (

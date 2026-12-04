@@ -183,6 +183,15 @@ impl DirectoryService {
         workspace_code: &str,
         path: &str,
     ) -> Result<DirectoryView, DirectoryError> {
+        self.register_with_name(workspace_code, path, None)
+    }
+
+    pub(crate) fn register_with_name(
+        &self,
+        workspace_code: &str,
+        path: &str,
+        name: Option<&str>,
+    ) -> Result<DirectoryView, DirectoryError> {
         self.check_workspace(workspace_code)?;
         let selected = Path::new(path);
         if !selected.is_absolute() {
@@ -196,12 +205,16 @@ impl DirectoryService {
             .to_str()
             .ok_or(DirectoryError::PathInvalid)?
             .to_owned();
-        let name = selected
-            .file_name()
-            .and_then(|name| name.to_str())
-            .filter(|name| !name.is_empty())
-            .unwrap_or(path)
-            .to_owned();
+        let name = match name.map(str::trim) {
+            Some(name) if name.is_empty() || name.chars().count() > 200 => {
+                return Err(DirectoryError::NameInvalid);
+            }
+            Some(name) => name,
+            None => selected.file_name()
+                .and_then(|name| name.to_str())
+                .filter(|name| !name.is_empty())
+                .unwrap_or(path),
+        };
         let code = format!(
             "DIRECTORY-{}",
             self.ids
@@ -214,7 +227,7 @@ impl DirectoryService {
             workspace_code: workspace_code.to_owned(),
             execution_host: "server".into(),
             canonical_path,
-            display_name: name,
+            display_name: name.to_owned(),
             archived: false,
         })?;
         self.list(workspace_code)?

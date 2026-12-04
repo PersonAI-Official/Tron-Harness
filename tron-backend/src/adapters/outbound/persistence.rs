@@ -12,7 +12,6 @@ pub use grafeo::encode_schema_name;
 pub use sqlite::SqliteAgentEventReplayStore;
 pub use sqlite::SqliteAgentManagementRepository;
 pub use sqlite::SqliteAgentRunRepository;
-pub use sqlite::SqliteAppRepository;
 pub use sqlite::SqliteAutomationRepository;
 pub use sqlite::SqliteChatRepository;
 pub use sqlite::SqliteConnectionRepository;

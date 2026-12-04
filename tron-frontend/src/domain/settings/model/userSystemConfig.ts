@@ -10,9 +10,6 @@ export const userSystemConfigGroups = [
   { id: "ragRetrieval", paths: [
     "ragRetrieval.minVectorSimilarity", "ragRetrieval.minRerankScore",
   ] },
-  { id: "shortTermMemory", paths: [
-    "shortTermMemory.compaction.autoEnabled", "shortTermMemory.compaction.triggerRatio", "shortTermMemory.goalLoop.maxRuns",
-  ] },
 ] as const;
 
 export function isRetrievalThreshold(path: string) {

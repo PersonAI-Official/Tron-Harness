@@ -8,7 +8,6 @@ pub const STORAGE_ABSENT_SENTINEL: &str = "__NONE__";
 pub struct GraphScopeCommand {
     pub namespace: String,
     pub workspace_code: String,
-    pub app_code: Option<String>,
     pub user_code: Option<String>,
 }
 
@@ -16,7 +15,6 @@ pub struct GraphScopeCommand {
 pub struct GraphScope {
     pub namespace: String,
     pub workspace_code: String,
-    pub app_code: Option<String>,
     pub user_code: Option<String>,
 }
 
@@ -34,7 +32,6 @@ impl GraphScope {
         Ok(Self {
             namespace,
             workspace_code,
-            app_code: normalize_optional_dimension(command.app_code)?,
             user_code: normalize_optional_dimension(command.user_code)?,
         })
     }
@@ -54,21 +51,13 @@ pub struct ResolvedGraphScope {
 pub struct GraphStorageDimensions {
     pub namespace: String,
     pub workspace_code: String,
-    pub app_code: String,
     pub user_code: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GraphScopeDimension {
-    App,
-    User,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphStorageProperty {
     Namespace,
     WorkspaceCode,
-    AppCode,
     UserCode,
     CreatedAt,
     UpdatedAt,
@@ -79,7 +68,6 @@ impl GraphStorageProperty {
         match self {
             Self::Namespace => "namespace",
             Self::WorkspaceCode => "workspaceCode",
-            Self::AppCode => "appCode",
             Self::UserCode => "userCode",
             Self::CreatedAt => "createdAt",
             Self::UpdatedAt => "updatedAt",
@@ -94,7 +82,6 @@ impl GraphStorageProperty {
         match property_name {
             "namespace" => Some(Self::Namespace),
             "workspaceCode" => Some(Self::WorkspaceCode),
-            "appCode" => Some(Self::AppCode),
             "userCode" => Some(Self::UserCode),
             "createdAt" => Some(Self::CreatedAt),
             "updatedAt" => Some(Self::UpdatedAt),
@@ -136,9 +123,6 @@ pub fn resolve_storage_scope(
         storage_dimensions: GraphStorageDimensions {
             namespace,
             workspace_code: current_workspace_code,
-            app_code: scope
-                .app_code
-                .unwrap_or_else(|| STORAGE_ABSENT_SENTINEL.to_owned()),
             user_code: scope
                 .user_code
                 .unwrap_or_else(|| STORAGE_ABSENT_SENTINEL.to_owned()),

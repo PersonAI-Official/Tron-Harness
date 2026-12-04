@@ -12,7 +12,6 @@ pub struct GenerateTerminalCommandRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IssueTerminalSocketTicketRequest {
     pub workspace_code: String,
-    pub app_code: Option<String>,
     #[serde(default)]
     pub working_directory: Option<String>,
 }

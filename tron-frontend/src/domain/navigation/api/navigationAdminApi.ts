@@ -26,6 +26,7 @@ const navigationAdminApiEndpoints = {
   getMenuTree: "GET /api/v1/admin/navigation/menu-trees/{treeCode}",
   addMenuItem: "POST /api/v1/admin/navigation/menu-trees/{treeCode}/menu-items",
   updateMenuItem: "PUT /api/v1/admin/navigation/menu-trees/{treeCode}/menu-items/{menuCode}",
+  updateMenuTreePinnedTop: "PUT /api/v1/admin/navigation/menu-trees/{treeCode}/pinned-top",
   deleteMenuItem: "DELETE /api/v1/admin/navigation/menu-trees/{treeCode}/menu-items/{menuCode}",
   copyMenuTree: "POST /api/v1/admin/navigation/menu-trees/{targetTreeCode}/copy",
   restoreDefaultMenuTrees: "POST /api/v1/admin/navigation/menu-trees/default",
@@ -77,6 +78,11 @@ export interface NavigationMenuItemUpdatePayload {
   parentMenuCode: string | null;
   position: number;
   childDisplay?: NavigationMenuChildDisplay;
+  pinnedTopCount?: number;
+}
+
+export interface NavigationMenuTreePinnedTopPayload {
+  pinnedTopCount: number;
 }
 
 export interface NavigationCopyMenuTreePayload {
@@ -168,6 +174,13 @@ export function updateNavigationMenuItem(treeCode: string, menuCode: string, pay
   return requestApi<NavigationAdminTreeItem[]>(navigationAdminApiEndpoints.updateMenuItem, {
     body: payload,
     pathParams: { treeCode, menuCode },
+  });
+}
+
+export function updateNavigationMenuTreePinnedTop(treeCode: string, payload: NavigationMenuTreePinnedTopPayload) {
+  return requestApi<NavigationAdminMenuTree>(navigationAdminApiEndpoints.updateMenuTreePinnedTop, {
+    body: payload,
+    pathParams: { treeCode },
   });
 }
 

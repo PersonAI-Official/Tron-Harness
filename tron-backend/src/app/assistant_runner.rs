@@ -372,7 +372,6 @@ impl PlatformAssistantExecutor {
                     run_code: Some(event.event_id.clone()),
                     content: Some(prompt),
                     workspace_code: None,
-                    app_code: None,
                     task_code: event.task_code.clone(),
                     agent_code: Some(event.assistant_code.clone()),
                     model_selection: None,

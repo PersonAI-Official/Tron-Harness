@@ -4,20 +4,13 @@ fn build_workspace_service(database_url: &str, event_bus: EventBusHandle) -> Wor
     WorkspaceService::with_event_bus(repository, event_bus)
 }
 
-fn build_app_service(database_url: &str, workspaces: WorkspaceService) -> AppService {
-    let repository = SqliteAppRepository::connect(database_url)
-        .expect("app SQLite repository should initialize");
-    AppService::new(repository, workspaces)
-}
-
 fn build_project_service(
     database_url: &str,
     workspaces: WorkspaceService,
-    apps: AppService,
 ) -> ProjectService {
     let repository = SqliteProjectRepository::connect(database_url)
         .expect("project SQLite repository should initialize");
-    ProjectService::new(repository, workspaces, apps).with_directory_inspector(Arc::new(
+    ProjectService::new(repository, workspaces).with_directory_inspector(Arc::new(
         crate::adapters::outbound::application_directory::GitApplicationDirectoryInspector,
     ))
 }
@@ -25,12 +18,11 @@ fn build_project_service(
 fn build_task_service(
     database_url: &str,
     workspaces: WorkspaceService,
-    apps: AppService,
     event_bus: EventBusHandle,
 ) -> TaskService {
     let repository = SqliteTaskRepository::connect(database_url)
         .expect("task SQLite repository should initialize");
-    TaskService::with_event_bus(repository, workspaces, apps, event_bus)
+    TaskService::with_event_bus(repository, workspaces, event_bus)
 }
 
 fn build_automation_service(

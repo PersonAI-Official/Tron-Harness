@@ -1,7 +1,6 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssueTerminalSocketTicketCommand {
     pub workspace_code: String,
-    pub app_code: Option<String>,
     pub working_directory: Option<String>,
     pub user_code: String,
 }
@@ -16,7 +15,6 @@ pub struct TerminalSocketTicket {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalSessionAuthorization {
-    pub app_code: Option<String>,
     pub current_directory: String,
     pub user_code: String,
     pub workspace_code: String,

@@ -37,6 +37,10 @@ pub fn routes() -> Router<AppState> {
             get(admin_tree),
         )
         .route(
+            "/api/v1/admin/navigation/menu-trees/{domain_code}/pinned-top",
+            put(update_menu_tree_pinned_top),
+        )
+        .route(
             "/api/v1/admin/navigation/menu-trees/{domain_code}/menu-items",
             post(add_item),
         )
@@ -325,6 +329,7 @@ async fn update_item(
         parent_menu_code: request.parent_menu_code,
         position: request.position,
         child_display: request.child_display.map(Into::into),
+        pinned_top_count: request.pinned_top_count,
     };
     match state
         .navigation
@@ -396,6 +401,24 @@ async fn restore_default_menu_trees(
     }
 }
 
+async fn update_menu_tree_pinned_top(
+    State(state): State<AppState>,
+    auth: RequestAuthContext,
+    Path(domain_code): Path<String>,
+    Json(request): Json<UpdateMenuTreePinnedTopRequest>,
+) -> Response {
+    if let Err(response) = ensure_permission(&state, &auth, "W") {
+        return response;
+    }
+    match state
+        .navigation
+        .update_menu_tree_pinned_top_count(&domain_code, request.pinned_top_count)
+    {
+        Ok(tree) => Json(ApiResponse::protocol_success(menu_tree_vo(tree))).into_response(),
+        Err(error) => navigation_error_response(error, &auth.locale),
+    }
+}
+
 fn ensure_permission(
     state: &AppState,
     auth: &RequestAuthContext,
@@ -435,6 +458,7 @@ fn menu_tree_vo(tree: NavigationMenuTree) -> MenuTreeVo {
         description: localized_vo(tree.description),
         built_in: tree.built_in,
         enabled: tree.enabled,
+        pinned_top_count: tree.pinned_top_count,
         created_at: timestamp_to_millis(&tree.created_at),
         updated_at: timestamp_to_millis(&tree.updated_at),
     }

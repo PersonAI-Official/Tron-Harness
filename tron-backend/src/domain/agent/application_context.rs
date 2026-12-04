@@ -11,9 +11,7 @@ pub enum ApplicationDirectoryStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationDirectoryContext {
-    pub app_code: String,
-    pub app_name: String,
-    pub is_primary: bool,
+    pub name: String,
     pub configured_directory: String,
     pub working_directory: Option<String>,
     pub repository_root: Option<String>,

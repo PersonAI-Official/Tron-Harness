@@ -2,6 +2,8 @@ export type SkillCandidateStatus =
   | "WaitingDependency" | "Authoring" | "ValidationFailed" | "PendingApproval"
   | "Approved" | "Installing" | "InstallFailed" | "Installed" | "Rejected" | "RevisionRequested";
 
+export type SkillAssignmentScope = "AllAgents" | "SpecificAgents";
+
 export interface SkillCandidateFile {
   path: string;
   content: string;
@@ -21,6 +23,8 @@ export interface SkillCandidate {
   creator: { skillName: string; version: string; contentHash: string } | null;
   files: SkillCandidateFile[];
   evidence: { sourceCode: string; workspaceCode: string; version: string; excerpt: string }[];
+  assignmentScope: SkillAssignmentScope;
+  targetAgentCodes: string[];
   validation: {
     staticPassed: boolean;
     behaviorPassed: boolean;

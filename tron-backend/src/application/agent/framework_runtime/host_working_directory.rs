@@ -199,55 +199,14 @@ impl FrameworkHost {
             crate::application::agent::business_tools::delegated_working_directory(context, raw)
                 .map_err(|error| error.to_string())?;
         let mut scope = context.execution_scope.clone();
-        let selected = std::path::Path::new(&directory);
         let inspector = self
             .0
             .collaboration_builder
             .get()
             .and_then(std::sync::Weak::upgrade)
             .and_then(|builder| builder.directory_inspector());
-        let primary = scope
-            .applications
-            .iter()
-            .enumerate()
-            .flat_map(|(index, app)| {
-                let mut roots = vec![
-                    app.working_directory
-                        .clone()
-                        .unwrap_or_else(|| app.configured_directory.clone()),
-                    app.configured_directory.clone(),
-                ];
-                if let Some(inspector) = &inspector {
-                    roots.extend(
-                        inspector
-                            .list_worktrees(&app.configured_directory)
-                            .into_iter()
-                            .map(|tree| tree.path),
-                    );
-                }
-                roots.into_iter().map(move |root| (index, root))
-            })
-            .filter_map(|(index, root)| {
-                let root = Path::new(&root)
-                    .canonicalize()
-                    .unwrap_or_else(|_| PathBuf::from(root));
-                selected.starts_with(&root).then_some((index, root))
-            })
-            .max_by_key(|(_, root)| root.components().count());
-        if let Some((index, root)) = primary {
-            if let Some(inspector) = &inspector {
-                scope.applications[index] =
-                    crate::application::project::inspect_current_application(
-                        inspector.as_ref(),
-                        &scope.applications[index],
-                        root.to_str(),
-                    );
-            }
-            for (current, app) in scope.applications.iter_mut().enumerate() {
-                app.is_primary = current == index;
-            }
-            scope.app_code = Some(scope.applications[index].app_code.clone());
-            scope.branch_name = scope.applications[index].branch_name.clone();
+        if let Some(inspector) = &inspector {
+            scope.branch_name = inspector.inspect(&directory).branch_name;
         }
         scope.local_directory = Some(directory);
         Ok(scope)
@@ -262,20 +221,6 @@ impl FrameworkHost {
             }
             // An explicitly selected directory is authoritative, even if missing.
             // The executor must report that error instead of silently replacing it.
-            return Ok(());
-        }
-        if let Some(primary) = context
-            .execution_scope
-            .applications
-            .iter()
-            .find(|app| app.is_primary)
-        {
-            context.execution_scope.local_directory = Some(
-                primary
-                    .working_directory
-                    .clone()
-                    .unwrap_or_else(|| primary.configured_directory.clone()),
-            );
             return Ok(());
         }
         let (kind, id) = match context

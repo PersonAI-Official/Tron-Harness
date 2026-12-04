@@ -66,7 +66,7 @@ export function createAgentUiAdapter(host: ChatAdapter, config: ChatClientConfig
     createSession: async (input) => {
       if (!config.workspaceCode?.trim()) throw new Error("Workspace code is required before starting a session");
       const session = await uiRequest(host.createSession({
-        workspaceCode: config.workspaceCode, appCode: config.appCode, taskCode: config.taskCode,
+        workspaceCode: config.workspaceCode, taskCode: config.taskCode,
         agentCode: config.agentCode, title: input.title,
       }));
       return toUiSession(session, identity && session.agentCode === identity.agentCode ? identity.name : undefined);

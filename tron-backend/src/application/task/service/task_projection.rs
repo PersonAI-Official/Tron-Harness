@@ -78,7 +78,6 @@ impl TaskService {
             .map(|entry| entry.user_code)
             .collect();
         let agent_codes = links.agents.into_iter().map(|entry| entry.code).collect();
-        let app_codes = links.apps.into_iter().map(|entry| entry.code).collect();
         let progress = hierarchy.progress(&task);
         Ok(TaskDetail {
             id: task.id.as_decimal_string(),
@@ -106,7 +105,6 @@ impl TaskService {
             progress,
             assignee_user_codes,
             agent_codes,
-            app_codes,
             parent,
             subtasks,
             created_at: task.created_at,
@@ -147,7 +145,6 @@ impl TaskService {
                 .map(|entry| entry.user_code)
                 .collect(),
             agent_codes: links.agents.into_iter().map(|entry| entry.code).collect(),
-            app_codes: links.apps.into_iter().map(|entry| entry.code).collect(),
             subtask_count: hierarchy.children(&task.task_code).len(),
             updated_at: task.updated_at.clone(),
             archived_at: task.archived_at.clone(),

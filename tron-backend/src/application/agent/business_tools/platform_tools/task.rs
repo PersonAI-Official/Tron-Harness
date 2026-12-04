@@ -189,9 +189,6 @@ struct TaskCreateInput {
     assignee_user_codes: Vec<String>,
     #[serde(default)]
     agent_codes: Vec<String>,
-    #[serde(default)]
-    app_codes: Vec<String>,
-    app_code: Option<String>,
 }
 
 impl Tool for TaskCreateTool {
@@ -206,13 +203,6 @@ impl Tool for TaskCreateTool {
     ) -> Result<ToolExecutionResult, ToolError> {
         let input: TaskCreateInput = parse_tool_input(request.input)?;
         let workspace_code = resolve_task_workspace(&input.workspace_code, context)?;
-        let mut app_codes = input.app_codes;
-        if let Some(app_code) = input
-            .app_code
-            .and_then(|value| optional_trimmed(Some(value)))
-        {
-            app_codes.push(app_code);
-        }
         let output = self
             .tasks
             .create_task(CreateTaskCommand {
@@ -240,7 +230,6 @@ impl Tool for TaskCreateTool {
                 model_code: None,
                 assignee_user_codes: input.assignee_user_codes,
                 agent_codes: input.agent_codes,
-                app_codes,
             })
             .map_err(service_tool_error)?;
         json_observation(self.name(), &output)
@@ -267,7 +256,6 @@ struct TaskUpdateInput {
     source_url: Option<String>,
     assignee_user_codes: Option<Vec<String>>,
     agent_codes: Option<Vec<String>>,
-    app_codes: Option<Vec<String>>,
     status: Option<String>,
     progress: Option<u8>,
 }
@@ -343,7 +331,6 @@ impl Tool for TaskUpdateTool {
                     model_code: None,
                     assignee_user_codes: input.assignee_user_codes,
                     agent_codes: input.agent_codes,
-                    app_codes: input.app_codes,
                 },
                 status.map(|status| UpdateTaskStatusCommand {
                     status,

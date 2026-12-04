@@ -27,7 +27,6 @@ export interface ChatSession {
   directoryCode?: string | null;
   workingDirectoryCode?: string | null;
   userCode?: string | null;
-  appCode?: string | null;
   taskCode?: string | null;
   sourceType?: "Manual" | "Task" | "Automation" | string;
   sourceCode?: string | null;
@@ -58,7 +57,6 @@ export interface CreateChatSessionInput {
   directoryCode?: string | null;
   workingDirectoryCode?: string | null;
   title?: string | null;
-  appCode?: string | null;
   taskCode?: string | null;
   agentCode?: string | null;
 }
@@ -196,7 +194,6 @@ export interface SendChatMessageInput {
   workspaceCode: string | null;
   runCode?: string | null;
   taskExecution?: boolean;
-  appCode?: string | null;
   taskCode?: string | null;
   agentCode?: string | null;
   /** First-party clients send this; modelCode remains a legacy compatibility field. */

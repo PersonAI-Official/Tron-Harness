@@ -1,18 +1,22 @@
 use super::*;
 use crate::{
     application::assistant_memory::{artifact_hash, materialize_artifact},
-    domain::assistant_memory::{AssistantMemoryError, SkillArtifactFile},
+    domain::assistant_memory::{AssistantMemoryError, SkillArtifactFile, SkillAssignmentScope},
 };
 
 impl SkillRegistryService {
     /// The Skill center owns the only installation path for approved generated artifacts.
-    /// Existing assignments are retained and newly created Skills are not automatically granted.
+    /// After installation, target agent grants are applied according to the candidate's scope
+    /// (all agents for general experience, or specific agents for agent-specific experience).
     pub fn install_approved_artifact(
         &self,
         name: &str,
         files: &[SkillArtifactFile],
         expected_base: Option<&str>,
         approved_hash: &str,
+        assignment_scope: SkillAssignmentScope,
+        target_agent_codes: &[String],
+        preserve_existing_assignments: bool,
     ) -> Result<(), AssistantMemoryError> {
         let _guard = self.mutation_lock.lock().unwrap();
         if name.is_empty()
@@ -66,10 +70,18 @@ impl SkillRegistryService {
         if current_hash.as_deref() == Some(approved_hash) {
             self.sync_registry(false, false)
                 .map_err(|e| AssistantMemoryError::Installation(e.to_string()))?;
+            self.mark_mem_assist_source(name)?;
             if journal.exists() {
                 fs::remove_dir_all(&journal)
                     .map_err(|e| AssistantMemoryError::Installation(e.to_string()))?;
             }
+            drop(_guard);
+            self.apply_approved_skill_assignments(
+                name,
+                assignment_scope,
+                target_agent_codes,
+                preserve_existing_assignments,
+            )?;
             return Ok(());
         }
         if current_hash.as_deref() != expected_base {
@@ -103,6 +115,7 @@ impl SkillRegistryService {
             }
             return Err(AssistantMemoryError::Installation(error.to_string()));
         }
+        self.mark_mem_assist_source(name)?;
         let actual = artifact_hash(&crate::application::assistant_memory::read_artifact(
             &destination,
         )?)?;
@@ -111,6 +124,28 @@ impl SkillRegistryService {
         }
         fs::remove_dir_all(&journal)
             .map_err(|e| AssistantMemoryError::Installation(e.to_string()))?;
+        drop(_guard);
+        self.apply_approved_skill_assignments(
+            name,
+            assignment_scope,
+            target_agent_codes,
+            preserve_existing_assignments,
+        )?;
+        Ok(())
+    }
+
+    fn mark_mem_assist_source(&self, name: &str) -> Result<(), AssistantMemoryError> {
+        let mut repo = self.repository.lock().unwrap();
+        let records = repo
+            .list_registry_skills()
+            .map_err(|e| AssistantMemoryError::Installation(e.to_string()))?;
+        if let Some(mut skill) = records.into_iter().find(|r| r.skill_name == name) {
+            if skill.source_type != SkillSourceType::MemAssist {
+                skill.source_type = SkillSourceType::MemAssist;
+                repo.upsert_registry_skill(&skill)
+                    .map_err(|e| AssistantMemoryError::Installation(e.to_string()))?;
+            }
+        }
         Ok(())
     }
 }

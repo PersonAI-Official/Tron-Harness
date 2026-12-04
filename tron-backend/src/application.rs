@@ -1,5 +1,4 @@
 pub mod agent;
-pub mod app;
 pub mod automation;
 pub mod chat;
 pub mod chat_auto_model_router;
@@ -20,6 +19,7 @@ pub mod prompt;
 pub mod rag;
 pub mod repository_checkout;
 pub mod resource;
+pub mod session_import;
 pub(crate) mod shell_program;
 pub mod short_term_memory;
 pub mod skill;

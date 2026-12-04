@@ -19,15 +19,6 @@ pub struct Project {
     pub archived_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectAppLink {
-    pub id: i64,
-    pub project_code: String,
-    pub app_code: String,
-    pub position: usize,
-    pub is_primary: bool,
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectView {
@@ -35,8 +26,6 @@ pub struct ProjectView {
     pub workspace_code: String,
     pub name: String,
     pub status: ProjectStatus,
-    pub app_codes: Vec<String>,
-    pub primary_app_code: Option<String>,
     pub created_at: String,
     pub updated_at: String,
     pub archived_at: Option<String>,
@@ -47,10 +36,7 @@ pub enum ProjectError {
     NotFound,
     ProjectCodeInvalid,
     NameRequired,
-    DuplicateApp,
     DuplicateName,
-    PrimaryAppInvalid,
-    AppInvalid,
     WorkspaceInvalid,
     Archived,
     StorageFailure,

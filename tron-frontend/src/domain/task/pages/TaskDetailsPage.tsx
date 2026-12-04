@@ -51,9 +51,8 @@ import {
 import {
   useTaskDetail,
   useTaskOptions,
-  useTaskWorkspaceOptions,
 } from "@/domain/task/hooks";
-import { TaskAppSelectionField, TaskExecutionHistoryPanel, TaskExecutionModelSelect } from "@/domain/task/components";
+import { TaskExecutionHistoryPanel, TaskExecutionModelSelect } from "@/domain/task/components";
 import {
   taskFlowStatusDisplayName,
   type TaskPriority,
@@ -132,7 +131,6 @@ export function TaskDetailsPage() {
   const options = useTaskOptions(task.workspaceCode);
   const toast = useToast();
   const dataSource = getServiceDataSource("task");
-  const { appOptions, loading: workspaceOptionsLoading } = useTaskWorkspaceOptions(task.workspaceCode);
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? "");
   const [taskType, setTaskType] = useState<TaskType>(task.taskType);
@@ -150,7 +148,6 @@ export function TaskDetailsPage() {
   const [executing, setExecuting] = useState(false);
   const [lifecyclePending, setLifecyclePending] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-  const [selectedAppCodes, setSelectedAppCodes] = useState(task.appCodes);
   const [childTitle, setChildTitle] = useState("");
   const [descriptionFullscreenOpen, setDescriptionFullscreenOpen] = useState(false);
   const [executionResultFullscreenOpen, setExecutionResultFullscreenOpen] = useState(false);
@@ -170,8 +167,6 @@ export function TaskDetailsPage() {
       ? taskFlowStatusDisplayName(statusOption, flowT, options.flow.flowCode)
       : statusCode;
   }, [availableStatuses, flowT, options.flow.flowCode]);
-  const availableAppCodeSet = useMemo(() => new Set(appOptions.map((app) => app.appCode)), [appOptions]);
-  const legacyAppCodes = selectedAppCodes.filter((code) => !availableAppCodeSet.has(code));
   const configuredAgentOption = useMemo<AutomationAgentOption>(() => {
     const configuredAgentCode = selectedAgentCode || mainAutomationAgentOption.agentCode;
     const matched = agentOptions.find((agent) => agent.agentCode === configuredAgentCode);
@@ -244,7 +239,6 @@ export function TaskDetailsPage() {
     setProgress(String(task.progress));
     setSelectedAgentCode(task.agentCode || mainAutomationAgentOption.agentCode);
     setSelectedModelOptionCode(optionCodeForAutomationModel(task.agentCode || mainAutomationAgentOption.agentCode, task.modelCode ?? null));
-    setSelectedAppCodes(task.appCodes);
     setDescriptionFullscreenOpen(false);
     setExecutionResultFullscreenOpen(false);
     setEditing(false);
@@ -315,7 +309,6 @@ export function TaskDetailsPage() {
   const detailEditable = editing && !archived;
   const updatesEditable = !archived;
   const progressManagedBySubtasks = task.subtasks.length > 0;
-  const nextAppCodes = Array.from(new Set(selectedAppCodes.map((code) => code.trim()).filter(Boolean)));
   const detailDirty = title !== task.title
     || description !== (task.description ?? "")
     || taskType !== task.taskType
@@ -378,11 +371,9 @@ export function TaskDetailsPage() {
     </InspectorPanel>
   ), [
     archived,
-    availableAppCodeSet,
     childTitle,
     dataSource,
     pageT,
-    selectedAppCodes,
     task,
   ]);
 
@@ -444,14 +435,12 @@ export function TaskDetailsPage() {
   }
 
   async function saveUpdateFields(overrides: Partial<{
-    appCodes: string[];
     priority: TaskPriority;
     progress: number;
     status: TaskStatus;
   }> = {}, options: { onError?: () => void } = {}) {
 
     const draft = {
-      appCodes: nextAppCodes,
       priority,
       progress: progressValue(progress),
       status,
@@ -459,23 +448,14 @@ export function TaskDetailsPage() {
     };
     const hasChanges = draft.priority !== task.priority
       || draft.status !== task.status
-      || draft.progress !== task.progress
-      || !sameCodes(draft.appCodes, task.appCodes);
+      || draft.progress !== task.progress;
 
     if (!hasChanges) return;
 
     try {
       if (archived) return;
 
-      const appCodesChanged = !sameCodes(draft.appCodes, task.appCodes);
-      if (appCodesChanged && draft.appCodes.some((code) => !availableAppCodeSet.has(code))) {
-        options.onError?.();
-        toast.warning(pageT("warnings.removeLegacyAppCodes", "Remove legacy app codes before changing app selection"));
-        return;
-      }
-
       const payload: UpdateTaskPayload = {};
-      if (appCodesChanged) payload.appCodes = draft.appCodes;
       if (draft.priority !== task.priority) payload.priority = draft.priority;
 
       let updated = task;
@@ -541,22 +521,6 @@ export function TaskDetailsPage() {
     setProgress(nextProgress);
   }
 
-  function handleAppToggle(appCode: string) {
-    const nextCodes = toggleCode(selectedAppCodes, appCode);
-    setSelectedAppCodes(nextCodes);
-    void saveUpdateFields({ appCodes: nextCodes }, {
-      onError: () => setSelectedAppCodes(taskRef.current.appCodes),
-    });
-  }
-
-  function handleLegacyAppRemove(appCode: string) {
-    const nextCodes = selectedAppCodes.filter((code) => code !== appCode);
-    setSelectedAppCodes(nextCodes);
-    void saveUpdateFields({ appCodes: nextCodes }, {
-      onError: () => setSelectedAppCodes(taskRef.current.appCodes),
-    });
-  }
-
   async function addSubtask() {
     if (archived) {
       toast.warning(pageT("warnings.restoreBeforeSubtasks", "Restore archived task before adding subtasks"));
@@ -566,7 +530,6 @@ export function TaskDetailsPage() {
       const payload = {
         agentCodes: [],
         agentCode: task.agentCode,
-        appCodes: selectedAppCodes.filter((code) => availableAppCodeSet.has(code)),
         assigneeUserCodes: [],
         description: `Subtask for ${task.taskCode}`,
         modelCode: task.modelCode,
@@ -818,20 +781,6 @@ export function TaskDetailsPage() {
                 <ReadValue noneLabel={pageT("detail.none", "None")}>{task.sourceUrl}</ReadValue>
               )}
             </Field>
-            <div className="md:col-span-2">
-              <Field label={pageT("fields.apps", "Apps")} hint={pageT("hints.apps", "Only active apps from this workspace can be newly assigned.")}>
-                <TaskAppSelectionField
-                  availableApps={appOptions}
-                  disabled={!updatesEditable}
-                  emptyMessage={pageT("values.noActiveApps", "No active apps are available for this workspace.")}
-                  legacyAppCodes={legacyAppCodes}
-                  loading={workspaceOptionsLoading}
-                  selectedAppCodes={selectedAppCodes}
-                  onRemoveLegacy={updatesEditable ? handleLegacyAppRemove : undefined}
-                  onToggle={updatesEditable ? handleAppToggle : undefined}
-                />
-              </Field>
-            </div>
           </div>
           <div className="mt-4 grid gap-1.5">
             <div className="flex flex-wrap items-center justify-between gap-[12px]">

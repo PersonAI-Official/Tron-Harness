@@ -10,6 +10,17 @@ import { DisabledResourceReason } from "@/domain/agent/components/InternalAgentS
 import { CAPABILITY_RESOURCES_CHANGED, fetchRegistrySkill } from "../api";
 import type { RegistrySkillDetail } from "../model";
 
+function splitSkillFrontmatter(markdown: string): { frontmatter: string | null; body: string } {
+  const match = markdown.match(/^\s*---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!match) {
+    return { frontmatter: null, body: markdown };
+  }
+  return {
+    frontmatter: match[1].trim(),
+    body: markdown.slice(match[0].length),
+  };
+}
+
 export function SkillDetailPage() {
   const { skillName } = useParams<{ skillName: string }>();
   const { t } = useTranslation("pages");
@@ -43,6 +54,8 @@ export function SkillDetailPage() {
     return () => window.removeEventListener(CAPABILITY_RESOURCES_CHANGED, reload);
   }, []);
 
+  const { frontmatter, body } = detail ? splitSkillFrontmatter(detail.skillMarkdown) : { frontmatter: null, body: "" };
+
   return <div className="min-w-0 space-y-5">
     <PageHeader title={t("installedSkills.detail.title")} breadcrumbs={[
       { label: t("installedSkills.title"), href: "/settings/skills" },
@@ -63,7 +76,19 @@ export function SkillDetailPage() {
         <p className="text-sm">{t("agentSkills.assignedAgents")}: {detail.assignedAgentCount}</p>
         <div className="flex flex-wrap gap-2">{detail.files.map((file) => <Badge key={file.path} variant="outline" className="max-w-full whitespace-normal break-all">{file.path}</Badge>)}</div>
       </SurfaceCard>
-      <SurfaceCard className="min-w-0"><MarkdownContent content={detail.skillMarkdown} ariaLabel={`${detail.skillName} · SKILL.md`} /></SurfaceCard>
+      <SurfaceCard className="min-w-0">
+        {frontmatter ? (
+          <div className="mb-4 overflow-hidden rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)]">
+            <div className="border-b border-[var(--color-outline-variant)] px-3 py-1.5 text-xs font-medium text-[var(--color-on-surface-variant)]">
+              YAML
+            </div>
+            <pre className="overflow-x-auto whitespace-pre-wrap break-words p-3 font-mono text-xs leading-5 text-[var(--color-on-surface)]">
+              <code>{frontmatter}</code>
+            </pre>
+          </div>
+        ) : null}
+        <MarkdownContent content={body} ariaLabel={`${detail.skillName} · SKILL.md`} />
+      </SurfaceCard>
     </> : <p>{t("agentSkills.empty")}</p>}
   </div>;
 }

@@ -94,11 +94,11 @@ ${entrySceneCss}
 :root { ${paletteVariables(startupPalette(theme))} color-scheme:${theme === "light" ? "light" : "dark"}; font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--background); color:var(--foreground); }
 
 * { box-sizing:border-box; }
-html,body { min-height:100%; margin:0; }
+html,body { min-height:100%; margin:0; user-select:none; -webkit-user-select:none; }
 body::before { content:""; position:fixed; inset:0 0 auto; height:40px; z-index:2; -webkit-app-region:drag; }
 .intro { position:relative; width:fit-content; max-width:100%; }
 .tron-entry-progress[data-failed="true"] { animation:none; opacity:.45; background:#d9534f; }
-.message { color:var(--foreground); font-size:12px; line-height:1.7; max-height:120px; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap; }
+.message { color:var(--foreground); font-size:12px; line-height:1.7; max-height:120px; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap; user-select:text; -webkit-user-select:text; }
 .footer { margin-top:auto; padding-top:90px; animation:appear 900ms 550ms both; }
 details { position:relative; width:fit-content; color:var(--muted); font-size:11px; }
 summary { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px 0 6px; margin-left:-6px; border-radius:999px; cursor:pointer; list-style:none; transition:color 180ms,background 180ms; }

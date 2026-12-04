@@ -18,8 +18,6 @@ pub struct SaveProjectRequest {
     pub project_code: Option<String>,
     pub workspace_code: String,
     pub name: String,
-    pub app_codes: Vec<String>,
-    pub primary_app_code: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

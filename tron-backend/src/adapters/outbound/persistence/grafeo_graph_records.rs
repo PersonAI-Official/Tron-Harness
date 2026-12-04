@@ -10,11 +10,11 @@ use crate::{
 
 const NODE_QUERY: &str = "MATCH (n:TronGraphNode) RETURN \
     n.nodeCode, n.recordLabels, n.businessProps, n.fullText, n.embeddingText, n.semanticPayload, \
-    n.createdAt, n.updatedAt, n.namespace, n.workspaceCode, n.appCode, n.userCode";
+    n.createdAt, n.updatedAt, n.namespace, n.workspaceCode, n.userCode";
 const EDGE_QUERY: &str = "MATCH (source:TronGraphNode)-[e:TRON_EDGE]->(target:TronGraphNode) RETURN \
     e.edgeCode, e.sourceNodeCode, e.targetNodeCode, e.relationship, e.businessProps, \
     e.fullText, e.embeddingText, e.semanticPayload, e.createdAt, e.updatedAt, e.namespace, e.workspaceCode, \
-    e.appCode, e.userCode, source.workspaceCode, target.workspaceCode";
+    e.userCode, source.workspaceCode, target.workspaceCode";
 
 #[derive(Clone)]
 pub(super) struct StoredGraphNodeRecord {
@@ -22,7 +22,6 @@ pub(super) struct StoredGraphNodeRecord {
     pub semantic_payload: StoredGraphSemanticPayload,
     pub namespace: String,
     pub workspace_code: String,
-    pub app_code: String,
     pub user_code: String,
 }
 
@@ -33,7 +32,6 @@ pub(super) struct StoredGraphEdgeRecord {
     pub semantic_payload: StoredGraphSemanticPayload,
     pub namespace: String,
     pub workspace_code: String,
-    pub app_code: String,
     pub user_code: String,
     pub source_workspace_code: String,
     pub target_workspace_code: String,
@@ -72,7 +70,6 @@ struct StoredGraphSemanticSliceWire {
 pub(super) trait ScopedRecord {
     fn namespace(&self) -> &str;
     fn workspace_code(&self) -> &str;
-    fn app_code(&self) -> &str;
     fn user_code(&self) -> &str;
 }
 
@@ -83,10 +80,6 @@ impl ScopedRecord for StoredGraphNodeRecord {
 
     fn workspace_code(&self) -> &str {
         &self.workspace_code
-    }
-
-    fn app_code(&self) -> &str {
-        &self.app_code
     }
 
     fn user_code(&self) -> &str {
@@ -101,10 +94,6 @@ impl ScopedRecord for StoredGraphEdgeRecord {
 
     fn workspace_code(&self) -> &str {
         &self.workspace_code
-    }
-
-    fn app_code(&self) -> &str {
-        &self.app_code
     }
 
     fn user_code(&self) -> &str {
@@ -159,10 +148,6 @@ pub(super) fn base_scope_params(scope: &ResolvedGraphScope) -> HashMap<String, V
         (
             "workspaceCode".into(),
             Value::from(scope.storage_dimensions.workspace_code.clone()),
-        ),
-        (
-            "appCode".into(),
-            Value::from(scope.storage_dimensions.app_code.clone()),
         ),
         (
             "userCode".into(),
@@ -306,13 +291,11 @@ pub(super) fn build_edge_params(
 pub(super) fn exact_scope_match(record: &impl ScopedRecord, scope: &ResolvedGraphScope) -> bool {
     record.namespace() == scope.storage_dimensions.namespace
         && record.workspace_code() == scope.storage_dimensions.workspace_code
-        && record.app_code() == scope.storage_dimensions.app_code
         && record.user_code() == scope.storage_dimensions.user_code
 }
 
 pub(super) fn visible_scope_match(record: &impl ScopedRecord, scope: &ResolvedGraphScope) -> bool {
     record.namespace() == scope.storage_dimensions.namespace
-        && record.app_code() == scope.storage_dimensions.app_code
         && record.user_code() == scope.storage_dimensions.user_code
         && scope
             .visible_workspace_codes
@@ -380,8 +363,7 @@ fn parse_node_row(row: &[Value]) -> Result<StoredGraphNodeRecord, GraphError> {
         semantic_payload: semantic_payload_from_value(&row[5])?,
         namespace: required_string(&row[8])?,
         workspace_code: required_string(&row[9])?,
-        app_code: required_string(&row[10])?,
-        user_code: required_string(&row[11])?,
+        user_code: required_string(&row[10])?,
     })
 }
 
@@ -401,10 +383,9 @@ fn parse_edge_row(row: &[Value]) -> Result<StoredGraphEdgeRecord, GraphError> {
         semantic_payload: semantic_payload_from_value(&row[7])?,
         namespace: required_string(&row[10])?,
         workspace_code: required_string(&row[11])?,
-        app_code: required_string(&row[12])?,
-        user_code: required_string(&row[13])?,
-        source_workspace_code: required_string(&row[14])?,
-        target_workspace_code: required_string(&row[15])?,
+        user_code: required_string(&row[12])?,
+        source_workspace_code: required_string(&row[13])?,
+        target_workspace_code: required_string(&row[14])?,
     })
 }
 

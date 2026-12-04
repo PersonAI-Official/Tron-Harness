@@ -463,9 +463,7 @@ impl ShortTermMemoryService {
                 .map_err(|_| ShortTermMemoryError::StorageFailure)?;
             let db = self.host.shared_database().await.map_err(error)?;
             let mut goal = fw::GoalRecord::new(&command.session_code, command.objective.trim());
-            goal.max_runs = command
-                .max_runs
-                .unwrap_or(self.framework_context_config().goal_loop.max_runs);
+            goal.max_runs = 0;
             let goal = db
                 .transaction(async {
                     let session = framework
@@ -526,7 +524,7 @@ impl ShortTermMemoryService {
         status: fw::GoalStatus,
     ) -> Result<ShortTermMemoryGoalView, ShortTermMemoryError> {
         blocking(async {
-            let goal = self.resolve_goal(&command).await?;
+            let mut goal = self.resolve_goal(&command).await?;
             let framework = self.framework().await?;
             let goals = framework
                 .goals()
@@ -541,6 +539,11 @@ impl ShortTermMemoryService {
                         != fw::SessionStatus::Active
                     {
                         return Err(fw::StateError::Conflict);
+                    }
+                    if status == fw::GoalStatus::Active && goal.max_runs != 0 {
+                        let revision = goal.revision;
+                        goal.max_runs = 0;
+                        goal = goals.update(goal, revision).await?;
                     }
                     goals
                         .transition(&goal.id, goal.revision, status, None)
@@ -588,9 +591,8 @@ impl ShortTermMemoryService {
                 .await?;
             let revision = goal.revision;
             goal.objective = c.objective.trim().into();
-            if let Some(max) = c.max_runs {
-                goal.max_runs = max;
-            }
+            goal.max_runs = 0;
+            goal.runs_used = 0;
             let goal = self
                 .framework()
                 .await?

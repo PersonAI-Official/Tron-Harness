@@ -56,7 +56,6 @@ pub struct TronRunScope {
     pub platform_scope: bool,
     pub session_code: String,
     pub run_code: String,
-    pub app_code: Option<String>,
     pub task_code: Option<String>,
     pub agent_code: Option<String>,
 }

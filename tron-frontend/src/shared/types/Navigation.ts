@@ -24,6 +24,7 @@ export interface NavigationRuntimeMenu {
   pageCode: string | null;
   url: string | null;
   childDisplay: NavigationMenuChildDisplay;
+  pinned?: boolean;
   children: NavigationRuntimeMenu[];
 }
 
@@ -56,6 +57,7 @@ export interface NavigationAdminMenuTree {
   description: NavigationLocalizedText;
   builtIn: boolean;
   enabled: boolean;
+  pinnedTopCount: number;
   createdAt: number;
   updatedAt: number;
 }

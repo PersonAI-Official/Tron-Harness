@@ -29,6 +29,11 @@ pub trait NavigationRepository: Send {
     fn delete_domain(&mut self, domain_code: &str) -> Result<(), NavigationError>;
     fn list_menu_trees(&mut self) -> Result<Vec<NavigationMenuTree>, NavigationError>;
     fn get_menu_tree(&mut self, tree_code: &str) -> Result<NavigationMenuTree, NavigationError>;
+    fn update_menu_tree_pinned_top_count(
+        &mut self,
+        tree_code: &str,
+        pinned_top_count: i64,
+    ) -> Result<NavigationMenuTree, NavigationError>;
     fn list_menus(
         &mut self,
         query: &MenuQuery,

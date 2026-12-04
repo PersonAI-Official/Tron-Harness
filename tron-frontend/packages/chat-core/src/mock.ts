@@ -53,7 +53,6 @@ export function createMockChatAdapter(): ChatAdapter {
       const sessionCode = `SESSION-${sessions.size + 1}`;
       const session: ChatSession = {
         agentCode: input.agentCode ?? "main-agent",
-        appCode: input.appCode ?? null,
         createdAt: nowIso(),
         id: sessions.size + 1,
         lastRunCode: null,

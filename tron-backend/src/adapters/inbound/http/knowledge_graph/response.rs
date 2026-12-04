@@ -25,7 +25,6 @@ pub struct KnowledgeGraphExplorerResponse {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KnowledgeGraphScopeResponse {
-    pub app_code: String,
     pub current_workspace_code: String,
     pub named_graph: String,
     pub namespace: String,
@@ -140,7 +139,6 @@ impl From<GraphExplorerSnapshot> for KnowledgeGraphExplorerResponse {
 impl From<GraphExplorerScope> for KnowledgeGraphScopeResponse {
     fn from(scope: GraphExplorerScope) -> Self {
         Self {
-            app_code: scope.app_code,
             current_workspace_code: scope.current_workspace_code,
             named_graph: scope.named_graph,
             namespace: scope.namespace,

@@ -53,14 +53,6 @@ agent.toolCatalog.domains.a2ui.name:
   en: "Interactive interface"
   zh-CN: "交互界面"
 
-agent.toolCatalog.domains.app.description:
-  en: "Browse workspace apps and execution targets."
-  zh-CN: "查看工作空间应用和执行目标。"
-
-agent.toolCatalog.domains.app.name:
-  en: "App Tools"
-  zh-CN: "应用工具"
-
 agent.toolCatalog.domains.assistant.description:
   en: "PersonAI-owned background work and platform notifications."
   zh-CN: "PersonAI 的后台工作与平台通知。"
@@ -462,8 +454,8 @@ agent.toolCatalog.productivity.word.replace_text.result:
   zh-CN: "返回受限长度的执行结果或新文件路径。"
 
 agent.toolCatalog.productivity.worktree.create.description:
-  en: "Create a new branch and managed sibling worktree, then select it for the next model step. Requires a project-linked application."
-  zh-CN: "创建新分支和托管工作空间，并在下一模型步骤使用它；需要关联项目应用。"
+  en: "Create a new branch and managed sibling worktree, then select it for the next model step. Requires a Git working directory."
+  zh-CN: "创建新分支和托管工作空间，并在下一模型步骤使用它；需要有效的 Git 工作目录。"
 
 agent.toolCatalog.productivity.worktree.create.name:
   en: "Create and select worktree"
@@ -508,94 +500,6 @@ agent.toolCatalog.terminal.name:
 agent.toolCatalog.terminal.result:
   en: "Terminal identity, working directory, state and bounded output."
   zh-CN: "终端标识、工作目录、运行状态和限量输出。"
-
-agent.toolCatalog.tools.app.common.params.appCode:
-  en: "App code."
-  zh-CN: "应用编码。"
-
-agent.toolCatalog.tools.app.common.params.defaultBranch:
-  en: "Optional default branch."
-  zh-CN: "可选默认分支。"
-
-agent.toolCatalog.tools.app.common.params.localDirectory:
-  en: "Local app directory."
-  zh-CN: "应用本地目录。"
-
-agent.toolCatalog.tools.app.common.params.repositoryUrl:
-  en: "Optional repository URL."
-  zh-CN: "可选仓库 URL。"
-
-agent.toolCatalog.tools.app.common.params.runtimeRole:
-  en: "App runtime role. Allowed values: frontend, backend, mono."
-  zh-CN: "应用运行角色，可选值：frontend、backend、mono。"
-
-agent.toolCatalog.tools.app.create.description:
-  en: "Create an app in the current or specified workspace."
-  zh-CN: "在当前或指定工作空间中创建应用。"
-
-agent.toolCatalog.tools.app.create.name:
-  en: "Create app"
-  zh-CN: "创建应用"
-
-agent.toolCatalog.tools.app.create.sampleResultSummary:
-  en: "Returns the created app detail."
-  zh-CN: "返回新建应用详情。"
-
-agent.toolCatalog.tools.app.delete.description:
-  en: "Soft-delete an app by archiving it."
-  zh-CN: "通过归档软删除应用。"
-
-agent.toolCatalog.tools.app.delete.name:
-  en: "Delete app"
-  zh-CN: "删除应用"
-
-agent.toolCatalog.tools.app.delete.sampleResultSummary:
-  en: "Returns the app archive result."
-  zh-CN: "返回应用归档结果。"
-
-agent.toolCatalog.tools.app.page.description:
-  en: "Page apps in the current or specified workspace."
-  zh-CN: "分页查询当前或指定工作空间中的应用。"
-
-agent.toolCatalog.tools.app.page.name:
-  en: "Page apps"
-  zh-CN: "分页查询应用"
-
-agent.toolCatalog.tools.app.page.params.includeArchived:
-  en: "Whether archived apps should be included. Defaults to false."
-  zh-CN: "是否包含已归档应用，默认 false。"
-
-agent.toolCatalog.tools.app.page.params.search:
-  en: "Optional app search text."
-  zh-CN: "可选的应用搜索文本。"
-
-agent.toolCatalog.tools.app.page.sampleResultSummary:
-  en: "Returns paged app records."
-  zh-CN: "返回分页后的应用记录。"
-
-agent.toolCatalog.tools.app.restore.description:
-  en: "Restore an archived app."
-  zh-CN: "恢复已归档应用。"
-
-agent.toolCatalog.tools.app.restore.name:
-  en: "Restore app"
-  zh-CN: "恢复应用"
-
-agent.toolCatalog.tools.app.restore.sampleResultSummary:
-  en: "Returns the app restore result."
-  zh-CN: "返回应用恢复结果。"
-
-agent.toolCatalog.tools.app.update.description:
-  en: "Update app metadata."
-  zh-CN: "修改应用元数据。"
-
-agent.toolCatalog.tools.app.update.name:
-  en: "Update app"
-  zh-CN: "修改应用"
-
-agent.toolCatalog.tools.app.update.sampleResultSummary:
-  en: "Returns the updated app detail."
-  zh-CN: "返回修改后的应用详情。"
 
 agent.toolCatalog.tools.assistant.notification_get.description:
   en: "Read a notification by notificationId within this PersonAI and bound user. Returns current stored status, not the original work-change snapshot. received/pushed=null means unknown, not delivered. Deleted or inaccessible records return not found."
@@ -1445,14 +1349,6 @@ agent.toolCatalog.tools.task.common.params.agentCodes:
   en: "Optional linked agent codes."
   zh-CN: "可选关联 Agent 编码。"
 
-agent.toolCatalog.tools.task.common.params.appCode:
-  en: "Optional linked app code."
-  zh-CN: "可选关联应用编码。"
-
-agent.toolCatalog.tools.task.common.params.appCodes:
-  en: "Optional linked app codes."
-  zh-CN: "可选关联应用编码。"
-
 agent.toolCatalog.tools.task.common.params.assigneeUserCodes:
   en: "Optional assignee user codes."
   zh-CN: "可选负责人用户编码。"
@@ -1500,10 +1396,6 @@ agent.toolCatalog.tools.task.create.description:
 agent.toolCatalog.tools.task.create.name:
   en: "Create task"
   zh-CN: "创建任务"
-
-agent.toolCatalog.tools.task.create.params.appCode:
-  en: "Optional related app code."
-  zh-CN: "可选的关联应用编码。"
 
 agent.toolCatalog.tools.task.create.params.description:
   en: "Optional task description."

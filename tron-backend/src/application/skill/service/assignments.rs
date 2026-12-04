@@ -1,4 +1,13 @@
 use super::*;
+use crate::domain::assistant_memory::{AssistantMemoryError, SkillAssignmentScope};
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignableAgentSummary {
+    pub agent_code: String,
+    pub name: String,
+    pub description: String,
+}
 
 impl SkillRegistryService {
     pub fn bind_capabilities(
@@ -22,6 +31,74 @@ impl SkillRegistryService {
             .ok_or(SkillError::StorageFailure)?
             .platform_internal_agent_codes()
             .map_err(|_| SkillError::StorageFailure)
+    }
+    pub fn has_bound_agents(&self) -> bool {
+        self.agents.get().is_some()
+    }
+    pub fn assignable_agent_summaries(&self) -> Result<Vec<AssignableAgentSummary>, SkillError> {
+        let Some(agents) = self.agents.get() else {
+            return Ok(Vec::new());
+        };
+        Ok(agents
+            .platform_internal_agent_summaries()
+            .map_err(|_| SkillError::StorageFailure)?
+            .into_iter()
+            .map(|(agent_code, name, description)| AssignableAgentSummary {
+                agent_code,
+                name,
+                description,
+            })
+            .collect())
+    }
+    /// Apply target agent assignments after an approved memory skill is installed.
+    pub fn apply_approved_skill_assignments(
+        &self,
+        name: &str,
+        scope: SkillAssignmentScope,
+        target_agents: &[String],
+        preserve_existing: bool,
+    ) -> Result<Vec<String>, AssistantMemoryError> {
+        if self.agents.get().is_none() {
+            return Ok(Vec::new());
+        }
+        let all_agents = self
+            .internal_agent_codes()
+            .map_err(|e| AssistantMemoryError::Installation(e.to_string()))?;
+        let valid: BTreeSet<String> = all_agents.iter().cloned().collect();
+        let mut selected = BTreeSet::new();
+        if preserve_existing {
+            if let Ok(existing) = self.skill_agents(name) {
+                for agent in existing {
+                    if valid.contains(&agent)
+                        && crate::domain::computer_use::skill_allowed(&agent, name, None)
+                    {
+                        selected.insert(agent);
+                    }
+                }
+            }
+        }
+        match scope {
+            SkillAssignmentScope::AllAgents => {
+                for agent in all_agents {
+                    if crate::domain::computer_use::skill_allowed(&agent, name, None) {
+                        selected.insert(agent);
+                    }
+                }
+            }
+            SkillAssignmentScope::SpecificAgents => {
+                for agent in target_agents {
+                    if valid.contains(agent)
+                        && crate::domain::computer_use::skill_allowed(agent, name, None)
+                    {
+                        selected.insert(agent.clone());
+                    }
+                }
+            }
+        }
+        let agents: Vec<String> = selected.into_iter().collect();
+        self.replace_skill_agents(name, &agents)
+            .map_err(|e| AssistantMemoryError::Installation(e.to_string()))?;
+        Ok(agents)
     }
     pub(super) fn initialize_assignments(&self) -> Result<(), SkillError> {
         if self.agents.get().is_none() {

@@ -8,6 +8,31 @@
 
 @custom-variant dark (&:is(.dark *, [data-theme="matrix-dark"] *));
 
+/* Native desktop chrome behaves like an app; content remains copyable. */
+html[data-tron-electron] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html[data-tron-electron] :is(
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable="false"]),
+  .ef-chat__transcript,
+  .cm-content,
+  code,
+  pre,
+  [data-tron-selectable]
+) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+html[data-tron-electron] :is(button, [role="button"], [role="tab"], [role="menuitem"]) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Inter Variable", sans-serif;

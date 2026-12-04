@@ -27,7 +27,53 @@ impl AssistantMemoryService {
             .iter()
             .map(|source| source.source_code.clone())
             .collect::<Vec<_>>();
-        self.begin_skill_authoring_for_sources(user, batch_code, skill_name, session, &sources)
+        self.begin_skill_authoring_for_sources(
+            user,
+            batch_code,
+            skill_name,
+            session,
+            &sources,
+            SkillAssignmentScope::AllAgents,
+            &[],
+        )
+    }
+    fn normalize_assignment(
+        &self,
+        scope: SkillAssignmentScope,
+        target_agent_codes: &[String],
+    ) -> Result<(SkillAssignmentScope, Vec<String>), AssistantMemoryError> {
+        match scope {
+            SkillAssignmentScope::AllAgents => Ok((SkillAssignmentScope::AllAgents, Vec::new())),
+            SkillAssignmentScope::SpecificAgents => {
+                let mut seen = std::collections::BTreeSet::new();
+                let mut normalized = Vec::new();
+                for raw in target_agent_codes {
+                    let code = raw.trim();
+                    if !code.is_empty() && seen.insert(code.to_owned()) {
+                        normalized.push(code.to_owned());
+                    }
+                }
+                if normalized.is_empty() {
+                    return Err(AssistantMemoryError::Invalid(
+                        "specific-agent skill assignment requires at least one target agent".into(),
+                    ));
+                }
+                if self.skills.has_bound_agents() {
+                    let valid: std::collections::BTreeSet<String> = self
+                        .skills
+                        .internal_agent_codes()
+                        .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?
+                        .into_iter()
+                        .collect();
+                    if let Some(unknown) = normalized.iter().find(|code| !valid.contains(*code)) {
+                        return Err(AssistantMemoryError::Invalid(format!(
+                            "unknown target agent code: {unknown}"
+                        )));
+                    }
+                }
+                Ok((SkillAssignmentScope::SpecificAgents, normalized))
+            }
+        }
     }
     pub fn begin_skill_authoring_for_sources(
         &self,
@@ -36,7 +82,11 @@ impl AssistantMemoryService {
         skill_name: &str,
         session: &str,
         source_codes: &[String],
+        assignment_scope: SkillAssignmentScope,
+        target_agent_codes: &[String],
     ) -> Result<SkillAuthoringContext, AssistantMemoryError> {
+        let (assignment_scope, target_agent_codes) =
+            self.normalize_assignment(assignment_scope, target_agent_codes)?;
         if skill_name == "skill-creator"
             || skill_name.is_empty()
             || skill_name.len() >= 64
@@ -128,6 +178,8 @@ impl AssistantMemoryService {
             files: Vec::new(),
             installed_files,
             evidence,
+            assignment_scope,
+            target_agent_codes: target_agent_codes.clone(),
             validation: None,
             approved_hash: None,
             reason: None,
@@ -136,6 +188,8 @@ impl AssistantMemoryService {
             created_at: now(),
             updated_at: now(),
         });
+        candidate.assignment_scope = assignment_scope;
+        candidate.target_agent_codes = target_agent_codes;
         candidate.author_session_code = session.into();
         candidate.updated_at = now();
         let creator = load_creator(&self.skills);
@@ -235,7 +289,14 @@ impl AssistantMemoryService {
             .save_candidate(Some(&previous), &candidate)?;
         if candidate.status == SkillCandidateStatus::PendingApproval {
             if auto_approve {
-                return self.approve(user, code, candidate.revision, &candidate.artifact_hash);
+                return self.approve(
+                    user,
+                    code,
+                    candidate.revision,
+                    &candidate.artifact_hash,
+                    None,
+                    None,
+                );
             }
             self.notify(
                 &candidate,
@@ -327,6 +388,8 @@ impl AssistantMemoryService {
         code: &str,
         revision: u32,
         hash: &str,
+        assignment_scope: Option<SkillAssignmentScope>,
+        target_agent_codes: Option<Vec<String>>,
     ) -> Result<SkillCandidate, AssistantMemoryError> {
         let mut repository = self.repository.lock().unwrap();
         let previous = repository.get_candidate(code)?;
@@ -350,6 +413,32 @@ impl AssistantMemoryService {
             ));
         }
         let mut candidate = previous.clone();
+        if assignment_scope.is_some() || target_agent_codes.is_some() {
+            let next_scope = assignment_scope.unwrap_or(previous.assignment_scope);
+            let next_targets = target_agent_codes
+                .as_deref()
+                .unwrap_or(&previous.target_agent_codes);
+            let (scope, targets) = self.normalize_assignment(next_scope, next_targets)?;
+            candidate.assignment_scope = scope;
+            candidate.target_agent_codes = targets;
+        } else if candidate.assignment_scope == SkillAssignmentScope::SpecificAgents
+            && self.skills.has_bound_agents()
+        {
+            let valid: std::collections::BTreeSet<String> = self
+                .skills
+                .internal_agent_codes()
+                .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?
+                .into_iter()
+                .collect();
+            candidate
+                .target_agent_codes
+                .retain(|agent| valid.contains(agent));
+            if candidate.target_agent_codes.is_empty() {
+                return Err(AssistantMemoryError::Invalid(
+                    "no valid target agents remain for this skill candidate".into(),
+                ));
+            }
+        }
         candidate.status = SkillCandidateStatus::Approved;
         candidate.approved_hash = Some(hash.into());
         candidate.updated_at = now();
@@ -469,6 +558,9 @@ impl AssistantMemoryService {
             &candidate.files,
             candidate.base_artifact_hash.as_deref(),
             hash,
+            candidate.assignment_scope,
+            &candidate.target_agent_codes,
+            candidate.operation == CandidateOperation::Update,
         );
         let old = candidate.clone();
         candidate.updated_at = now();

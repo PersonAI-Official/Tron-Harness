@@ -3,7 +3,6 @@ use axum::extract::FromRef;
 use crate::{
     application::{
         agent::{AgentManagementService, AgentRunHistoryService},
-        app::AppService,
         automation::AutomationService,
         chat::ChatService,
         graph::{GraphExplorerService, GraphService, OntologyService},
@@ -47,12 +46,6 @@ impl FromRef<AppState> for AppReadiness {
 impl FromRef<AppState> for ProfileRegistryService {
     fn from_ref(state: &AppState) -> Self {
         state.profiles.clone()
-    }
-}
-
-impl FromRef<AppState> for AppService {
-    fn from_ref(state: &AppState) -> Self {
-        state.apps.clone()
     }
 }
 

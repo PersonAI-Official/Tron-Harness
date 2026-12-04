@@ -5,12 +5,6 @@ export const consoleMessages = {
       internal: "Internal Agents",
       system: "System Agents",
     },
-    apps: {
-      index: "App Management",
-      new: "Create App",
-      detail: "App Detail",
-      edit: "Edit App",
-    },
     admin: {
       auditLogs: "Audit Logs",
       navigationDomains: "Navigation Domains",

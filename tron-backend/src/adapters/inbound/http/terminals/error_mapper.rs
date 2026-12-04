@@ -88,26 +88,6 @@ pub fn terminal_error_response(error: TerminalError) -> Response {
             "TERMINAL_USER_REQUIRED",
             "authenticated user is required",
         ),
-        TerminalError::AppNotFound => (
-            StatusCode::NOT_FOUND,
-            "TERMINAL_APP_NOT_FOUND",
-            "terminal app was not found",
-        ),
-        TerminalError::AppWorkspaceMismatch => (
-            StatusCode::BAD_REQUEST,
-            "TERMINAL_APP_WORKSPACE_INVALID",
-            "appCode does not belong to workspaceCode",
-        ),
-        TerminalError::AppArchived => (
-            StatusCode::BAD_REQUEST,
-            "TERMINAL_APP_ARCHIVED",
-            "terminal app must be active",
-        ),
-        TerminalError::LocalDirectoryUnavailable => (
-            StatusCode::BAD_REQUEST,
-            "TERMINAL_LOCAL_DIRECTORY_INVALID",
-            "terminal app does not define a local directory",
-        ),
         TerminalError::WorkingDirectoryUnavailable => (
             StatusCode::INTERNAL_SERVER_ERROR,
             "TERMINAL_WORKING_DIRECTORY_UNAVAILABLE",

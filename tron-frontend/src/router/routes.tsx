@@ -94,52 +94,6 @@ const registeredRoutes: AppRoute[] = [
     shellConfig: { searchPlaceholder: "Search system agents..." },
   },
   {
-    pageId: "apps.index",
-    route: "/apps",
-    activeNav: "Apps",
-    title: "App Management",
-    titleTranslationKey: "console:routeTitles.apps.index",
-    archetype: "data-table",
-    shellConfig: {
-      searchPlaceholder: "Search apps, repositories, and tags...",
-    },
-  },
-  {
-    pageId: "apps.new",
-    route: "/apps/new",
-    activeNav: "Apps",
-    title: "Create App",
-    titleTranslationKey: "console:routeTitles.apps.new",
-    archetype: "form",
-    shellConfig: {
-      searchPlaceholder: "Search apps, repositories, and tags...",
-    },
-  },
-  {
-    pageId: "apps.detail",
-    pageContextTarget: { source: "query", parameter: "appCode" },
-    route: "/apps/detail",
-    activeNav: "Apps",
-    title: "App Detail",
-    titleTranslationKey: "console:routeTitles.apps.detail",
-    archetype: "detail",
-    shellConfig: {
-      searchPlaceholder: "Search apps, repositories, and tags...",
-    },
-  },
-  {
-    pageId: "apps.edit",
-    pageContextTarget: { source: "query", parameter: "appCode" },
-    route: "/apps/edit",
-    activeNav: "Apps",
-    title: "Edit App",
-    titleTranslationKey: "console:routeTitles.apps.edit",
-    archetype: "form",
-    shellConfig: {
-      searchPlaceholder: "Search apps, repositories, and tags...",
-    },
-  },
-  {
     pageId: "admin.auditLogs",
     route: "/admin/audit-logs",
     activeNav: "Settings",

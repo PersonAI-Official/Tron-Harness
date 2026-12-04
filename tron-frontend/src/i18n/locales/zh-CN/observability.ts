@@ -33,7 +33,7 @@ export const observability = {
   allStates: "全部状态",
   allAgents: "全部智能体 / PersonAI",
   triggerHelpLabel: "触发点说明",
-  triggerHelp: "触发点是本次调用链的业务入口。页面链路以对话、应用管理、文件资源等页面为入口；Agent 链路以一次 Agent 或 PersonAI 运行为入口。同一触发点可以产生多次独立链路。点击名称查看该入口及其下游调用，在详情中可切换查看完整 Trace。",
+  triggerHelp: "触发点是本次调用链的业务入口。页面链路以对话、文件资源等页面为入口；Agent 链路以一次 Agent 或 PersonAI 运行为入口。同一触发点可以产生多次独立链路。点击名称查看该入口及其下游调用，在详情中可切换查看完整 Trace。",
   sessionHelpLabel: "会话说明",
   sessionHelp: "这里指 Agent 会话，不是浏览器会话。对话及其他携带会话上下文的 Agent/PersonAI 调用会显示会话；普通页面和资源操作通常没有会话，显示 —。",
 

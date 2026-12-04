@@ -1,0 +1,53 @@
+_version: 2
+
+error.session_import.invalid_request:
+  en: "Invalid session import request"
+  zh-CN: "会话导入请求参数无效"
+
+error.session_import.job_not_found:
+  en: "Session import job was not found"
+  zh-CN: "未找到指定的会话导入任务"
+
+error.session_import.workspace_not_found:
+  en: "Target workspace was not found or is archived"
+  zh-CN: "目标工作区不存在或已归档"
+
+error.session_import.workspace_name_required:
+  en: "Workspace name is required when creating a workspace"
+  zh-CN: "新建工作区时必须提供工作区名称"
+
+error.session_import.mapping_missing:
+  en: "Missing workspace mapping for selected session group"
+  zh-CN: "所选会话缺少对应的工作区映射配置"
+
+error.session_import.empty_selection:
+  en: "Select at least one external session to import"
+  zh-CN: "请至少选择一个外部会话进行导入"
+
+error.session_import.source_unavailable:
+  en: "External session source is unavailable"
+  zh-CN: "外部会话数据源不可用"
+
+error.session_import.session_not_found:
+  en: "External session was not found or is empty"
+  zh-CN: "外部会话不存在或无有效文本对话"
+
+error.session_import.already_imported:
+  en: "External session has already been imported"
+  zh-CN: "该外部会话已导入"
+
+error.session_import.cancelled:
+  en: "Import job was cancelled"
+  zh-CN: "导入任务已取消"
+
+error.session_import.storage_failure:
+  en: "Failed to persist imported session data"
+  zh-CN: "保存导入会话数据时发生存储错误"
+
+error.session_import.space_not_found:
+  en: "Select an active work space before importing sessions"
+  zh-CN: "请先选择可用的工作空间"
+
+error.session_import.workspace_path_unavailable:
+  en: "The workspace folder is unavailable"
+  zh-CN: "工作区目录不可用"

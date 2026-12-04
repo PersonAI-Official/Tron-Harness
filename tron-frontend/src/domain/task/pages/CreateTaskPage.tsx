@@ -21,9 +21,8 @@ import { createTask } from "@/domain/task/api";
 import { createMockTask } from "@/domain/task/mock/data";
 import {
   useTaskOptions,
-  useTaskWorkspaceOptions,
 } from "@/domain/task/hooks";
-import { TaskAppSelectionField, TaskExecutionModelSelect } from "@/domain/task/components";
+import { TaskExecutionModelSelect } from "@/domain/task/components";
 import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import { fetchWorkspaceInternalAgents, fetchWorkspaceSystemAgents } from "@/domain/agent/api";
 import { listWorkspaceInternalAgentsMock, listWorkspaceSystemAgentsMock } from "@/domain/agent/mock";
@@ -68,7 +67,6 @@ export function CreateTaskPage() {
   const [workspaceModelOptions, setWorkspaceModelOptions] = useState<Awaited<ReturnType<typeof fetchModelSelectOptions>>>(() => []);
   const [executionOptionsLoading, setExecutionOptionsLoading] = useState(false);
   const [systemModelsLoading, setSystemModelsLoading] = useState(false);
-  const [selectedAppCodes, setSelectedAppCodes] = useState<string[]>([]);
   const [descriptionFullscreenOpen, setDescriptionFullscreenOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
@@ -78,7 +76,6 @@ export function CreateTaskPage() {
   const activeWorkspace = selectedSecondarySpace ?? selectedPrimarySpace;
   const activeWorkspaceCode = activeWorkspace?.workspaceCode ?? "";
   const options = useTaskOptions(activeWorkspaceCode);
-  const { appOptions, loading: workspaceOptionsLoading } = useTaskWorkspaceOptions(activeWorkspaceCode);
   const executionAgentSelectOptions = useMemo(
     () => agentOptions.map((agent) => ({
       label: `${agent.name} (${agent.agentCode})`,
@@ -151,12 +148,6 @@ export function CreateTaskPage() {
     };
   }, [activeWorkspaceCode, toast]);
 
-  useEffect(() => {
-    const allowed = new Set(appOptions.map((app) => app.appCode));
-    setSelectedAppCodes((current) => current.filter((appCode) => allowed.has(appCode)));
-  }, [appOptions]);
-
-
   async function submitTask() {
     if (submitting) return;
 
@@ -169,7 +160,6 @@ export function CreateTaskPage() {
     const payload = {
       agentCode: selectedAgentCode,
       agentCodes: [],
-      appCodes: selectedAppCodes,
       assigneeUserCodes: [],
       description,
       modelCode: selectedModelCode,
@@ -264,15 +254,6 @@ export function CreateTaskPage() {
               options={modelOptions}
               value={selectedModelOptionCode}
               onChange={setSelectedModelOptionCode}
-            />
-          </Field>
-          <Field label={pageT("fields.apps", "Apps")} hint={pageT("hints.apps", "Select active apps from the current workspace.")}>
-            <TaskAppSelectionField
-              availableApps={appOptions}
-              emptyMessage={activeWorkspaceCode ? pageT("values.noActiveApps", "No active apps are available in this workspace.") : pageT("errors.workspaceRequiredApps", "Select a workspace in the shell header to choose apps.")}
-              loading={workspaceOptionsLoading}
-              selectedAppCodes={selectedAppCodes}
-              onToggle={(appCode) => setSelectedAppCodes((current) => toggleCode(current, appCode))}
             />
           </Field>
         </div>

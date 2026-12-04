@@ -37,6 +37,11 @@ contextBridge.exposeInMainWorld("tronDesktop", {
     const handler = (_event, payload) => listener(payload);
     ipcRenderer.on("tron-desktop:notification-activated", handler);
     return () => ipcRenderer.removeListener("tron-desktop:notification-activated", handler);
+  },
+  onCloseTabOrWindow(listener) {
+    const handler = () => listener();
+    ipcRenderer.on("tron-desktop:close-tab-or-window", handler);
+    return () => ipcRenderer.removeListener("tron-desktop:close-tab-or-window", handler);
   }
 });
 

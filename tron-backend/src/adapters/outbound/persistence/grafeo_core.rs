@@ -33,13 +33,86 @@ pub struct GrafeoStoreCore {
 impl GrafeoStoreCore {
     pub fn connect(config: GrafeoAdapterConfig) -> Result<Self, grafeo::Error> {
         let database = open_database(&config.storage_path)?;
-
-        Ok(Self {
+        let core = Self {
             database: Arc::new(database),
             rag_write_gate: Arc::new(Mutex::new(())),
             bootstrapped_schemas: Arc::new(Mutex::new(HashSet::new())),
             bootstrapped_graphs: Arc::new(Mutex::new(HashSet::new())),
-        })
+        };
+        core.migrate_legacy_scope()?;
+        Ok(core)
+    }
+
+    // Run before serving requests. Each graph commits independently, so an interrupted
+    // migration can be retried without exposing a partially migrated graph.
+    fn migrate_legacy_scope(&self) -> Result<(), grafeo::Error> {
+        let mut session = self.session();
+        let mut pending = Vec::new();
+        for schema in self.schema_names()? {
+            let Some(namespace) = decode_schema_name(&schema) else {
+                continue;
+            };
+            if namespace == "rag-internal" || namespace.starts_with("rag-internal-") {
+                continue;
+            }
+            session.execute(&format!("SESSION SET SCHEMA {schema}"))?;
+            let graphs = session
+                .execute("SHOW GRAPHS")?
+                .rows()
+                .iter()
+                .filter_map(|row| row.first()?.as_str().map(str::to_owned))
+                .filter(|graph| decode_storage_name("graph", graph).is_some())
+                .collect::<Vec<_>>();
+            for graph in graphs {
+                session.execute(&format!("USE GRAPH {graph}"))?;
+                if !session
+                    .execute(
+                        "MATCH (m:TronGraphMigration) WHERE m.code = 'scope-v2' RETURN m.code",
+                    )?
+                    .rows()
+                    .is_empty()
+                {
+                    continue;
+                }
+                for query in [
+                    "MATCH (n:TronGraphNode) RETURN n.namespace, n.workspaceCode, n.userCode, n.nodeCode",
+                    "MATCH ()-[e:TRON_EDGE]->() RETURN e.namespace, e.workspaceCode, e.userCode, e.edgeCode",
+                    "MATCH (n:TronOntologyResource) RETURN n.namespace, n.workspaceCode, n.userCode, n.resourceType, n.resourceCode",
+                ] {
+                    let mut seen = HashSet::new();
+                    for row in session.execute(query)?.rows() {
+                        let key = row.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>();
+                        if !seen.insert(key) {
+                            return Err(grafeo::Error::InvalidValue(format!(
+                                "graph scope migration has duplicate identifiers in {schema}/{graph}"
+                            )));
+                        }
+                    }
+                }
+                pending.push((schema.clone(), graph));
+            }
+        }
+        for (schema, graph) in &pending {
+            session.execute(&format!("SESSION SET SCHEMA {schema}"))?;
+            session.execute(&format!("USE GRAPH {graph}"))?;
+            session.begin_transaction()?;
+            let result: Result<(), grafeo::Error> = (|| {
+                session.execute("MATCH (n:TronGraphNode) REMOVE n.appCode")?;
+                session.execute("MATCH ()-[e:TRON_EDGE]->() REMOVE e.appCode")?;
+                session.execute("MATCH (n:TronOntologyResource) REMOVE n.appCode")?;
+                session.execute("INSERT (:TronGraphMigration {code: 'scope-v2'})")?;
+                session.commit()?;
+                Ok(())
+            })();
+            if result.is_err() {
+                let _ = session.rollback();
+            }
+            result?;
+        }
+        if !pending.is_empty() {
+            self.flush_durable()?;
+        }
+        Ok(())
     }
 
     pub(crate) fn session_for_scope(

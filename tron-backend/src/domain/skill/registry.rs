@@ -11,6 +11,7 @@ pub enum SkillSourceType {
     Local,
     Manual,
     BuiltIn,
+    MemAssist,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

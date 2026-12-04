@@ -57,11 +57,7 @@ pub struct AgentExecutionScope {
     #[serde(default)]
     pub page_context: Option<AgentPageContext>,
     #[serde(default)]
-    pub applications: Vec<super::ApplicationDirectoryContext>,
-    #[serde(default)]
     pub project_code: Option<String>,
-    pub app_code: Option<String>,
-    pub repository_url: Option<String>,
     pub local_directory: Option<String>,
     pub branch_name: Option<String>,
     pub task_code: Option<String>,

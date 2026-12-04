@@ -44,6 +44,11 @@ impl SkillRegistryService {
             let source_type = lock_entry
                 .and_then(|entry| entry.source_type.as_deref())
                 .and_then(parse_source_type)
+                .or_else(|| {
+                    existing_skill
+                        .filter(|skill| skill.source_type == SkillSourceType::MemAssist)
+                        .map(|skill| skill.source_type)
+                })
                 .unwrap_or(if managed_by == SkillManagedBy::Manual {
                     SkillSourceType::Manual
                 } else {

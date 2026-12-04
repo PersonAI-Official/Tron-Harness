@@ -154,6 +154,7 @@ pub struct NavigationMenuTree {
     pub description: LocalizedText,
     pub built_in: bool,
     pub enabled: bool,
+    pub pinned_top_count: i64,
     pub created_at: String,
     pub updated_at: String,
 }

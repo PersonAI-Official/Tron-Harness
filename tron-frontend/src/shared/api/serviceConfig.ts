@@ -22,7 +22,6 @@ export type ServiceDataSource = "mock" | "api";
 export type ServiceDomain =
   | "admin"
   | "agent"
-  | "app"
   | "automation"
   | "chat"
   | "knowledge-graph"
@@ -61,7 +60,6 @@ export interface ServiceQueryState<T> {
 const domainEnvKeys: Record<ServiceDomain, string> = {
   admin: "ADMIN",
   agent: "AGENT",
-  app: "APP",
   automation: "AUTOMATION",
   chat: "CHAT",
   "knowledge-graph": "KNOWLEDGE_GRAPH",

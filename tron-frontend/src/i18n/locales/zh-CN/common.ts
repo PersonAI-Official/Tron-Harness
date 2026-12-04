@@ -18,6 +18,7 @@ export const common = {
     expand: "展开",
     more: "更多",
     remove: "移除",
+    cancel: "取消",
 
     close: "关闭",
     logout: "退出登录",

@@ -1,4 +1,5 @@
 //! External execution admission and host-owned session persistence.
+use super::super::external_handoff;
 use super::FrameworkHost;
 use crate::{
     application::agent::ModelStreamSink,
@@ -124,11 +125,15 @@ impl FrameworkHost {
             .conversation_code
             .clone()
             .unwrap_or_else(|| context.run_code.clone());
+        self.restore_legacy_external_transcript(&session)
+            .await
+            .map_err(|error| AgentInvocationError::RuntimeFailed(error.to_string()))?;
         let input = context
             .messages
             .iter()
             .rfind(|message| message.role == "user")
             .ok_or(AgentInvocationError::PromptRequired)?;
+        let user_text = input.plain_text_content();
         let answers = super::host_interactions::answers_from_parts(&input.parts)
             .map_err(|error| AgentInvocationError::RuntimeFailed(error.to_string()))?;
         let input = super::super::messages::encode(input)
@@ -179,21 +184,57 @@ impl FrameworkHost {
         let invocation = self.invocation_config().external_agent;
         request.limits.model_timeout = Duration::from_secs(invocation.call_timeout_seconds);
         request.limits.run_timeout = Duration::from_secs(invocation.operation_timeout_seconds);
-        request
-            .extensions
-            .insert(super::super::external::ExternalExecution {
-                transport,
-                context: context.clone(),
-                sink,
-                result: std::sync::Mutex::new(None),
-            });
+        let adapter_key = transport.key().code().to_owned();
+        let agent_code = context.agent_code.as_deref();
+        let mut execution = super::super::external::ExternalExecution {
+            transport,
+            context: context.clone(),
+            sink,
+            result: std::sync::Mutex::new(None),
+        };
+        let binding = super::super::native_sessions::Binding::open(
+            store.as_ref(),
+            &session,
+            &execution,
+            resume,
+            &self.0.native_bindings,
+        )
+        .await?;
+        let native_session_id = binding
+            .session
+            .as_ref()
+            .map(|native| native.session_id.as_str());
+        let cursor_revision = if let Some(agent_code) = agent_code {
+            let (revision, preamble) = external_handoff::prepare_handoff_preamble(
+                &framework,
+                &session,
+                &context.run_code,
+                &adapter_key,
+                agent_code,
+                native_session_id,
+            )
+            .await?;
+            if let Some(preamble) = preamble
+                && let Some(message) = Arc::make_mut(&mut execution.context.messages)
+                    .iter_mut()
+                    .rfind(|message| message.role == "user")
+            {
+                message.parts.insert(
+                    0,
+                    crate::domain::agent::AgentMessagePart::Text { text: preamble },
+                );
+            }
+            revision
+        } else {
+            None
+        };
+        request.extensions.insert(execution);
         tron_harness_capability::TronRunScope {
             platform_scope: context.is_platform_assistant(),
             user_code: context.user_code.clone().unwrap_or_else(|| "system".into()),
             workspace_code: context.workspace_code.clone(),
             session_code: session.clone(),
             run_code: context.run_code.clone(),
-            app_code: context.execution_scope.app_code.clone(),
             task_code: context.execution_scope.task_code.clone(),
             agent_code: context
                 .short_term_memory
@@ -206,14 +247,6 @@ impl FrameworkHost {
             .extensions
             .get::<super::super::external::ExternalExecution>()
             .expect("registered external execution");
-        let binding = super::super::native_sessions::Binding::open(
-            store.as_ref(),
-            &session,
-            &execution,
-            resume,
-            &self.0.native_bindings,
-        )
-        .await?;
         if let Some(native) = binding.session.clone() {
             request.extensions.insert(native);
         }
@@ -236,7 +269,7 @@ impl FrameworkHost {
         let parent = eliteforge_agent_framework::current_continuation_parent();
         let result = if let Some(parent) = parent {
             let started = agent
-                .start_child_with_output_owned::<eliteforge_agent_official_plugin_agui::AgUiStream>(
+                .start_continuation_with_output_owned::<eliteforge_agent_official_plugin_agui::AgUiStream>(
                     request, &parent,
                 )
                 .await;
@@ -310,6 +343,48 @@ impl FrameworkHost {
                 .map_err(|error| AgentInvocationError::RuntimeFailed(error.to_string()))?,
         );
         binding.save(&native).await?;
+        if result.status == fw::RunStatus::Completed {
+            let db = self
+                .shared_database()
+                .await
+                .map_err(|error| map(error.into()))?;
+            let state_error =
+                |error: AgentInvocationError| fw::StateError::Backend(error.message());
+            db.transaction(async {
+                let run_code = context.run_code.clone();
+                let already_synced = db.call_read(move |connection| {
+                    connection.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM ef_history_transcript_spans WHERE run_id=?1)",
+                        [&run_code],
+                        |row| row.get::<_, bool>(0),
+                    )
+                }).await.map_err(|error| fw::StateError::Backend(error.to_string()))?;
+                if !already_synced
+                    && let Some((generation, start, end)) = external_handoff::sync_main_conversation(
+                        store.as_ref(), &session, &user_text, &native.final_output,
+                    ).await.map_err(state_error)?
+                {
+                    let run_code = context.run_code.clone();
+                    let session = session.clone();
+                    db.call(move |connection| {
+                        connection.execute(
+                            "INSERT INTO ef_history_transcript_spans(run_id,session_id,branch,generation,start,end)
+                             VALUES (?1,?2,'main',?3,?4,?5)",
+                            rusqlite::params![run_code, session, generation, start, end],
+                        )
+                    }).await.map_err(|error| fw::StateError::Backend(error.to_string()))?;
+                }
+                if let (Some(agent_code), Some(native_session_id)) =
+                    (agent_code, native.system_agent_session_id.as_deref().or(native_session_id))
+                {
+                    external_handoff::write_cursor(
+                        &framework, &session, &adapter_key, agent_code, native_session_id,
+                        cursor_revision, &context.run_code,
+                    ).await.map_err(state_error)?;
+                }
+                Ok(())
+            }).await.map_err(|error| map(error.into()))?;
+        }
         Ok(native)
     }
 }

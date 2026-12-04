@@ -1,5 +1,4 @@
 pub mod agent;
-pub mod app;
 pub mod auth;
 pub mod automation;
 pub mod chat;
@@ -16,6 +15,7 @@ pub mod prompt;
 pub mod rag;
 pub mod reasoning;
 pub mod resource;
+pub mod session_import;
 pub mod short_term_memory;
 pub mod skill;
 pub mod task;

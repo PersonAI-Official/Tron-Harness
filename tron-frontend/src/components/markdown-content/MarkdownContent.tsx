@@ -39,6 +39,7 @@ export function MarkdownContent({
   return (
     <div
       aria-label={ariaLabel}
+      data-tron-selectable=""
       className={cn(
         "min-h-6 min-w-0 max-w-full overflow-hidden py-1 text-[length:var(--tron-system-font-size)] leading-7 text-[var(--color-on-surface)] [overflow-wrap:anywhere]",
         "[&_a]:text-[var(--color-primary)] [&_a]:underline-offset-2 hover:[&_a]:underline",

@@ -54,7 +54,6 @@ pub async fn send_message(
 
     let agent_service = AgentInvocationService::new(
         state.workspaces.clone(),
-        state.apps.clone(),
         state.variables.clone(),
         state.skills.clone(),
         state.agent_management.clone(),
@@ -270,7 +269,6 @@ async fn start_chat_run(
     let user_code = Some(auth.user().user_code.clone());
     let agent_service = AgentInvocationService::new(
         state.workspaces.clone(),
-        state.apps.clone(),
         state.variables.clone(),
         state.skills.clone(),
         state.agent_management.clone(),

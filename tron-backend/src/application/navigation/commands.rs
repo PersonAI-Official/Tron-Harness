@@ -52,6 +52,7 @@ pub struct UpdateMenuItemCommand {
     pub parent_menu_code: Option<String>,
     pub position: i64,
     pub child_display: Option<NavigationMenuChildDisplay>,
+    pub pinned_top_count: Option<i64>,
 }
 
 #[derive(Debug, Clone)]

@@ -1,4 +1,4 @@
-import { GripVertical, Trash2, FolderTree, Settings2 } from "lucide-react";
+import { ArrowDown, ArrowUp, FolderTree, GripVertical, Pin, PinOff, Settings2, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router";
 
@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { SelectItem } from "@/components/ui/select";
 import { InfoTooltip } from "@/components/info-tooltip";
+import { Switch } from "@/components/ui/switch";
 import {
   addNavigationMenuItem,
   copyNavigationMenuTree,
@@ -23,6 +24,7 @@ import {
   fetchNavigationAdminMenus,
   restoreNavigationDefaultMenuTrees,
   updateNavigationMenuItem,
+  updateNavigationMenuTreePinnedTop,
 } from "@/domain/navigation/api";
 import type {
   NavigationAdminMenu,
@@ -53,7 +55,123 @@ function menuTypeLabel(type: NavigationMenuType, text: ReturnType<typeof useNavi
   return text("types.internal", "内部页面", "Internal page");
 }
 
-function TreeNode({ item, level, siblingIndex, siblingCount, onMove, onSelect, selectedCode, busy, locale, text, draggedCode, onDragChange, treeItems }: {
+function PinnedDivider({
+  pinnedTopCount,
+  rootCount,
+  busy,
+  locale,
+  text,
+  draggedCode,
+  onDropMenuAtDivider,
+  onChangePinnedTopCount,
+  onDragStart,
+  onDragEnd,
+}: {
+  pinnedTopCount: number;
+  rootCount: number;
+  busy: boolean;
+  locale: NavigationAdminLocale;
+  text: ReturnType<typeof useNavigationAdminText>;
+  draggedCode: string | null;
+  onDropMenuAtDivider: (menuCode: string) => void;
+  onChangePinnedTopCount: (nextCount: number) => void;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+}) {
+  const [menuDropOver, setMenuDropOver] = useState(false);
+  const statusLabel = pinnedTopCount > 0
+    ? text(
+        "arrangement.pinnedDividerActive",
+        `以上 ${pinnedTopCount} 项固定在侧栏顶部，不随滚动条滚动`,
+        `Top ${pinnedTopCount} pinned in sidebar (non-scrolling)`,
+      )
+    : text(
+        "arrangement.pinnedDividerEmpty",
+        "未设置顶部固定菜单（拖动分界线或菜单至此上方）",
+        "No pinned top menus (drag divider or item above)",
+      );
+
+  return (
+    <li className="list-none py-1.5">
+      <div
+        draggable={!busy && rootCount > 0}
+        onDragStart={(event) => {
+          event.stopPropagation();
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("application/x-tron-pin-divider", "1");
+          onDragStart();
+        }}
+        onDragEnd={onDragEnd}
+        onDragOver={(event) => {
+          if (busy || !draggedCode) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          setMenuDropOver(true);
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setMenuDropOver(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setMenuDropOver(false);
+          if (busy || !draggedCode) return;
+          onDropMenuAtDivider(draggedCode);
+        }}
+        className={`group flex flex-wrap items-center gap-2 rounded-lg border border-dashed px-2.5 py-1.5 text-xs transition-colors ${menuDropOver ? "border-[var(--color-primary)] bg-[color-mix(in_srgb,var(--color-primary)_16%,var(--color-surface))] ring-2 ring-[var(--color-primary)]/40" : "border-[var(--color-primary)]/45 bg-[color-mix(in_srgb,var(--color-primary)_6%,var(--color-surface))] hover:border-[var(--color-primary)]"}`}
+      >
+        <span
+          className="inline-flex cursor-grab items-center gap-1.5 font-medium text-[var(--color-primary)] active:cursor-grabbing"
+          title={locale === "zh-CN" ? "拖动分界线调整顶部固定范围" : "Drag divider to adjust pinned top items"}
+        >
+          <GripVertical size={13} aria-hidden="true" />
+          <Pin size={13} aria-hidden="true" />
+          <span>{statusLabel}</span>
+        </span>
+        <div className="ml-auto flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-1.5 text-xs"
+            disabled={busy || pinnedTopCount <= 0}
+            aria-label={text("arrangement.pinMoveUp", "上移固定分界线", "Move pinned divider up")}
+            title={text("arrangement.pinMoveUp", "上移固定分界线", "Move pinned divider up")}
+            onClick={() => onChangePinnedTopCount(pinnedTopCount - 1)}
+          >
+            <ArrowUp size={13} aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-1.5 text-xs"
+            disabled={busy || pinnedTopCount >= rootCount}
+            aria-label={text("arrangement.pinMoveDown", "下移固定分界线", "Move pinned divider down")}
+            title={text("arrangement.pinMoveDown", "下移固定分界线", "Move pinned divider down")}
+            onClick={() => onChangePinnedTopCount(pinnedTopCount + 1)}
+          >
+            <ArrowDown size={13} aria-hidden="true" />
+          </Button>
+          {pinnedTopCount > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 gap-1 px-2 text-xs text-[var(--color-on-surface-variant)]"
+              disabled={busy}
+              onClick={() => onChangePinnedTopCount(0)}
+            >
+              <PinOff size={12} aria-hidden="true" />
+              {text("arrangement.unpinAll", "取消固定", "Unpin all")}
+            </Button>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function TreeNode({ item, level, siblingIndex, siblingCount, onMove, onSelect, selectedCode, busy, locale, text, draggedCode, onDragChange, treeItems, isPinnedRoot, pinnedTopCount, draggingDivider, onDropDividerAt }: {
   treeItems: NavigationAdminTreeItem[];
   draggedCode: string | null;
   onDragChange: (code: string | null) => void;
@@ -67,30 +185,50 @@ function TreeNode({ item, level, siblingIndex, siblingCount, onMove, onSelect, s
   busy: boolean;
   locale: NavigationAdminLocale;
   text: ReturnType<typeof useNavigationAdminText>;
+  isPinnedRoot?: boolean;
+  pinnedTopCount: number;
+  draggingDivider: boolean;
+  onDropDividerAt: (nextCount: number) => void;
 }) {
   const Icon = getNavigationIcon(item.icon) ?? FolderTree;
   const [dropEdge, setDropEdge] = useState<"before" | "after" | "inside" | null>(null);
-  const activeDropEdge = draggedCode ? dropEdge : null;
+  const activeDropEdge = (draggedCode || (draggingDivider && level === 0)) ? dropEdge : null;
   const parentName = item.parentMenuCode
     ? flattenTree(treeItems).find((node) => node.menuCode === item.parentMenuCode)?.translations[locale]
     : locale === "zh-CN" ? "顶层" : "Top level";
-  const placementLabel = locale === "zh-CN"
-    ? `${parentName} · 放在「${item.translations[locale]}」${activeDropEdge === "before" ? "之前" : "之后"}`
-    : `${parentName} · ${activeDropEdge === "before" ? "Before" : "After"} ${item.translations[locale]}`;
+  const dividerTargetCount = activeDropEdge === "before" ? siblingIndex : siblingIndex + 1;
+  const placementLabel = draggingDivider && level === 0
+    ? (locale === "zh-CN"
+        ? `固定前 ${dividerTargetCount} 项`
+        : `Pin top ${dividerTargetCount}`)
+    : locale === "zh-CN"
+      ? `${parentName}${level === 0 && pinnedTopCount > 0 ? (siblingIndex + (activeDropEdge === "after" ? 1 : 0) <= pinnedTopCount && (activeDropEdge === "before" ? siblingIndex < pinnedTopCount : siblingIndex + 1 <= pinnedTopCount) ? "（顶部固定）" : "（随滚动）") : ""} · 放在「${item.translations[locale]}」${activeDropEdge === "before" ? "之前" : "之后"}`
+      : `${parentName} · ${activeDropEdge === "before" ? "Before" : "After"} ${item.translations[locale]}`;
   return (
-    <li className="list-none">
+    <li
+      className="list-none"
+      draggable={!busy}
+      onDragStart={(event) => {
+        event.stopPropagation();
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("application/x-tron-menu", JSON.stringify({ code: item.menuCode, parent: item.parentMenuCode, index: siblingIndex }));
+        onDragChange(item.menuCode);
+        onSelect(item.menuCode);
+      }}
+      onDragEnd={() => { onDragChange(null); setDropEdge(null); }}
+      style={{ opacity: draggedCode === item.menuCode ? 0.4 : undefined }}
+    >
       <div
-        draggable={!busy}
-        onDragStart={(event) => {
-          event.stopPropagation();
-          event.dataTransfer.effectAllowed = "move";
-          event.dataTransfer.setData("application/x-tron-menu", JSON.stringify({ code: item.menuCode, parent: item.parentMenuCode, index: siblingIndex }));
-          onDragChange(item.menuCode);
-          onSelect(item.menuCode);
-        }}
-        onDragEnd={() => { onDragChange(null); setDropEdge(null); }}
         onDragOver={(event) => {
-          if (busy || !draggedCode) return;
+          if (busy) return;
+          if (draggingDivider && level === 0) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            const rect = event.currentTarget.getBoundingClientRect();
+            setDropEdge((event.clientY - rect.top) / rect.height < 0.5 ? "before" : "after");
+            return;
+          }
+          if (!draggedCode) return;
           const rect = event.currentTarget.getBoundingClientRect();
           const placement = menuDropPlacement(treeItems, draggedCode, item.menuCode, (event.clientY - rect.top) / rect.height);
           if (!placement) { setDropEdge(null); return; }
@@ -103,14 +241,20 @@ function TreeNode({ item, level, siblingIndex, siblingCount, onMove, onSelect, s
         }}
         onDrop={(event) => {
           event.preventDefault();
+          const currentEdge = dropEdge;
           setDropEdge(null);
+          if (busy) return;
+          if (draggingDivider && level === 0) {
+            onDropDividerAt(currentEdge === "before" ? siblingIndex : siblingIndex + 1);
+            return;
+          }
           onDragChange(null);
-          if (busy || !draggedCode) return;
+          if (!draggedCode) return;
           const rect = event.currentTarget.getBoundingClientRect();
           const placement = menuDropPlacement(treeItems, draggedCode, item.menuCode, (event.clientY - rect.top) / rect.height);
           if (placement) onMove(placement.item, placement.parent, placement.position);
         }}
-        data-menu-code={item.menuCode} className={`group relative flex items-center gap-1 rounded-lg pr-1 transition-colors ${selectedCode === item.menuCode ? "bg-[var(--color-hover-surface)]" : "hover:bg-[var(--color-hover-surface)]"}`} style={{ marginLeft: `${level * 18}px`, opacity: draggedCode === item.menuCode ? 0.4 : undefined, boxShadow: activeDropEdge === "inside" ? "inset 0 0 0 2px var(--color-primary), 0 0 16px color-mix(in srgb, var(--color-primary) 18%, transparent)" : undefined, backgroundColor: activeDropEdge === "inside" ? "color-mix(in srgb, var(--color-primary) 16%, var(--color-surface))" : undefined }}>
+        data-menu-code={item.menuCode} className={`group relative flex items-center gap-1 rounded-lg pr-1 transition-colors ${selectedCode === item.menuCode ? "bg-[var(--color-hover-surface)]" : isPinnedRoot ? "bg-[color-mix(in_srgb,var(--color-primary)_4%,transparent)] hover:bg-[var(--color-hover-surface)]" : "hover:bg-[var(--color-hover-surface)]"}`} style={{ marginLeft: `${level * 18}px`, boxShadow: activeDropEdge === "inside" ? "inset 0 0 0 2px var(--color-primary), 0 0 16px color-mix(in srgb, var(--color-primary) 18%, transparent)" : undefined, backgroundColor: activeDropEdge === "inside" ? "color-mix(in srgb, var(--color-primary) 16%, var(--color-surface))" : undefined }}>
         {activeDropEdge && activeDropEdge !== "inside" && (
           <div aria-hidden="true" className={`pointer-events-none absolute inset-x-2 z-20 h-[3px] rounded-full bg-[var(--color-primary)] shadow-[0_0_10px_var(--color-primary)] ${activeDropEdge === "before" ? "-top-px" : "-bottom-px"}`}>
             <span className="absolute -left-1 -top-[3px] size-[9px] rounded-full border-2 border-[var(--color-primary)] bg-[var(--color-surface)]" />
@@ -120,6 +264,12 @@ function TreeNode({ item, level, siblingIndex, siblingCount, onMove, onSelect, s
         <button type="button" disabled={busy} aria-pressed={selectedCode === item.menuCode} onClick={() => onSelect(item.menuCode)} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]">
           <Icon size={17} className="shrink-0 text-[var(--color-on-surface-variant)]" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.translations[locale]}</span>
+          {isPinnedRoot && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-primary)]" title={text("arrangement.pinnedBadge", "固定在侧栏顶部", "Pinned to sidebar top")}>
+              <Pin size={11} aria-hidden="true" />
+              {text("arrangement.pinnedShort", "固定", "Pinned")}
+            </span>
+          )}
           {activeDropEdge === "inside" && <span className="shrink-0 rounded-md bg-[var(--color-primary)] px-2 py-1 text-xs font-semibold text-[var(--color-on-primary)]">{locale === "zh-CN" ? "移入此分组" : "Move into group"}</span>}
           <span className="shrink-0 text-xs text-[var(--color-on-surface-variant)]">{menuTypeLabel(item.menuType, text)}</span>
         </button>
@@ -138,7 +288,7 @@ function TreeNode({ item, level, siblingIndex, siblingCount, onMove, onSelect, s
           }}
         ><GripVertical size={16} className="pointer-events-none" aria-hidden="true" /></button>
       </div>
-      {item.children.length > 0 ? <ul>{item.children.map((child, index) => <TreeNode key={child.menuCode} item={child} level={level + 1} siblingIndex={index} siblingCount={item.children.length} treeItems={treeItems} draggedCode={draggedCode} onDragChange={onDragChange} onMove={onMove} onSelect={onSelect} selectedCode={selectedCode} busy={busy} locale={locale} text={text} />)}</ul> : null}
+      {item.children.length > 0 ? <ul>{item.children.map((child, index) => <TreeNode key={child.menuCode} item={child} level={level + 1} siblingIndex={index} siblingCount={item.children.length} treeItems={treeItems} draggedCode={draggedCode} onDragChange={onDragChange} onMove={onMove} onSelect={onSelect} selectedCode={selectedCode} busy={busy} locale={locale} text={text} pinnedTopCount={pinnedTopCount} draggingDivider={false} onDropDividerAt={onDropDividerAt} />)}</ul> : null}
     </li>
   );
 }
@@ -171,7 +321,9 @@ export function NavigationDomainMenuTreePage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draggedCode, setDraggedCode] = useState<string | null>(null);
+  const [draggingDivider, setDraggingDivider] = useState(false);
   const [rootDropActive, setRootDropActive] = useState(false);
+  const [editPinned, setEditPinned] = useState(false);
 
   useEffect(() => { if (!draggedCode) setRootDropActive(false); }, [draggedCode]);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
@@ -241,6 +393,12 @@ export function NavigationDomainMenuTreePage() {
   const groupOptions = useMemo(() => flattenTree(tree).filter((item) => item.menuType === "Group"), [tree]);
   const sourceOptions = useMemo(() => flattenTree(sourceTree), [sourceTree]);
 
+  const selectedTreeMeta = useMemo(
+    () => menuTrees.find((item) => item.treeCode === selectedTreeCode) ?? null,
+    [menuTrees, selectedTreeCode],
+  );
+  const pinnedTopCount = Math.min(selectedTreeMeta?.pinnedTopCount ?? 0, tree.length);
+
   const selectedItem = flattenTree(tree).find((item) => item.menuCode === selectedMenuCode) ?? null;
   const descendantCodes = new Set(selectedItem ? flattenTree([selectedItem]).map((item) => item.menuCode) : []);
   const parentOptions = groupOptions.filter((item) => !descendantCodes.has(item.menuCode));
@@ -284,23 +442,57 @@ export function NavigationDomainMenuTreePage() {
     const siblings = selectedItem.parentMenuCode
       ? flattenTree(tree).find((item) => item.menuCode === selectedItem.parentMenuCode)?.children ?? []
       : tree;
-    setEditPosition(String(siblings.findIndex((item) => item.menuCode === selectedItem.menuCode)));
-  }, [selectedItem, tree]);
+    const idx = siblings.findIndex((item) => item.menuCode === selectedItem.menuCode);
+    setEditPosition(String(idx));
+    setEditPinned(selectedItem.parentMenuCode === null && idx >= 0 && idx < pinnedTopCount);
+  }, [pinnedTopCount, selectedItem, tree]);
 
   useEffect(() => {
     if (!selectedItem) setSelectedMenuCode(tree[0]?.menuCode ?? "");
   }, [selectedItem, tree]);
+
+  async function updatePinnedTopCount(nextCount: number) {
+    if (!selectedTreeCode || saving) return;
+    const clamped = Math.max(0, Math.min(nextCount, tree.length));
+    setSaving(true);
+    try {
+      const updated = await updateNavigationMenuTreePinnedTop(selectedTreeCode, { pinnedTopCount: clamped });
+      setMenuTrees((current) => current.map((item) => (item.treeCode === updated.treeCode ? updated : item)));
+      window.dispatchEvent(new Event("tron:navigation-updated"));
+      toast.success(text("arrangement.pinnedSaved", "顶部固定设置已更新", "Pinned top setting updated"));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : text("errors.updatePinned", "顶部固定设置更新失败", "Could not update pinned top setting"));
+    } finally {
+      setSaving(false);
+      setDraggingDivider(false);
+    }
+  }
+
+  function computeTargetPinnedCountForSave(): number | undefined {
+    if (!selectedItem || editParent !== ROOT_VALUE) return undefined;
+    const wasRootPinned = selectedItem.parentMenuCode === null
+      && tree.findIndex((item) => item.menuCode === selectedItem.menuCode) < pinnedTopCount;
+    if (editPinned === wasRootPinned) return undefined;
+    const targetPos = Number(editPosition);
+    if (editPinned) {
+      return Math.min(tree.length, Math.max(pinnedTopCount, targetPos + 1));
+    }
+    return Math.max(0, Math.min(pinnedTopCount, targetPos));
+  }
 
   async function saveItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedItem || saving) return;
     setSaving(true);
     try {
+      const nextPinnedTopCount = computeTargetPinnedCountForSave();
       setTree(await updateNavigationMenuItem(selectedTreeCode, selectedItem.menuCode, {
         parentMenuCode: editParent === ROOT_VALUE ? null : editParent,
         position: Number(editPosition),
         childDisplay: editDisplay,
+        ...(nextPinnedTopCount !== undefined ? { pinnedTopCount: nextPinnedTopCount } : {}),
       }));
+      setRefreshKey((value) => value + 1);
       window.dispatchEvent(new Event("tron:navigation-updated"));
       toast.success(text("arrangement.saved", "菜单编排已保存", "Menu arrangement saved"));
     } catch (error) {
@@ -355,6 +547,7 @@ export function NavigationDomainMenuTreePage() {
     try {
       const nextTree = await updateNavigationMenuItem(selectedTreeCode, item.menuCode, { parentMenuCode: parent, position: nextPosition, childDisplay: flattenTree(tree).find((node) => node.menuCode === item.menuCode)?.childDisplay ?? item.childDisplay });
       setTree(nextTree);
+      setRefreshKey((value) => value + 1);
       window.dispatchEvent(new Event("tron:navigation-updated"));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : text("errors.moveItem", "菜单移动失败", "Menu could not be moved"));
@@ -434,7 +627,69 @@ export function NavigationDomainMenuTreePage() {
               <span className="text-xs text-[var(--color-on-surface-variant)]">{text("arrangement.total", `${existingCodes.size} 个节点`, `${existingCodes.size} items`)}</span>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
-              {loading ? <p className="p-6 text-sm text-[var(--color-on-surface-variant)]">{text("loadingTree", "正在加载菜单树…", "Loading menu tree…")}</p> : tree.length ? <ul className="space-y-0.5">{tree.map((item, index) => <TreeNode key={item.menuCode} item={item} level={0} siblingIndex={index} siblingCount={tree.length} treeItems={tree} draggedCode={draggedCode} onDragChange={setDraggedCode} onMove={moveMenu} onSelect={setSelectedMenuCode} selectedCode={selectedMenuCode} busy={saving} locale={locale} text={text} />)}</ul> : <p className="p-6 text-sm text-[var(--color-on-surface-variant)]">{text("arrangement.empty", "加入菜单，开始编排这个领域。", "Add a menu to arrange this domain.")}</p>}
+              {loading ? <p className="p-6 text-sm text-[var(--color-on-surface-variant)]">{text("loadingTree", "正在加载菜单树…", "Loading menu tree…")}</p> : tree.length ? (
+                <ul className="space-y-0.5">
+                  {pinnedTopCount === 0 && (
+                    <PinnedDivider
+                      pinnedTopCount={pinnedTopCount}
+                      rootCount={tree.length}
+                      busy={saving}
+                      locale={locale}
+                      text={text}
+                      draggedCode={draggedCode}
+                      onDropMenuAtDivider={(menuCode) => {
+                        const source = flattenTree(tree).find((entry) => entry.menuCode === menuCode);
+                        setDraggedCode(null);
+                        if (source) void moveMenu(source, null, 0);
+                      }}
+                      onChangePinnedTopCount={(next) => void updatePinnedTopCount(next)}
+                      onDragStart={() => setDraggingDivider(true)}
+                      onDragEnd={() => setDraggingDivider(false)}
+                    />
+                  )}
+                  {tree.map((item, index) => (
+                    <div key={item.menuCode} className="contents">
+                      <TreeNode
+                        item={item}
+                        level={0}
+                        siblingIndex={index}
+                        siblingCount={tree.length}
+                        treeItems={tree}
+                        draggedCode={draggedCode}
+                        onDragChange={setDraggedCode}
+                        onMove={moveMenu}
+                        onSelect={setSelectedMenuCode}
+                        selectedCode={selectedMenuCode}
+                        busy={saving}
+                        locale={locale}
+                        text={text}
+                        isPinnedRoot={index < pinnedTopCount}
+                        pinnedTopCount={pinnedTopCount}
+                        draggingDivider={draggingDivider}
+                        onDropDividerAt={(next) => void updatePinnedTopCount(next)}
+                      />
+                      {pinnedTopCount > 0 && index + 1 === pinnedTopCount && (
+                        <PinnedDivider
+                          pinnedTopCount={pinnedTopCount}
+                          rootCount={tree.length}
+                          busy={saving}
+                          locale={locale}
+                          text={text}
+                          draggedCode={draggedCode}
+                          onDropMenuAtDivider={(menuCode) => {
+                            const source = flattenTree(tree).find((entry) => entry.menuCode === menuCode);
+                            setDraggedCode(null);
+                            if (source) void moveMenu(source, null, pinnedTopCount);
+                          }}
+                          onChangePinnedTopCount={(next) => void updatePinnedTopCount(next)}
+                          onDragStart={() => setDraggingDivider(true)}
+                          onDragEnd={() => setDraggingDivider(false)}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </ul>
+              ) : <p className="p-6 text-sm text-[var(--color-on-surface-variant)]">{text("arrangement.empty", "加入菜单，开始编排这个领域。", "Add a menu to arrange this domain.")}</p>}
             </div>
             {draggedCode && !saving && (
               <div
@@ -475,6 +730,32 @@ export function NavigationDomainMenuTreePage() {
               <Field label={text("fields.parent", "父级分组", "Parent group")} hint={parentValueHelp} hintAriaLabel={text("arrangement.parentHelpAria", "查看父级分组说明", "Show parent group help")}><SelectInput value={editParent} disabled={saving} onValueChange={(value) => { if (value) { setEditParent(value); setEditPosition("0"); } }}><SelectItem value={ROOT_VALUE}>{text("arrangement.topLevel", "顶层", "Top level")}</SelectItem>{parentOptions.map((item) => <SelectItem key={item.menuCode} value={item.menuCode}>{item.translations[locale]}</SelectItem>)}</SelectInput></Field>
               <Field label={text("arrangement.order", "显示顺序", "Display order")} hint={orderValueHelp} hintAriaLabel={text("arrangement.orderHelpAria", "查看显示顺序说明", "Show display order help")}><SelectInput value={editPosition} disabled={saving} onValueChange={(value) => { if (value !== null) setEditPosition(value); }}>{editSiblings.map((item, index) => <SelectItem key={item.menuCode} value={String(index)}>{text("arrangement.before", `在「${item.translations[locale]}」之前`, `Before ${item.translations[locale]}`)}</SelectItem>)}<SelectItem value={String(editSiblings.length)}>{text("arrangement.last", "放在最后", "Last")}</SelectItem></SelectInput></Field>
               {(selectedItem.menuType === "Group" || selectedItem.menuType === "Widget") ? <Field label={text("arrangement.interaction", "展开方式", "Expansion")} hint={expansionValueHelp} hintAriaLabel={text("arrangement.expansionHelpAria", "查看展开方式说明", "Show expansion help")}><SelectInput value={editDisplay} disabled={saving} onValueChange={(value) => { if (value) setEditDisplay(value as "Inline" | "Flyout"); }}><SelectItem value="Inline">{text("arrangement.inline", "在侧栏内展开", "Expand in sidebar")}</SelectItem><SelectItem value="Flyout">{text("arrangement.flyout", "向右弹出", "Open to the right")}</SelectItem></SelectInput></Field> : <div className="space-y-1 text-sm"><p className="text-[var(--color-on-surface-variant)]">{text("columns.target", "目标", "Target")}</p><p className="break-all font-mono text-xs">{selectedItem.pageCode ?? selectedItem.url}</p></div>}
+              {editParent === ROOT_VALUE ? (
+                <div className="rounded-lg border border-[var(--color-outline-variant)] p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      <span className="text-sm font-medium">{text("arrangement.pinToTop", "固定在侧栏顶部", "Pin to top of sidebar")}</span>
+                      <InfoTooltip ariaLabel={text("arrangement.pinToTopHelpAria", "查看顶部固定说明", "Show pin to top help")}>
+                        {text(
+                          "arrangement.pinToTopHelp",
+                          "开启后，该菜单及其上方的顶层菜单将固定在左侧栏顶部，不随滚动条滚动。",
+                          "When enabled, this item and all top-level items above it stay pinned at the top of the sidebar and do not scroll.",
+                        )}
+                      </InfoTooltip>
+                    </div>
+                    <Switch
+                      checked={editPinned}
+                      disabled={saving}
+                      onCheckedChange={(checked) => setEditPinned(checked)}
+                      aria-label={text("arrangement.pinToTop", "固定在侧栏顶部", "Pin to top of sidebar")}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-[var(--color-on-surface-variant)]">
+                  {text("arrangement.pinChildReadonly", "子节点跟随所属顶层分组的顶部固定设置。", "Child items follow their top-level group's pin setting.")}
+                </p>
+              )}
               <Button type="button" variant="secondary" className="w-full" onClick={() => navigate(`/admin/navigation/menus?menuCode=${encodeURIComponent(selectedItem.menuCode)}`)}>{text("arrangement.editContent", "编辑菜单内容", "Edit menu content")}</Button>
               <div className="flex items-center justify-between gap-2 border-t border-[var(--color-outline-variant)] pt-4">
                 <Button type="button" variant="destructive" disabled={saving || selectedItem.children.length > 0} onClick={() => setItemToRemove(selectedItem)}><Trash2 size={14} />{text("actions.remove", "移除", "Remove")}</Button>

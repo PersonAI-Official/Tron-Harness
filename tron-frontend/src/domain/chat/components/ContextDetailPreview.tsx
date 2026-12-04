@@ -186,19 +186,6 @@ function ToolPreview({ value }: { value: unknown }) {
 
 function ApplicationScopePreview({ scope }: { scope: RecordValue }) {
   const { t } = useTranslation("pages");
-  const apps = records(scope.applications);
-  if (apps.length) return <div className="divide-y divide-[var(--color-outline-variant)]">{apps.map((app, index) => <section className="space-y-3 py-4 first:pt-0 last:pb-0" key={index}>
-    <h3 className="text-xs font-semibold">{String(app.appName ?? app.appCode ?? "")}</h3>
-    <StructuredContent value={{
-      appCode: app.appCode,
-      applicationKind: app.applicationKind,
-      branch: app.resolvedBranch ?? app.selectedBranch ?? (typeof app.headCommit === "string" ? t("chat.applications.detached", { commit: app.headCommit.slice(0, 8) }) : t("chat.applications.unknown")),
-      workingDirectory: app.workingDirectory ?? app.configuredDirectory,
-      configuredDirectory: app.configuredDirectory !== app.workingDirectory ? app.configuredDirectory : null,
-      worktreePath: app.worktreePath !== app.workingDirectory ? app.worktreePath : null,
-      status: app.status !== "Ready" ? app.status : null,
-    }} />
-  </section>)}</div>;
   if (scope?.localDirectory) return <StructuredContent value={{ workingDirectory: scope.localDirectory }} />;
   return <Empty label={t("chat.applications.noSnapshot")} />;
 }

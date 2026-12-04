@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { SessionWorkspace } from "@/domain/chat/model/SessionApplications";
+import type { SessionWorkspace } from "@/domain/chat/model/SessionDirectoryContext";
 import { cn } from "@/shared/lib/utils";
 
 interface TerminalWorkspacePickerDialogProps {
@@ -103,7 +103,7 @@ export function TerminalWorkspacePickerDialog({
           tabIndex={0}
           aria-label={t("agentTerminal.workspacePicker.title")}
           aria-activedescendant={activeOptionId}
-          className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-[var(--color-outline-variant)] p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]"
+          className="max-h-[min(24rem,60vh)] space-y-1 overflow-y-auto rounded-lg border border-[var(--color-outline-variant)] p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]"
         >
           {workspaces.map((workspace, index) => {
             const selected = index === selectedIndex;
@@ -131,11 +131,6 @@ export function TerminalWorkspacePickerDialog({
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium text-[var(--color-on-surface)]">{workspace.name}</span>
-                    {workspace.isPrimary ? (
-                      <span className="shrink-0 rounded bg-[var(--color-surface-container)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-on-surface-variant)]">
-                        {t("agentTerminal.workspacePicker.primary")}
-                      </span>
-                    ) : null}
                   </span>
                   <span className="mt-0.5 block break-all font-mono text-xs text-[var(--color-on-surface-variant)]" title={workspace.path}>
                     {workspace.path}

@@ -20,5 +20,6 @@ export interface TronNavSection {
   translationKey: string;
   flyout?: boolean;
   standalone?: boolean;
+  pinned?: boolean;
   icon?: LucideIcon;
 }

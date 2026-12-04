@@ -9,7 +9,7 @@ import { TerminalWorkspacePickerDialog } from "@/components/terminal/TerminalWor
 import { resolveCurrentSessionWorkspaces } from "@/components/terminal/resolveSessionWorkspaces";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
-import type { SessionWorkspace } from "@/domain/chat/model/SessionApplications";
+import type { SessionWorkspace } from "@/domain/chat/model/SessionDirectoryContext";
 import { AgentTerminalTab } from "@/domain/chat/terminal/AgentTerminalPanel";
 import { closeAgentTerminal, openAgentTerminal, refreshAgentTerminals, syncRunningAgentTerminals, useAgentTerminals } from "@/domain/chat/terminal/store";
 import { usePanel } from "@/shared/hooks/usePanel";
@@ -164,14 +164,12 @@ export default function BottomPanel({
         name?: string;
         path?: string;
         directoryCode?: string | null;
-        appCode?: string | null;
       }>).detail;
       if (!detail?.path) return;
       createManualTab({
         name: detail.name || "tron",
         path: detail.path,
         directoryCode: detail.directoryCode ?? null,
-        appCode: detail.appCode ?? null,
         isPrimary: false,
       });
       changeBottomPanel?.(true);

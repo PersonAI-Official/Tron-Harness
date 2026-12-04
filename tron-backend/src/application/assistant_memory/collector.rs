@@ -34,14 +34,15 @@ impl AssistantMemorySourceCollector {
         let profile_user = user.to_owned();
         let user = user.to_owned();
         let mut links=database.call(move|c| {
-            let mut sessions=BTreeMap::<String,(String,Option<String>,Vec<String>)>::new();
+            let mut sessions=BTreeMap::<String,(String,Option<String>,Vec<String>,Option<String>)>::new();
             let mut query=c.prepare("SELECT session_id,workspace_code,business_json FROM workspace_session_links")?;
             for row in query.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))? {
                 let(id,workspace,json)=row?;let value:Value=serde_json::from_str(&json).unwrap_or(Value::Null);
                 // Links are trusted persisted host state, not model-provided task arguments.
                 if value["user_code"].as_str()!=Some(&user) && value["userCode"].as_str()!=Some(&user) { continue; }
                 let owner=value["ownerCode"].as_str().or_else(||value["owner"]["code"].as_str()).map(str::to_owned);
-                sessions.insert(id,(workspace,owner,Vec::new()));
+                let agent_code=value["agent_code"].as_str().or_else(||value["agentCode"].as_str()).map(str::to_owned);
+                sessions.insert(id,(workspace,owner,Vec::new(),agent_code));
             }
             let exists=|table:&str|c.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",[table],|r|r.get::<_,bool>(0));
             if exists("collaboration_threads")? {
@@ -49,7 +50,9 @@ impl AssistantMemorySourceCollector {
                 for row in query.query_map([&user],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?)))? {
                     let(id,workspace,kind,owner,json)=row?;let value:Value=serde_json::from_str(&json).unwrap_or(Value::Null);
                     let lineage=value["lineageAssistantCodes"].as_array().map(|a|a.iter().filter_map(|v|v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-                    sessions.insert(id,(workspace,(kind.eq_ignore_ascii_case("ASSISTANT")).then_some(owner),lineage));
+                    let owner_opt=(kind.eq_ignore_ascii_case("ASSISTANT")).then_some(owner);
+                    let agent_code=value["agentCode"].as_str().or_else(||value["agent_code"].as_str()).map(str::to_owned).or_else(||owner_opt.clone());
+                    sessions.insert(id,(workspace,owner_opt,lineage,agent_code));
                 }
             }
             if exists("assistant_sessions")? {
@@ -59,7 +62,7 @@ impl AssistantMemorySourceCollector {
                     // Platform sessions have no workspace; user-scoped facts still use the current profile.
                     if value["userCode"].as_str()!=Some(user.as_str()) && !sessions.contains_key(&id) { continue; }
                     let workspace=value["workspaceCode"].as_str().unwrap_or("").to_owned();
-                    sessions.insert(id,(workspace,Some(owner),Vec::new()));
+                    sessions.insert(id,(workspace,Some(owner.clone()),Vec::new(),Some(owner)));
                 }
             }
             Ok::<_,rusqlite::Error>(sessions)
@@ -72,7 +75,7 @@ impl AssistantMemorySourceCollector {
         // Read the trusted child-session index once; do not fetch unused run details.
         let roots = links
             .iter()
-            .filter(|(_, (_, owner, lineage))| {
+            .filter(|(_, (_, owner, lineage, _))| {
                 owner.as_deref() != Some(memory_assistant)
                     && !lineage.iter().any(|code| code == memory_assistant)
             })
@@ -88,16 +91,17 @@ impl AssistantMemorySourceCollector {
             let records: Vec<crate::application::agent::SubagentRecord> =
                 serde_json::from_str(&raw)
                     .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
-            let Some((workspace, owner, lineage)) = links.get(&root).cloned() else {
+            let Some((workspace, owner, lineage, _)) = links.get(&root).cloned() else {
                 continue;
             };
             for child in records
                 .into_iter()
                 .filter(|record| record.user_code.as_deref() == Some(&profile_user))
             {
-                links
-                    .entry(child.session_id)
-                    .or_insert_with(|| (workspace.clone(), owner.clone(), lineage.clone()));
+                let child_agent = (!child.agent_code.trim().is_empty()).then_some(child.agent_code);
+                links.entry(child.session_id).or_insert_with(|| {
+                    (workspace.clone(), owner.clone(), lineage.clone(), child_agent)
+                });
             }
         }
         let selected = serde_json::to_string(&links.keys().collect::<Vec<_>>())
@@ -111,7 +115,7 @@ impl AssistantMemorySourceCollector {
             .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
         let mut sources = Vec::new();
         let mut completed_versions = BTreeMap::new();
-        for (session, (workspace, owner, lineage)) in links {
+        for (session, (workspace, owner, lineage, agent_code)) in links {
             if owner.as_deref() == Some(memory_assistant)
                 || lineage.iter().any(|code| code == memory_assistant)
             {
@@ -163,6 +167,7 @@ impl AssistantMemorySourceCollector {
                             &workspace,
                             &owner,
                             &lineage,
+                            &agent_code,
                             if message.role == eliteforge_agent_core::Role::User {
                                 MemorySourceKind::UserStatement
                             } else {
@@ -196,6 +201,7 @@ impl AssistantMemorySourceCollector {
                             &workspace,
                             &owner,
                             &lineage,
+                            &agent_code,
                             MemorySourceKind::TaskResult,
                             &format!("Verified successful tool outcome: {json}"),
                             cursors,
@@ -239,6 +245,7 @@ fn append_chunks(
     workspace: &str,
     owner: &Option<String>,
     lineage: &[String],
+    agent_code: &Option<String>,
     kind: MemorySourceKind,
     text: &str,
     cursors: &BTreeMap<String, String>,
@@ -254,6 +261,7 @@ fn append_chunks(
             excerpt,
             root_owner_assistant_code: owner.clone(),
             lineage_assistant_codes: lineage.to_vec(),
+            agent_code: agent_code.clone(),
             kind,
         };
         if cursors.get(&source.identity()) == Some(&source.version) {

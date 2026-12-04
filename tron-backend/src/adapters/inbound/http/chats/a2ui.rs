@@ -202,7 +202,6 @@ pub async fn action(
         )),
         workspace_code: Some(session_record.workspace_code),
         agent_code: Some(receipt.owner_agent_id),
-        app_code: None,
         task_code: None,
         model_selection,
         model_code: None,

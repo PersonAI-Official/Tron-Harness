@@ -81,3 +81,65 @@ CREATE TABLE IF NOT EXISTS assistant_heartbeat_check_states (
     updated_at                   INTEGER NOT NULL,
     PRIMARY KEY (assistant_code, check_id)
 );
+
+-- tron:migration:0018_remove_apps
+-- Remove the Apps feature: navigation menu entry/layout item, tool catalog records, and app tables.
+WITH children AS (
+    SELECT child.id,
+           COALESCE((SELECT MAX(root.position) FROM navigation_menu_tree_items root
+                     WHERE root.tree_id = child.tree_id AND root.parent_item_id IS NULL), -1)
+             + ROW_NUMBER() OVER (PARTITION BY child.tree_id ORDER BY child.position, child.id) AS new_position
+    FROM navigation_menu_tree_items child
+    JOIN navigation_menu_tree_items parent ON parent.id = child.parent_item_id
+    JOIN navigation_menus menu ON menu.id = parent.menu_id
+    WHERE menu.menu_code = 'APPS'
+)
+UPDATE navigation_menu_tree_items
+SET parent_item_id = NULL, position = (SELECT new_position FROM children WHERE children.id = navigation_menu_tree_items.id)
+WHERE id IN (SELECT id FROM children);
+
+DELETE FROM navigation_menu_tree_items
+WHERE menu_id IN (SELECT id FROM navigation_menus WHERE menu_code = 'APPS');
+
+DELETE FROM navigation_menu_translations
+WHERE menu_id IN (SELECT id FROM navigation_menus WHERE menu_code = 'APPS');
+
+DELETE FROM navigation_pack_ownership
+WHERE kind = 'Menu' AND code = 'APPS';
+
+DELETE FROM navigation_menus
+WHERE menu_code = 'APPS';
+
+DELETE FROM platform_discovered_tools
+WHERE tool_code IN ('app.page', 'app.create', 'app.update', 'app.delete', 'app.restore')
+   OR json_extract(config_json, '$.domainCode') = 'harness_app'
+   OR json_extract(config_json, '$.toolName') IN ('app_page', 'app_create', 'app_update', 'app_delete', 'app_restore');
+
+DELETE FROM workspace_internal_agent_tool_assignments
+WHERE tool_code IN ('app.page', 'app.create', 'app.update', 'app.delete', 'app.restore');
+
+DELETE FROM platform_tool_permissions
+WHERE tool_code IN ('app.page', 'app.create', 'app.update', 'app.delete', 'app.restore');
+
+UPDATE workspace_session_links
+SET business_json = json_remove(business_json, '$.app_code', '$.appCode')
+WHERE json_valid(business_json)
+  AND (json_type(business_json, '$.app_code') IS NOT NULL
+       OR json_type(business_json, '$.appCode') IS NOT NULL);
+
+DROP TABLE IF EXISTS project_app_links;
+DROP TABLE IF EXISTS task_app_links;
+DROP TABLE IF EXISTS app_tags;
+DROP TABLE IF EXISTS apps;
+
+-- tron:migration:0019_navigation_menu_tree_pinned_top_count
+-- Allow each navigation menu tree to pin the first N root items at the top of the sidebar.
+ALTER TABLE navigation_menu_trees
+    ADD COLUMN pinned_top_count INTEGER NOT NULL DEFAULT 0 CHECK (pinned_top_count >= 0);
+
+UPDATE navigation_menu_trees
+SET pinned_top_count = MIN(
+    4,
+    (SELECT COUNT(*) FROM navigation_menu_tree_items WHERE tree_id = navigation_menu_trees.id AND parent_item_id IS NULL)
+)
+WHERE tree_code = 'ADVANCED' AND pinned_top_count = 0;

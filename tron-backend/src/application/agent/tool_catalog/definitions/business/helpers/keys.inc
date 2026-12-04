@@ -58,31 +58,6 @@ fn tool_key(tool_code: &'static str, suffix: &'static str) -> &'static str {
         ("workspace.get", "sampleResultSummary") => {
             "agent.toolCatalog.tools.workspace.get.sampleResultSummary"
         }
-        ("app.page", "name") => "agent.toolCatalog.tools.app.page.name",
-        ("app.page", "description") => "agent.toolCatalog.tools.app.page.description",
-        ("app.page", "sampleResultSummary") => {
-            "agent.toolCatalog.tools.app.page.sampleResultSummary"
-        }
-        ("app.create", "name") => "agent.toolCatalog.tools.app.create.name",
-        ("app.create", "description") => "agent.toolCatalog.tools.app.create.description",
-        ("app.create", "sampleResultSummary") => {
-            "agent.toolCatalog.tools.app.create.sampleResultSummary"
-        }
-        ("app.update", "name") => "agent.toolCatalog.tools.app.update.name",
-        ("app.update", "description") => "agent.toolCatalog.tools.app.update.description",
-        ("app.update", "sampleResultSummary") => {
-            "agent.toolCatalog.tools.app.update.sampleResultSummary"
-        }
-        ("app.delete", "name") => "agent.toolCatalog.tools.app.delete.name",
-        ("app.delete", "description") => "agent.toolCatalog.tools.app.delete.description",
-        ("app.delete", "sampleResultSummary") => {
-            "agent.toolCatalog.tools.app.delete.sampleResultSummary"
-        }
-        ("app.restore", "name") => "agent.toolCatalog.tools.app.restore.name",
-        ("app.restore", "description") => "agent.toolCatalog.tools.app.restore.description",
-        ("app.restore", "sampleResultSummary") => {
-            "agent.toolCatalog.tools.app.restore.sampleResultSummary"
-        }
         ("automation.page", "name") => "agent.toolCatalog.tools.automation.page.name",
         ("automation.page", "description") => "agent.toolCatalog.tools.automation.page.description",
         ("automation.page", "sampleResultSummary") => {

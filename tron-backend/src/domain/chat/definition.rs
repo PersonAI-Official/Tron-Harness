@@ -52,7 +52,6 @@ pub struct ChatSession {
     #[serde(default)]
     pub working_directory_code: Option<String>,
     pub user_code: Option<String>,
-    pub app_code: Option<String>,
     pub task_code: Option<String>,
     pub source_type: ChatSessionSourceType,
     pub source_code: Option<String>,

@@ -5,7 +5,7 @@ use tool_access::PreparedToolAccess;
 
 use crate::{
     application::{
-        app::AppService, mcp::McpService, prompt::PromptService,
+        mcp::McpService, prompt::PromptService,
         short_term_memory::ShortTermMemoryService, skill::SkillRegistryService,
         variable::VariableService, workspace::WorkspaceService,
     },
@@ -191,7 +191,6 @@ pub(crate) struct PreparedAgentRun {
     pub conversation_code: Option<String>,
     pub workspace_code: String,
     pub user_code: Option<String>,
-    pub app_code: Option<String>,
     pub task_code: Option<String>,
     pub agent_code: String,
     pub objective: String,
@@ -209,7 +208,6 @@ pub(crate) struct AgentRunContextBuilder {
     collaboration_owner: Option<crate::domain::agent::AgentCollaborationOwner>,
     assistant_work_context: Option<crate::application::assistant::AssistantService>,
     workspaces: WorkspaceService,
-    apps: AppService,
     variables: VariableService,
     skills: SkillRegistryService,
     management: AgentManagementService,
@@ -285,7 +283,6 @@ impl AgentRunContextBuilder {
 
     pub(crate) fn new(
         workspaces: WorkspaceService,
-        apps: AppService,
         variables: VariableService,
         skills: SkillRegistryService,
         management: AgentManagementService,
@@ -306,7 +303,6 @@ impl AgentRunContextBuilder {
             collaboration_owner: None,
             assistant_work_context: None,
             workspaces,
-            apps,
             variables,
             skills,
             management,
@@ -335,7 +331,6 @@ impl AgentRunContextBuilder {
             agent_code: requested_agent_code,
             system_model_id: requested_system_model_id,
             system_agent_session_id: requested_system_agent_session_id,
-            app_code: requested_app_code,
             execution_scope_override,
             task_code: requested_task_code,
             model: requested_model,
@@ -402,17 +397,6 @@ impl AgentRunContextBuilder {
             }
             Some(value)
         };
-        let app = requested_app_code
-            .as_deref()
-            .map(|code| self.apps.get_app(code))
-            .transpose()
-            .map_err(|_| AgentInvocationError::WorkspaceInvalid)?;
-        if app
-            .as_ref()
-            .is_some_and(|app| app.workspace_code != execution_workspace_code)
-        {
-            return Err(AgentInvocationError::WorkspaceInvalid);
-        }
         let resolved_agent = if workspace.is_some() && !self.platform_scope {
             resolve_invocation_agent(&self.management, workspace_code, requested_agent_code)?
         } else {
@@ -494,7 +478,6 @@ impl AgentRunContextBuilder {
                 user_code: user_code.as_deref(),
                 agent_kind,
                 model: &model,
-                app_code: requested_app_code.as_deref(),
                 task_code: requested_task_code.as_deref(),
             },
         )
@@ -639,19 +622,10 @@ impl AgentRunContextBuilder {
 
         let local_directory = execution_scope_override
             .as_ref()
-            .and_then(|scope| scope.local_directory.clone())
-            .or_else(|| app.as_ref().map(|app| app.local_directory.clone()));
+            .and_then(|scope| scope.local_directory.clone());
         let branch_name = execution_scope_override
             .as_ref()
             .and_then(|scope| scope.branch_name.clone());
-        let repository_url = execution_scope_override
-            .as_ref()
-            .and_then(|scope| scope.repository_url.clone())
-            .or_else(|| app.as_ref().and_then(|app| app.repository_url.clone()));
-        let app_code = execution_scope_override
-            .as_ref()
-            .and_then(|scope| scope.app_code.clone())
-            .or_else(|| app.as_ref().map(|app| app.app_code.clone()));
         let task_code = requested_task_code;
         let requested_system_agent_session_id =
             normalize_optional(requested_system_agent_session_id);
@@ -679,10 +653,7 @@ impl AgentRunContextBuilder {
             effective_tools,
             tool_assignment,
             execution_scope: execution_scope_override.unwrap_or(AgentExecutionScope {
-                applications: Vec::new(),
                 project_code: None,
-                app_code: app_code.clone(),
-                repository_url,
                 local_directory,
                 branch_name,
                 task_code: task_code.clone(),
@@ -770,7 +741,6 @@ impl AgentRunContextBuilder {
             conversation_code: context.conversation_code.clone(),
             workspace_code: context.workspace_code.clone(),
             user_code,
-            app_code,
             task_code,
             agent_code: resolved_agent.agent_code,
             objective: prompt,

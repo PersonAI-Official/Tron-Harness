@@ -109,6 +109,25 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
             .ok_or(NavigationError::ItemNotFound)
     }
 
+    fn update_menu_tree_pinned_top_count(
+        &mut self,
+        tree_code: &str,
+        pinned_top_count: i64,
+    ) -> Result<NavigationMenuTree, NavigationError> {
+        let updated_at = chrono::Utc::now().to_rfc3339();
+        let changed = self
+            .connection
+            .execute(
+                "UPDATE navigation_menu_trees SET pinned_top_count = ?1, updated_at = ?2 WHERE tree_code = ?3",
+                params![pinned_top_count, updated_at, tree_code],
+            )
+            .map_err(storage_error)?;
+        if changed == 0 {
+            return Err(NavigationError::ItemNotFound);
+        }
+        self.get_menu_tree(tree_code)
+    }
+
     fn list_menus(
         &mut self,
         query: &MenuQuery,
@@ -664,6 +683,20 @@ impl NavigationRepository for SqliteNavigationRepository {
         self.connection.call(
             move |connection| {
                 availability::tree(connection, &tree_code)
+            },
+            || storage_error(rusqlite::Error::InvalidQuery),
+        )
+    }
+    fn update_menu_tree_pinned_top_count(
+        &mut self,
+        tree_code: &str,
+        pinned_top_count: i64,
+    ) -> Result<NavigationMenuTree, NavigationError> {
+        let tree_code = tree_code.to_owned();
+        self.connection.call(
+            move |connection| {
+                SqliteNavigationRepositorySql { connection }
+                    .update_menu_tree_pinned_top_count(&tree_code, pinned_top_count)
             },
             || storage_error(rusqlite::Error::InvalidQuery),
         )

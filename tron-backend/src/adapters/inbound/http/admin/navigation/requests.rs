@@ -113,6 +113,13 @@ mod request {
         pub parent_menu_code: Option<String>,
         pub position: i64,
         pub child_display: Option<MenuChildDisplayRequest>,
+        pub pinned_top_count: Option<i64>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct UpdateMenuTreePinnedTopRequest {
+        pub pinned_top_count: i64,
     }
 
     #[derive(Debug, Deserialize)]

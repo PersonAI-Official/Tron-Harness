@@ -5,7 +5,6 @@ import {
   CircleStop,
   FolderInput,
   LoaderCircle,
-  RefreshCw,
   Trash2,
 } from "lucide-react";
 
@@ -42,6 +41,7 @@ import {
   type ManagedSessionBatchItem,
   type ManagedSessionBatchResult,
 } from "@/domain/admin/api/sessionManagementApi";
+import { SessionImportWizardDialog } from "@/domain/session-import/components/SessionImportWizardDialog";
 
 const PAGE_SIZE = 25;
 
@@ -108,6 +108,7 @@ export function SessionManagementPage() {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [stopPending, setStopPending] = useState<string[] | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [archivePending, setArchivePending] = useState<string[] | null>(null);
   const [deletePending, setDeletePending] = useState<string[] | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -379,8 +380,10 @@ export function SessionManagementPage() {
                     {t("sessionManagement.deleteSelected", { count: selectedCodes.size })}
                   </Button>
                 )}
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => setImportOpen(true)}>
+                  {t("sessionManagement.importSessions")}
+                </Button>
                 <Button variant="outline" size="sm" disabled={loading || busy} onClick={() => void loadSessions(current)}>
-                  {loading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
                   {t("sessionManagement.refresh")}
                 </Button>
               </div>
@@ -553,6 +556,15 @@ export function SessionManagementPage() {
         pending={busy}
         onCancel={() => setDeletePending(null)}
         onConfirm={() => void confirmDelete()}
+      />
+      <SessionImportWizardDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        mode="manage"
+        onCompleted={() => {
+          void fetchWorkspaceOptions({ includeArchived: true }).then(setWorkspaceOptions).catch(() => {});
+          void loadSessions(1);
+        }}
       />
     </>
   );

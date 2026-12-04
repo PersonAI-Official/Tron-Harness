@@ -22,9 +22,7 @@ impl ApplicationDirectoryInspector for GitApplicationDirectoryInspector {
 
     fn inspect(&self, directory: &str) -> ApplicationDirectoryContext {
         let mut result = ApplicationDirectoryContext {
-            app_code: String::new(),
-            app_name: String::new(),
-            is_primary: false,
+            name: String::new(),
             configured_directory: directory.into(),
             working_directory: None,
             repository_root: None,
@@ -110,7 +108,7 @@ impl ApplicationDirectoryInspector for GitApplicationDirectoryInspector {
                 if inspected.status != ApplicationDirectoryStatus::Ready {
                     return None;
                 }
-                inspected.app_name = name;
+                inspected.name = name;
                 Some(inspected)
             })
             .collect()

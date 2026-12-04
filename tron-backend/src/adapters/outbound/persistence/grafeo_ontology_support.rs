@@ -9,7 +9,7 @@ use crate::domain::graph::{
 
 const RESOURCE_QUERY: &str = "MATCH (n:TronOntologyResource) RETURN \
     n.resourceType, n.resourceCode, n.ontologyDomainKey, n.resourceLabel, \
-    n.targetClassCode, n.resourceJson, n.namespace, n.workspaceCode, n.appCode, n.userCode";
+    n.targetClassCode, n.resourceJson, n.namespace, n.workspaceCode, n.userCode";
 
 #[derive(Clone)]
 pub(super) struct StoredOntologyRecord {
@@ -21,7 +21,6 @@ pub(super) struct StoredOntologyRecord {
     pub target_class_code: Option<String>,
     pub namespace: String,
     pub workspace_code: String,
-    pub app_code: String,
     pub user_code: String,
     pub resource_json: String,
 }
@@ -29,7 +28,6 @@ pub(super) struct StoredOntologyRecord {
 pub(super) trait ScopedRecord {
     fn namespace(&self) -> &str;
     fn workspace_code(&self) -> &str;
-    fn app_code(&self) -> &str;
     fn user_code(&self) -> &str;
 }
 
@@ -40,10 +38,6 @@ impl ScopedRecord for StoredOntologyRecord {
 
     fn workspace_code(&self) -> &str {
         &self.workspace_code
-    }
-
-    fn app_code(&self) -> &str {
-        &self.app_code
     }
 
     fn user_code(&self) -> &str {
@@ -113,7 +107,6 @@ impl StoredOntologyRecord {
             target_class_code,
             namespace: String::new(),
             workspace_code: String::new(),
-            app_code: String::new(),
             user_code: String::new(),
         })
     }
@@ -177,10 +170,6 @@ pub(super) fn base_scope_params(scope: &ResolvedGraphScope) -> HashMap<String, V
             Value::from(scope.storage_dimensions.workspace_code.clone()),
         ),
         (
-            "appCode".into(),
-            Value::from(scope.storage_dimensions.app_code.clone()),
-        ),
-        (
             "userCode".into(),
             Value::from(scope.storage_dimensions.user_code.clone()),
         ),
@@ -194,13 +183,11 @@ pub(super) fn storage_error(_error: grafeo::Error) -> OntologyError {
 pub(super) fn exact_scope_match(record: &impl ScopedRecord, scope: &ResolvedGraphScope) -> bool {
     record.namespace() == scope.storage_dimensions.namespace
         && record.workspace_code() == scope.storage_dimensions.workspace_code
-        && record.app_code() == scope.storage_dimensions.app_code
         && record.user_code() == scope.storage_dimensions.user_code
 }
 
 pub(super) fn visible_scope_match(record: &impl ScopedRecord, scope: &ResolvedGraphScope) -> bool {
     record.namespace() == scope.storage_dimensions.namespace
-        && record.app_code() == scope.storage_dimensions.app_code
         && record.user_code() == scope.storage_dimensions.user_code
         && scope
             .visible_workspace_codes
@@ -267,8 +254,7 @@ fn parse_resource_row(row: &[Value]) -> Result<StoredOntologyRecord, OntologyErr
         resource_json,
         namespace: required_string(&row[6])?,
         workspace_code: required_string(&row[7])?,
-        app_code: required_string(&row[8])?,
-        user_code: required_string(&row[9])?,
+        user_code: required_string(&row[8])?,
     })
 }
 

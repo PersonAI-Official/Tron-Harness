@@ -43,7 +43,7 @@ impl Default for ShortTermMemoryConfig {
                 auto_enabled: true,
                 trigger_ratio_bps: DEFAULT_COMPACTION_TRIGGER_RATIO_BPS,
             },
-            goal_loop: GoalLoopConfig { max_runs: 20 },
+            goal_loop: GoalLoopConfig { max_runs: 0 },
         }
     }
 }

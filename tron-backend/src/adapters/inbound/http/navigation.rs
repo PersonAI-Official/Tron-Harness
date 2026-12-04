@@ -45,6 +45,7 @@ struct RuntimeMenuVo {
     page_code: Option<String>,
     url: Option<String>,
     child_display: String,
+    pinned: bool,
     children: Vec<RuntimeMenuVo>,
 }
 
@@ -110,6 +111,7 @@ fn runtime_menu_vo(menu: RuntimeMenu) -> RuntimeMenuVo {
         page_code: menu.page_code,
         url: menu.url,
         child_display: child_display_name(menu.child_display).into(),
+        pinned: menu.pinned,
         children: menu.children.into_iter().map(runtime_menu_vo).collect(),
     }
 }

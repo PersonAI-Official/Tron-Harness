@@ -453,12 +453,6 @@ impl SqliteTaskRepositorySql<'_> {
             )
             .map_err(storage_error)?;
         transaction
-            .execute(
-                "DELETE FROM task_app_links WHERE task_code = ?1",
-                [task_code],
-            )
-            .map_err(storage_error)?;
-        transaction
             .execute("DELETE FROM tasks WHERE task_code = ?1", [task_code])
             .map_err(storage_error)?;
         transaction.commit().map_err(storage_error)
@@ -490,17 +484,6 @@ impl SqliteTaskRepositorySql<'_> {
         self.replace_code_links("task_agent_links", "agent_code", task_code, entries)?;
         self.list_agent_links(task_code)
     }
-    fn list_app_links(&mut self, task_code: &str) -> Result<Vec<TaskCodeLink>, TaskError> {
-        self.list_code_links("task_app_links", "app_code", task_code)
-    }
-    fn replace_app_links(
-        &mut self,
-        task_code: &str,
-        entries: &[TaskCodeLink],
-    ) -> Result<Vec<TaskCodeLink>, TaskError> {
-        self.replace_code_links("task_app_links", "app_code", task_code, entries)?;
-        self.list_app_links(task_code)
-    }
     /// One transaction covers the task row and every link table, so a task and
     /// its links commit together instead of one fsync per method.
     fn create_task_with_links(
@@ -508,7 +491,6 @@ impl SqliteTaskRepositorySql<'_> {
         task: &Task,
         _user_assignments: &[TaskUserAssignment],
         agent_links: &[TaskCodeLink],
-        app_links: &[TaskCodeLink],
     ) -> Result<(), TaskError> {
         let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         insert_task_row(&transaction, task)?;
@@ -521,14 +503,6 @@ impl SqliteTaskRepositorySql<'_> {
             agent_links,
             &mut next_id,
         )?;
-        replace_code_links_row(
-            &transaction,
-            "task_app_links",
-            "app_code",
-            &task.task_code,
-            app_links,
-            &mut next_id,
-        )?;
         transaction.commit().map_err(storage_error)
     }
     fn update_task_with_links(
@@ -536,7 +510,6 @@ impl SqliteTaskRepositorySql<'_> {
         task: &Task,
         _user_assignments: Option<&[TaskUserAssignment]>,
         agent_links: Option<&[TaskCodeLink]>,
-        app_links: Option<&[TaskCodeLink]>,
     ) -> Result<(), TaskError> {
         let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         update_task_row(&transaction, task)?;
@@ -551,17 +524,6 @@ impl SqliteTaskRepositorySql<'_> {
                 &mut next_id,
             )?;
         }
-        if let Some(entries) = app_links {
-            let mut next_id = next_task_id(&transaction)?;
-            replace_code_links_row(
-                &transaction,
-                "task_app_links",
-                "app_code",
-                &task.task_code,
-                entries,
-                &mut next_id,
-            )?;
-        }
         transaction.commit().map_err(storage_error)
     }
 }
@@ -569,7 +531,7 @@ impl SqliteTaskRepositorySql<'_> {
 fn next_task_id(connection: &Connection) -> Result<i64, TaskError> {
     let max_id = connection
         .query_row(
-            "SELECT max(id) FROM (SELECT id FROM tasks UNION ALL SELECT id FROM task_agent_links UNION ALL SELECT id FROM task_app_links)",
+            "SELECT max(id) FROM (SELECT id FROM tasks UNION ALL SELECT id FROM task_agent_links)",
             [],
             |row| row.get::<_, Option<i64>>(0),
         )
@@ -794,8 +756,6 @@ impl TaskRepository for SqliteTaskRepository {
                     for code in codes {
                         tx.execute("DELETE FROM task_agent_links WHERE task_code = ?1", [&code])
                             .map_err(storage_error)?;
-                        tx.execute("DELETE FROM task_app_links WHERE task_code = ?1", [&code])
-                            .map_err(storage_error)?;
                         deleted += tx.execute("DELETE FROM tasks WHERE task_code = ?1", [&code])
                             .map_err(storage_error)?;
                     }
@@ -1007,19 +967,16 @@ impl TaskRepository for SqliteTaskRepository {
         task: &Task,
         user_assignments: &[TaskUserAssignment],
         agent_links: &[TaskCodeLink],
-        app_links: &[TaskCodeLink],
     ) -> Result<(), TaskError> {
         let task = task.to_owned();
         let user_assignments = user_assignments.to_owned();
         let agent_links = agent_links.to_owned();
-        let app_links = app_links.to_owned();
         self.connection.call(
             move |connection| {
                 SqliteTaskRepositorySql { connection }.create_task_with_links(
                     &task,
                     &user_assignments,
                     &agent_links,
-                    &app_links,
                 )
             },
             || storage_error(rusqlite::Error::InvalidQuery),
@@ -1030,19 +987,16 @@ impl TaskRepository for SqliteTaskRepository {
         task: &Task,
         user_assignments: Option<&[TaskUserAssignment]>,
         agent_links: Option<&[TaskCodeLink]>,
-        app_links: Option<&[TaskCodeLink]>,
     ) -> Result<(), TaskError> {
         let task = task.to_owned();
         let user_assignments = user_assignments.map(<[TaskUserAssignment]>::to_owned);
         let agent_links = agent_links.map(<[TaskCodeLink]>::to_owned);
-        let app_links = app_links.map(<[TaskCodeLink]>::to_owned);
         self.connection.call(
             move |connection| {
                 SqliteTaskRepositorySql { connection }.update_task_with_links(
                     &task,
                     user_assignments.as_deref(),
                     agent_links.as_deref(),
-                    app_links.as_deref(),
                 )
             },
             || storage_error(rusqlite::Error::InvalidQuery),
@@ -1096,27 +1050,6 @@ impl TaskRepository for SqliteTaskRepository {
             || storage_error(rusqlite::Error::InvalidQuery),
         )
     }
-    fn list_app_links(&mut self, task_code: &str) -> Result<Vec<TaskCodeLink>, TaskError> {
-        let task_code = task_code.to_owned();
-        self.connection.call(
-            move |connection| SqliteTaskRepositorySql { connection }.list_app_links(&task_code),
-            || storage_error(rusqlite::Error::InvalidQuery),
-        )
-    }
-    fn replace_app_links(
-        &mut self,
-        task_code: &str,
-        entries: &[TaskCodeLink],
-    ) -> Result<Vec<TaskCodeLink>, TaskError> {
-        let task_code = task_code.to_owned();
-        let entries = entries.to_owned();
-        self.connection.call(
-            move |connection| {
-                SqliteTaskRepositorySql { connection }.replace_app_links(&task_code, &entries)
-            },
-            || storage_error(rusqlite::Error::InvalidQuery),
-        )
-    }
 }
 
 fn read_task_relations(
@@ -1128,31 +1061,23 @@ fn read_task_relations(
         return Ok(result);
     }
     let selected = serde_json::to_string(codes).map_err(|_| TaskError::StorageFailure)?;
-    for (table, column, agents) in [
-        ("task_agent_links", "agent_code", true),
-        ("task_app_links", "app_code", false),
-    ] {
-        let mut q = connection.prepare(&format!("SELECT task_code,{column},linked_at FROM {table} WHERE task_code IN (SELECT value FROM json_each(?1)) ORDER BY task_code,{column}")).map_err(storage_error)?;
-        let rows = q
-            .query_map([&selected], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    TaskCodeLink {
-                        code: r.get(1)?,
-                        linked_at: timestamp_from_millis(r.get(2)?),
-                    },
-                ))
-            })
-            .map_err(storage_error)?;
-        for row in rows {
-            let (task, link) = row.map_err(storage_error)?;
-            let relations = result.entry(task).or_default();
-            if agents {
-                relations.agents.push(link);
-            } else {
-                relations.apps.push(link);
-            }
-        }
+    let mut q = connection
+        .prepare("SELECT task_code,agent_code,linked_at FROM task_agent_links WHERE task_code IN (SELECT value FROM json_each(?1)) ORDER BY task_code,agent_code")
+        .map_err(storage_error)?;
+    let rows = q
+        .query_map([&selected], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                TaskCodeLink {
+                    code: r.get(1)?,
+                    linked_at: timestamp_from_millis(r.get(2)?),
+                },
+            ))
+        })
+        .map_err(storage_error)?;
+    for row in rows {
+        let (task, link) = row.map_err(storage_error)?;
+        result.entry(task).or_default().agents.push(link);
     }
     Ok(result)
 }

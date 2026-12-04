@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { requestApi } from "@/shared/api/httpClient";
 import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import type { ChatSubagent, ChatSubagentDetail } from "../model/ChatSubagent";
@@ -10,6 +10,8 @@ export function subagentEndpoint(session: string, runId?: string) {
 /** The list polls summaries only. A transcript is fetched only while selected. */
 export function useChatSubagents(session: string, workspace: string | null | undefined, active: boolean, ownerAssistantCode?: string | null) {
   const [state, setState] = useState<{ session: string; items: ChatSubagent[]; error: boolean; loading: boolean }>({ session, items: [], error: false, loading: true });
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const refresh = useCallback(() => setRefreshVersion((value) => value + 1), []);
   useEffect(() => {
     if (!session || !active || getServiceDataSource("chat") !== "api") return;
     const controller = new AbortController();
@@ -29,12 +31,12 @@ export function useChatSubagents(session: string, workspace: string | null | und
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [session, workspace, active, ownerAssistantCode]);
+  }, [session, workspace, active, ownerAssistantCode, refreshVersion]);
   const api = getServiceDataSource("chat") === "api";
   return useMemo(() => {
-    if (!session || !api) return { session, items: [], error: false, loading: false };
-    return state.session === session ? state : { session, items: [], error: false, loading: true };
-  }, [api, session, state]);
+    if (!session || !api) return { session, items: [], error: false, loading: false, refresh };
+    return { ...(state.session === session ? state : { session, items: [], error: false, loading: true }), refresh };
+  }, [api, session, state, refresh]);
 }
 
 export function useChatSubagentDetail(session: string, workspace: string | null | undefined, runId: string, active: boolean, ownerAssistantCode?: string | null) {

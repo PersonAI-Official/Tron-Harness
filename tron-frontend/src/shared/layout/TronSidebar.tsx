@@ -89,6 +89,10 @@ export function TronSidebar({
   const location = useLocation();
   useEffect(() => setOpenMobile(false), [location.pathname, location.search, setOpenMobile]);
   const compact = !isMobile && state === "collapsed";
+  const [contentScrolled, setContentScrolled] = useState(false);
+
+  const pinnedSections = navigation.filter((section) => section.pinned);
+  const scrollableSections = navigation.filter((section) => !section.pinned);
 
   useEffect(() => {
     const toggle = () => toggleSidebar();
@@ -195,6 +199,43 @@ export function TronSidebar({
     );
   }
 
+  function renderSection(section: TronNavSection) {
+    const sectionKey = section.id ?? section.label;
+    const open = openSections[sectionKey] ?? true;
+    const sectionItems: TronNavItem[] = section.flyout ? [{
+      childDisplay: "Flyout" as const,
+      isGroup: true,
+      children: section.items,
+      href: "",
+      icon: section.icon ?? section.items[0]?.icon ?? Folder,
+      label: section.label,
+      translationKey: section.translationKey,
+    }] : section.items;
+
+    return (
+      <SidebarGroup className={cn("p-0", !compact && !section.standalone && !section.flyout && "mt-3")} key={sectionKey}>
+        {compact || section.flyout || section.standalone ? null : (
+          <SidebarGroupLabel
+            aria-expanded={open}
+            className="h-7 w-full justify-between px-2 text-sm font-medium text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            render={<button type="button" />}
+            onClick={() => onToggleSection(sectionKey)}
+          >
+            {section.translationKey ? translate(section.translationKey) : section.label}
+            <ChevronRight className={cn("transition-transform", open ? "rotate-90" : "")} size={14} aria-hidden="true" />
+          </SidebarGroupLabel>
+        )}
+        {section.flyout || section.standalone || open || compact ? (
+          <SidebarGroupContent>
+            <SidebarMenu className="gap-1.5">
+              {sectionItems.map((item) => renderNavigationItem(item, `${section.label}/${item.label}`))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        ) : null}
+      </SidebarGroup>
+    );
+  }
+
   return (
     <Sidebar
       data-theme-part="app-sidebar"
@@ -208,44 +249,28 @@ export function TronSidebar({
       <div className="tron-sidebar-brand">
         <span className="tron-sidebar-brand-name" role="img" aria-label="TRON Harness">TRON<span className="tron-sidebar-brand-suffix"> Harness</span></span>
       </div>
-      <SidebarContent data-theme-part="app-sidebar-content">
+      {pinnedSections.length > 0 ? (
+        <div
+          className={cn(
+            "tron-sidebar-pinned no-scrollbar shrink-0 overflow-y-auto px-1.5 pb-1.5 max-h-[55%]",
+            compact && "tron-sidebar-pinned-compact",
+          )}
+          data-scrolled={contentScrolled ? "true" : undefined}
+        >
+          <nav className={cn("flex flex-col", compact ? "gap-1" : "gap-1.5")} aria-label={translate("shell:aria.primaryNavigation")}>
+            {pinnedSections.map(renderSection)}
+          </nav>
+        </div>
+      ) : null}
+      <SidebarContent
+        data-theme-part="app-sidebar-content"
+        onScroll={(event) => {
+          const nextScrolled = event.currentTarget.scrollTop > 2;
+          setContentScrolled((prev) => (prev === nextScrolled ? prev : nextScrolled));
+        }}
+      >
         <nav className={cn("flex flex-1 flex-col px-1.5 pb-2", compact ? "gap-1" : "gap-1.5")} aria-label={translate("shell:aria.primaryNavigation")} data-theme-part="app-sidebar-menu">
-          {navigation.map((section) => {
-            const sectionKey = section.id ?? section.label;
-            const open = openSections[sectionKey] ?? true;
-            const sectionItems: TronNavItem[] = section.flyout ? [{
-              childDisplay: "Flyout" as const,
-              isGroup: true,
-              children: section.items,
-              href: "",
-              icon: section.icon ?? section.items[0]?.icon ?? Folder,
-              label: section.label,
-              translationKey: section.translationKey,
-            }] : section.items;
-
-            return (
-              <SidebarGroup className={cn("p-0", !compact && !section.standalone && !section.flyout && "mt-3")} key={sectionKey}>
-                {compact || section.flyout || section.standalone ? null : (
-                  <SidebarGroupLabel
-                    aria-expanded={open}
-                    className="h-7 w-full justify-between px-2 text-sm font-medium text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                    render={<button type="button" />}
-                    onClick={() => onToggleSection(sectionKey)}
-                  >
-                    {section.translationKey ? translate(section.translationKey) : section.label}
-                    <ChevronRight className={cn("transition-transform", open ? "rotate-90" : "")} size={14} aria-hidden="true" />
-                  </SidebarGroupLabel>
-                )}
-                {section.flyout || section.standalone || open || compact ? (
-                  <SidebarGroupContent>
-                    <SidebarMenu className="gap-1.5">
-                      {sectionItems.map((item) => renderNavigationItem(item, `${section.label}/${item.label}`))}
-                    </SidebarMenu>
-                  </SidebarGroupContent>
-                ) : null}
-              </SidebarGroup>
-            );
-          })}
+          {scrollableSections.map(renderSection)}
         </nav>
       </SidebarContent>
       <SidebarFooter className="px-1.5 py-2">

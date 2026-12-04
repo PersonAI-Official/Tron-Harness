@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use crate::{
     application::{
-        app::AppService, mcp::McpService, prompt::PromptService,
+        mcp::McpService, prompt::PromptService,
         short_term_memory::ShortTermMemoryService, skill::SkillRegistryService,
         variable::VariableService, workspace::WorkspaceService,
     },
@@ -41,7 +41,6 @@ pub struct AgentInvocationService {
     runtime_input: Option<(String, serde_json::Value)>,
     assistant_work_context: Option<crate::application::assistant::AssistantService>,
     workspaces: WorkspaceService,
-    apps: AppService,
     variables: VariableService,
     skills: SkillRegistryService,
     management: AgentManagementService,
@@ -84,7 +83,6 @@ impl AgentInvocationService {
 
     pub fn new(
         workspaces: WorkspaceService,
-        apps: AppService,
         variables: VariableService,
         skills: SkillRegistryService,
         management: AgentManagementService,
@@ -102,7 +100,6 @@ impl AgentInvocationService {
             runtime_input: None,
             assistant_work_context: None,
             workspaces,
-            apps,
             variables,
             skills,
             management,
@@ -228,7 +225,6 @@ impl AgentInvocationService {
     pub(crate) fn run_context_builder(&self) -> AgentRunContextBuilder {
         let builder = AgentRunContextBuilder::new(
             self.workspaces.clone(),
-            self.apps.clone(),
             self.variables.clone(),
             self.skills.clone(),
             self.management.clone(),
@@ -351,7 +347,6 @@ impl AgentInvocationService {
             conversation_code,
             workspace_code,
             user_code,
-            app_code,
             task_code,
             model_code,
             reasoning_effort,
@@ -393,7 +388,6 @@ impl AgentInvocationService {
                         conversation_code: result.conversation_code.clone(),
                         workspace_code: result.workspace_code.clone(),
                         user_code,
-                        app_code,
                         task_code,
                         model_code: model_code.clone(),
                         reasoning_effort,
@@ -451,7 +445,6 @@ impl AgentInvocationService {
                         conversation_code,
                         workspace_code,
                         user_code,
-                        app_code,
                         task_code,
                         model_code,
                         reasoning_effort,

@@ -133,17 +133,6 @@ fn validate(name: &str, input: &Value, context: &AgentRunContext) -> Result<(), 
             detail = failure
         )));
     }
-    if ["worktree_create", "worktree_select"].contains(&name)
-        && context.execution_scope.applications.is_empty()
-    {
-        return Err(error(
-            t!(
-                "agent_runtime.tool.worktree.project_application_required",
-                locale = locale
-            )
-            .into_owned(),
-        ));
-    }
     Ok(())
 }
 fn finish(name: &str, result: Value, locale: &str) -> Result<ToolExecutionResult, ToolError> {

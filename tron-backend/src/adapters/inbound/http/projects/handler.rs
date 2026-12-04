@@ -38,8 +38,6 @@ pub async fn save_project(
         project_code: request.project_code,
         workspace_code: request.workspace_code,
         name: request.name,
-        app_codes: request.app_codes,
-        primary_app_code: request.primary_app_code,
     }) {
         Ok(data) => Json(ApiResponse::success(data)).into_response(),
         Err(error) => project_error_response(error),

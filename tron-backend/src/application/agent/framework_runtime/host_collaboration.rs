@@ -702,7 +702,6 @@ impl Runtime {
             workspace_code: context.workspace_code.clone(),
             session_code: session.clone(),
             run_code: context.run_code.clone(),
-            app_code: context.execution_scope.app_code.clone(),
             task_code: context.execution_scope.task_code.clone(),
             agent_code: context.agent_code.clone(),
         }

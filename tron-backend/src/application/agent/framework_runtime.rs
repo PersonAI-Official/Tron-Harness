@@ -40,6 +40,7 @@ pub use host::{
 pub(crate) use host::{PendingSudoInput, SudoInputError};
 
 mod external;
+mod external_handoff;
 mod native_session_scope;
 mod native_sessions;
 pub(crate) use external::FrameworkExternalRuntime;

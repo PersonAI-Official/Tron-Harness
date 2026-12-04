@@ -1,7 +1,6 @@
 mod agent_event_replay_store;
 mod agent_management_repository;
 mod agent_repository;
-mod app_repository;
 mod automation_repository;
 mod automation_repository_helpers;
 mod chat_repository;
@@ -27,7 +26,6 @@ mod workspace_repository;
 pub use agent_event_replay_store::SqliteAgentEventReplayStore;
 pub use agent_management_repository::SqliteAgentManagementRepository;
 pub use agent_repository::SqliteAgentRunRepository;
-pub use app_repository::SqliteAppRepository;
 pub use automation_repository::SqliteAutomationRepository;
 pub use chat_repository::SqliteChatRepository;
 pub use connector_repository::SqliteConnectionRepository;

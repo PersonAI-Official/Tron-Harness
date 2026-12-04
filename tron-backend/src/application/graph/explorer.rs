@@ -82,7 +82,6 @@ pub struct GraphExplorerSnapshot {
 
 #[derive(Debug, Clone)]
 pub struct GraphExplorerScope {
-    pub app_code: String,
     pub current_workspace_code: String,
     pub named_graph: String,
     pub namespace: String,
@@ -369,7 +368,6 @@ impl GraphExplorerService {
             .resolve(GraphScopeCommand {
                 namespace: namespace.to_owned(),
                 workspace_code: workspace_code.to_owned(),
-                app_code: None,
                 user_code: None,
             })
             .map_err(GraphError::from)?;
@@ -445,7 +443,6 @@ fn build_snapshot(
 
     GraphExplorerSnapshot {
         scope: GraphExplorerScope {
-            app_code: resolved.graph.storage_dimensions.app_code.clone(),
             current_workspace_code: resolved.graph.current_workspace_code.clone(),
             named_graph: resolved.graph.named_graph.clone(),
             namespace: resolved.graph.storage_dimensions.namespace.clone(),

@@ -42,34 +42,13 @@ impl ChatService {
             .is_some_and(|source| source.starts_with("__assistant:"))
         {
             if let Some(scope) = self.invocation_execution_scope(&session, None, true)? {
-                for app in scope.applications {
-                    if matches!(
-                        app.status,
-                        crate::domain::agent::ApplicationDirectoryStatus::MissingDirectory
-                            | crate::domain::agent::ApplicationDirectoryStatus::Unavailable
-                    ) {
-                        continue;
-                    }
-                    let path = app
-                        .working_directory
-                        .unwrap_or(app.configured_directory);
-                    push_session_workspace(
-                        &mut items,
-                        &mut seen,
-                        app.app_name,
-                        path,
-                        None,
-                        Some(app.app_code),
-                        app.is_primary,
-                    );
-                }
+
                 if let Some(local_directory) = scope.local_directory {
                     push_session_workspace(
                         &mut items,
                         &mut seen,
                         String::new(),
                         local_directory,
-                        None,
                         None,
                         true,
                     );
@@ -80,7 +59,6 @@ impl ChatService {
                         &mut seen,
                         String::new(),
                         directory,
-                        None,
                         None,
                         false,
                     );
@@ -102,7 +80,6 @@ impl ChatService {
                 directory.display_name,
                 directory.canonical_path,
                 Some(directory.directory_code),
-                None,
                 true,
             );
         }
@@ -122,53 +99,13 @@ impl ChatService {
                             reference.label,
                             path,
                             Some(reference.target_code),
-                            None,
                             false,
                         );
                     }
                 }
             }
 
-            if let Some(projects) = self.projects.as_ref()
-                && let Ok(mut scope) = projects.execution_scope(
-                    &session.workspace_code,
-                    project_code,
-                    session.task_code.clone(),
-                )
-            {
-                if let Some(memory) = &self.execution_memory
-                    && let Ok(Some(detail)) =
-                        memory.context_detail(&session.session_code, "applicationContext")
-                    && let Some(previous) = detail
-                        .get("executionScope")
-                        .cloned()
-                        .and_then(|value| serde_json::from_value::<AgentExecutionScope>(value).ok())
-                {
-                    projects.restore_execution_directories(&mut scope, &previous);
-                }
 
-                for app in scope.applications {
-                    if matches!(
-                        app.status,
-                        crate::domain::agent::ApplicationDirectoryStatus::MissingDirectory
-                            | crate::domain::agent::ApplicationDirectoryStatus::Unavailable
-                    ) {
-                        continue;
-                    }
-                    let path = app
-                        .working_directory
-                        .unwrap_or(app.configured_directory);
-                    push_session_workspace(
-                        &mut items,
-                        &mut seen,
-                        app.app_name,
-                        path,
-                        None,
-                        Some(app.app_code),
-                        app.is_primary,
-                    );
-                }
-            }
         }
 
         Ok(items)
@@ -213,13 +150,7 @@ impl ChatService {
             let projects = self.projects.as_ref().ok_or(ChatError::ProjectInvalid)?;
             let mut scope = projects.execution_scope(&session.workspace_code, project_code, session.task_code.clone())
                 .map_err(|_| ChatError::ProjectInvalid)?;
-            if let Some(memory) = &self.execution_memory {
-                let detail = memory.context_detail(&session.session_code, "applicationContext").map_err(|_| ChatError::StorageFailure)?;
-                if let Some(previous) = detail.and_then(|detail| detail.get("executionScope").cloned())
-                    .and_then(|value| serde_json::from_value::<AgentExecutionScope>(value).ok()) {
-                    projects.restore_execution_directories(&mut scope, &previous);
-                }
-            }
+
             if let Some(topics) = &self.topics {
                 let memo = topics.get(session.user_code.as_deref().unwrap_or(""), project_code).map_err(|_| ChatError::ProjectInvalid)?;
                 for reference in memo.references {
@@ -239,11 +170,7 @@ impl ChatService {
                 .resolve(&session.workspace_code, code).map_err(|_| ChatError::DirectoryInvalid)?;
             let path = directory.canonical_path;
             if !scope.allowed_local_directories.contains(&path) { scope.allowed_local_directories.push(path.clone()); }
-            if !scope.applications.iter().any(|app| app.working_directory.as_deref() == Some(path.as_str())) {
-                scope.app_code = None;
-                scope.repository_url = None;
-                scope.branch_name = None;
-            }
+
             scope.local_directory = Some(path);
         }
         Ok(Some(scope))
@@ -256,7 +183,6 @@ fn push_session_workspace(
     name: String,
     path: String,
     directory_code: Option<String>,
-    app_code: Option<String>,
     is_primary: bool,
 ) {
     let trimmed = path.trim();
@@ -281,7 +207,6 @@ fn push_session_workspace(
         name: display_name,
         path: canonical.to_string_lossy().into_owned(),
         directory_code,
-        app_code,
         is_primary,
     });
 }

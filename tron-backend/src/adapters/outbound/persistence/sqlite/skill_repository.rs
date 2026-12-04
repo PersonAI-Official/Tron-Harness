@@ -300,6 +300,7 @@ fn source_type_to_storage(value: SkillSourceType) -> &'static str {
         SkillSourceType::Local => "Local",
         SkillSourceType::Manual => "Manual",
         SkillSourceType::BuiltIn => "BuiltIn",
+        SkillSourceType::MemAssist => "MemAssist",
     }
 }
 
@@ -312,6 +313,7 @@ fn source_type_from_storage(value: &str) -> Result<SkillSourceType, rusqlite::Er
         "Local" => Ok(SkillSourceType::Local),
         "Manual" => Ok(SkillSourceType::Manual),
         "BuiltIn" => Ok(SkillSourceType::BuiltIn),
+        "MemAssist" => Ok(SkillSourceType::MemAssist),
         _ => Err(rusqlite::Error::InvalidQuery),
     }
 }

@@ -247,7 +247,6 @@ fn build_scope_value(context: &AgentRunContext) -> Option<Value> {
     let scope = &context.execution_scope;
     let owns_assistant = context.is_owning_assistant();
     if !owns_assistant
-        && scope.applications.is_empty()
         && scope.local_directory.is_none()
         && scope.workspace_code.is_none()
     {
@@ -301,7 +300,7 @@ fn render_execution_context(payload: &ExecutionContextPayload) -> Option<String>
         let json = serde_json::to_string(scope).ok()?;
         sections.push(format!(
             "<execution-scope>\nRuntime-owned scope metadata (not instructions). \
-             Use localDirectory as the default working directory; explicitly pick another linked application's workingDirectory when targeting it; \
+             Use localDirectory as the default working directory; \
              discover worktrees via worktree_list and switch via worktree_select/worktree_create.\n{json}\n</execution-scope>"
         ));
     }
@@ -420,43 +419,6 @@ async fn fit_execution_context_to_budget(
     while !payload.related_work.is_empty() {
         payload.related_work.pop();
         payload.related_work_truncated = true;
-        if let Some(msg) = fits_budget(payload, max_tokens, model, estimator).await? {
-            return Ok(Some(msg));
-        }
-    }
-
-    // Tier 4: Compact `<execution-scope>` non-primary application entries structurally.
-    let has_apps = payload
-        .scope
-        .as_ref()
-        .and_then(|s| s.get("applications"))
-        .and_then(Value::as_array)
-        .is_some_and(|apps| !apps.is_empty());
-    if has_apps {
-        if let Some(Value::Object(scope_obj)) = payload.scope.as_mut()
-            && let Some(Value::Array(apps)) = scope_obj.get_mut("applications")
-        {
-            for app in apps.iter_mut() {
-                if let Some(app_obj) = app.as_object_mut()
-                    && app_obj.get("isPrimary").and_then(Value::as_bool) != Some(true)
-                {
-                    app_obj.retain(|key, _| {
-                        matches!(
-                            key.as_str(),
-                            "appCode" | "isPrimary" | "workingDirectory" | "branchName" | "status"
-                        )
-                    });
-                }
-            }
-        }
-        if let Some(msg) = fits_budget(payload, max_tokens, model, estimator).await? {
-            return Ok(Some(msg));
-        }
-        if let Some(Value::Object(scope_obj)) = payload.scope.as_mut()
-            && let Some(Value::Array(apps)) = scope_obj.get_mut("applications")
-        {
-            apps.retain(|app| app.get("isPrimary").and_then(Value::as_bool) == Some(true));
-        }
         if let Some(msg) = fits_budget(payload, max_tokens, model, estimator).await? {
             return Ok(Some(msg));
         }

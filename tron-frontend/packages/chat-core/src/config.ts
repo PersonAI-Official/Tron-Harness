@@ -40,7 +40,6 @@ export function fromEnv(
   return {
     accept: String(envValue(env, prefix, "ACCEPT", fallbackPrefix) ?? ""),
     agentCode: String(envValue(env, prefix, "AGENT_CODE", fallbackPrefix) ?? ""),
-    appCode: String(envValue(env, prefix, "APP_CODE", fallbackPrefix) ?? ""),
     appKey: String(envValue(env, prefix, "APP_KEY", fallbackPrefix) ?? ""),
     baseUrl: String(
       envValue(env, prefix, "BASE_URL", fallbackPrefix)

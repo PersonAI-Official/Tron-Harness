@@ -32,8 +32,6 @@ export function ProjectCreateDialog({ onSaved, onOpenChange, open, project, work
         projectCode: project?.projectCode,
         workspaceCode,
         name: name.trim(),
-        appCodes: project?.appCodes ?? [],
-        primaryAppCode: project?.primaryAppCode ?? null,
       });
       onSaved(saved);
       onOpenChange(false);

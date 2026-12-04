@@ -8,7 +8,7 @@ impl ChatService {
             execution_mode: Default::default(),
             id:self.id_provider.next_id().map_err(|_|ChatError::StorageFailure)?.value(),
             session_code:assistant.session_code.clone(), workspace_code:assistant.workspace_code.clone().unwrap_or_default(),
-            project_code:None,directory_code:None,working_directory_code:None,user_code,app_code:None,task_code:(assistant.purpose == crate::domain::assistant::AssistantSessionPurpose::Task).then(|| assistant.correlation_key.clone()),source_type:ChatSessionSourceType::Manual,
+            project_code:None,directory_code:None,working_directory_code:None,user_code,task_code:(assistant.purpose == crate::domain::assistant::AssistantSessionPurpose::Task).then(|| assistant.correlation_key.clone()),source_type:ChatSessionSourceType::Manual,
             source_code:Some(format!("__assistant:{}",assistant.assistant_code)),agent_code:Some(assistant.assistant_code.clone()),
             system_agent_session_id:None,title:assistant.title.clone(),status:ChatSessionStatus::Active,
             last_run_code:None,last_run_status:None,created_at:now.clone(),updated_at:now,
@@ -73,21 +73,6 @@ impl ChatService {
         } else {
             requested_working
         };
-        let app_code = if source_type == ChatSessionSourceType::Manual
-            && self.projects.is_some()
-            && project_code.is_some()
-        {
-            let projects = self.projects.as_ref().ok_or(ChatError::ProjectInvalid)?;
-            let project = projects
-                .resolve_execution_context(
-                    &workspace_code,
-                    project_code.as_deref().expect("project code is checked"),
-                )
-                .map_err(|_| ChatError::ProjectInvalid)?;
-            project.primary_app.map(|app| app.app_code)
-        } else {
-            normalized_optional(command.app_code)
-        };
         let session = ChatSession {
             execution_mode: command.execution_mode,
             id,
@@ -97,7 +82,6 @@ impl ChatService {
             directory_code,
             working_directory_code,
             user_code,
-            app_code,
             task_code,
             source_type,
             source_code: normalized_optional(command.source_code),
@@ -683,7 +667,6 @@ impl ChatService {
             run_code: None,
             content: None,
             workspace_code: Some(session.workspace_code),
-            app_code: session.app_code,
             task_code: session.task_code,
             agent_code: session.agent_code,
             model_selection: Self::continuation_model_selection(model_code.as_deref()),

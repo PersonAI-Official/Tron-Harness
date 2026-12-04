@@ -63,7 +63,6 @@ pub(super) fn resolve_path(
     let resolved = if path.is_absolute() {
         path
     } else {
-        validate_current_directory(context)?;
         let cwd = default_cwd_for_context(context);
         if context.execution_scope.local_directory.is_some()
             && (!cwd.is_absolute() || !cwd.is_dir())
@@ -165,7 +164,6 @@ pub(super) fn resolve_optional_directory(
             Ok(Some(path))
         }
         None => {
-            validate_current_directory(context)?;
             let default = default_cwd_for_context(context);
             if context.execution_scope.local_directory.is_some() {
                 if !default.is_absolute() || !default.is_dir() {
@@ -183,27 +181,6 @@ pub(super) fn resolve_optional_directory(
             }
         }
     }
-}
-
-fn validate_current_directory(context: &AgentRunContext) -> Result<(), ToolError> {
-    use crate::domain::agent::ApplicationDirectoryStatus;
-    if context.execution_scope.applications.iter().any(|app| {
-        app.working_directory == context.execution_scope.local_directory
-            && matches!(
-                app.status,
-                ApplicationDirectoryStatus::MissingDirectory
-                    | ApplicationDirectoryStatus::Unavailable
-            )
-    }) {
-        return Err(ToolError::ExecutionFailed(
-            t!(
-                "agent_runtime.tool.path.current_directory_unavailable",
-                locale = context.locale.as_str()
-            )
-            .into_owned(),
-        ));
-    }
-    Ok(())
 }
 
 pub(super) fn default_cwd_for_context(context: &AgentRunContext) -> PathBuf {

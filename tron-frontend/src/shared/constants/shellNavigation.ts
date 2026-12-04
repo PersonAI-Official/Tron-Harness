@@ -4,17 +4,16 @@ import type { TronNavSection } from "@/shared/types/ShellNavigation";
 
 // Mirrors the built-in navigation seed; API trees remain authoritative.
 export const tronNavigation: TronNavSection[] = [
-  { id: "ASSISTANTS", label: "PersonAI", translationKey: "shell:nav.items.assistants", icon: getNavigationIcon("Bot") ?? Folder, standalone: true, flyout: false, items: [
+  { id: "ASSISTANTS", label: "PersonAI", translationKey: "shell:nav.items.assistants", icon: getNavigationIcon("Bot") ?? Folder, standalone: true, flyout: false, pinned: true, items: [
 { menuCode: "ASSISTANTS", label: "PersonAI", translationKey: "shell:nav.items.assistants", href: "/assistants", icon: getNavigationIcon("Bot") ?? Folder, childDisplay: "Inline" }
 ] },
-  { id: "TASKS", label: "Tasks", translationKey: "shell:nav.items.tasks", icon: getNavigationIcon("ListTodo") ?? Folder, standalone: true, flyout: false, items: [
+  { id: "TASKS", label: "Tasks", translationKey: "shell:nav.items.tasks", icon: getNavigationIcon("ListTodo") ?? Folder, standalone: true, flyout: false, pinned: true, items: [
 { menuCode: "TASKS", label: "Tasks", translationKey: "shell:nav.items.tasks", href: "/tasks", icon: getNavigationIcon("ListTodo") ?? Folder, childDisplay: "Inline" }
 ] },
-  { id: "AUTOMATIONS", label: "Automations", translationKey: "shell:nav.items.automations", icon: getNavigationIcon("AlarmClock") ?? Folder, standalone: true, flyout: false, items: [
+  { id: "AUTOMATIONS", label: "Automations", translationKey: "shell:nav.items.automations", icon: getNavigationIcon("AlarmClock") ?? Folder, standalone: true, flyout: false, pinned: true, items: [
 { menuCode: "AUTOMATIONS", label: "Automations", translationKey: "shell:nav.items.automations", href: "/automations", icon: getNavigationIcon("AlarmClock") ?? Folder, childDisplay: "Inline" }
 ] },
-  { id: "EXPLORE_MORE", label: "Explore more", translationKey: "shell:nav.sections.exploreMore", icon: getNavigationIcon("Ellipsis") ?? Folder, standalone: false, flyout: true, items: [
-{ menuCode: "APPS", label: "Apps", translationKey: "shell:nav.items.apps", href: "/apps", icon: getNavigationIcon("FolderGit2") ?? Folder, childDisplay: "Inline" },
+  { id: "EXPLORE_MORE", label: "Explore more", translationKey: "shell:nav.sections.exploreMore", icon: getNavigationIcon("Ellipsis") ?? Folder, standalone: false, flyout: true, pinned: true, items: [
 { menuCode: "NOTIFICATIONS", label: "Notifications", translationKey: "shell:nav.items.notifications", href: "/notifications", icon: getNavigationIcon("Bell") ?? Folder, childDisplay: "Inline" },
 { menuCode: "VARIABLES", label: "Variables", translationKey: "shell:nav.items.variables", href: "/variables", icon: getNavigationIcon("KeyRound") ?? Folder, childDisplay: "Inline" },
 { menuCode: "MCP_SERVERS", label: "MCP Servers", translationKey: "shell:nav.items.mcpServers", href: "/mcp-servers", icon: getNavigationIcon("PlugZap") ?? Folder, childDisplay: "Inline" },

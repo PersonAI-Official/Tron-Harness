@@ -40,30 +40,6 @@ pub(super) fn workspace_code_schema(description_key: &'static str, examples: Val
     )
 }
 
-pub(super) fn app_code_definition(
-    tool_code: &'static str,
-    operation_kind: ToolOperationKind,
-) -> ToolCatalogDefinition {
-    definition(
-        tool_code,
-        "harness_app",
-        operation_kind,
-        schema(
-            tool_key(tool_code, "description"),
-            json!([{ "workspaceCode": "TRON_CORE", "appCode": "APP-1" }]),
-            json!({
-                "type": "object",
-                "required": ["appCode"],
-                "properties": {
-                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
-                    "appCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.app.common.params.appCode" }
-                },
-                "additionalProperties": false
-            }),
-        ),
-    )
-}
-
 pub(super) fn task_code_definition(
     tool_code: &'static str,
     operation_kind: ToolOperationKind,
@@ -88,43 +64,6 @@ pub(super) fn task_code_definition(
     )
 }
 
-pub(super) fn app_mutation_schema(create: bool) -> Value {
-    let required = if create {
-        json!(["name", "localDirectory", "runtimeRole"])
-    } else {
-        json!([])
-    };
-    json!({
-        "type": "object",
-        "required": required,
-        "properties": {
-            "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
-            "name": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.name" },
-            "description": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.description" },
-            "localDirectory": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.app.common.params.localDirectory" },
-            "runtimeRole": { "type": "string", "enum": ["frontend", "backend", "mono"], "x-i18n-description-key": "agent.toolCatalog.tools.app.common.params.runtimeRole" },
-            "repositoryUrl": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.app.common.params.repositoryUrl" },
-            "defaultBranch": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.app.common.params.defaultBranch" },
-            "tags": { "type": "array", "items": { "type": "string" }, "default": [], "x-i18n-description-key": "agent.toolCatalog.common.params.tags" }
-        },
-        "additionalProperties": false
-    })
-}
-
-pub(super) fn app_update_schema() -> Value {
-    let mut value = app_mutation_schema(false);
-    if let Value::Object(map) = &mut value {
-        map.insert("required".to_string(), json!(["appCode"]));
-        if let Some(Value::Object(properties)) = map.get_mut("properties") {
-            properties.insert(
-                "appCode".to_string(),
-                json!({ "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.app.common.params.appCode" }),
-            );
-        }
-    }
-    value
-}
-
 pub(super) fn task_mutation_schema(create: bool) -> Value {
     let required = if create {
         json!(["title"])
@@ -147,8 +86,6 @@ pub(super) fn task_mutation_schema(create: bool) -> Value {
             "sourceUrl": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.sourceUrl" },
             "assigneeUserCodes": { "type": "array", "items": { "type": "string" }, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.assigneeUserCodes" },
             "agentCodes": { "type": "array", "items": { "type": "string" }, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.agentCodes" },
-            "appCodes": { "type": "array", "items": { "type": "string" }, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.appCodes" },
-            "appCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.appCode" },
             "status": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.status" },
             "progress": { "type": "integer", "minimum": 0, "maximum": 100, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.progress" }
         },

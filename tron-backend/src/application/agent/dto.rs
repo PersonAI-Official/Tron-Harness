@@ -24,7 +24,6 @@ pub struct AgentInvocationCommand {
     pub system_model_id: Option<String>,
     #[serde(skip)]
     pub system_agent_session_id: Option<String>,
-    pub app_code: Option<String>,
     #[serde(skip)]
     pub execution_scope_override: Option<AgentExecutionScope>,
     pub task_code: Option<String>,

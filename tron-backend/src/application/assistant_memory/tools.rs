@@ -28,7 +28,7 @@ pub fn register_assistant_memory_tools(
 }
 pub fn assistant_memory_tool_definitions() -> Vec<EffectiveTool> {
     vec![
-        EffectiveTool {tool_name:"assistant_skill_begin".into(),domain_code:Some("assistant-memory".into()),description:"Load the installed enabled skill-creator instructions and create or resume an experience Skill candidate. You must use these instructions before submitting the artifact. Only the owning memory PersonAI can invoke this tool.".into(),input_schema:json!({"type":"object","required":["batchCode","skillName","sourceCodes"],"properties":{"batchCode":{"type":"string"},"skillName":{"type":"string"},"sourceCodes":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}),skill_name:None,required_variable_keys:vec![]},
+        EffectiveTool {tool_name:"assistant_skill_begin".into(),domain_code:Some("assistant-memory".into()),description:"Load the installed enabled skill-creator instructions and create or resume an experience Skill candidate. You must use these instructions before submitting the artifact. Only the owning memory PersonAI can invoke this tool.".into(),input_schema:json!({"type":"object","required":["batchCode","skillName","sourceCodes"],"properties":{"batchCode":{"type":"string"},"skillName":{"type":"string"},"sourceCodes":{"type":"array","items":{"type":"string"}},"assignmentScope":{"enum":["AllAgents","SpecificAgents"]},"targetAgentCodes":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}),skill_name:None,required_variable_keys:vec![]},
         EffectiveTool {tool_name:"assistant_skill_submit".into(),domain_code:Some("assistant-memory".into()),description:"Submit a complete Skill artifact from the author session that loaded skill-creator. All files are staged, executable behavioral checks run, and only a passing exact revision can enter approval/install.".into(),input_schema:json!({"type":"object","required":["candidateCode","files","behaviorChecks"],"properties":{"candidateCode":{"type":"string"},"files":{"type":"array","items":{"type":"object","required":["path","content","encoding"],"properties":{"path":{"type":"string"},"content":{"type":"string"},"encoding":{"enum":["Utf8","Base64"]}},"additionalProperties":false}},"behaviorChecks":{"type":"array","items":{"type":"object","required":["name","program","args"],"properties":{"name":{"type":"string"},"program":{"enum":["python3","node","bash","sh"]},"args":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}}},"additionalProperties":false}),skill_name:None,required_variable_keys:vec![]},
     ]
 }
@@ -43,6 +43,10 @@ struct BeginInput {
     batch_code: String,
     skill_name: String,
     source_codes: Vec<String>,
+    #[serde(default)]
+    assignment_scope: SkillAssignmentScope,
+    #[serde(default)]
+    target_agent_codes: Vec<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -119,6 +123,8 @@ impl Tool for MemorySkillTool {
                     &input.skill_name,
                     session,
                     &input.source_codes,
+                    input.assignment_scope,
+                    &input.target_agent_codes,
                 )
                 .map_err(map)?;
             json!({"candidate":result.candidate,"creatorMarkdown":result.creator_markdown,"creatorFiles":result.creator_files})

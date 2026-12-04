@@ -56,6 +56,24 @@ impl NavigationService {
         repository.list_menu_trees()
     }
 
+    pub fn update_menu_tree_pinned_top_count(
+        &self,
+        tree_code: &str,
+        pinned_top_count: i64,
+    ) -> Result<NavigationMenuTree, NavigationError> {
+        let mut repository = self.lock_repository();
+        repository.get_menu_tree(tree_code)?;
+        let root_count = repository
+            .list_items(tree_code)?
+            .iter()
+            .filter(|item| item.parent_menu_code.is_none())
+            .count() as i64;
+        if pinned_top_count < 0 || pinned_top_count > root_count {
+            return Err(NavigationError::InvalidHierarchy);
+        }
+        repository.update_menu_tree_pinned_top_count(tree_code, pinned_top_count)
+    }
+
     pub fn create_domain(
         &self,
         command: CreateDomainCommand,
@@ -293,11 +311,16 @@ impl NavigationService {
         if !domain.enabled {
             return Err(NavigationError::DomainAccessDenied);
         }
+        let pinned_top_count = repository
+            .get_menu_tree(domain_code)
+            .map(|tree| tree.pinned_top_count.max(0) as usize)
+            .unwrap_or(0);
         let items = repository.list_items(domain_code)?;
         validate_flat_tree(&items, self.max_depth())?;
         let visible = build_tree(items)
             .into_iter()
-            .filter_map(|item| visible_item(item, locale))
+            .enumerate()
+            .filter_map(|(index, item)| visible_item(item, locale, index < pinned_top_count))
             .collect();
         Ok(RuntimeNavigationTree {
             domain_code: domain.domain_code,
@@ -317,7 +340,7 @@ impl NavigationService {
             return Err(NavigationError::InvalidHierarchy);
         }
         let mut repository = self.lock_repository();
-        repository.get_menu_tree(domain_code)?;
+        let tree = repository.get_menu_tree(domain_code)?;
         let menu = repository.get_menu(&command.menu_code)?;
         if menu.source == MenuSource::CapabilityPack && !menu.enabled { return Err(NavigationError::MenuNotFound); }
         let items = repository.list_items(domain_code)?;
@@ -333,6 +356,8 @@ impl NavigationService {
         if depth > self.max_depth() {
             return Err(NavigationError::MaxDepthExceeded { depth, max_depth: self.max_depth() });
         }
+        let inserting_at_root = command.parent_menu_code.is_none();
+        let insert_position = command.position;
         let item = NavigationTreeItem {
             id: crate::shared::id::SnowflakeId::new(repository.next_id()?),
             menu,
@@ -344,6 +369,11 @@ impl NavigationService {
         repository.add_item(domain_code, &item)?;
         let next = repository.list_items(domain_code)?;
         validate_flat_tree(&next, self.max_depth())?;
+        if inserting_at_root && insert_position < tree.pinned_top_count {
+            let new_root_count = next.iter().filter(|entry| entry.parent_menu_code.is_none()).count() as i64;
+            let next_pinned = (tree.pinned_top_count + 1).clamp(0, new_root_count);
+            let _ = repository.update_menu_tree_pinned_top_count(domain_code, next_pinned);
+        }
         Ok(build_tree(next))
     }
 
@@ -357,12 +387,13 @@ impl NavigationService {
             return Err(NavigationError::InvalidHierarchy);
         }
         let mut repository = self.lock_repository();
-        repository.get_menu_tree(domain_code)?;
+        let tree = repository.get_menu_tree(domain_code)?;
         let items = repository.list_items(domain_code)?;
         let item = items
             .iter()
             .find(|item| item.menu.menu_code == menu_code)
-            .ok_or(NavigationError::ItemNotFound)?;
+            .ok_or(NavigationError::ItemNotFound)?
+            .clone();
         if command.child_display == Some(NavigationMenuChildDisplay::Flyout)
             && !matches!(item.menu.menu_type, MenuType::Group | MenuType::Widget)
         {
@@ -381,9 +412,52 @@ impl NavigationService {
             candidate_item.parent_menu_code = command.parent_menu_code.clone();
         }
         validate_flat_tree(&candidate, self.max_depth())?;
+        let new_root_count = candidate
+            .iter()
+            .filter(|entry| entry.parent_menu_code.is_none())
+            .count() as i64;
+        if let Some(explicit_pinned) = command.pinned_top_count {
+            if explicit_pinned < 0 || explicit_pinned > new_root_count {
+                return Err(NavigationError::InvalidHierarchy);
+            }
+        }
         repository.update_item(domain_code, menu_code, &command)?;
         let next = repository.list_items(domain_code)?;
-        Ok(build_tree(next))
+        let next_tree = build_tree(next);
+        let next_pinned = if let Some(explicit_pinned) = command.pinned_top_count {
+            explicit_pinned
+        } else {
+            let mut old_roots = items
+                .iter()
+                .filter(|entry| entry.parent_menu_code.is_none())
+                .collect::<Vec<_>>();
+            old_roots.sort_by_key(|entry| (entry.position, entry.id.value()));
+            let old_root_index = old_roots
+                .iter()
+                .position(|entry| entry.menu.menu_code == menu_code);
+            let new_root_index = next_tree
+                .iter()
+                .position(|entry| entry.menu.menu_code == menu_code);
+            let was_pinned = old_root_index.is_some_and(|idx| (idx as i64) < tree.pinned_top_count);
+            let mut derived = tree.pinned_top_count;
+            match (old_root_index, new_root_index) {
+                (Some(_), None) if was_pinned => derived -= 1,
+                (None, Some(new_idx)) if (new_idx as i64) < derived => derived += 1,
+                (Some(_), Some(new_idx)) => {
+                    if was_pinned && (new_idx as i64) >= derived {
+                        derived -= 1;
+                    } else if !was_pinned && (new_idx as i64) < derived {
+                        derived += 1;
+                    }
+                }
+                _ => {}
+            }
+            derived.clamp(0, new_root_count)
+        };
+        if next_pinned != tree.pinned_top_count {
+            let _ = repository.update_menu_tree_pinned_top_count(domain_code, next_pinned);
+        }
+        Ok(next_tree)
     }
 
     pub fn remove_item(
@@ -392,7 +466,7 @@ impl NavigationService {
         menu_code: &str,
     ) -> Result<Vec<NavigationTreeItem>, NavigationError> {
         let mut repository = self.lock_repository();
-        repository.get_menu_tree(domain_code)?;
+        let tree = repository.get_menu_tree(domain_code)?;
         let items = repository.list_items(domain_code)?;
         items
             .iter()
@@ -404,8 +478,27 @@ impl NavigationService {
         {
             return Err(NavigationError::NonLeafItem);
         }
+        let mut old_roots = items
+            .iter()
+            .filter(|entry| entry.parent_menu_code.is_none())
+            .collect::<Vec<_>>();
+        old_roots.sort_by_key(|entry| (entry.position, entry.id.value()));
+        let removed_pinned = old_roots
+            .iter()
+            .position(|entry| entry.menu.menu_code == menu_code)
+            .is_some_and(|idx| (idx as i64) < tree.pinned_top_count);
         repository.remove_item(domain_code, menu_code)?;
-        Ok(build_tree(repository.list_items(domain_code)?))
+        let next = repository.list_items(domain_code)?;
+        let new_root_count = next.iter().filter(|entry| entry.parent_menu_code.is_none()).count() as i64;
+        let next_pinned = if removed_pinned {
+            (tree.pinned_top_count - 1).clamp(0, new_root_count)
+        } else {
+            tree.pinned_top_count.clamp(0, new_root_count)
+        };
+        if next_pinned != tree.pinned_top_count {
+            let _ = repository.update_menu_tree_pinned_top_count(domain_code, next_pinned);
+        }
+        Ok(build_tree(next))
     }
 
     pub fn copy_tree(

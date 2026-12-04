@@ -84,7 +84,6 @@ fn chat_session_from_row(row: SessionProjection) -> Result<ChatSession, ChatErro
         directory_code: link.directory_code,
         working_directory_code: link.working_directory_code,
         user_code: link.user_code,
-        app_code: link.app_code,
         task_code: link.task_code,
         source_type: link.source_type,
         source_code: link.source_code,
@@ -120,7 +119,6 @@ struct Link {
     #[serde(default)]
     working_directory_code: Option<String>,
     user_code: Option<String>,
-    app_code: Option<String>,
     task_code: Option<String>,
     source_type: ChatSessionSourceType,
     source_code: Option<String>,
@@ -136,7 +134,6 @@ impl Link {
             directory_code: s.directory_code.clone(),
             working_directory_code: s.working_directory_code.clone(),
             user_code: s.user_code.clone(),
-            app_code: s.app_code.clone(),
             task_code: s.task_code.clone(),
             source_type: s.source_type,
             source_code: s.source_code.clone(),
@@ -231,6 +228,7 @@ impl SqliteChatRepository {
                         ("context_snapshot_blobs", "DELETE FROM context_snapshot_blobs WHERE session_code=?1"),
                         ("automation_execution_records", "UPDATE automation_execution_records SET session_code=NULL WHERE session_code=?1"),
                         ("task_execution_records", "UPDATE task_execution_records SET session_code=NULL WHERE session_code=?1"),
+                        ("external_session_imports", "DELETE FROM external_session_imports WHERE tron_session_code=?1"),
                     ] {
                         if c.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",[table],|r|r.get::<_,bool>(0))? { c.execute(sql,[&code])?; }
                     }
@@ -298,7 +296,6 @@ impl SqliteChatRepository {
             directory_code: None,
             working_directory_code: None,
             user_code: context.user_code.clone(),
-            app_code: context.execution_scope.app_code.clone(),
             task_code: context.execution_scope.task_code.clone(),
             source_type: ChatSessionSourceType::Manual,
             source_code: None,
@@ -845,7 +842,6 @@ impl ChatRepository for SqliteChatRepository {
                         let inserted = tx.execute("INSERT INTO topic_references(reference_code,project_code,kind,target_code,connection_code,label,url) SELECT ?1,?2,'Directory',directory_code,'',display_name,NULL FROM directories WHERE directory_code=?3 ON CONFLICT(project_code,kind,target_code,connection_code) DO NOTHING", params![reference, project, directory]).map_err(|_| ChatError::StorageFailure)?;
                         if inserted != 0 { tx.execute("UPDATE topic_memos SET revision=revision+1 WHERE project_code=?1", [project]).map_err(|_| ChatError::StorageFailure)?; }
                     }
-                    if link.project_code != project { link.app_code = None; }
                     link.project_code = project;
                     link.directory_code = placement_directory;
                     link.working_directory_code = working;
@@ -916,9 +912,6 @@ impl ChatRepository for SqliteChatRepository {
                         ).map_err(|_| ChatError::StorageFailure)?;
                         if inserted != 0 { tx.execute("UPDATE topic_memos SET revision=revision+1 WHERE project_code=?1", [project]).map_err(|_| ChatError::StorageFailure)?; }
                     }
-                    if link.project_code != project || link.workspace_code != target_workspace {
-                        link.app_code = None;
-                    }
                     link.workspace_code = target_workspace.clone();
                     link.project_code = project;
                     link.directory_code = None;
@@ -964,6 +957,7 @@ impl ChatRepository for SqliteChatRepository {
                     .link(id)
                     .await
                     .map_err(|e| fw::StateError::Backend(e.to_string()))?;
+                let agent_changed = agent.is_some_and(|agent| Some(agent) != link.agent_code.as_deref());
                 if let Some(agent) = agent {
                     link.agent_code = Some(agent.into());
                 }
@@ -978,7 +972,7 @@ impl ChatRepository for SqliteChatRepository {
                 })
                 .await
                 .map_err(|e| fw::StateError::Backend(e.to_string()))?;
-                if let Some(runtime) = runtime {
+                if runtime.is_some() || agent_changed {
                     let expected = sessions
                         .read_context(id, "tron.external-reference")
                         .await?

@@ -12,7 +12,6 @@ use crate::adapters::inbound::http::{
         workspaces::routes as workspace_routes,
     },
     agents::routes::routes as agent_routes,
-    apps::routes::routes as app_routes,
     auth::require_profile,
     automations::routes as automation_routes,
     capabilities::routes as capability_routes,
@@ -27,6 +26,7 @@ use crate::adapters::inbound::http::{
     prompts::routes::routes as prompt_routes,
     rag::routes as rag_routes,
     resources::routes::routes as resource_routes,
+    session_imports::routes as session_import_routes,
     skills::routes::routes as skill_routes,
     system_config::routes as system_config_routes,
     tasks::routes as task_routes,
@@ -52,7 +52,6 @@ pub(super) fn build_protected_routes(state: &AppState) -> Router<AppState> {
         .merge(capability_routes())
         .merge(chat_routes())
         .merge(crate::adapters::inbound::http::observability::routes())
-        .merge(app_routes())
         .merge(agent_routes())
         .merge(crate::adapters::inbound::http::assistants::routes())
         .merge(crate::adapters::inbound::http::skill_candidates::routes())
@@ -63,6 +62,7 @@ pub(super) fn build_protected_routes(state: &AppState) -> Router<AppState> {
         .merge(rag_routes())
         .merge(crate::adapters::inbound::http::knowledge_bases::routes())
         .merge(resource_routes(&state.resources))
+        .merge(session_import_routes())
         .merge(knowledge_graph_routes::routes())
         .merge(skill_routes())
         .merge(system_config_routes())

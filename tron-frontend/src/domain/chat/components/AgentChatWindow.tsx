@@ -1,4 +1,5 @@
 import { useComposerDisabled } from "@personai/agent-ui-composer-react";
+import { cn } from "@/lib/utils";
 import { defaultChatAnnotationLabels, zhChatAnnotationLabels } from "@personai/agent-ui-chat-core";
 import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -47,6 +48,7 @@ export interface AgentChatSubmitter {
   submit(input: Pick<SendChatMessageInput, "content" | "attachments">): Promise<boolean>;
 }
 export interface AgentChatWindowProps extends Omit<ChatRuntimeWindowProps, MappedProps> {
+  className?: string;
   adapter: ChatAdapter;
   attachmentDownloader?: (attachment: ChatMessageAttachment) => Promise<Blob>;
   submitterRef?: Ref<AgentChatSubmitter>;
@@ -140,7 +142,7 @@ function ComposerControls({ children }: { children: React.ReactNode }) {
 }
 
 /** Product context adapter only. Rendering, streaming, queues, stop and replay belong to Agent UI. */
-export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, config, knowledgeBaseId, agentIdentity, speechScope, initialSession, pendingAttachments,
+export function AgentChatWindow({ className, adapter, attachmentDownloader, submitterRef, config, knowledgeBaseId, agentIdentity, speechScope, initialSession, pendingAttachments,
   onPendingAttachmentsChange, onSessionChange, onRunStateChange, createSendInput, onError, onInfo, onArtifactPreview, footerAddon, draft: controlledDraft, onDraftChange, composerRef: hostComposerRef, onPlanCommand, ...props }: AgentChatWindowProps) {
   const feedback = useChatFeedback();
   const toast = useToast();
@@ -298,7 +300,7 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
   const identitySessionId = initialSession?.sessionCode;
   const baseUiAdapter = useMemo(() => createAgentUiAdapter(adapter, config,
     identityCode && identityName ? { agentCode: identityCode, name: identityName, sessionId: identitySessionId } : undefined),
-    [adapter, config.workspaceCode, config.appCode, config.taskCode, config.agentCode, identityCode, identityName, identitySessionId]);
+    [adapter, config.workspaceCode, config.taskCode, config.agentCode, identityCode, identityName, identitySessionId]);
   const queryClient = useQueryClient();
   const observeExternalEvent = useCallback((event: Ui.ChatAguiStreamEvent) => {
     const type = typeof event.type === "string" ? event.type.toUpperCase() : "";
@@ -470,11 +472,11 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
     const hostFiles = files.map(fromUiAttachment);
     const input = createSendInput ? createSendInput(hostSession, content, hostFiles) : {
       content, attachments: hostFiles, workspaceCode: hostSession.workspaceCode,
-      appCode: hostSession.appCode ?? config.appCode, taskCode: hostSession.taskCode ?? config.taskCode,
+      taskCode: hostSession.taskCode ?? config.taskCode,
       agentCode: config.agentCode, clientCapabilities: { userInputRequests: true },
     };
     return input ? toUiInput(input) : null;
-  }, [changeDraft, createSendInput, config.appCode, config.taskCode, config.agentCode, onPlanCommand, onPendingAttachmentsChange]);
+  }, [changeDraft, createSendInput, config.taskCode, config.agentCode, onPlanCommand, onPendingAttachmentsChange]);
   const externalStatusNotice = useMemo(() => {
     if (!externalStatus) return null;
     const headline = externalStatus.status === "retry_scheduled"
@@ -501,12 +503,13 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
       key={activeSession.sessionCode} sessionCode={activeSession.sessionCode}
       workspaceCode={activeSession.workspaceCode ?? config.workspaceCode ?? ""}
       assistantCode={activeSession.ownerAssistantCode ?? undefined} knowledgeBaseId={knowledgeBaseId} />}
+    <div className={cn("ef-chat", className)}>
     <ChatRuntimeWindow {...props} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
     composerTop={(props.composerTop || externalStatusNotice) ? <>{props.composerTop}{externalStatusNotice}</> : undefined}
     onArtifactPreview={handleArtifactPreview}
     draft={draft} onDraftChange={changeDraft} composerRef={setComposerRef}
     renderAttachmentControl={props.renderAttachmentControl ?? ((control) => <ChatAttachmentButton {...control} />)}
-    footerAddon={<><ComposerControls>{footerAddon}</ComposerControls><ChatComposerMetrics metrics={composerSnapshot?.sessionCode === activeSessionCode ? composerSnapshot.metrics : null} onOpen={openContext} /><ChatSpeechButton composer={composerRef}
+    footerAddon={<><ComposerControls>{footerAddon}</ComposerControls>{!agentIdentity && <ChatComposerMetrics metrics={composerSnapshot?.sessionCode === activeSessionCode ? composerSnapshot.metrics : null} onOpen={openContext} />}<ChatSpeechButton composer={composerRef}
       active={tabVisible && !config.disabledInput && (!config.floating || !props.windowState || (props.windowState.open && !props.windowState.collapsed))}
       scope={`${config.workspaceCode ?? ""}:${speechScope ?? initialSession?.sessionCode ?? activeSessionCode ?? "draft"}`} floating={Boolean(config.floating)} onTranscript={appendTranscript} /></>}
     confirmDeleteTurn={props.confirmDeleteTurn ?? turnDeletion.confirm}
@@ -544,5 +547,6 @@ export function AgentChatWindow({ adapter, attachmentDownloader, submitterRef, c
         </div>
       </DialogContent>
     </Dialog>
+    </div>
   </>;
 }

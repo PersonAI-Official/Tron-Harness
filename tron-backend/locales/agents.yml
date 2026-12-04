@@ -250,10 +250,6 @@ tron.task.assignee_invalid:
   en: "Task assignees must be effective users in the task workspace"
   zh-CN: "任务负责人必须是工作空间中的有效用户"
 
-tron.task.app_invalid:
-  en: "Task apps must reference active apps in the task workspace"
-  zh-CN: "任务应用必须是工作空间中的已启用应用"
-
 tron.task.active_subtask_exists:
   en: "Archive active subtasks before archiving the parent task"
   zh-CN: "归档父任务前请先归档进行中的子任务"
@@ -676,21 +672,9 @@ projects.name_required:
   en: "project name is required"
   zh-CN: "必须提供项目名称"
 
-projects.duplicate_app:
-  en: "project cannot include an app more than once"
-  zh-CN: "项目不能重复包含同一应用"
-
 projects.name_duplicate:
   en: "project name already exists in the workspace"
   zh-CN: "工作空间中已存在同名项目"
-
-projects.primary_app_invalid:
-  en: "primaryAppCode must be one of the selected apps"
-  zh-CN: "primaryAppCode 必须是所选应用之一"
-
-projects.app_invalid:
-  en: "project app must be active and in the current workspace"
-  zh-CN: "项目应用必须处于启用状态且属于当前工作空间"
 
 projects.workspace_invalid:
   en: "project workspace must be active"
@@ -703,47 +687,6 @@ projects.archived:
 projects.storage_failed:
   en: "project storage operation failed"
   zh-CN: "项目存储操作失败"
-
-# --- Workspace apps ---
-apps.not_found:
-  en: "app was not found"
-  zh-CN: "应用不存在"
-
-apps.code_invalid:
-  en: "appCode is invalid"
-  zh-CN: "appCode 无效"
-
-apps.workspace_required:
-  en: "workspaceCode is required"
-  zh-CN: "必须提供工作空间编码"
-
-apps.workspace_invalid:
-  en: "app workspace must reference an active workspace"
-  zh-CN: "应用工作空间必须是已启用的工作空间"
-
-apps.name_required:
-  en: "app name is required"
-  zh-CN: "必须提供应用名称"
-
-apps.local_directory_required:
-  en: "localDirectory is required"
-  zh-CN: "必须提供 localDirectory"
-
-apps.name_duplicate:
-  en: "app name already exists in the current workspace"
-  zh-CN: "当前工作空间已存在同名应用"
-
-apps.archived_invalid:
-  en: "restore archived app before modifying it"
-  zh-CN: "修改已归档应用前请先恢复应用"
-
-apps.in_use:
-  en: "Remove topic and task associations before permanently deleting this app"
-  zh-CN: "永久删除应用前请移除主题和任务关联"
-
-apps.storage_failed:
-  en: "app storage operation failed"
-  zh-CN: "应用存储操作失败"
 
 # --- Automations ---
 automations.not_found:

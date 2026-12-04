@@ -252,24 +252,12 @@ fn delete_workspace_subtree(
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM task_app_links
-         WHERE task_code IN (SELECT task_code FROM tasks WHERE workspace_code IN (SELECT value FROM json_each(?1)))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
-    tx.execute(
         "DELETE FROM tasks WHERE workspace_code IN (SELECT value FROM json_each(?1))",
         [&scope],
     )
     .map_err(storage_error)?;
 
-    // Projects own topics and app links; remove those before the apps.
-    tx.execute(
-        "DELETE FROM project_app_links
-         WHERE project_code IN (SELECT project_code FROM projects WHERE workspace_code IN (SELECT value FROM json_each(?1)))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
+    // Projects own topics.
     tx.execute(
         "DELETE FROM topic_memos
          WHERE project_code IN (SELECT project_code FROM projects WHERE workspace_code IN (SELECT value FROM json_each(?1)))",
@@ -284,30 +272,6 @@ fn delete_workspace_subtree(
     .map_err(storage_error)?;
     tx.execute(
         "DELETE FROM projects WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
-
-    tx.execute(
-        "DELETE FROM app_tags
-         WHERE app_code IN (SELECT app_code FROM apps WHERE workspace_code IN (SELECT value FROM json_each(?1)))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
-    tx.execute(
-        "DELETE FROM project_app_links
-         WHERE app_code IN (SELECT app_code FROM apps WHERE workspace_code IN (SELECT value FROM json_each(?1)))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
-    tx.execute(
-        "DELETE FROM task_app_links
-         WHERE app_code IN (SELECT app_code FROM apps WHERE workspace_code IN (SELECT value FROM json_each(?1)))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
-    tx.execute(
-        "DELETE FROM apps WHERE workspace_code IN (SELECT value FROM json_each(?1))",
         [&scope],
     )
     .map_err(storage_error)?;

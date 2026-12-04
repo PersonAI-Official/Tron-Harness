@@ -15,17 +15,18 @@ pub struct RuntimeMenu {
     pub page_code: Option<String>,
     pub url: Option<String>,
     pub child_display: NavigationMenuChildDisplay,
+    pub pinned: bool,
     pub children: Vec<RuntimeMenu>,
 }
 
-fn visible_item(item: NavigationTreeItem, locale: &str) -> Option<RuntimeMenu> {
+fn visible_item(item: NavigationTreeItem, locale: &str, pinned: bool) -> Option<RuntimeMenu> {
     if !item.menu.enabled {
         return None;
     }
     let children = item
         .children
         .into_iter()
-        .filter_map(|child| visible_item(child, locale))
+        .filter_map(|child| visible_item(child, locale, false))
         .collect::<Vec<_>>();
     if item.menu.menu_type == MenuType::Group && children.is_empty() && item.menu.menu_code != "EXPLORE_MORE" {
         return None;
@@ -38,6 +39,7 @@ fn visible_item(item: NavigationTreeItem, locale: &str) -> Option<RuntimeMenu> {
         page_code: item.menu.page_code,
         url: item.menu.url,
         child_display: item.child_display,
+        pinned,
         children,
     })
 }
