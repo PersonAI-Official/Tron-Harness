@@ -32,6 +32,10 @@ Remote images require a network connection and are not bundled with the text. --
 
 ### Agents & Chat
 
+- **External session import & cross-agent handoff**: Added one-click import of unarchived historical sessions from local OpenCode, Codex, and DeepSeek Harness (`dsh`) (via first-run onboarding and "Settings → Session Management"), along with bidirectional context handoff between internal and external agents.
+- **Session overview panel**: Added a session overview panel to inspect working directories (with quick terminal launch), running background async commands and agent terminals, effective skills, and todo step progress.
+- **Structured artifact preview**: Added rendered/source view switching and node expand/collapse for YAML/JSON artifacts in the preview dialog.
+- **Refactored context layout & token estimation**: Clearly displays total context window, `max_tokens` output reserve, unallocated safety reserve, and global compaction trigger ratio (90% by default) for more accurate budget allocation.
 - **OpenCode migrated to v2 serve protocol**: Migrated the OpenCode external agent from `opencode run` to the server protocol (`opencode serve` + SSE event streaming), returning structured error reasons in seconds (such as authentication failures with the corresponding environment variable name or unavailable models), with the `build` agent and auto-approval policy enabled by default.
 - **Compatible with dsh v0.2.3+**: Fixed an issue where `dsh` external agent calls failed with `ctx.agents.roots is not a function`.
 - Added support for **viewing and stopping running background commands** on the session details page.
@@ -41,8 +45,17 @@ Remote images require a network connection and are not bundled with the text. --
 - **Right-click context menu in the session list**, with only the **Archive** button shown on each session item by default.
 - Fixed an issue where multiple links could not be added to a topic.
 
+### Workspace, Terminal & Settings
+
+- **Removed the "Apps" module**: Removed the Apps management page and app associations from topics and tasks to keep focus on topics and workspaces.
+- **Terminal workspace picker**: Prompts to choose a target workspace directory when opening a terminal in sessions with multiple workspaces.
+- **Settings search**: Added a search bar in the Settings sidebar to quickly find and highlight matching settings items and pages.
+- **Resource & skill management improvements**: Renamed "File Management" to "Resource Management" with logical categories, provenance metadata, resource preview, and category/scope filters; added skill file browsing and path filtering on the skill detail page, source filtering in the skills list, and per-agent skill assignment for PersonAI.
+- Improved system notifications to trigger whenever new notifications arrive in the notification center.
+
 ### Tool Execution
 
+- **Chat attachment & RAG enhancements**: Added direct chat attachment reading tools and improved RAG knowledge retrieval capabilities for agents.
 - Optimized the asynchronous mechanism for long-running tasks to prevent agents from repeatedly polling script execution status and rapidly exhausting context and tokens.
 
 ## [1.1.1] - 2026-11-25
