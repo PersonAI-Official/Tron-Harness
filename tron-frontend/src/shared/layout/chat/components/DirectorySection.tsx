@@ -125,7 +125,7 @@ function DirectoryNode({ node, refresh, ...props }: DirectorySectionProps & { no
   return (
     <section>
       <Item className="group/directory flex min-w-0 items-center gap-1 pl-2" left={
-        <Tooltip><TooltipTrigger render={<button type="button" aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 truncate text-left" onClick={() => setOpen((value) => !value)}>
+        <Tooltip><TooltipTrigger render={<button type="button" aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 truncate text-left text-muted-foreground group-hover/directory:text-foreground transition-colors" onClick={() => setOpen((value) => !value)}>
           <Icon size={16} className="shrink-0" aria-hidden="true" /><span className="truncate">{directory.name}</span>{!directory.available ? <span className="text-xs opacity-60">{t("chatSidebar.directory.unavailable")}</span> : null}
         </button>} /><TooltipContent side="bottom" align="start" sideOffset={8} className="max-w-sm break-all">{directory.path}</TooltipContent></Tooltip>
       } right={

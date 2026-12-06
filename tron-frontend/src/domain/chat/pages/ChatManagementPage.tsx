@@ -49,7 +49,6 @@ import {
   useChatLatestCompactionState,
   useChatMessageListBySession,
   useChatSessionLatestGoalState,
-  useChatSessionTodosState,
   useChatSessionGroupList,
   useChatGeneratedTitle,
   useChatWorkRailLabels,
@@ -123,7 +122,6 @@ import type {
   ChatSessionGoalCommand,
   ChatSession,
   ChatSessionGroup,
-  ChatSessionTodo,
   ChatMessageAttachment,
   ChatContextBudgetBreakdown,
   ChatTokenEstimateSnapshot,
@@ -1004,8 +1002,6 @@ interface ChatRightPanelSnapshot {
   model?: ChatModelOption | null;
   selectedModel?: ChatModelOption | null;
   session: ChatSession;
-  todos?: ChatSessionTodo[];
-  todosStatus: QueryStatus;
   workspaceGoalRunning: boolean;
 }
 
@@ -1717,7 +1713,6 @@ export function RightContextSidebar({
   compactionBusy?: boolean;
   selectedModel?: ChatModelOption | null;
   session?: ChatSession;
-  todos?: ChatSessionTodo[];
 }) {
   const { t } = useTranslation("pages");
   const blockCatalog = useContextBlockCatalog();
@@ -1766,7 +1761,7 @@ export function RightContextSidebar({
 }
 
 function ChatSessionContextPanel({ snapshot, onCreateCompaction }: { snapshot: ChatRightPanelSnapshot; onCreateCompaction: () => Promise<void> | void }) {
-  return <div className="absolute inset-0 min-h-0 overflow-y-auto overscroll-y-contain"><div className="m-4"><RightContextSidebar events={snapshot.contextEvents} goal={snapshot.goal} latestCompaction={snapshot.latestCompaction} latestCompactionStatus={snapshot.latestCompactionStatus} latestRequestEstimate={snapshot.latestRequestEstimate} latestUsageAudit={snapshot.latestUsageAudit} messages={snapshot.messages} model={snapshot.model} compactionBusy={snapshot.compactionBusy} onCreateCompaction={onCreateCompaction} selectedModel={snapshot.selectedModel} session={snapshot.session} todos={snapshot.todos} /></div></div>;
+  return <div className="absolute inset-0 min-h-0 overflow-y-auto overscroll-y-contain"><div className="m-4"><RightContextSidebar events={snapshot.contextEvents} goal={snapshot.goal} latestCompaction={snapshot.latestCompaction} latestCompactionStatus={snapshot.latestCompactionStatus} latestRequestEstimate={snapshot.latestRequestEstimate} latestUsageAudit={snapshot.latestUsageAudit} messages={snapshot.messages} model={snapshot.model} compactionBusy={snapshot.compactionBusy} onCreateCompaction={onCreateCompaction} selectedModel={snapshot.selectedModel} session={snapshot.session} /></div></div>;
 }
 
 function ContextBlock({
@@ -2084,17 +2079,10 @@ export function ChatManagementPage() {
       detail: { session: updated },
     }));
   }));
-  const shortTermMemoryTodosState = useChatSessionTodosState(activeSession?.sessionCode ?? "", shortTermMemoryRefreshKey);
   const latestCompactionState = useChatLatestCompactionState(activeSession?.sessionCode ?? "", shortTermMemoryRefreshKey);
   const activeGoalState = useChatSessionLatestGoalState(activeSession?.sessionCode ?? "", shortTermMemoryRefreshKey + goalPollKey);
-  const shortTermMemoryTodos = shortTermMemoryTodosState.data;
   const latestCompaction = latestCompactionState.data;
   const activeGoal = activeGoalState.data;
-  const shortTermMemoryTodosStatus = useMemo<QueryStatus>(() => ({
-    loading: shortTermMemoryTodosState.loading,
-    error: shortTermMemoryTodosState.error,
-    retry: shortTermMemoryTodosState.retry,
-  }), [shortTermMemoryTodosState.error, shortTermMemoryTodosState.loading, shortTermMemoryTodosState.retry]);
   const latestCompactionStatus = useMemo<QueryStatus>(() => ({
     loading: latestCompactionState.loading,
     error: latestCompactionState.error,
@@ -2843,8 +2831,6 @@ export function ChatManagementPage() {
       model: selectedMainAgentModel,
       selectedModel,
       session: activeSession,
-      todos: shortTermMemoryTodos,
-      todosStatus: shortTermMemoryTodosStatus,
       workspaceGoalRunning,
     };
   }, [
@@ -2858,8 +2844,6 @@ export function ChatManagementPage() {
     latestCompactionStatus,
     selectedMainAgentModel,
     selectedModel,
-    shortTermMemoryTodos,
-    shortTermMemoryTodosStatus,
     visibleMessages,
     workspaceGoalRunning,
   ]);
@@ -2990,7 +2974,7 @@ export function ChatManagementPage() {
     const hasActivity = runtimeProcesses.totalRunningCount > 0 || workspaceGoalRunning;
     return (
       <Button
-        className="relative"
+        className="tron-shell-tool relative"
         size="icon"
         type="button"
         variant={overviewOpen ? "secondary" : "ghost"}
@@ -3300,8 +3284,6 @@ export function ChatManagementPage() {
           goal={activeGoal}
           goalBusy={goalActionSessionCode === activeSession.sessionCode || compactingSessionCode === activeSession.sessionCode}
           goalStatus={goalStatus}
-          todos={shortTermMemoryTodos}
-          todosStatus={shortTermMemoryTodosStatus}
           runtimeProcesses={runtimeProcesses}
           subagents={subagents}
           onOpenSubagent={openSubagent}

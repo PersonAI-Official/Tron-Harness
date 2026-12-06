@@ -12,6 +12,14 @@ pub trait ResourceRepository: Send {
         resource_code: &str,
         revision: u64,
     ) -> Result<bool, ResourceError>;
+    fn resolve_directory_code_by_path(
+        &mut self,
+        workspace_code: &str,
+        canonical_path: &str,
+    ) -> Result<Option<String>, ResourceError> {
+        let _ = (workspace_code, canonical_path);
+        Ok(None)
+    }
 
     fn insert_chat_session_attachment(
         &mut self,

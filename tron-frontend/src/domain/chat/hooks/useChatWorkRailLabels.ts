@@ -90,6 +90,8 @@ export function useChatWorkRailLabels() {
       askedQuestions: (count) => t("chat.workRail.askedQuestions", { count }),
       waitingForAnswer: t("chat.workRail.waitingForAnswer"),
       skipped: t("chat.workRail.skipped"),
+      todoTitle: t("chat.workRail.todoTitle"),
+      todoSteps: (completed, total) => t("chat.workRail.todoSteps", { completed, total }),
       tool: {
         ariaLabel: t("chat.management.tool.stepsAria"),
         completed: (name) => t("chat.management.tool.completed", { name }),

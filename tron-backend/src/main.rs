@@ -56,7 +56,6 @@ async fn run_server() -> Result<(), Box<dyn Error>> {
     tron_backend::adapters::outbound::observability::logs::init_application_logging(&config)
         .map_err(|e| std::io::Error::other(e.to_string()))?;
     let socket_addr = config.socket_addr()?;
-    let listener = TcpListener::bind(socket_addr).await?;
     let state = AppState::new(config)?;
     state.init_remote_access().await?;
     let remote_access_addr = state.config.remote_access_listen_addr()?;
@@ -97,6 +96,7 @@ async fn run_server() -> Result<(), Box<dyn Error>> {
         }
     }
 
+    let listener = TcpListener::bind(socket_addr).await?;
     tracing::info!("tron-backend listening on http://{socket_addr}");
     let sqlite_maintenance = tokio::spawn(tron_backend::app::maintain_sqlite_databases());
     tokio::select! {

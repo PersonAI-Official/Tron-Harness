@@ -2,13 +2,25 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type * as Ui from "@personai/agent-ui-chat-core";
 
+import { MarkdownContent } from "@/components/markdown-content";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { requestApiBlob } from "@/shared/api/httpClient";
 import { resolveArtifactPreview } from "@tron/chat-agent-ui-adapter";
+import { StructuredArtifactPreview } from "./StructuredArtifactPreview";
 
 type PreviewKind = ReturnType<typeof resolveArtifactPreview>["kind"];
 type PreviewContent = { kind: PreviewKind; url?: string; text?: string };
+type ViewMode = "rendered" | "source";
+
+function isTextualPreviewKind(kind: PreviewKind): boolean {
+  return kind === "text" || kind === "html" || kind === "markdown" || kind === "json" || kind === "yaml";
+}
+
+function isRenderablePreviewKind(kind: PreviewKind): boolean {
+  return kind === "markdown" || kind === "json" || kind === "yaml";
+}
 
 function themedHtml(html: string) {
   const rootStyle = window.getComputedStyle(document.documentElement);
@@ -47,6 +59,11 @@ export function ChatArtifactPreviewDialog({ open, onOpenChange, sessionCode, wor
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [content, setContent] = useState<PreviewContent | null>(null);
+  const [viewMode, setViewMode] = useState<ViewMode>("rendered");
+
+  useEffect(() => {
+    setViewMode("rendered");
+  }, [item.id, kind, open]);
 
   useEffect(() => {
     if (!open || kind === "unsupported") {
@@ -80,7 +97,7 @@ export function ChatArtifactPreviewDialog({ open, onOpenChange, sessionCode, wor
       signal: controller.signal,
     }).then(async (response) => {
       if (controller.signal.aborted) return;
-      if (kind === "text" || kind === "html") {
+      if (isTextualPreviewKind(kind)) {
         const text = await response.blob.text();
         if (kind === "html") {
           objectUrl = URL.createObjectURL(new Blob([themedHtml(text)], { type: mimeType }));
@@ -106,11 +123,24 @@ export function ChatArtifactPreviewDialog({ open, onOpenChange, sessionCode, wor
   }, [attempt, item.id, kind, mimeType, open, runCode, sessionCode, t, workspaceCode]);
 
   const retry = () => setAttempt((value) => value + 1);
+  const showModeToggle = !loading && !error && isRenderablePreviewKind(kind) && content !== null;
 
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="flex h-[min(88dvh,1000px)] w-[min(96vw,1200px)] max-w-none flex-col overflow-hidden sm:max-w-5xl">
-      <DialogHeader>
-        <DialogTitle>{t("chat.artifactPreview.title", { name: item.display })}</DialogTitle>
+      <DialogHeader className="flex-row items-center justify-between gap-3 pr-9">
+        <DialogTitle className="min-w-0 truncate">{t("chat.artifactPreview.title", { name: item.display })}</DialogTitle>
+        {showModeToggle ? (
+          <Tabs value={viewMode} onValueChange={(value) => setViewMode(value as ViewMode)}>
+            <TabsList className="h-7">
+              <TabsTrigger value="rendered" className="h-6 px-2.5 text-xs">
+                {t("chat.artifactPreview.viewRendered")}
+              </TabsTrigger>
+              <TabsTrigger value="source" className="h-6 px-2.5 text-xs">
+                {t("chat.artifactPreview.viewSource")}
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        ) : null}
       </DialogHeader>
       <div className="min-h-0 flex-1 overflow-auto rounded-md bg-[var(--color-surface)] text-[var(--color-on-surface)]">
         {loading ? <p role="status" className="p-4">{t("chat.artifactPreview.loading")}</p> : null}
@@ -127,6 +157,16 @@ export function ChatArtifactPreviewDialog({ open, onOpenChange, sessionCode, wor
           : null}
         {!loading && !error && content?.kind === "html" && content.url
           ? <iframe title={item.display} src={content.url} sandbox="allow-scripts" referrerPolicy="no-referrer" className="h-full min-h-96 w-full border-0 bg-[var(--color-surface)]" />
+          : null}
+        {!loading && !error && content?.kind === "markdown"
+          ? viewMode === "rendered"
+            ? <MarkdownContent content={content.text} ariaLabel={item.display} className="p-5 sm:p-6" />
+            : <pre className="h-full overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">{content.text}</pre>
+          : null}
+        {!loading && !error && (content?.kind === "json" || content?.kind === "yaml")
+          ? viewMode === "rendered"
+            ? <StructuredArtifactPreview format={content.kind} text={content.text ?? ""} />
+            : <pre className="h-full overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">{content.text}</pre>
           : null}
         {!loading && !error && content?.kind === "text"
           ? <pre className="h-full overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">{content.text}</pre>

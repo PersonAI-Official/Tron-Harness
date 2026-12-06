@@ -621,11 +621,12 @@ impl ChatRepository for SqliteChatRepository {
         &mut self,
         workspace_code: Option<&str>,
         status: Option<ChatSessionStatus>,
-        source_type: Option<ChatSessionSourceType>,
+        source_type: Option<crate::application::chat::ChatSessionManagementSourceFilter>,
         search: Option<&str>,
         offset: u32,
         limit: u32,
     ) -> Result<(Vec<ChatSession>, u64), ChatError> {
+        use crate::application::chat::ChatSessionManagementSourceFilter;
         blocking(async {
             self.framework().await?;
             let db = self.host.shared_database().await.map_err(chat_error)?;
@@ -635,18 +636,40 @@ impl ChatRepository for SqliteChatRepository {
                 ChatSessionStatus::Active => "ACTIVE".to_string(),
                 ChatSessionStatus::Archived => "ARCHIVED".to_string(),
             });
-            let source = source_type.map(|source| match source {
-                ChatSessionSourceType::Manual => "MANUAL".to_string(),
-                ChatSessionSourceType::Task => "TASK".to_string(),
-                ChatSessionSourceType::Automation => "AUTOMATION".to_string(),
-                ChatSessionSourceType::Terminal => "TERMINAL".to_string(),
-            });
-            let filter = "WHERE (?1 IS NULL OR l.workspace_code=?1) \
+            let source_clause = match source_type {
+                None => "",
+                Some(ChatSessionManagementSourceFilter::Manual) => {
+                    "AND upper(json_extract(l.business_json,'$.source_type'))='MANUAL' \
+                     AND coalesce(json_extract(l.business_json,'$.project_code'),'')='' \
+                     AND coalesce(json_extract(l.business_json,'$.directory_code'),'')=''"
+                }
+                Some(ChatSessionManagementSourceFilter::Topic) => {
+                    "AND upper(json_extract(l.business_json,'$.source_type'))='MANUAL' \
+                     AND coalesce(json_extract(l.business_json,'$.project_code'),'')<>''"
+                }
+                Some(ChatSessionManagementSourceFilter::Workspace) => {
+                    "AND upper(json_extract(l.business_json,'$.source_type'))='MANUAL' \
+                     AND coalesce(json_extract(l.business_json,'$.project_code'),'')='' \
+                     AND coalesce(json_extract(l.business_json,'$.directory_code'),'')<>''"
+                }
+                Some(ChatSessionManagementSourceFilter::Task) => {
+                    "AND upper(json_extract(l.business_json,'$.source_type'))='TASK'"
+                }
+                Some(ChatSessionManagementSourceFilter::Automation) => {
+                    "AND upper(json_extract(l.business_json,'$.source_type'))='AUTOMATION'"
+                }
+                Some(ChatSessionManagementSourceFilter::Terminal) => {
+                    "AND upper(json_extract(l.business_json,'$.source_type'))='TERMINAL'"
+                }
+            };
+            let filter = format!(
+                "WHERE (?1 IS NULL OR l.workspace_code=?1) \
                 AND (?2 IS NULL OR upper(json_extract(s.record,'$.status'))=?2) \
-                AND (?3 IS NULL OR upper(json_extract(l.business_json,'$.source_type'))=?3) \
-                AND (?4 IS NULL OR json_extract(s.record,'$.title') LIKE '%'||?4||'%' COLLATE NOCASE) \
+                {source_clause} \
+                AND (?3 IS NULL OR json_extract(s.record,'$.title') LIKE '%'||?3||'%' COLLATE NOCASE) \
                 AND substr(coalesce(json_extract(l.business_json,'$.source_code'),''),1,12) <> '__assistant:' \
-                AND substr(coalesce(json_extract(l.business_json,'$.source_code'),''),1,10) <> '__knowledge:'";
+                AND substr(coalesce(json_extract(l.business_json,'$.source_code'),''),1,10) <> '__knowledge:'"
+            );
             let rows = db
                 .call_read(move |c| -> Result<(Vec<SessionProjection>, u64), ChatError> {
                     let total: u64 = c
@@ -655,21 +678,20 @@ impl ChatRepository for SqliteChatRepository {
                                 "SELECT count(*) FROM workspace_session_links l \
                                  JOIN ef_sessions s ON s.id=l.session_id {filter}"
                             ),
-                            params![workspace, status, source, search],
+                            params![workspace, status, search],
                             |r| r.get(0),
                         )
                         .map_err(|_| ChatError::StorageFailure)?;
                     let mut statement = c
                         .prepare(&format!("{SESSION_PROJECTION_SQL} {filter} \
                             ORDER BY json_extract(s.record,'$.updated_at_ms') DESC, l.session_id DESC \
-                            LIMIT ?5 OFFSET ?6"))
+                            LIMIT ?4 OFFSET ?5"))
                         .map_err(|_| ChatError::StorageFailure)?;
                     let rows = statement
                         .query_map(
                             params![
                                 workspace,
                                 status,
-                                source,
                                 search,
                                 i64::from(limit),
                                 i64::from(offset)

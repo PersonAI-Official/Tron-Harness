@@ -13,6 +13,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toastManager, useToast } from "@/components/ui/toast";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/shared/lib/utils";
 import { useTabStore } from "@/store/tabStore";
 import ActionButton from "./ActionButton";
@@ -211,8 +212,18 @@ const MessageItem = ({
                 }}
               >
                 {pinned ? <Pin size={12} className="shrink-0 opacity-70" aria-label={t("shell:chatSidebar.session.pinned")} /> : null}
-                {awaitingInput ? <span className="flex shrink-0 text-[var(--color-warning)]" role="img" aria-label={t("shell:chatSidebar.session.awaitingInput")} title={t("shell:chatSidebar.session.awaitingInput")}><MessageCircleQuestion size={16} aria-hidden="true" /></span>
-                  : running ? <LoaderCircle aria-label={t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" /> : null}
+                {awaitingInput ? (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <span className="flex shrink-0 text-[var(--color-warning)]" role="img" aria-label={t("shell:chatSidebar.session.awaitingInput")}>
+                          <MessageCircleQuestion size={16} aria-hidden="true" />
+                        </span>
+                      }
+                    />
+                    <TooltipContent>{t("shell:chatSidebar.session.awaitingInput")}</TooltipContent>
+                  </Tooltip>
+                ) : running ? <LoaderCircle aria-label={t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" /> : null}
                 <span className="min-w-0 line-clamp-2 break-words leading-snug">{session.title}</span>
               </Link>
             }

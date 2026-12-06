@@ -1,4 +1,3 @@
-import { installBrowserTracing } from "@tron/chat-core";
 import { buildApiUrl } from "@/shared/api/httpClient";
 import { DesktopBridge } from "@/shared/desktop/DesktopBridge";
 import { StrictMode } from "react";
@@ -11,8 +10,6 @@ import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import "@/i18n";
 import "@personai/agent-ui-chat-theme";
 import "./styles/globals.css";
-
-installBrowserTracing(buildApiUrl("/api/v1/observability/browser-spans"));
 
 const root = document.getElementById("root");
 

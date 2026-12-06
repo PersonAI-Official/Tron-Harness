@@ -81,24 +81,20 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
             operation_kind: ToolOperationKind::Command,
             input_schema: schema(
                 "agent.toolCatalog.tools.todo.update.description",
-                json!([{ "todos": [{ "position": 1, "content": "Inspect transcript storage", "status": "in_progress", "priority": "high" }] }]),
+                json!([{ "todos": [{ "content": "Inspect transcript storage", "status": "in_progress" }, { "content": "Update response format", "status": "pending" }] }]),
                 json!({
                     "type": "object",
-                    "required": ["workspaceCode", "todos"],
+                    "required": ["todos"],
                     "properties": {
-                        "workspaceCode": { "type": "string", "minLength": 1 },
                         "todos": {
                             "type": "array",
                             "maxItems": 50,
                             "items": {
                                 "type": "object",
-                                "required": ["position", "content", "status", "priority"],
+                                "required": ["content", "status"],
                                 "properties": {
-                                    "todoCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.todo.update.params.todoCode" },
-                                    "position": { "type": "integer", "minimum": 0, "x-i18n-description-key": "agent.toolCatalog.tools.todo.update.params.position" },
                                     "content": { "type": "string", "minLength": 1, "maxLength": 500, "x-i18n-description-key": "agent.toolCatalog.tools.todo.update.params.content" },
-                                    "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"], "x-i18n-description-key": "agent.toolCatalog.tools.todo.update.params.status" },
-                                    "priority": { "type": "string", "enum": ["high", "medium", "low"], "x-i18n-description-key": "agent.toolCatalog.tools.todo.update.params.priority" }
+                                    "status": { "type": "string", "enum": ["pending", "in_progress", "completed"], "x-i18n-description-key": "agent.toolCatalog.tools.todo.update.params.status" }
                                 },
                                 "additionalProperties": false
                             }

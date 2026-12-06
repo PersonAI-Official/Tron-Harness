@@ -35,3 +35,32 @@
 [data-settings-content] [data-slot="data-table"] > div:first-child {
   padding-inline: 0;
 }
+
+@keyframes tron-setting-highlight-pulse {
+  0% {
+    background-color: color-mix(in srgb, var(--color-primary) 16%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 55%, transparent);
+  }
+  70% {
+    background-color: color-mix(in srgb, var(--color-primary) 8%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 30%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+[data-settings-content] [data-setting-highlighted="true"] {
+  border-radius: 0.75rem !important;
+  scroll-margin-block: 4rem;
+  animation: tron-setting-highlight-pulse 2s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-settings-content] [data-setting-highlighted="true"] {
+    animation: none;
+    background-color: color-mix(in srgb, var(--color-primary) 12%, transparent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 45%, transparent) !important;
+  }
+}

@@ -30,16 +30,18 @@ impl TodoStatus {
             "pending" => Ok(Self::Pending),
             "in_progress" => Ok(Self::InProgress),
             "completed" => Ok(Self::Completed),
-            "cancelled" => Ok(Self::Cancelled),
-            _ => Err(ShortTermMemoryError::TodoInvalid),
+            _ => Err(ShortTermMemoryError::TodoInvalid(
+                TodoInvalidReason::InvalidStatus,
+            )),
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TodoPriority {
     High,
+    #[default]
     Medium,
     Low,
 }
@@ -58,7 +60,9 @@ impl TodoPriority {
             "high" => Ok(Self::High),
             "medium" => Ok(Self::Medium),
             "low" => Ok(Self::Low),
-            _ => Err(ShortTermMemoryError::TodoInvalid),
+            _ => Err(ShortTermMemoryError::TodoInvalid(
+                TodoInvalidReason::InvalidPriority,
+            )),
         }
     }
 }
@@ -66,6 +70,7 @@ impl TodoPriority {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShortTermMemoryTodo {
+    #[serde(default)]
     pub id: i64,
     pub todo_code: String,
     pub session_code: String,
@@ -73,6 +78,7 @@ pub struct ShortTermMemoryTodo {
     pub position: i64,
     pub content: String,
     pub status: TodoStatus,
+    #[serde(default)]
     pub priority: TodoPriority,
     pub created_by_run_code: Option<String>,
     pub updated_by_run_code: Option<String>,
@@ -137,6 +143,45 @@ pub struct ShortTermMemoryGoalView {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TodoInvalidReason {
+    Disabled,
+    WorkspaceMismatch,
+    TooManyItems { max: usize },
+    BlankContent,
+    ContentTooLong { max: usize },
+    InvalidStatus,
+    InvalidPriority,
+    MultipleInProgress,
+}
+
+impl Display for TodoInvalidReason {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Disabled => f.write_str("session todos are not enabled for this run"),
+            Self::WorkspaceMismatch => {
+                f.write_str("session workspace does not match the current execution workspace")
+            }
+            Self::TooManyItems { max } => {
+                write!(f, "todo list exceeds maximum of {max} items")
+            }
+            Self::BlankContent => f.write_str("todo content must not be blank"),
+            Self::ContentTooLong { max } => {
+                write!(f, "todo content exceeds maximum of {max} characters")
+            }
+            Self::InvalidStatus => {
+                f.write_str("todo status must be one of: pending, in_progress, completed")
+            }
+            Self::InvalidPriority => {
+                f.write_str("todo priority must be one of: high, medium, low")
+            }
+            Self::MultipleInProgress => {
+                f.write_str("at most one todo item may have status in_progress")
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShortTermMemoryError {
     SessionNotFound,
     CompactionConflict,
@@ -144,7 +189,7 @@ pub enum ShortTermMemoryError {
     CompactionInputTooLarge,
     CompactionModelFailed,
     ContextBudgetExceeded,
-    TodoInvalid,
+    TodoInvalid(TodoInvalidReason),
     GoalNotFound,
     GoalConflict,
     GoalStateConflict,
@@ -161,7 +206,7 @@ impl Display for ShortTermMemoryError {
             Self::CompactionInputTooLarge => f.write_str("compaction input is too large"),
             Self::CompactionModelFailed => f.write_str("compaction model failed"),
             Self::ContextBudgetExceeded => f.write_str("short-term memory context exceeded budget"),
-            Self::TodoInvalid => f.write_str("todo update is invalid"),
+            Self::TodoInvalid(reason) => write!(f, "todo update is invalid: {reason}"),
             Self::GoalNotFound => f.write_str("session goal was not found"),
             Self::GoalConflict => f.write_str("session already has an active goal"),
             Self::GoalStateConflict => f.write_str("session goal was concurrently modified"),

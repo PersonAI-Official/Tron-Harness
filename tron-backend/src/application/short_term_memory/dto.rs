@@ -11,11 +11,8 @@ pub struct ReplaceTodosCommand {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TodoUpdateItem {
-    pub todo_code: Option<String>,
-    pub position: i64,
     pub content: String,
     pub status: String,
-    pub priority: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

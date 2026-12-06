@@ -6,7 +6,7 @@ fn platform_resource_query_definition() -> ToolCatalogDefinition {
         schema(
             "agent.toolCatalog.tools.platform.resource.query.description",
             json!([{ "current": 1, "size": 20, "kind": "File" }]),
-            json!({ "type": "object", "properties": { "current": { "type": "integer", "minimum": 1 }, "size": { "type": "integer", "minimum": 1, "maximum": 50 }, "search": { "type": "string" }, "kind": { "type": "string" } }, "additionalProperties": false }),
+            json!({ "type": "object", "properties": { "current": { "type": "integer", "minimum": 1 }, "size": { "type": "integer", "minimum": 1, "maximum": 50 }, "search": { "type": "string" }, "kind": { "type": "string" }, "category": { "type": "string", "maxLength": 64 } }, "additionalProperties": false }),
         ),
     )
 }
@@ -28,8 +28,8 @@ fn platform_resource_create_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.platform.resource.create.description",
-            json!([{ "resourceCode": "release-notes", "kind": "File", "name": "Release notes", "sourcePath": "release-notes.md" }]),
-            json!({ "type": "object", "required": ["resourceCode", "kind", "name", "sourcePath"], "properties": { "resourceCode": { "type": "string" }, "kind": resource_file_kind_schema(), "name": { "type": "string" }, "description": { "type": "string" }, "sourcePath": { "type": "string" } }, "additionalProperties": false }),
+            json!([{ "resourceCode": "release-notes", "kind": "File", "name": "Release notes", "category": "Technical Design", "sourcePath": "release-notes.md" }]),
+            json!({ "type": "object", "required": ["resourceCode", "kind", "name", "sourcePath"], "properties": { "resourceCode": { "type": "string" }, "kind": resource_file_kind_schema(), "name": { "type": "string" }, "description": { "type": "string" }, "category": { "type": "string", "maxLength": 64, "description": "Optional free-form logical category (e.g. PRD, Technical Design, Execution Plan, Test Plan)." }, "sourcePath": { "type": "string" } }, "additionalProperties": false }),
         ),
     )
 }
@@ -41,8 +41,8 @@ fn platform_resource_update_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.platform.resource.update.description",
-            json!([{ "resourceCode": "release-notes", "name": "Release notes v2" }]),
-            json!({ "type": "object", "required": ["resourceCode"], "properties": { "resourceCode": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" } }, "additionalProperties": false }),
+            json!([{ "resourceCode": "release-notes", "name": "Release notes v2", "category": "Technical Design" }]),
+            json!({ "type": "object", "required": ["resourceCode"], "properties": { "resourceCode": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" }, "category": { "type": "string", "maxLength": 64 } }, "additionalProperties": false }),
         ),
     )
 }
@@ -140,6 +140,7 @@ fn resource_query_definition() -> ToolCatalogDefinition {
                     "workspaceCode": resource_workspace_code_schema(),
                     "search": { "type": "string" },
                     "kind": resource_kind_schema(),
+                    "category": { "type": "string", "maxLength": 64 },
                     "current": { "type": "integer", "minimum": 1, "default": 1 },
                     "size": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 }
                 },
@@ -183,6 +184,7 @@ fn resource_create_definition() -> ToolCatalogDefinition {
                 "kind": "File",
                 "name": "Release notes",
                 "description": "Current release notes",
+                "category": "Technical Design",
                 "allowInheritance": false,
                 "sourcePath": "release-notes.md"
             }]),
@@ -195,6 +197,7 @@ fn resource_create_definition() -> ToolCatalogDefinition {
                     "kind": resource_file_kind_schema(),
                     "name": { "type": "string", "minLength": 1 },
                     "description": { "type": "string" },
+                    "category": { "type": "string", "maxLength": 64, "description": "Optional free-form logical category (e.g. PRD, Technical Design, Execution Plan, Test Plan)." },
                     "allowInheritance": { "type": "boolean" },
                     "sourcePath": { "type": "string", "minLength": 1 }
                 },
@@ -215,6 +218,7 @@ fn resource_update_definition() -> ToolCatalogDefinition {
                 "workspaceCode": "TRON_CORE",
                 "resourceCode": "release-notes",
                 "name": "Release notes v2",
+                "category": "Technical Design",
                 "allowInheritance": true
             }]),
             json!({
@@ -225,6 +229,7 @@ fn resource_update_definition() -> ToolCatalogDefinition {
                     "resourceCode": resource_code_schema(),
                     "name": { "type": "string", "minLength": 1 },
                     "description": { "type": "string" },
+                    "category": { "type": "string", "maxLength": 64 },
                     "allowInheritance": { "type": "boolean" }
                 },
                 "additionalProperties": false

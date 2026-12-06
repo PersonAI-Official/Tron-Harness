@@ -201,7 +201,16 @@ export function TopicReferencePicker({ open, onOpenChange, projectCode, workspac
     if (pending) return;
     setPending(true);
     try {
-      const result = await createResource({ workspaceCode, resourceCode: `topic-${crypto.randomUUID()}`, kind: suggestQuickResourceType(file.name), name: file.name, description: "", allowInheritance: false, file });
+      const result = await createResource({
+        workspaceCode,
+        resourceCode: `topic-${crypto.randomUUID()}`,
+        kind: suggestQuickResourceType(file.name),
+        name: file.name,
+        description: "",
+        allowInheritance: false,
+        projectCode,
+        file,
+      });
       const memo = await addTopicReference(projectCode, { revision, kind: "Resource", targetCode: result.resourceCode, connectionCode: null, label: file.name, url: null });
       onAdded(memo); onOpenChange(false);
     } catch (reason) { toast.error(reason instanceof Error ? reason.message : t("topic.uploadFailed")); }

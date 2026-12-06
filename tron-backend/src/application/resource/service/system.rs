@@ -1,7 +1,8 @@
 use std::io::Read;
 
 use crate::domain::resource::{
-    ManagedResource, ResourceError, ResourceFileRecord, ResourceKind, validate_resource_code,
+    ManagedResource, ResourceError, ResourceFileRecord, ResourceKind, ResourceProducerKind,
+    ResourceProvenance, validate_resource_code,
 };
 
 use super::{ResourceService, SYSTEM_RESOURCE_SCOPE};
@@ -34,6 +35,12 @@ impl ResourceService {
             ResourceKind::Image,
             "System avatar",
             "System-managed account avatar",
+            "",
+            ResourceProvenance {
+                producer_kind: Some(ResourceProducerKind::System),
+                user_code: Some(actor_user_code.to_string()),
+                ..Default::default()
+            },
             false,
             file_name,
             source,

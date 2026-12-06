@@ -143,3 +143,25 @@ SET pinned_top_count = MIN(
     (SELECT COUNT(*) FROM navigation_menu_tree_items WHERE tree_id = navigation_menu_trees.id AND parent_item_id IS NULL)
 )
 WHERE tree_code = 'ADVANCED' AND pinned_top_count = 0;
+
+-- tron:migration:0020_rename_file_management_to_resource_management
+-- Rename built-in File Management menu label to Resource Management for both fresh and upgraded databases.
+UPDATE navigation_menu_translations
+SET label = '资源管理'
+WHERE menu_id = 734510000000000018 AND locale = 'zh-CN' AND label = '文件管理';
+
+UPDATE navigation_menu_translations
+SET label = 'Resource Management'
+WHERE menu_id = 734510000000000018 AND locale = 'en-US' AND label = 'File Management';
+
+-- tron:migration:0021_resource_category_and_provenance
+-- Add free-form logical category and provenance metadata (manual/agent/system, topic, workspace directory) to resource_files.
+ALTER TABLE resource_files ADD COLUMN category TEXT NOT NULL DEFAULT '';
+ALTER TABLE resource_files ADD COLUMN producer_kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE resource_files ADD COLUMN producer_user_code TEXT NULL;
+ALTER TABLE resource_files ADD COLUMN producer_agent_code TEXT NULL;
+ALTER TABLE resource_files ADD COLUMN producer_project_code TEXT NULL;
+ALTER TABLE resource_files ADD COLUMN producer_directory_code TEXT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_resource_files_workspace_category
+    ON resource_files (workspace_code, category);

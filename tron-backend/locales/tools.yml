@@ -1498,8 +1498,8 @@ agent.toolCatalog.tools.task.update.sampleResultSummary:
   zh-CN: "返回修改后的任务详情。"
 
 agent.toolCatalog.tools.todo.update.description:
-  en: "Replace the current chat session working-state todo list."
-  zh-CN: "替换当前聊天会话的工作状态待办列表。"
+  en: "Replace the current chat session todo list. Array order defines step order; pass an empty array to clear all todos."
+  zh-CN: "全量替换当前聊天会话的待办列表；数组顺序即步骤顺序，传入空数组可清空全部待办。"
 
 agent.toolCatalog.tools.todo.update.name:
   en: "Update session todos"
@@ -1509,25 +1509,13 @@ agent.toolCatalog.tools.todo.update.params.content:
   en: "Todo content."
   zh-CN: "待办内容。"
 
-agent.toolCatalog.tools.todo.update.params.position:
-  en: "Zero-based todo order in the session list."
-  zh-CN: "会话待办列表中的从 0 开始排序。"
-
-agent.toolCatalog.tools.todo.update.params.priority:
-  en: "Todo priority."
-  zh-CN: "待办优先级。"
-
 agent.toolCatalog.tools.todo.update.params.status:
-  en: "Todo status. At most one item may be in_progress."
-  zh-CN: "待办状态；最多只能有一个 in_progress。"
-
-agent.toolCatalog.tools.todo.update.params.todoCode:
-  en: "Optional stable todo code. Omit it for new todos."
-  zh-CN: "可选的稳定待办编码；新待办可省略。"
+  en: "Todo status (pending, in_progress, or completed). At most one item may be in_progress."
+  zh-CN: "待办状态（pending、in_progress 或 completed）；最多只能有一项为 in_progress。"
 
 agent.toolCatalog.tools.todo.update.sampleResultSummary:
-  en: "Returns the normalized todo list stored for the session."
-  zh-CN: "返回写入会话后的规范化待办列表。"
+  en: "Returns the updated session todo list."
+  zh-CN: "返回更新后的会话待办列表。"
 
 agent.toolCatalog.tools.variable.common.params.isSensitive:
   en: "Whether the value is sensitive."

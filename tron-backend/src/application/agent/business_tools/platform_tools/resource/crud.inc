@@ -9,6 +9,7 @@ struct ResourceQueryInput {
     workspace_code: Option<String>,
     search: Option<String>,
     kind: Option<ResourceKind>,
+    category: Option<String>,
     current: Option<usize>,
     size: Option<usize>,
 }
@@ -35,6 +36,8 @@ impl Tool for ResourceQueryTool {
                     workspace_code,
                     kinds: input.kind.into_iter().collect(),
                     source_kind: None,
+                    category: input.category,
+                    producer_kind: None,
                     search: input.search,
                     current: input.current.unwrap_or(1),
                     size: input.size.unwrap_or(20),
@@ -98,6 +101,7 @@ struct ResourceCreateInput {
     kind: ResourceKind,
     name: String,
     description: Option<String>,
+    category: Option<String>,
     allow_inheritance: bool,
     source_path: String,
 }
@@ -126,7 +130,12 @@ impl Tool for ResourceCreateTool {
                     kind: input.kind,
                     name: input.name,
                     description: input.description.unwrap_or_default(),
+                    category: input.category.unwrap_or_default(),
                     allow_inheritance: input.allow_inheritance,
+                    producer_kind: Some(crate::domain::resource::ResourceProducerKind::Agent),
+                    producer_agent_code: context.agent_code.clone(),
+                    producer_project_code: context.execution_scope.project_code.clone(),
+                    producer_directory_code: context.execution_scope.directory_code.clone(),
                 },
                 &input.source_path,
                 context.execution_scope.local_directory.as_deref(),
@@ -148,6 +157,7 @@ struct ResourceUpdateInput {
     resource_code: String,
     name: Option<String>,
     description: Option<String>,
+    category: Option<String>,
     allow_inheritance: Option<bool>,
 }
 
@@ -174,6 +184,7 @@ impl Tool for ResourceUpdateTool {
                     resource_code: input.resource_code,
                     name: input.name,
                     description: input.description,
+                    category: input.category,
                     allow_inheritance: input.allow_inheritance,
                 },
             )

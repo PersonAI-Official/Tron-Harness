@@ -2,6 +2,19 @@ export type ResourceKind = "FILE" | "IMAGE" | "PDF";
 
 export type ResourceSourceKind = "LOCAL" | "INHERITED" | "OVERRIDE";
 
+export type ResourceProducerKind = "MANUAL" | "AGENT" | "SYSTEM";
+
+export interface ResourceProvenance {
+  producerKind: ResourceProducerKind | null;
+  userCode: string | null;
+  agentCode: string | null;
+  agentName: string | null;
+  projectCode: string | null;
+  projectName: string | null;
+  directoryCode: string | null;
+  directoryName: string | null;
+}
+
 export interface ResourceFileRecord {
   fileName: string;
   fileExtension: string;
@@ -14,6 +27,8 @@ export interface ResourceRecord {
   kind: ResourceKind;
   name: string;
   description: string;
+  category: string;
+  provenance: ResourceProvenance;
   sourceKind: ResourceSourceKind;
   allowInheritance: boolean;
   file: ResourceFileRecord | null;

@@ -55,7 +55,7 @@ export const consoleMessages = {
       detail: "Resource Detail",
     },
     resourceManagement: {
-      files: "File Management",
+      files: "Resource Management",
       filesDetail: "File Resource Detail",
       dataSources: "Data Source Management",
       dataSourcesDetail: "Data Source Detail",

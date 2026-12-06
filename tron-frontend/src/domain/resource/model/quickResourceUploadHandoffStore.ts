@@ -3,6 +3,7 @@ import { create } from "zustand";
 export interface QuickResourceUploadHandoffPayload {
   allowInheritance: boolean;
   binaryName: string;
+  category: string;
   description: string;
   file: File;
   kind: "FILE" | "IMAGE" | "PDF";

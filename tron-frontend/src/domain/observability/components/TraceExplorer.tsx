@@ -7,7 +7,6 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { TextInput, SelectInput } from "@/components/forms";
 import { DataTable } from "@/components/data-table";
@@ -24,7 +23,7 @@ export function TraceExplorer({ workspaceCode }: { workspaceCode: string }) {
   const { t, i18n } = useTranslation("observability");
   const { currentLocale, formatDateTime, formatNumber } = useLocaleFormatters();
   const [params, setParams] = useSearchParams();
-  const category = params.get("category") === "Agent" ? "Agent" : "Page";
+  const category = "Agent" as const;
   const sessionCode = params.get("sessionCode") ?? "";
   const traceId = params.get("traceId") ?? "";
   const spanId = params.get("spanId") ?? "";
@@ -223,17 +222,7 @@ export function TraceExplorer({ workspaceCode }: { workspaceCode: string }) {
     />
   );
   return (
-    <Tabs value={category} onValueChange={(value) => {
-      const next = new URLSearchParams(params);
-      next.set("category", String(value));
-      setCurrent(1);
-      setParams(next);
-    }}>
-      <TabsList variant="line" aria-label={t("traces")}>
-        <TabsTrigger value="Page">{t("pageTraces")}</TabsTrigger>
-        <TabsTrigger value="Agent">{t("agentTraces")}</TabsTrigger>
-      </TabsList>
-      <TabsContent value={category} aria-busy={list.isFetching}>
+    <div aria-busy={list.isFetching}>
       <DataTable<TraceSummary>
         title={t("traces")}
         toolbar={toolbar}
@@ -342,7 +331,6 @@ export function TraceExplorer({ workspaceCode }: { workspaceCode: string }) {
           },
         ]}
       />
-    </TabsContent>
-    </Tabs>
+    </div>
   );
 }

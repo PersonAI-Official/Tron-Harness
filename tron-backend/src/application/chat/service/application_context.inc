@@ -171,6 +171,7 @@ impl ChatService {
             let path = directory.canonical_path;
             if !scope.allowed_local_directories.contains(&path) { scope.allowed_local_directories.push(path.clone()); }
 
+            scope.directory_code = Some(directory.directory_code);
             scope.local_directory = Some(path);
         }
         Ok(Some(scope))

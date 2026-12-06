@@ -91,7 +91,7 @@ impl LocalTelemetry {
                         rand::random::<u128>()
                     ),
                     max_concurrent_requests: 8,
-                    cleanup_interval: Duration::from_secs(600),
+                    cleanup_interval: Duration::from_secs(60),
                     traces_enabled: Some(traces_enabled.clone()),
                     metrics_enabled: Some(metrics_enabled.clone()),
                 },
@@ -124,10 +124,11 @@ impl LocalTelemetry {
             .ok_or(ObservabilityError::Storage)?
             .0
             .clone();
-        let query_database =
-            eliteforge_agent_official_plugin_storage_local::SqliteDatabase::open(path)
-                .await
-                .map_err(|_| ObservabilityError::Storage)?;
+        let query_database = services
+            .get::<eliteforge_agent_official_plugin_storage_local::SqliteDatabase>()
+            .ok_or(ObservabilityError::Storage)?
+            .as_ref()
+            .clone();
         // These indexes serve Tron-specific observability views. The reusable
         // telemetry store owns only host-neutral schema and indexes.
         query_database
@@ -551,23 +552,6 @@ where
                 .with_context(Context::current()),
         )
     }
-}
-
-/// Use the active Profile's provider without a process-global tracer.
-pub(crate) fn child_operation(name: &str, attributes: Vec<KeyValue>) -> Context {
-    let parent = Context::current();
-    let Some(runtime) = parent.get::<Arc<OtelRuntimeService>>() else {
-        return Context::new();
-    };
-    if !parent.span().span_context().is_valid() {
-        return Context::new();
-    }
-    let tracer = runtime.traces.tracer("tron.business");
-    let span = tracer
-        .span_builder(name.to_owned())
-        .with_attributes(attributes)
-        .start_with_context(&tracer, &parent);
-    parent.with_span(span)
 }
 
 /// Keep database diagnostics for slow or failed calls without exporting every

@@ -59,7 +59,7 @@ pub trait ChatRepository: Send {
         &mut self,
         workspace_code: Option<&str>,
         status: Option<crate::domain::chat::ChatSessionStatus>,
-        source_type: Option<crate::domain::chat::ChatSessionSourceType>,
+        source_type: Option<crate::application::chat::ChatSessionManagementSourceFilter>,
         search: Option<&str>,
         offset: u32,
         limit: u32,

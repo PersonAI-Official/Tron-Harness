@@ -219,29 +219,43 @@ impl ShortTermMemoryService {
     }
     pub fn list_todos(&self, id: &str) -> Result<Vec<ShortTermMemoryTodo>, ShortTermMemoryError> {
         self.ensure_session(id)?;
-        self.read_context(id, "tron.todos")?
+        let mut todos: Vec<ShortTermMemoryTodo> = self
+            .read_context(id, "tron.todos")?
             .map(serde_json::from_value)
             .transpose()
-            .map_err(|_| ShortTermMemoryError::StorageFailure)
-            .map(Option::unwrap_or_default)
+            .map_err(|_| ShortTermMemoryError::StorageFailure)?
+            .unwrap_or_default();
+        todos.sort_by_key(|todo| todo.position);
+        Ok(todos)
     }
     pub fn replace_todos(
         &self,
         context: &AgentRunContext,
         items: Vec<TodoUpdateItem>,
     ) -> Result<Vec<ShortTermMemoryTodo>, ShortTermMemoryError> {
+        const MAX_TODO_ITEMS: usize = 50;
+        const MAX_TODO_CONTENT_CHARS: usize = 500;
         let memory = context
             .short_term_memory
             .as_ref()
             .filter(|m| m.todo_enabled)
-            .ok_or(ShortTermMemoryError::TodoInvalid)?;
+            .ok_or(ShortTermMemoryError::TodoInvalid(
+                TodoInvalidReason::Disabled,
+            ))?;
         let workspace = self.ensure_context_session(context, &memory.session_code)?;
-        if workspace != context.workspace_code || items.len() > 50 {
-            return Err(ShortTermMemoryError::TodoInvalid);
+        if workspace != context.workspace_code {
+            return Err(ShortTermMemoryError::TodoInvalid(
+                TodoInvalidReason::WorkspaceMismatch,
+            ));
         }
-        let mut positions = std::collections::BTreeSet::new();
-        let mut codes = std::collections::BTreeSet::new();
-        let mut active = 0;
+        if items.len() > MAX_TODO_ITEMS {
+            return Err(ShortTermMemoryError::TodoInvalid(
+                TodoInvalidReason::TooManyItems {
+                    max: MAX_TODO_ITEMS,
+                },
+            ));
+        }
+        let mut active = 0usize;
         let now = current_timestamp();
         let previous = blocking(async {
             self.framework()
@@ -253,48 +267,42 @@ impl ShortTermMemoryService {
                 .map_err(error)
         })?;
         let expected = previous.as_ref().map(|(r, _)| *r);
-        let old: Vec<ShortTermMemoryTodo> = previous
-            .map(|(_, value)| serde_json::from_value(value))
-            .transpose()
-            .map_err(|_| ShortTermMemoryError::StorageFailure)?
-            .unwrap_or_default();
         let todos = items
             .into_iter()
-            .map(|item| {
+            .enumerate()
+            .map(|(index, item)| {
                 let content = item.content.trim().to_owned();
-                if content.is_empty()
-                    || content.chars().count() > 500
-                    || item.position < 0
-                    || !positions.insert(item.position)
-                {
-                    return Err(ShortTermMemoryError::TodoInvalid);
+                if content.is_empty() {
+                    return Err(ShortTermMemoryError::TodoInvalid(
+                        TodoInvalidReason::BlankContent,
+                    ));
+                }
+                if content.chars().count() > MAX_TODO_CONTENT_CHARS {
+                    return Err(ShortTermMemoryError::TodoInvalid(
+                        TodoInvalidReason::ContentTooLong {
+                            max: MAX_TODO_CONTENT_CHARS,
+                        },
+                    ));
                 }
                 let status = TodoStatus::from_code(&item.status)?;
                 active += usize::from(status == TodoStatus::InProgress);
                 if active > 1 {
-                    return Err(ShortTermMemoryError::TodoInvalid);
+                    return Err(ShortTermMemoryError::TodoInvalid(
+                        TodoInvalidReason::MultipleInProgress,
+                    ));
                 }
-                let code = item
-                    .todo_code
-                    .unwrap_or_else(|| fw::RunId::new_v4().to_string());
-                if !codes.insert(code.clone()) {
-                    return Err(ShortTermMemoryError::TodoInvalid);
-                }
-                let prior = old.iter().find(|t| t.todo_code == code);
                 Ok(ShortTermMemoryTodo {
                     id: 0,
-                    todo_code: code,
+                    todo_code: fw::RunId::new_v4().to_string(),
                     session_code: memory.session_code.clone(),
                     workspace_code: workspace.clone(),
-                    position: item.position,
+                    position: index as i64,
                     content,
                     status,
-                    priority: TodoPriority::from_code(&item.priority)?,
-                    created_by_run_code: prior
-                        .and_then(|t| t.created_by_run_code.clone())
-                        .or_else(|| Some(context.run_code.clone())),
+                    priority: TodoPriority::Medium,
+                    created_by_run_code: Some(context.run_code.clone()),
                     updated_by_run_code: Some(context.run_code.clone()),
-                    created_at: prior.map(|t| t.created_at.clone()).unwrap_or(now.clone()),
+                    created_at: now.clone(),
                     updated_at: now.clone(),
                 })
             })

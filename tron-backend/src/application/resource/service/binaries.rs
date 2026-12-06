@@ -14,7 +14,8 @@ use crate::{
     },
     domain::resource::{
         DEFAULT_BINARY_STORAGE_PROFILE, ManagedResource, ResourceError, ResourceFileRecord,
-        ResourceKind, validate_binary_name, validate_resource_code,
+        ResourceKind, ResourceProducerKind, ResourceProvenance, validate_binary_name,
+        validate_resource_code,
     },
     shared::time::current_timestamp,
 };
@@ -46,7 +47,27 @@ impl ResourceService {
         {
             return Err(ResourceError::InvalidInput);
         }
-        command.workspace_code = workspace_code;
+        command.workspace_code = workspace_code.clone();
+        if command.producer_kind.is_none() {
+            command.producer_kind = Some(ResourceProducerKind::Agent);
+        }
+        if command.producer_directory_code.is_none()
+            && let Some(local_directory) = agent_local_directory
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+        {
+            let canonical_path = PathBuf::from(local_directory)
+                .canonicalize()
+                .ok()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_else(|| local_directory.to_string());
+            command.producer_directory_code = self
+                .repository(|repository| {
+                    repository.resolve_directory_code_by_path(&workspace_code, &canonical_path)
+                })
+                .ok()
+                .flatten();
+        }
         self.create_file_resource(
             actor_user_code,
             command,
@@ -261,6 +282,8 @@ impl ResourceService {
         kind: ResourceKind,
         name: &str,
         description: &str,
+        category: &str,
+        provenance: ResourceProvenance,
         allow_inheritance: bool,
         file_name: &str,
         source: &mut dyn Read,
@@ -288,6 +311,8 @@ impl ResourceService {
             kind,
             name: name.trim().to_string(),
             description: description.trim().to_string(),
+            category: category.trim().to_string(),
+            provenance,
             file_name: file_name.to_string(),
             file_extension: file_extension(file_name),
             byte_size,

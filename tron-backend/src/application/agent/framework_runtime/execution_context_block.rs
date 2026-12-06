@@ -7,12 +7,10 @@ use std::sync::Arc;
 use tron_i18n::t;
 
 use crate::{
-    application::short_term_memory::{
-        active_pending_todos, render_active_goal, render_active_todos,
-    },
+    application::short_term_memory::{render_active_goal, render_active_todos},
     domain::{
         agent::{AgentExecutionScope, AgentPageContext, AgentRunContext},
-        short_term_memory::{ShortTermMemoryGoalView, ShortTermMemoryTodo},
+        short_term_memory::{ShortTermMemoryGoalView, ShortTermMemoryTodo, TodoStatus},
     },
 };
 
@@ -217,15 +215,8 @@ impl ExecutionContextContributor {
                 .harness
                 .framework_working_state(&self.context)
                 .map_err(|error| fw::AgentError::Run(error.to_string()))?;
-            let filtered_todos = if todo_enabled {
-                active_pending_todos(&todos)
-                    .into_iter()
-                    .cloned()
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            (goal, filtered_todos)
+            let active_todos = if todo_enabled { todos } else { Vec::new() };
+            (goal, active_todos)
         } else {
             (None, Vec::new())
         };
@@ -392,12 +383,18 @@ async fn fit_execution_context_to_budget(
         }
     }
 
-    // Tier 2: Trim tail pending todos first, keeping in_progress items intact.
+    // Tier 2: Trim completed/cancelled todos first, then tail pending, keeping in_progress intact.
     while !payload.todos.is_empty() {
         if let Some(idx) = payload
             .todos
             .iter()
-            .rposition(|todo| todo.status == crate::domain::short_term_memory::TodoStatus::Pending)
+            .rposition(|todo| matches!(todo.status, TodoStatus::Completed | TodoStatus::Cancelled))
+            .or_else(|| {
+                payload
+                    .todos
+                    .iter()
+                    .rposition(|todo| todo.status == TodoStatus::Pending)
+            })
         {
             payload.todos.remove(idx);
         } else {

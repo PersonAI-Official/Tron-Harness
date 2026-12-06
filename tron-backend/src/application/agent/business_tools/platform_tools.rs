@@ -10,8 +10,6 @@ mod task;
 mod variable;
 mod workspace;
 
-pub(super) use common::resolve_workspace_code;
-
 use std::sync::Arc;
 
 use crate::{

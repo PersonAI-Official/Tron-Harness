@@ -417,7 +417,7 @@ fn short_term_memory_error_response(
             "SHORT_TERM_MEMORY_CONTEXT_BUDGET_EXCEEDED",
             "short-term memory context exceeded budget",
         ),
-        ShortTermMemoryError::TodoInvalid => (
+        ShortTermMemoryError::TodoInvalid(_) => (
             StatusCode::BAD_REQUEST,
             "SHORT_TERM_MEMORY_TODO_INVALID",
             "todo update is invalid",

@@ -16,7 +16,7 @@ impl Default for RagRetrievalConfig {
     fn default() -> Self {
         Self {
             min_vector_similarity: Some(0.55),
-            min_rerank_score: Some(0.5),
+            min_rerank_score: Some(0.3),
         }
     }
 }

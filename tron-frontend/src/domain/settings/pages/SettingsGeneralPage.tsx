@@ -40,19 +40,20 @@ export function SettingsGeneralPage() {
       <PageHeader title={shellT("settings.items.general")} />
 
       <div className="flex flex-col divide-y divide-[var(--color-outline-variant)]">
-        <div>{desktopBridge.isDesktop() ? <UpdateSettingsCard /> : <WebVersionCard />}</div>
-        {desktopBridge.isElectron() && <div><BackendEnvironmentSettings /></div>}
+        <div data-setting-id="general.update">{desktopBridge.isDesktop() ? <UpdateSettingsCard /> : <WebVersionCard />}</div>
+        {desktopBridge.isElectron() && <div data-setting-id="general.backend-environment"><BackendEnvironmentSettings /></div>}
 
-        <div><SystemConfigTable /></div>
+        <div data-setting-id="general.system-config"><SystemConfigTable /></div>
 
-        <div><BrowserNotificationSettingsCard /></div>
+        <div data-setting-id="general.notifications"><BrowserNotificationSettingsCard /></div>
 
-        <div><SurfaceCard className="space-y-4 xl:col-span-2">
+        <div data-setting-id="general.agui-work-replay"><SurfaceCard className="space-y-4 xl:col-span-2">
           <div className="flex items-center gap-1.5">
             <h2 className="text-sm font-semibold text-[var(--color-on-surface)]">{pageT("settingsGeneral.aguiWorkReplay.title")}</h2>
             <InfoTooltip ariaLabel={pageT("settingsGeneral.aguiWorkReplay.help")}>{pageT("settingsGeneral.aguiWorkReplay.description")}</InfoTooltip>
           </div>
 
+          <div data-setting-id="general.agui-work-replay.turns">
           <Field
             label={pageT("settingsGeneral.aguiWorkReplay.recentWorkTurns")}
             hint={pageT("settingsGeneral.aguiWorkReplay.recentWorkTurnsHint", {
@@ -76,8 +77,9 @@ export function SettingsGeneralPage() {
               }}
             />
           </Field>
+          </div>
 
-          <div className="flex items-center justify-between gap-4 border-t border-[var(--color-outline-variant)] py-4">
+          <div data-setting-id="general.agui-work-replay.reasoning" className="flex items-center justify-between gap-4 border-t border-[var(--color-outline-variant)] py-4">
             <span className="min-w-0 space-y-1">
               <span className="flex items-center gap-1 text-sm font-medium text-[var(--color-on-surface)]">
                 {pageT("settingsGeneral.aguiWorkReplay.showReasoningCards")}
@@ -91,7 +93,7 @@ export function SettingsGeneralPage() {
             />
           </div>
 
-          <fieldset className="space-y-2 border-t border-[var(--color-outline-variant)] py-4">
+          <fieldset data-setting-id="general.agui-work-replay.enter-mode" className="space-y-2 border-t border-[var(--color-outline-variant)] py-4">
             <legend className="sr-only">{pageT("settingsGeneral.aguiWorkReplay.runningEnterSubmitMode")}</legend>
             <div className="flex items-center gap-1 text-sm font-medium text-[var(--color-on-surface)]">
               {pageT("settingsGeneral.aguiWorkReplay.runningEnterSubmitMode")}

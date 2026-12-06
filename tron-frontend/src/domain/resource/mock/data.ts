@@ -4,15 +4,28 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+const emptyProvenance = {
+  agentCode: null,
+  agentName: null,
+  directoryCode: null,
+  directoryName: null,
+  producerKind: "MANUAL" as const,
+  projectCode: null,
+  projectName: null,
+  userCode: null,
+};
+
 const workspaceResources: ResourceRecord[] = [
   {
     allowInheritance: false,
     attributes: null,
+    category: "需求文档",
     createdAt: "2026-07-10T02:10:00Z",
     description: "Product gallery assets used by the storefront.",
     file: { byteSize: 482_304, fileExtension: "png", fileName: "hero-front.png" },
     kind: "IMAGE",
     name: "Storefront Product Gallery",
+    provenance: { ...emptyProvenance },
     resourceCode: "storefront-product-gallery",
     sourceKind: "LOCAL",
     updatedAt: "2026-07-17T03:18:00Z",
@@ -21,11 +34,13 @@ const workspaceResources: ResourceRecord[] = [
   {
     allowInheritance: true,
     attributes: null,
+    category: "技术方案",
     createdAt: "2026-07-05T06:40:00Z",
     description: "Shared customer import templates inherited from the parent workspace.",
     file: { byteSize: 63_488, fileExtension: "xlsx", fileName: "customer-import-template.xlsx" },
     kind: "FILE",
     name: "Customer Import Templates",
+    provenance: { ...emptyProvenance },
     resourceCode: "customer-import-templates",
     sourceKind: "INHERITED",
     updatedAt: "2026-07-16T07:12:00Z",
@@ -34,11 +49,13 @@ const workspaceResources: ResourceRecord[] = [
   {
     allowInheritance: false,
     attributes: { fileName: "workspace-policy.pdf", pageCount: 18, sizeBytes: 184_320 },
+    category: "测试方案",
     createdAt: "2026-07-04T08:02:00Z",
     description: "Workspace-specific policy documents overriding the upstream set.",
     file: { byteSize: 184_320, fileExtension: "pdf", fileName: "workspace-policy.pdf" },
     kind: "PDF",
     name: "Knowledge Policy PDFs",
+    provenance: { ...emptyProvenance },
     resourceCode: "knowledge-policy-pdfs",
     sourceKind: "OVERRIDE",
     updatedAt: "2026-07-15T11:28:00Z",
@@ -75,6 +92,7 @@ export function getWorkspaceResourceDetail(
 
 export interface MockQuickResourceCreateInput {
   allowInheritance: boolean;
+  category?: string;
   description: string;
   file: File;
   kind: "FILE" | "IMAGE" | "PDF";
@@ -87,6 +105,7 @@ export interface MockQuickResourceCreateInput {
 export interface MockManagedResourceCreateInput {
   allowInheritance: boolean;
   attributes: Record<string, unknown> | null;
+  category?: string;
   description: string;
   file: ResourceRecord["file"];
   kind: ResourceRecord["kind"];
@@ -120,6 +139,7 @@ export function createMockQuickResource(input: MockQuickResourceCreateInput): Re
   const record: ResourceRecord = {
     allowInheritance: input.allowInheritance,
     attributes,
+    category: input.category?.trim() ?? "",
     createdAt: now,
     description: input.description,
     file: {
@@ -129,6 +149,7 @@ export function createMockQuickResource(input: MockQuickResourceCreateInput): Re
     },
     kind: input.kind,
     name: input.name,
+    provenance: { ...emptyProvenance },
     resourceCode: input.resourceCode,
     sourceKind: "LOCAL",
     updatedAt: now,
@@ -142,7 +163,9 @@ export function createMockManagedResource(input: MockManagedResourceCreateInput)
   const now = new Date().toISOString();
   const record: ResourceRecord = {
     ...input,
+    category: input.category?.trim() ?? "",
     createdAt: now,
+    provenance: { ...emptyProvenance },
     sourceKind: "LOCAL",
     updatedAt: now,
   };
@@ -159,7 +182,9 @@ export function listMockCreatedResources(workspaceCode: string) {
 export function updateMockResource(
   workspaceCode: string,
   resourceCode: string,
-  changes: Pick<ResourceRecord, "allowInheritance" | "attributes" | "description" | "name">,
+  changes: Pick<ResourceRecord, "allowInheritance" | "attributes" | "description" | "name"> & {
+    category?: string;
+  },
 ) {
   const current = getWorkspaceResourceDetail(workspaceCode, "", resourceCode);
   if (!current || current.sourceKind !== "LOCAL") return null;

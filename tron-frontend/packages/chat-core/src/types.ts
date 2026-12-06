@@ -278,6 +278,8 @@ export interface ChatWorkRailLabels {
   askedQuestions?: (count: number) => string;
   waitingForAnswer?: string;
   skipped?: string;
+  todoTitle?: string;
+  todoSteps?: (completed: number, total: number) => string;
   tool?: Partial<ChatToolWorkLabels>;
 }
 

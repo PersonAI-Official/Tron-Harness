@@ -1,4 +1,8 @@
-import type { ResourceKind, ResourceSourceKind } from "@/domain/resource/model";
+import type {
+  ResourceKind,
+  ResourceProducerKind,
+  ResourceSourceKind,
+} from "@/domain/resource/model";
 
 export type ResourceSourceCode = "Local" | "Inherited" | "Override";
 export type ResourceKindCode = "File" | "Image" | "Pdf";
@@ -44,12 +48,24 @@ export interface ResourceApiPage<T> {
   size: number;
   total: number;
   records: T[];
+  categories?: string[];
 }
 
 export interface ResourceApiFileRecord {
   fileName: string;
   fileExtension: string;
   byteSize: number;
+}
+
+export interface ResourceApiProvenance {
+  producerKind: ResourceProducerKind | null;
+  userCode: string | null;
+  agentCode: string | null;
+  agentName: string | null;
+  projectCode: string | null;
+  projectName: string | null;
+  directoryCode: string | null;
+  directoryName: string | null;
 }
 
 export interface ResourceApiRecord {
@@ -59,6 +75,8 @@ export interface ResourceApiRecord {
   kind: ResourceKindCode;
   name: string;
   description: string;
+  category?: string;
+  provenance?: ResourceApiProvenance | null;
   allowInheritance: boolean;
   file: ResourceApiFileRecord | null;
   attributes: Record<string, unknown> | null;
@@ -70,6 +88,8 @@ export interface ResourcePageApiRequest {
   workspaceCode: string;
   kinds: ResourceKindCode[];
   sourceKind: ResourceSourceCode | null;
+  category?: string | null;
+  producerKind?: ResourceProducerKind | null;
   search: string | null;
   current: number;
   size: number;
@@ -86,7 +106,10 @@ export interface ResourceCreateApiRequest {
   kind: "FILE" | "IMAGE" | "PDF";
   name: string;
   description: string;
+  category?: string;
   allowInheritance: boolean;
+  projectCode?: string | null;
+  directoryCode?: string | null;
   file: File;
 }
 
@@ -95,6 +118,7 @@ export interface ResourceUpdateApiRequest {
   resourceCode: string;
   name?: string | null;
   description?: string | null;
+  category?: string | null;
   allowInheritance?: boolean | null;
 }
 

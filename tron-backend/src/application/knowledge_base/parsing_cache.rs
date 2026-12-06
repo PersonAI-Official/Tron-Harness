@@ -117,7 +117,12 @@ impl KnowledgeBaseService {
                 kind,
                 name: name.into(),
                 description: "知识库解析附件".into(),
+                category: String::new(),
                 allow_inheritance: false,
+                producer_kind: Some(crate::domain::resource::ResourceProducerKind::System),
+                producer_agent_code: None,
+                producer_project_code: None,
+                producer_directory_code: None,
             },
             Some(ResourceCommitBinary {
                 source: temporary.reopen().map_err(invalid_storage)?,

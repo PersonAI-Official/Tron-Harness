@@ -1,3 +1,4 @@
+import { Trash2, Users } from "lucide-react";
 import { SkillAgentGrants } from "../components/SkillAgentGrants";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -23,7 +24,6 @@ import { useToast } from "@/components/ui/toast";
 import {
   fetchRegistrySkills,
   uninstallRegistrySkill,
-  rescanRegistrySkills,
   updateRegistrySkills,
   CAPABILITY_RESOURCES_CHANGED,
   notifyCapabilityResourcesChanged,
@@ -31,7 +31,18 @@ import {
 import type {
   RegistrySkillRecord,
 } from "@/domain/skill/model";
-import { DisabledResourceReason } from "@/domain/agent/components/InternalAgentSkillField";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 export function InstalledSkillsPage() {
   const { t } = useTranslation("pages");
@@ -60,17 +71,28 @@ function InstalledSkillList() {
   const toast = useToast();
   const [skills, setSkills] = useState<RegistrySkillRecord[]>([]);
   const [search, setSearch] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("all");
   const [grant, setGrant] = useState<RegistrySkillRecord | null>(null);
   const [uninstall, setUninstall] = useState<RegistrySkillRecord | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const pagination = useTablePagination(
-    skills.filter((s) =>
-      `${s.skillName} ${s.description ?? ""} ${s.sourceRef}`
-        .toLowerCase()
-        .includes(search.toLowerCase())
+  const sourceOptions = Array.from(
+    new Set(
+      skills
+        .map((s) => s.providerPackId || s.sourceType)
+        .filter(Boolean)
     )
+  ).sort();
+  const pagination = useTablePagination(
+    skills.filter((s) => {
+      const source = s.providerPackId || s.sourceType;
+      const matchesSource = sourceFilter === "all" || source === sourceFilter;
+      const matchesSearch = `${s.skillName} ${s.description ?? ""} ${s.sourceRef}`
+        .toLowerCase()
+        .includes(search.toLowerCase());
+      return matchesSource && matchesSearch;
+    })
   );
   const text = (key: string) => t(`agentSkills.${key}`);
   async function load() {
@@ -94,12 +116,10 @@ function InstalledSkillList() {
     return () =>
       window.removeEventListener(CAPABILITY_RESOURCES_CHANGED, changed);
   }, []);
-  async function sync(update: boolean) {
+  async function sync() {
     setBusy(true);
     try {
-      const result = await (update
-        ? updateRegistrySkills()
-        : rescanRegistrySkills());
+      const result = await updateRegistrySkills();
       if (result.ragIndex?.failedCount)
         toast.warning(result.ragIndex.warnings.join("; "));
       notifyCapabilityResourcesChanged();
@@ -142,15 +162,33 @@ function InstalledSkillList() {
               value={search}
               onChange={setSearch}
             />
-            <Button
-              variant="outline"
-              disabled={busy || loading}
-              onClick={() => void sync(false)}
+            <Select
+              value={sourceFilter}
+              onValueChange={(value) => setSourceFilter(value ?? "all")}
             >
-              {t("installedSkills.actions.refresh")}
-            </Button>
+              <SelectTrigger
+                className="w-40"
+                aria-label={t("installedSkills.columns.source")}
+              >
+                <SelectValue>
+                  {sourceFilter === "all"
+                    ? t("installedSkills.filters.allSources")
+                    : sourceFilter}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="all">
+                  {t("installedSkills.filters.allSources")}
+                </SelectItem>
+                {sourceOptions.map((source) => (
+                  <SelectItem key={source} value={source}>
+                    {source}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
             <div className="flex items-center gap-3">
-              <Button variant="outline" disabled={busy} onClick={() => void sync(true)}>
+              <Button variant="outline" disabled={busy} onClick={() => void sync()}>
                 {t("installedSkills.actions.update")}
               </Button>
               <Button onClick={() => navigate("/settings/skills/sync")}>
@@ -193,18 +231,6 @@ function InstalledSkillList() {
                 ),
               },
               {
-                id: "status",
-                header: text("availability"),
-                render: (s) => (
-                  <span>
-                    <Badge variant={s.available ? "success" : "warning"}>
-                      {text(s.available ? "available" : "unavailable")}
-                    </Badge>
-                    <DisabledResourceReason reason={s.disabledReason} />
-                  </span>
-                ),
-              },
-              {
                 id: "agents",
                 header: text("assignedAgents"),
                 render: (s) => s.assignedAgentCount,
@@ -214,29 +240,48 @@ function InstalledSkillList() {
                 header: t("installedSkills.columns.action"),
                 render: (s) => (
                   <div className="flex gap-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy || !s.available}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setGrant(s);
-                      }}
-                    >
-                      {text("assignAgents")}
-                    </Button>
-                    {!s.providerPackId ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setUninstall(s);
-                        }}
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            aria-label={text("assignAgents")}
+                            disabled={busy || !s.available}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setGrant(s);
+                            }}
+                          />
+                        }
                       >
-                        {t("installedSkills.actions.uninstall")}
-                      </Button>
+                        <Users size={16} aria-hidden="true" />
+                      </TooltipTrigger>
+                      <TooltipContent>{text("assignAgents")}</TooltipContent>
+                    </Tooltip>
+                    {!s.providerPackId ? (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="text-destructive hover:text-destructive"
+                              aria-label={t("installedSkills.actions.uninstall")}
+                              disabled={busy}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setUninstall(s);
+                              }}
+                            />
+                          }
+                        >
+                          <Trash2 size={16} aria-hidden="true" />
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {t("installedSkills.actions.uninstall")}
+                        </TooltipContent>
+                      </Tooltip>
                     ) : null}
                   </div>
                 ),

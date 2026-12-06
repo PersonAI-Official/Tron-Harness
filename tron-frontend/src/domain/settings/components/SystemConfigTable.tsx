@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 
 import { SelectInput, TextInput } from "@/components/forms";
 import { InfoTooltip } from "@/components/info-tooltip";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { SelectItem } from "@/components/ui/select";
 import { useSystemConfig } from "@/domain/settings/hooks/useSystemConfig";
+import { settingHighlightParam } from "@/domain/settings/hooks/useSettingHighlight";
 import type { SystemConfigValue } from "@/domain/settings/model/SystemConfig";
 import { systemConfigHelp } from "../model/systemConfigHelp";
 import { defaultExternalAgentCommand, externalAgentCommandDefaults, isRetrievalThreshold, retrievalThresholdError, userSystemConfigGroups } from "../model/userSystemConfig";
@@ -36,12 +38,28 @@ function NumericConfigInput({ label, value, disabled, onChange, draftValue, onDr
 
 export function SystemConfigTable() {
   const { t } = useTranslation("pages");
+  const location = useLocation();
   const toast = useToast();
   const { document, error, loading, save, saving } = useSystemConfig();
   const [changes, setChanges] = useState<Record<string, SystemConfigValue>>({});
   const [numericDrafts, setNumericDrafts] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    const targetId = new URLSearchParams(location.search).get(settingHighlightParam);
+    if (!targetId || !targetId.startsWith("general.system-config.")) return;
+    const [, , groupId] = targetId.split(".");
+    setExpanded(true);
+    if (groupId) {
+      setExpandedGroups((current) => {
+        if (current.has(groupId)) return current;
+        const next = new Set(current);
+        next.add(groupId);
+        return next;
+      });
+    }
+  }, [location.search]);
   const groups = useMemo(() => {
     const byPath = new Map(document?.items.map((item) => [item.path, item]));
     return userSystemConfigGroups.map(({ id, paths }) => ({
@@ -119,7 +137,7 @@ export function SystemConfigTable() {
           {Boolean(error) && !loading && <p className="rounded-lg bg-[var(--color-error-container)] p-3 text-sm text-[var(--color-on-error-container)]">{error instanceof Error ? error.message : t("settingsGeneral.systemConfig.messages.loadFailed")}</p>}
 
           {!loading && groups.map(({ id: group, items }) => (
-            <section className="mt-6 overflow-hidden border-t border-[var(--color-outline-variant)] pt-4 first:mt-0 first:border-t-0 first:pt-0" key={group}>
+            <section data-setting-id={`general.system-config.${group}`} className="mt-6 overflow-hidden border-t border-[var(--color-outline-variant)] pt-4 first:mt-0 first:border-t-0 first:pt-0" key={group}>
               <h3>
                 <button
                   aria-controls={`system-config-group-${group}`}
@@ -144,13 +162,14 @@ export function SystemConfigTable() {
                 {items.map((item) => {
                   const value = Object.hasOwn(changes, item.path) ? changes[item.path] : item.value;
                   const description = systemConfigHelp(item.path, t);
-                  const label = t(`settingsGeneral.systemConfig.fields.${item.path.replaceAll(".", "_")}`);
+                  const fieldKey = item.path.replaceAll(".", "_");
+                  const label = t(`settingsGeneral.systemConfig.fields.${fieldKey}`);
                   const defaultCommand = defaultExternalAgentCommand(item.path);
                   const threshold = isRetrievalThreshold(item.path);
                   const fieldError = retrievalThresholdError(item.path, numericDrafts[item.path] ?? (value == null ? "" : String(value)));
                   const errorId = `system-config-error-${item.path.replaceAll(".", "-")}`;
                   return (
-                    <div className="grid gap-3 px-4 py-3 lg:grid-cols-[minmax(300px,1fr)_minmax(260px,1.5fr)] lg:items-center" key={item.path}>
+                    <div data-setting-id={`general.system-config.${group}.${fieldKey}`} className="grid gap-3 px-4 py-3 lg:grid-cols-[minmax(300px,1fr)_minmax(260px,1.5fr)] lg:items-center" key={item.path}>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-sm text-[var(--color-on-surface)]">{label}</span>

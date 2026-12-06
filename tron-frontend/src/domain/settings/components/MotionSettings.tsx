@@ -7,7 +7,7 @@ import { OptionSelect } from "@/components/option-select/OptionSelect";
 export function MotionSettings() {
   const { t } = useTranslation("pages");
   const mode = useMotionPreference();
-  return <AppearanceSection aria-label={t("settingsAppearance.motion")}>
+  return <AppearanceSection data-setting-id="appearance.motion" aria-label={t("settingsAppearance.motion")}>
     <AppearanceRow>
       <ItemContent className="min-w-0 gap-1">
         <ItemTitle>{t("settingsAppearance.motion")}</ItemTitle>

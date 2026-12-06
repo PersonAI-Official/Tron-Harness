@@ -48,6 +48,7 @@ struct PlatformResourceQueryTool {
 struct PlatformResourceQueryInput {
     search: Option<String>,
     kind: Option<ResourceKind>,
+    category: Option<String>,
     current: Option<usize>,
     size: Option<usize>,
 }
@@ -76,6 +77,8 @@ impl Tool for PlatformResourceQueryTool {
                     workspace_code: PLATFORM_SCOPE.to_string(),
                     kinds: input.kind.into_iter().collect(),
                     source_kind: None,
+                    category: input.category,
+                    producer_kind: None,
                     search: input.search,
                     current: input.current.unwrap_or(1).max(1),
                     size: input.size.unwrap_or(20).clamp(1, 50),
@@ -138,6 +141,7 @@ struct PlatformResourceCreateInput {
     kind: ResourceKind,
     name: String,
     description: Option<String>,
+    category: Option<String>,
     source_path: String,
 }
 
@@ -166,7 +170,12 @@ impl Tool for PlatformResourceCreateTool {
                     kind: input.kind,
                     name: input.name,
                     description: input.description.unwrap_or_default(),
+                    category: input.category.unwrap_or_default(),
                     allow_inheritance: false,
+                    producer_kind: Some(crate::domain::resource::ResourceProducerKind::Agent),
+                    producer_agent_code: context.agent_code.clone(),
+                    producer_project_code: context.execution_scope.project_code.clone(),
+                    producer_directory_code: context.execution_scope.directory_code.clone(),
                 },
                 &input.source_path,
                 context.execution_scope.local_directory.as_deref(),
@@ -187,6 +196,7 @@ struct PlatformResourceUpdateInput {
     resource_code: String,
     name: Option<String>,
     description: Option<String>,
+    category: Option<String>,
 }
 
 impl Tool for PlatformResourceUpdateTool {
@@ -213,6 +223,7 @@ impl Tool for PlatformResourceUpdateTool {
                     resource_code: input.resource_code,
                     name: input.name,
                     description: input.description,
+                    category: input.category,
                     allow_inheritance: None,
                 },
             )

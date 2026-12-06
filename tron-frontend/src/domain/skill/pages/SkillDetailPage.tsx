@@ -8,6 +8,7 @@ import { MarkdownContent } from "@/components/markdown-content";
 import { PageHeader, SurfaceCard } from "@/shared";
 import { DisabledResourceReason } from "@/domain/agent/components/InternalAgentSkillField";
 import { CAPABILITY_RESOURCES_CHANGED, fetchRegistrySkill } from "../api";
+import { SkillFilesPopover } from "../components/SkillFilesPopover";
 import type { RegistrySkillDetail } from "../model";
 
 function splitSkillFrontmatter(markdown: string): { frontmatter: string | null; body: string } {
@@ -73,8 +74,10 @@ export function SkillDetailPage() {
           <div className="min-w-0"><h1 className="break-words text-xl font-semibold">{detail.skillName}</h1><p className="mt-2 break-all text-sm text-[var(--color-on-surface-variant)]">{detail.sourceRef}</p></div>
           <div className="flex items-center gap-2"><Badge variant={detail.available ? "success" : "warning"}>{t(`agentSkills.${detail.available ? "available" : "unavailable"}`)}</Badge><DisabledResourceReason reason={detail.disabledReason} /></div>
         </div>
-        <p className="text-sm">{t("agentSkills.assignedAgents")}: {detail.assignedAgentCount}</p>
-        <div className="flex flex-wrap gap-2">{detail.files.map((file) => <Badge key={file.path} variant="outline" className="max-w-full whitespace-normal break-all">{file.path}</Badge>)}</div>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span>{t("agentSkills.assignedAgents")}: {detail.assignedAgentCount}</span>
+          {detail.files.length > 0 ? <SkillFilesPopover files={detail.files} /> : null}
+        </div>
       </SurfaceCard>
       <SurfaceCard className="min-w-0">
         {frontmatter ? (

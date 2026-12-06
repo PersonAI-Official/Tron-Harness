@@ -58,7 +58,7 @@ const SessionGroup = ({
         left={
           <ActionButton
             aria-expanded={open}
-            className="flex min-w-0 flex-1 items-center gap-2 text-left justify-start truncate"
+            className="flex min-w-0 flex-1 items-center gap-2 text-left justify-start truncate text-muted-foreground group-hover/project:text-foreground transition-colors"
             onClick={() => {
               setOpen((value) => !value);
               onSelect(project.projectCode);

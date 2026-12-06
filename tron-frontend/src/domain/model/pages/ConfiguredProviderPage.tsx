@@ -111,11 +111,8 @@ export function ConfiguredProviderPage({ providerId }: { providerId?: string }) 
   const title = providerId ? text("editTitle") : text("createTitle");
   return <>
     <ProviderPageHeader title={title}
-      actions={<>
-        <Button variant="secondary" disabled={busy} onClick={() => navigate("/settings/model-providers")}>{text("actions.back")}</Button>
-        {providerId && <Button variant="destructive" disabled={busy || loading || Boolean(loadError)} onClick={() => setDeleteOpen(true)}>{text("actions.delete")}</Button>}
-        <Button disabled={busy || loading || Boolean(loadError) || (!providerId && !providerSelected)} aria-busy={busy} onClick={() => void save()}>{text(busy ? "actions.saving" : "actions.save")}</Button>
-      </>} />
+      className={providerId ? undefined : "mb-2"}
+      actions={providerId ? <Button variant="destructive" disabled={busy || loading || Boolean(loadError)} onClick={() => setDeleteOpen(true)}>{text("actions.delete")}</Button> : undefined} />
     <div className="max-w-5xl">
       {loading ? <p className="inline-flex items-center gap-2" role="status"><Spinner size={16} />{text("loading")}</p>
         : loadError ? <div role="alert" className="space-y-3"><p>{loadError === "configuredProviders.errors.load" ? t(loadError) : loadError}</p><Button variant="secondary" onClick={() => setRevision((value) => value + 1)}>{text("actions.retry")}</Button></div>

@@ -32,6 +32,7 @@ import {
 
 export interface QuickResourceCreateCommand {
   allowInheritance: boolean;
+  category: string;
   description: string;
   file: File;
   kind: "FILE" | "IMAGE" | "PDF";
@@ -82,6 +83,7 @@ export function QuickResourceUploadDialog({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorHandoffStartedRef = useRef(false);
   const [allowInheritance, setAllowInheritance] = useState(false);
+  const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -94,6 +96,15 @@ export function QuickResourceUploadDialog({
 
   const quickT = (key: string, options?: Record<string, unknown>) => (
     t(`resources.quickUpload.${key}`, options)
+  );
+  const categoryPresets = useMemo(
+    () => [
+      t("resources.categoryPresets.prd"),
+      t("resources.categoryPresets.technicalDesign"),
+      t("resources.categoryPresets.executionPlan"),
+      t("resources.categoryPresets.testPlan"),
+    ],
+    [t],
   );
 
   const pageCount = pdfReadState.status === "READY" ? pdfReadState.pageCount : type === "PDF" ? 0 : null;
@@ -121,6 +132,7 @@ export function QuickResourceUploadDialog({
   function reset() {
     editorHandoffStartedRef.current = false;
     setAllowInheritance(false);
+    setCategory("");
     setDescription("");
     setError("");
     setFile(null);
@@ -168,6 +180,7 @@ export function QuickResourceUploadDialog({
     onContinueInEditor({
       allowInheritance,
       binaryName: nextDecision.binaryName,
+      category: category.trim(),
       description,
       file,
       kind: nextDecision.type,
@@ -210,6 +223,7 @@ export function QuickResourceUploadDialog({
     // A fallback code needs an explicit user-visible affordance so it is not
     // mistaken for a silently generated collision suffix.
     setMoreOpen(generatedCode === `FILE_${generatedAt}`);
+    setCategory("");
     setDescription("");
     setAllowInheritance(false);
   }
@@ -241,6 +255,7 @@ export function QuickResourceUploadDialog({
     try {
       const created = await onCreate({
         allowInheritance,
+        category: category.trim(),
         description,
         file,
         kind: type,
@@ -334,6 +349,34 @@ export function QuickResourceUploadDialog({
                     {quickResourceTypes.map((item) => <SelectItem key={item} value={item}>{quickT(`type.${item.toLowerCase()}`)}</SelectItem>)}
                   </SelectInput>
                 </label>
+              </div>
+
+              <div className="grid gap-1.5">
+                <label className="grid gap-1.5 text-sm font-medium text-[var(--color-on-surface)]">
+                  {quickT("fields.category")}
+                  <TextInput
+                    aria-label={quickT("fields.category")}
+                    disabled={submitting}
+                    maxLength={64}
+                    placeholder={quickT("fields.categoryPlaceholder")}
+                    value={category}
+                    onChange={(event) => setCategory(event.target.value)}
+                  />
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {categoryPresets.map((preset) => (
+                    <Button
+                      key={preset}
+                      disabled={submitting}
+                      size="xs"
+                      type="button"
+                      variant={category.trim() === preset ? "secondary" : "outline"}
+                      onClick={() => setCategory(category.trim() === preset ? "" : preset)}
+                    >
+                      {preset}
+                    </Button>
+                  ))}
+                </div>
               </div>
 
               {type === "PDF" ? (

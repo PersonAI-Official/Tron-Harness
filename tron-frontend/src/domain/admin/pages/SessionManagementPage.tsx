@@ -46,7 +46,20 @@ import { SessionImportWizardDialog } from "@/domain/session-import/components/Se
 const PAGE_SIZE = 25;
 
 type StatusFilter = "ALL" | "ACTIVE" | "ARCHIVED";
-type SourceFilter = "ALL" | "MANUAL" | "TASK" | "AUTOMATION";
+type SourceFilter = "ALL" | "MANUAL" | "TOPIC" | "WORKSPACE" | "TASK" | "AUTOMATION" | "TERMINAL";
+
+function resolveSessionSourceKind(session: {
+  sourceType: string;
+  projectCode?: string | null;
+  directoryCode?: string | null;
+}): Exclude<SourceFilter, "ALL"> {
+  if (session.sourceType === "TERMINAL") return "TERMINAL";
+  if (session.sourceType === "TASK") return "TASK";
+  if (session.sourceType === "AUTOMATION") return "AUTOMATION";
+  if (session.projectCode) return "TOPIC";
+  if (session.directoryCode) return "WORKSPACE";
+  return "MANUAL";
+}
 
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
@@ -346,12 +359,27 @@ export function SessionManagementPage() {
                 className="w-full sm:w-36"
                 value={sourceFilter}
                 disabled={busy}
-                onValueChange={(value) => { if (value === "ALL" || value === "MANUAL" || value === "TASK" || value === "AUTOMATION") setSourceFilter(value); }}
+                onValueChange={(value) => {
+                  if (
+                    value === "ALL"
+                    || value === "MANUAL"
+                    || value === "TOPIC"
+                    || value === "WORKSPACE"
+                    || value === "TASK"
+                    || value === "AUTOMATION"
+                    || value === "TERMINAL"
+                  ) {
+                    setSourceFilter(value);
+                  }
+                }}
               >
                 <SelectItem value="ALL">{t("sessionManagement.sourceAll")}</SelectItem>
                 <SelectItem value="MANUAL">{t("sessionManagement.sourceManual")}</SelectItem>
+                <SelectItem value="TOPIC">{t("sessionManagement.sourceTopic")}</SelectItem>
+                <SelectItem value="WORKSPACE">{t("sessionManagement.sourceWorkspace")}</SelectItem>
                 <SelectItem value="TASK">{t("sessionManagement.sourceTask")}</SelectItem>
                 <SelectItem value="AUTOMATION">{t("sessionManagement.sourceAutomation")}</SelectItem>
+                <SelectItem value="TERMINAL">{t("sessionManagement.sourceTerminal")}</SelectItem>
               </SelectInput>
               <SearchField
                 className="w-full sm:w-56"
@@ -424,9 +452,12 @@ export function SessionManagementPage() {
               },
             },
             {
-              id: "source", header: t("sessionManagement.source"), width: "110px", render: (session) => (
-                <Badge variant="secondary">{t(`sessionManagement.sources.${session.sourceType}`, { defaultValue: session.sourceType })}</Badge>
-              ),
+              id: "source", header: t("sessionManagement.source"), width: "110px", render: (session) => {
+                const sourceKind = resolveSessionSourceKind(session);
+                return (
+                  <Badge variant="secondary">{t(`sessionManagement.sources.${sourceKind}`, { defaultValue: sourceKind })}</Badge>
+                );
+              },
             },
             {
               id: "status", header: t("sessionManagement.status"), width: "130px", render: (session) => (

@@ -114,12 +114,18 @@ export function ResourceEditorPage() {
     t(`pages:resourceEditor.${key}`, { defaultValue, ...options })
   );
   const listLabel = resourceManagementBasePath === "/resource-management/files"
-    ? t("pages:resourceConnections.file.title", { defaultValue: "File Management" })
+    ? t("pages:resourceConnections.file.title", { defaultValue: "Resource Management" })
     : settingsScope.isSettings
     ? t("pages:resources.title.platform", { defaultValue: "Platform Resources" })
     : editorT("breadcrumb.resources", "Resources");
   const newResourceTitle = editorT("titles.create", "New Resource");
   const resourceDetailTitle = editorT("titles.detail", "Resource Details");
+  const categoryPresets = [
+    t("pages:resources.categoryPresets.prd"),
+    t("pages:resources.categoryPresets.technicalDesign"),
+    t("pages:resources.categoryPresets.executionPlan"),
+    t("pages:resources.categoryPresets.testPlan"),
+  ];
 
   const detailQuery = useResourceDetail({
     resourceCode: isNew ? "" : requestedResourceCode,
@@ -129,6 +135,7 @@ export function ResourceEditorPage() {
 
   const [editing, setEditing] = useState(isNew);
   const [name, setName] = useState("");
+  const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [allowInheritance, setAllowInheritance] = useState(false);
   const [resourceCode, setResourceCode] = useState("");
@@ -154,6 +161,7 @@ export function ResourceEditorPage() {
     setEditing(false);
     setRecord(null);
     setAllowInheritance(false);
+    setCategory("");
     setDescription("");
     setName("");
     setResourceCode(requestedResourceCode);
@@ -167,6 +175,7 @@ export function ResourceEditorPage() {
         if (initializedFromRef.current !== quickUploadId) {
           initializedFromRef.current = quickUploadId;
           setAllowInheritance(handoff.allowInheritance);
+          setCategory(handoff.category);
           setDescription(handoff.description);
           setKind(handoff.kind);
           setName(handoff.name);
@@ -188,7 +197,7 @@ export function ResourceEditorPage() {
             : "messages.quickUploadFileMissing",
           handoff
             ? "The quick-upload file belongs to a different workspace. Choose it again from this Resource list."
-            : "The selected quick-upload file is no longer available. Choose it again in Files to continue.",
+            : "The selected quick-upload file is no longer available. Choose it again in Resources to continue.",
         ));
       }
       return;
@@ -200,6 +209,7 @@ export function ResourceEditorPage() {
       initializedFromRef.current = loadedKey;
       setRecord(loaded);
       setAllowInheritance(loaded.allowInheritance);
+      setCategory(loaded.category);
       setDescription(loaded.description);
       setKind(loaded.kind);
       setName(loaded.name);
@@ -221,6 +231,7 @@ export function ResourceEditorPage() {
         if (isApi) {
           const result = await createResource({
             allowInheritance,
+            category: category.trim(),
             description,
             file: stagedFile,
             kind: kind as "FILE" | "IMAGE" | "PDF",
@@ -234,6 +245,7 @@ export function ResourceEditorPage() {
         }
         const created = createMockQuickResource({
           allowInheritance,
+          category: category.trim(),
           description,
           file: stagedFile,
           kind: kind as "FILE" | "IMAGE" | "PDF",
@@ -249,20 +261,30 @@ export function ResourceEditorPage() {
 
       if (!loadedResource) return;
       const attributes = loadedResource.attributes;
+      const normalizedCategory = category.trim();
       if (isApi) {
-        await updateResource({ allowInheritance, description, name: name.trim(), resourceCode: loadedResource.resourceCode, workspaceCode });
+        await updateResource({
+          allowInheritance,
+          category: normalizedCategory,
+          description,
+          name: name.trim(),
+          resourceCode: loadedResource.resourceCode,
+          workspaceCode,
+        });
       }
       const updated = isApi
         ? {
             ...loadedResource,
             allowInheritance,
             attributes,
+            category: normalizedCategory,
             description,
             name: name.trim(),
           }
         : updateMockResource(workspaceCode, loadedResource.resourceCode, {
             allowInheritance,
             attributes,
+            category: normalizedCategory,
             description,
             name: name.trim(),
           });
@@ -418,6 +440,7 @@ export function ResourceEditorPage() {
                     if (!loadedResource) return;
                     setEditing(false);
                     setAllowInheritance(loadedResource.allowInheritance);
+                    setCategory(loadedResource.category);
                     setDescription(loadedResource.description);
                     setName(loadedResource.name);
                   }}
@@ -495,6 +518,79 @@ export function ResourceEditorPage() {
               onCheckedChange={setAllowInheritance}
             />
           </div>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field label={editorT("fields.category", "Category")}>
+            <div className="space-y-2">
+              <TextInput
+                aria-label={editorT("fields.category", "Category")}
+                disabled={readOnly || saving}
+                maxLength={64}
+                placeholder={editorT("fields.categoryPlaceholder", "e.g. PRD, Technical Design, Execution Plan, Test Plan")}
+                value={category}
+                onChange={(event) => setCategory(event.target.value)}
+              />
+              {!readOnly ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {categoryPresets.map((preset) => (
+                    <Button
+                      key={preset}
+                      disabled={saving}
+                      size="xs"
+                      type="button"
+                      variant={category.trim() === preset ? "secondary" : "outline"}
+                      onClick={() => setCategory(category.trim() === preset ? "" : preset)}
+                    >
+                      {preset}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </Field>
+          {loadedResource ? (
+            <Field label={editorT("fields.producedBy", "Produced by")}>
+              <div className="flex min-h-10 flex-col justify-center text-sm text-[var(--color-on-surface)]">
+                <span>
+                  {loadedResource.provenance.producerKind === "AGENT"
+                    ? loadedResource.provenance.agentName
+                      || loadedResource.provenance.agentCode
+                      || t("pages:resources.provenance.agent")
+                    : loadedResource.provenance.producerKind === "SYSTEM"
+                    ? t("pages:resources.provenance.system")
+                    : t("pages:resources.provenance.manual")}
+                </span>
+                {[
+                  loadedResource.provenance.projectName || loadedResource.provenance.projectCode
+                    ? t("pages:resources.provenance.topic", {
+                        name: loadedResource.provenance.projectName || loadedResource.provenance.projectCode,
+                      })
+                    : null,
+                  loadedResource.provenance.directoryName || loadedResource.provenance.directoryCode
+                    ? t("pages:resources.provenance.workspace", {
+                        name: loadedResource.provenance.directoryName || loadedResource.provenance.directoryCode,
+                      })
+                    : null,
+                ].filter(Boolean).length > 0 ? (
+                  <span className="mt-0.5 text-[12px] text-[var(--color-on-surface-variant)]">
+                    {[
+                      loadedResource.provenance.projectName || loadedResource.provenance.projectCode
+                        ? t("pages:resources.provenance.topic", {
+                            name: loadedResource.provenance.projectName || loadedResource.provenance.projectCode,
+                          })
+                        : null,
+                      loadedResource.provenance.directoryName || loadedResource.provenance.directoryCode
+                        ? t("pages:resources.provenance.workspace", {
+                            name: loadedResource.provenance.directoryName || loadedResource.provenance.directoryCode,
+                          })
+                        : null,
+                    ].filter(Boolean).join(" · ")}
+                  </span>
+                ) : null}
+              </div>
+            </Field>
+          ) : null}
         </div>
 
         <Field label={editorT("fields.description", "Description")}>

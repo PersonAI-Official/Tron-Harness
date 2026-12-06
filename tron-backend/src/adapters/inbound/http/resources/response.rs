@@ -5,7 +5,7 @@ use crate::{
         ResourceBinaryResult, ResourceCommitResult, ResourceDeleteResult, ResourcePage,
         ResourceRecord,
     },
-    domain::resource::{ResourceKind, ResourceSourceKind},
+    domain::resource::{ResourceKind, ResourceProducerKind, ResourceSourceKind},
     shared::time::timestamp_to_millis,
 };
 
@@ -47,6 +47,7 @@ pub struct ResourcePageResponse {
     pub size: usize,
     pub total: usize,
     pub records: Vec<ResourceResponse>,
+    pub categories: Vec<String>,
 }
 
 impl From<ResourcePage> for ResourcePageResponse {
@@ -56,6 +57,7 @@ impl From<ResourcePage> for ResourcePageResponse {
             size: value.size,
             total: value.total,
             records: value.records.into_iter().map(Into::into).collect(),
+            categories: value.categories,
         }
     }
 }
@@ -75,6 +77,19 @@ pub struct ResourceFileSummaryResponse {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ResourceProvenanceResponse {
+    pub producer_kind: Option<ResourceProducerKind>,
+    pub user_code: Option<String>,
+    pub agent_code: Option<String>,
+    pub agent_name: Option<String>,
+    pub project_code: Option<String>,
+    pub project_name: Option<String>,
+    pub directory_code: Option<String>,
+    pub directory_name: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResourceResponse {
     pub workspace_code: String,
     pub source_kind: ResourceSourceKind,
@@ -82,6 +97,8 @@ pub struct ResourceResponse {
     pub kind: ResourceKind,
     pub name: String,
     pub description: String,
+    pub category: String,
+    pub provenance: ResourceProvenanceResponse,
     pub allow_inheritance: bool,
     pub file: Option<ResourceFileSummaryResponse>,
     pub attributes: Option<serde_json::Value>,
@@ -98,6 +115,17 @@ impl From<ResourceRecord> for ResourceResponse {
             kind: value.kind,
             name: value.name,
             description: value.description,
+            category: value.category,
+            provenance: ResourceProvenanceResponse {
+                producer_kind: value.provenance.producer_kind,
+                user_code: value.provenance.user_code,
+                agent_code: value.provenance.agent_code,
+                agent_name: value.provenance.agent_name,
+                project_code: value.provenance.project_code,
+                project_name: value.provenance.project_name,
+                directory_code: value.provenance.directory_code,
+                directory_name: value.provenance.directory_name,
+            },
             allow_inheritance: value.allow_inheritance,
             file: value.file.map(|file| ResourceFileSummaryResponse {
                 file_name: file.file_name,

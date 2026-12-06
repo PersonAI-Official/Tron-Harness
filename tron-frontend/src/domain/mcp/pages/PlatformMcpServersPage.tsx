@@ -301,9 +301,8 @@ export function PlatformMcpServersPage() {
             <div className="grid gap-4">
               <ModuleSwitchRow
                 checked={gateway.variablesEndpointEnabled}
-                description={pageT("gateway.variablesEnabledHint", "Controls whether `/mcp/variables` is exposed through the gateway.")}
                 disabled={savingModules}
-                label={pageT("gateway.variablesEndpointEnabled", "Variables endpoint")}
+                label={pageT("gateway.variablesEndpointEnabled", "Public variables  /mcp/variables")}
                 onToggle={(checked) => void handleVariablesEndpointToggle(checked)}
               />
             </div>
@@ -491,7 +490,7 @@ function ModuleSwitchRow({
   onToggle,
 }: {
   checked: boolean;
-  description: string;
+  description?: string;
   disabled: boolean;
   label: string;
   onToggle: (checked: boolean) => void;
@@ -501,7 +500,9 @@ function ModuleSwitchRow({
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1">
           <p className="text-sm font-medium text-[var(--color-on-surface)]">{label}</p>
-          <p className="text-[13px] text-[var(--color-on-surface-variant)]">{description}</p>
+          {description ? (
+            <p className="text-[13px] text-[var(--color-on-surface-variant)]">{description}</p>
+          ) : null}
         </div>
         <ToggleSwitch
           checked={checked}

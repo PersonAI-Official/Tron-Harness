@@ -6,12 +6,23 @@ use crate::{
     domain::chat::{ChatError, ChatSession, ChatSessionSourceType, ChatSessionStatus},
 };
 
+/// Source filter accepted by the session management listing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatSessionManagementSourceFilter {
+    Manual,
+    Topic,
+    Workspace,
+    Task,
+    Automation,
+    Terminal,
+}
+
 /// Listing filters accepted by the management page. `None` means "all".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatSessionManagementQuery {
     pub workspace_code: Option<String>,
     pub status: Option<ChatSessionStatus>,
-    pub source_type: Option<ChatSessionSourceType>,
+    pub source_type: Option<ChatSessionManagementSourceFilter>,
     pub search: Option<String>,
     pub current: u32,
     pub size: u32,

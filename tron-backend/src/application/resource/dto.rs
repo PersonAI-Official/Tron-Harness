@@ -1,13 +1,17 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::domain::resource::{ResourceKind, ResourceSourceKind};
+use crate::domain::resource::{
+    ResourceKind, ResourceProducerKind, ResourceProvenance, ResourceSourceKind,
+};
 
 #[derive(Debug, Clone)]
 pub struct ResourcePageQuery {
     pub workspace_code: String,
     pub kinds: Vec<ResourceKind>,
     pub source_kind: Option<ResourceSourceKind>,
+    pub category: Option<String>,
+    pub producer_kind: Option<ResourceProducerKind>,
     pub search: Option<String>,
     pub current: usize,
     pub size: usize,
@@ -26,7 +30,12 @@ pub struct ResourceCreateCommand {
     pub kind: ResourceKind,
     pub name: String,
     pub description: String,
+    pub category: String,
     pub allow_inheritance: bool,
+    pub producer_kind: Option<ResourceProducerKind>,
+    pub producer_agent_code: Option<String>,
+    pub producer_project_code: Option<String>,
+    pub producer_directory_code: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -35,6 +44,7 @@ pub struct ResourceUpdateCommand {
     pub resource_code: String,
     pub name: Option<String>,
     pub description: Option<String>,
+    pub category: Option<String>,
     pub allow_inheritance: Option<bool>,
 }
 
@@ -110,6 +120,8 @@ pub struct ResourceRecord {
     pub kind: ResourceKind,
     pub name: String,
     pub description: String,
+    pub category: String,
+    pub provenance: ResourceProvenance,
     pub allow_inheritance: bool,
     pub file: Option<ResourceFileSummary>,
     pub attributes: Option<Value>,
@@ -124,6 +136,7 @@ pub struct ResourcePage {
     pub size: usize,
     pub total: usize,
     pub records: Vec<ResourceRecord>,
+    pub categories: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

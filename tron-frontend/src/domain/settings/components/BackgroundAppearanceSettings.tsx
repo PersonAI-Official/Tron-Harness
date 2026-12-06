@@ -66,7 +66,7 @@ export function BackgroundAppearanceSettings() {
 
   return (
     <>
-      <AppearanceSection aria-label={t("settingsAppearance.backgroundImage")}>
+      <AppearanceSection data-setting-id="appearance.background" aria-label={t("settingsAppearance.backgroundImage")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <ItemTitle>{t("settingsAppearance.backgroundImage")}</ItemTitle>
           <div className="flex items-center gap-2">
@@ -198,7 +198,7 @@ export function BackgroundAppearanceSettings() {
         </div>
       </AppearanceSection>
 
-      <AppearanceSection aria-label={t("settingsAppearance.backgroundEffect")}>
+      <AppearanceSection data-setting-id="appearance.background-effect" aria-label={t("settingsAppearance.backgroundEffect")}>
         <div className="flex flex-col items-start justify-between gap-3 @xl/appearance:flex-row @xl/appearance:items-center">
           <ItemTitle>{t("settingsAppearance.backgroundEffect")}</ItemTitle>
           <div className="w-48 max-w-full">

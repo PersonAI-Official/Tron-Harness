@@ -253,7 +253,7 @@ export interface ChatSessionTodo {
   position: number;
   content: string;
   status: ChatSessionTodoStatus;
-  priority: ChatSessionTodoPriority;
+  priority?: ChatSessionTodoPriority;
   createdByRunCode?: string | null;
   updatedByRunCode?: string | null;
   createdAt: string;

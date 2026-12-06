@@ -1,8 +1,21 @@
 use serde::{Deserialize, Serialize};
 
-use super::ResourceKind;
+use super::{ResourceKind, ResourceProducerKind};
 
 pub const DEFAULT_BINARY_STORAGE_PROFILE: &str = "@default";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceProvenance {
+    pub producer_kind: Option<ResourceProducerKind>,
+    pub user_code: Option<String>,
+    pub agent_code: Option<String>,
+    pub agent_name: Option<String>,
+    pub project_code: Option<String>,
+    pub project_name: Option<String>,
+    pub directory_code: Option<String>,
+    pub directory_name: Option<String>,
+}
 
 /// A binary attachment owned exclusively by one chat session.
 ///
@@ -29,6 +42,8 @@ pub struct ResourceFileRecord {
     pub kind: ResourceKind,
     pub name: String,
     pub description: String,
+    pub category: String,
+    pub provenance: ResourceProvenance,
     pub file_name: String,
     pub file_extension: String,
     pub byte_size: u64,

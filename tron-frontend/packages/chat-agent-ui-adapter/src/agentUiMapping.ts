@@ -1,29 +1,90 @@
 import * as Ui from "@personai/agent-ui-chat-core";
 import { FetchTransportError, isChatSendResult, sessionAgentTagLabel, type ChatSession, type ChatMessage, type ChatMessageAttachment, type ChatSendResult, type ChatUserInputRequest, type ChatUserInputAnswer, type ChatAguiStreamEvent, type SendChatMessageInput } from "@tron/chat-core";
 
-export type ArtifactPreviewKind = "image" | "pdf" | "html" | "text" | "unsupported";
+export type ArtifactPreviewKind = "image" | "pdf" | "html" | "markdown" | "json" | "yaml" | "text" | "unsupported";
+
+const EXTENSION_MIME_MAP: Record<string, string> = {
+  html: "text/html",
+  htm: "text/html",
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  svg: "image/svg+xml",
+  bmp: "image/bmp",
+  avif: "image/avif",
+  ico: "image/x-icon",
+  txt: "text/plain",
+  log: "text/plain",
+  md: "text/markdown",
+  markdown: "text/markdown",
+  mdx: "text/markdown",
+  json: "application/json",
+  xml: "application/xml",
+  csv: "text/csv",
+  tsv: "text/tab-separated-values",
+  yaml: "text/yaml",
+  yml: "text/yaml",
+  css: "text/css",
+  scss: "text/css",
+  less: "text/css",
+  js: "text/javascript",
+  mjs: "text/javascript",
+  cjs: "text/javascript",
+  ts: "text/typescript",
+  tsx: "text/typescript",
+  jsx: "text/javascript",
+  py: "text/x-python",
+  rs: "text/x-rust",
+  java: "text/x-java",
+  go: "text/x-go",
+  c: "text/x-c",
+  cpp: "text/x-c++",
+  h: "text/x-c",
+  hpp: "text/x-c++",
+  sql: "text/x-sql",
+  sh: "text/x-shellscript",
+  bash: "text/x-shellscript",
+  zsh: "text/x-shellscript",
+  toml: "text/plain",
+  ini: "text/plain",
+  conf: "text/plain",
+  cfg: "text/plain",
+  env: "text/plain",
+  properties: "text/plain",
+};
+
+function extractExtension(display: string): string {
+  const baseName = display.split(/[\\/]/).pop()?.trim() ?? "";
+  const dotIndex = baseName.lastIndexOf(".");
+  return dotIndex > 0 ? baseName.slice(dotIndex + 1).toLowerCase() : "";
+}
 
 export function resolveArtifactPreview(item: Pick<Ui.ChatArtifactItem, "display" | "mediaType">): {
   kind: ArtifactPreviewKind;
   mimeType: string;
 } {
   let mimeType = item.mediaType?.split(";")[0]?.trim().toLowerCase() ?? "";
-  if (!mimeType || mimeType === "application/octet-stream") {
-    const extension = item.display.split(".").at(-1)?.toLowerCase() ?? "";
-    mimeType = ({
-      html: "text/html", htm: "text/html", pdf: "application/pdf",
-      png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp",
-      gif: "image/gif", svg: "image/svg+xml",
-      txt: "text/plain", log: "text/plain", md: "text/markdown", markdown: "text/markdown",
-      json: "application/json", xml: "application/xml", csv: "text/csv",
-      tsv: "text/tab-separated-values", yaml: "text/yaml", yml: "text/yaml",
-    } as Record<string, string>)[extension] ?? mimeType;
+  const extension = extractExtension(item.display);
+  const extensionMime = extension ? EXTENSION_MIME_MAP[extension] : undefined;
+
+  if (extensionMime && (!mimeType || mimeType === "application/octet-stream" || mimeType === "text/plain")) {
+    mimeType = extensionMime;
   }
 
   if (mimeType.startsWith("image/")) return { kind: "image", mimeType };
   if (mimeType === "application/pdf") return { kind: "pdf", mimeType };
   if (mimeType === "text/html" || mimeType === "application/xhtml+xml") return { kind: "html", mimeType };
-  if (mimeType.startsWith("text/") || mimeType === "application/json" || mimeType.endsWith("+xml")) {
+  if (mimeType === "text/markdown" || mimeType === "text/x-markdown") return { kind: "markdown", mimeType };
+  if (mimeType === "application/json" || mimeType === "text/json" || mimeType.endsWith("+json")) {
+    return { kind: "json", mimeType };
+  }
+  if (mimeType === "text/yaml" || mimeType === "text/x-yaml" || mimeType === "application/yaml" || mimeType === "application/x-yaml") {
+    return { kind: "yaml", mimeType };
+  }
+  if (mimeType.startsWith("text/") || mimeType === "application/xml" || mimeType.endsWith("+xml")) {
     return { kind: "text", mimeType };
   }
   return { kind: "unsupported", mimeType: mimeType || "application/octet-stream" };

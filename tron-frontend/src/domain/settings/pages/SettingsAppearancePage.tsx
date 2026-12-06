@@ -67,7 +67,7 @@ export function SettingsAppearancePage() {
   return (
     <div className="@container/appearance mx-auto w-full max-w-6xl px-1 py-2 sm:px-3 lg:px-5">
       <SkinSettings />
-      <AppearanceSection>
+      <AppearanceSection data-setting-id="appearance.font-size">
         <AppearanceRow>
           <ItemContent className="min-w-0 gap-1">
             <ItemTitle>
@@ -98,7 +98,7 @@ export function SettingsAppearancePage() {
       <BackgroundAppearanceSettings />
       <SidebarAppearanceSettings />
       <MotionSettings />
-      <AppearanceSection>
+      <AppearanceSection data-setting-id="appearance.typing-effect">
         <div className="flex flex-col items-start justify-between gap-3 @xl/appearance:flex-row @xl/appearance:items-center">
           <ItemTitle>{pageT("settingsAppearance.typingEffect")}</ItemTitle>
           <div className="flex flex-wrap gap-2" role="group" aria-label={pageT("settingsAppearance.typingEffect")}>
@@ -126,7 +126,7 @@ export function SettingsAppearancePage() {
           </>
         ) : null}
       </AppearanceSection>
-      <AppearanceSection>
+      <AppearanceSection data-setting-id="appearance.agent-reply-effect">
         <AppearanceRow>
           <ItemContent className="min-w-0 gap-1">
             <ItemTitle>{pageT("settingsAppearance.agentReplyEffect")}</ItemTitle>

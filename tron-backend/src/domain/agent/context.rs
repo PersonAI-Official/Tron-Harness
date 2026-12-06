@@ -58,6 +58,8 @@ pub struct AgentExecutionScope {
     pub page_context: Option<AgentPageContext>,
     #[serde(default)]
     pub project_code: Option<String>,
+    #[serde(default)]
+    pub directory_code: Option<String>,
     pub local_directory: Option<String>,
     pub branch_name: Option<String>,
     pub task_code: Option<String>,

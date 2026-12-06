@@ -178,9 +178,12 @@ pub(super) async fn list(
     };
     let source_type = match query.source_type.as_deref() {
         None | Some("") => None,
-        Some("MANUAL") => Some(crate::domain::chat::ChatSessionSourceType::Manual),
-        Some("TASK") => Some(crate::domain::chat::ChatSessionSourceType::Task),
-        Some("AUTOMATION") => Some(crate::domain::chat::ChatSessionSourceType::Automation),
+        Some("MANUAL") => Some(crate::application::chat::ChatSessionManagementSourceFilter::Manual),
+        Some("TOPIC") => Some(crate::application::chat::ChatSessionManagementSourceFilter::Topic),
+        Some("WORKSPACE") => Some(crate::application::chat::ChatSessionManagementSourceFilter::Workspace),
+        Some("TASK") => Some(crate::application::chat::ChatSessionManagementSourceFilter::Task),
+        Some("AUTOMATION") => Some(crate::application::chat::ChatSessionManagementSourceFilter::Automation),
+        Some("TERMINAL") => Some(crate::application::chat::ChatSessionManagementSourceFilter::Terminal),
         Some(_) => {
             return (
                 StatusCode::BAD_REQUEST,

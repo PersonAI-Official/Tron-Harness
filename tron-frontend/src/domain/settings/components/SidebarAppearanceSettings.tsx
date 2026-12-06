@@ -7,7 +7,7 @@ export function SidebarAppearanceSettings() {
   const { t } = useTranslation("pages");
   const { sidebarAppearanceSettings, setSidebarAppearanceSettings } = useTheme();
 
-  return <AppearanceSection aria-label={t("settingsAppearance.sidebar")}>
+  return <AppearanceSection data-setting-id="appearance.sidebar" aria-label={t("settingsAppearance.sidebar")}>
     <div className="space-y-1">
       <ItemTitle>{t("settingsAppearance.sidebar")}</ItemTitle>
       <ItemDescription className="line-clamp-none text-xs">{t("settingsAppearance.sidebarDescription")}</ItemDescription>

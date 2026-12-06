@@ -34,9 +34,6 @@ import type {
   ChatSessionGoalCommand,
   ChatSessionGoalStatus,
   ChatSessionGoalView,
-  ChatSessionTodo,
-  ChatSessionTodoPriority,
-  ChatSessionTodoStatus,
   SetChatSessionGoalInput,
   UpdateChatSessionGoalInput,
 } from "@/domain/chat/model";
@@ -61,29 +58,6 @@ function goalStatusTone(status: ChatSessionGoalStatus): BadgeToneName {
   if (status === "BLOCKED") return "warning";
   if (status === "COMPLETED") return "success";
   return "secondary";
-}
-
-function todoStatusTone(status: ChatSessionTodoStatus): BadgeToneName {
-  if (status === "completed") return "success";
-  if (status === "cancelled") return "secondary";
-  if (status === "in_progress") return "info";
-  return "secondary";
-}
-
-function todoPriorityTone(priority: ChatSessionTodoPriority): BadgeToneName {
-  if (priority === "high") return "warning";
-  return "secondary";
-}
-
-function todoStatusDotClass(status: ChatSessionTodoStatus) {
-  if (status === "in_progress") return "bg-[var(--color-focus-ring)]";
-  if (status === "completed") return "bg-[var(--color-success)]";
-  if (status === "cancelled") return "bg-[var(--color-outline-variant)]";
-  return "bg-[var(--color-outline)]";
-}
-
-function isFoldedTodo(todo: ChatSessionTodo) {
-  return todo.status === "completed" || todo.status === "cancelled";
 }
 
 function goalVerdictLabel(value: string | null | undefined, translate: (key: string) => string) {
@@ -174,7 +148,6 @@ export function ChatSessionOverviewPanel({
   goal,
   goalBusy,
   goalStatus,
-  todos,
   runtimeProcesses,
   subagents,
   onOpenSubagent,
@@ -194,8 +167,6 @@ export function ChatSessionOverviewPanel({
   goal?: ChatSessionGoalView | null;
   goalBusy?: boolean;
   goalStatus?: OverviewQueryStatus;
-  todos?: ChatSessionTodo[];
-  todosStatus?: OverviewQueryStatus;
   runtimeProcesses: SessionRuntimeProcessesState;
   subagents: { items: ChatSubagent[]; error: boolean; refresh: () => void };
   onOpenSubagent: (runId: string) => void;
@@ -270,12 +241,11 @@ export function ChatSessionOverviewPanel({
     return merged;
   }, [activatedSkills, availableSkills]);
 
-  const activeTodos = (todos ?? []).filter((item) => !isFoldedTodo(item));
-  const foldedTodoCount = (todos ?? []).length - activeTodos.length;
-
   const canCreateGoal = Boolean(sessionCode && onCreateGoal && (!goal || canStartNewGoalFromStatus(goal.goal.status)));
   const canEditGoal = Boolean(goal && onUpdateGoal && isEditableGoalStatus(goal.goal.status));
   const goalStatusLabel = goal ? t(`chat.shortTermMemory.goalStatuses.${goal.goal.status}`) : "";
+  const goalVerdictText = goal ? goalVerdictLabel(goal.goal.lastVerdict, t) : null;
+  const showGoalVerdict = Boolean(goalVerdictText && goalVerdictText !== goalStatusLabel);
   const goalIsRunning = Boolean(goal?.goal.status === "ACTIVE" && runActive);
 
   async function handleSaveNewGoal() {
@@ -376,8 +346,8 @@ export function ChatSessionOverviewPanel({
 
       <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-y-contain px-1.5 pb-2 text-xs">
         {/* 1. 目标（默认展开） */}
-        {goal || (todos ?? []).length > 0 || goalStatus?.error || creatingGoal ? <OverviewSection
-          title={t(goal || goalStatus?.error || creatingGoal ? "chat.shortTermMemory.goal" : "chat.shortTermMemory.todo")}
+        {goal || goalStatus?.error || creatingGoal ? <OverviewSection
+          title={t("chat.shortTermMemory.goal")}
           defaultOpen
           icon={goalIsRunning
             ? <LoaderCircle className="size-3.5 animate-spin text-[var(--color-focus-ring)]" />
@@ -437,12 +407,46 @@ export function ChatSessionOverviewPanel({
             </div>
           ) : goal ? (
             <div className="space-y-2">
-              <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words leading-relaxed text-[var(--color-on-surface)]">
-                {goal.goal.objectiveMarkdown}
-              </p>
-              {goalVerdictLabel(goal.goal.lastVerdict, t) ? (
+              <div className="flex items-start justify-between gap-1.5">
+                <p className="max-h-24 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words leading-relaxed text-[var(--color-on-surface)]">
+                  {goal.goal.objectiveMarkdown}
+                </p>
+                <div className="flex max-w-[3.25rem] shrink-0 flex-wrap items-center justify-end gap-0.5">
+                  {canEditGoal ? (
+                    <Button type="button" variant="ghost" size="icon-sm" className="size-6 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]" disabled={goalBusy} aria-label={t("chat.shortTermMemory.editGoal")} title={t("chat.shortTermMemory.editGoal")} onClick={startEditGoal}>
+                      <Pencil className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  ) : null}
+                  {goal.goal.status === "ACTIVE" && onPauseGoal ? (
+                    <Button type="button" variant="ghost" size="icon-sm" className="size-6 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]" disabled={goalBusy} aria-label={t("chat.shortTermMemory.pauseGoal")} title={t("chat.shortTermMemory.pauseGoal")} onClick={() => void onPauseGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
+                      <Pause className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  ) : null}
+                  {(goal.goal.status === "PAUSED" || goal.goal.status === "BLOCKED") && onResumeGoal ? (
+                    <Button type="button" variant="ghost" size="icon-sm" className="size-6 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]" disabled={goalBusy} aria-label={t("chat.shortTermMemory.resumeGoal")} title={t("chat.shortTermMemory.resumeGoal")} onClick={() => void onResumeGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
+                      <Play className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  ) : null}
+                  {isEditableGoalStatus(goal.goal.status) && onCancelGoal ? (
+                    <Button type="button" variant="ghost" size="icon-sm" className="size-6 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]" disabled={goalBusy} aria-label={t("chat.shortTermMemory.cancelGoal")} title={t("chat.shortTermMemory.cancelGoal")} onClick={() => void onCancelGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
+                      <Ban className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  ) : null}
+                  {canClearGoalStatus(goal.goal.status) && onClearGoal ? (
+                    <Button type="button" variant="ghost" size="icon-sm" className="size-6 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]" disabled={goalBusy} aria-label={t("chat.shortTermMemory.clearGoal")} title={t("chat.shortTermMemory.clearGoal")} onClick={() => void onClearGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  ) : null}
+                  {canCreateGoal ? (
+                    <Button type="button" variant="ghost" size="icon-sm" className="size-6 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]" disabled={goalBusy} aria-label={t("chat.shortTermMemory.newGoal")} title={t("chat.shortTermMemory.newGoal")} onClick={startCreateGoal}>
+                      <Plus className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+              {showGoalVerdict ? (
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--color-on-surface-variant)]">
-                  <span>{goalVerdictLabel(goal.goal.lastVerdict, t)}</span>
+                  <span>{goalVerdictText}</span>
                 </div>
               ) : null}
               {goal.goal.status === "BLOCKED" && goal.goal.blockedReason ? (
@@ -455,64 +459,6 @@ export function ChatSessionOverviewPanel({
                 <div className="border-l-2 border-[var(--color-warning)] pl-2 text-[11px] text-[var(--color-on-surface)]">
                   <div className="font-medium text-[var(--color-on-surface-variant)]">{t("chat.shortTermMemory.requiredUserInput")}</div>
                   <div className="break-words">{goal.goal.requiredUserInput}</div>
-                </div>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                {canEditGoal ? <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.editGoal")} title={t("chat.shortTermMemory.editGoal")} onClick={startEditGoal}><Pencil className="size-3.5" aria-hidden="true" /></button> : null}
-                {goal.goal.status === "ACTIVE" && onPauseGoal ? (
-                  <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.pauseGoal")} title={t("chat.shortTermMemory.pauseGoal")} onClick={() => void onPauseGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
-                    <Pause className="size-3.5" aria-hidden="true" />
-                  </button>
-                ) : null}
-                {(goal.goal.status === "PAUSED" || goal.goal.status === "BLOCKED") && onResumeGoal ? (
-                  <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.resumeGoal")} title={t("chat.shortTermMemory.resumeGoal")} onClick={() => void onResumeGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
-                    <Play className="size-3.5" aria-hidden="true" />
-                  </button>
-                ) : null}
-                {isEditableGoalStatus(goal.goal.status) && onCancelGoal ? (
-                  <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.cancelGoal")} title={t("chat.shortTermMemory.cancelGoal")} onClick={() => void onCancelGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
-                    <Ban className="size-3.5" aria-hidden="true" />
-                  </button>
-                ) : null}
-                {canClearGoalStatus(goal.goal.status) && onClearGoal ? (
-                  <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.clearGoal")} title={t("chat.shortTermMemory.clearGoal")} onClick={() => void onClearGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
-                    <Trash2 className="size-3.5" aria-hidden="true" />
-                  </button>
-                ) : null}
-                {canCreateGoal ? (
-                  <button type="button" className={smallActionBtn()} disabled={goalBusy} aria-label={t("chat.shortTermMemory.newGoal")} title={t("chat.shortTermMemory.newGoal")} onClick={startCreateGoal}>
-                    <Plus className="size-3.5" aria-hidden="true" />
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-
-          {(todos ?? []).length > 0 ? (
-            <div className="mt-2 space-y-1 pt-1">
-              <div className="flex items-center justify-between text-[11px] font-medium text-[var(--color-on-surface-variant)]">
-                {goal ? <span>{t("chat.shortTermMemory.todo")}</span> : <span />}
-                {activeTodos.length > 0 ? (
-                  <span>{t("chat.shortTermMemory.activeTodoCount", { count: activeTodos.length })}</span>
-                ) : null}
-              </div>
-              {activeTodos.map((todo) => (
-                <div key={todo.todoCode} className="flex items-center gap-1.5 py-0.5" title={todo.content}>
-                  <span className={cn("size-1.5 shrink-0 rounded-full", todoStatusDotClass(todo.status))} aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--color-on-surface)]">{todo.content}</span>
-                  <Badge className="h-4 rounded px-1 text-[10px]" variant={todoStatusTone(todo.status)}>
-                    {t(`chat.shortTermMemory.todoStatuses.${todo.status}`)}
-                  </Badge>
-                  {todo.priority === "high" ? (
-                    <Badge className="h-4 rounded px-1 text-[10px]" variant={todoPriorityTone(todo.priority)}>
-                      {t(`chat.shortTermMemory.todoPriorities.${todo.priority}`)}
-                    </Badge>
-                  ) : null}
-                </div>
-              ))}
-              {foldedTodoCount > 0 ? (
-                <div className="text-[10px] text-[var(--color-on-surface-variant)]">
-                  {t("chat.shortTermMemory.foldedTodoCount", { count: foldedTodoCount })}
                 </div>
               ) : null}
             </div>

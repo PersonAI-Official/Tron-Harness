@@ -134,7 +134,7 @@ export function SettingsShortcutsPage() {
               const label = pageT(`shortcuts.${fixed ? "switchTabs" : action}.label`);
 
               return (
-                  <Item key={action} size="xs" className="flex-col items-stretch @min-[36rem]:flex-row @min-[36rem]:items-center">
+                  <Item key={action} data-setting-id={`shortcuts.${action}`} size="xs" className="flex-col items-stretch @min-[36rem]:flex-row @min-[36rem]:items-center">
                     <ItemContent>
                       <ItemTitle className="break-words">{label}</ItemTitle>
                       <ItemDescription className="line-clamp-none">

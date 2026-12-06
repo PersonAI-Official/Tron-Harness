@@ -437,6 +437,10 @@ resource.error.reason.invalid_code:
   en: "must match the resource code format"
   zh-CN: "必须符合资源编码格式"
 
+resource.error.reason.invalid_category:
+  en: "must be at most 64 characters and contain no control characters"
+  zh-CN: "最多 64 个字符且不能包含控制字符"
+
 knowledge.base.parse_service_unconfigured:
   en: "The document parsing service is not configured"
   zh-CN: "文档解析服务未配置"

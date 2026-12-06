@@ -43,36 +43,35 @@ impl Tool for TodoUpdateTool {
         request: ToolRequest,
         context: &AgentRunContext,
     ) -> Result<ToolExecutionResult, ToolError> {
-        let requested_workspace = request
-            .input
-            .get("workspaceCode")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned);
         if self.assistant_only {
-            if !context.is_owning_assistant()
-                || !context.workspace_code.trim().is_empty()
-                || request.input.get("workspaceCode").is_some()
-            {
+            if !context.is_owning_assistant() || !context.workspace_code.trim().is_empty() {
                 return Err(ToolError::ExecutionFailed(
                     "PersonAI todo tools require an owning PersonAI without workspaceCode".into(),
                 ));
             }
-        } else {
-            super::platform_tools::resolve_workspace_code(&requested_workspace, context)?;
+        } else if context.is_owning_assistant()
+            || context.execution_workspace_code().trim().is_empty()
+        {
+            return Err(ToolError::ExecutionFailed(
+                "todo_update requires an active workspace execution scope".into(),
+            ));
         }
         let command: ReplaceTodosCommand = serde_json::from_value(request.input)
-            .map_err(|_| ToolError::ExecutionFailed("todo_update input is invalid".into()))?;
+            .map_err(|err| ToolError::ExecutionFailed(format!("todo_update input is invalid: {err}")))?;
         let todos = self
             .short_term_memory
             .replace_todos(context, command.todos)
             .map_err(|error| ToolError::ExecutionFailed(error.to_string()))?;
+        let items: Vec<TodoUpdateOutputItem> = todos
+            .into_iter()
+            .map(|todo| TodoUpdateOutputItem {
+                content: todo.content,
+                status: todo.status,
+            })
+            .collect();
         let output = serde_json::to_string(&json!({
-            "sessionCode": context
-                .short_term_memory
-                .as_ref()
-                .map(|memory| memory.session_code.clone()),
-            "count": todos.len(),
-            "todos": todos,
+            "count": items.len(),
+            "todos": items,
         }))
         .map_err(|_| {
             ToolError::ExecutionFailed("todo_update output serialization failed".into())
@@ -82,4 +81,10 @@ impl Tool for TodoUpdateTool {
             output,
         }))
     }
+}
+
+#[derive(serde::Serialize)]
+struct TodoUpdateOutputItem {
+    content: String,
+    status: crate::domain::short_term_memory::TodoStatus,
 }

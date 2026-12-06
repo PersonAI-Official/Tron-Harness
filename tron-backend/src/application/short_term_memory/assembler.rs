@@ -1,13 +1,7 @@
 use crate::domain::{
     agent::AgentMessage,
-    short_term_memory::{ShortTermMemoryGoalView, ShortTermMemoryTodo, TodoStatus},
+    short_term_memory::{ShortTermMemoryGoalView, ShortTermMemoryTodo},
 };
-pub(crate) fn active_pending_todos(todos: &[ShortTermMemoryTodo]) -> Vec<&ShortTermMemoryTodo> {
-    todos
-        .iter()
-        .filter(|todo| matches!(todo.status, TodoStatus::Pending | TodoStatus::InProgress))
-        .collect()
-}
 
 pub(crate) fn render_active_goal(goal_view: Option<&ShortTermMemoryGoalView>) -> Option<String> {
     let goal_view = goal_view?;
@@ -39,16 +33,11 @@ pub(crate) fn render_active_todos(
     }
     let mut text = String::from("<active-todos>\n");
     for todo in todos {
-        text.push_str(&format!(
-            "- [{}] {} ({})\n",
-            todo.status.code(),
-            todo.content,
-            todo.priority.code()
-        ));
+        text.push_str(&format!("- [{}] {}\n", todo.status.code(), todo.content));
     }
     if omitted_count > 0 {
         text.push_str(&format!(
-            "... (+{omitted_count} more pending/in-progress todos omitted to fit context budget)\n"
+            "... (+{omitted_count} more todos omitted to fit context budget)\n"
         ));
     }
     text.push_str("</active-todos>");

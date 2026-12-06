@@ -42,7 +42,7 @@ export function SkinSettings() {
     }
   }
   return (
-    <AppearanceSection aria-label={t("settingsAppearance.skins")} aria-busy={loading}>
+    <AppearanceSection data-setting-id="appearance.skins" aria-label={t("settingsAppearance.skins")} aria-busy={loading}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold">{t("settingsAppearance.skins")}</h2>
