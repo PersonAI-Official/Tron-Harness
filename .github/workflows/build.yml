@@ -6,9 +6,12 @@ on:
 permissions:
   contents: read
 jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
   desktop:
+    needs: check
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - os: ubuntu-24.04
@@ -23,6 +26,13 @@ jobs:
       ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
       ELECTRON_BUILDER_BINARIES_MIRROR: https://github.com/electron-userland/electron-builder-binaries/releases/download/
     steps:
+      - name: Enable long paths on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -PropertyType DWORD -Force | Out-Null
+          git config --system core.longpaths true
+          git config --global core.longpaths true
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -32,10 +42,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.95.0'
-      - name: Use short CARGO_HOME on Windows
+      - name: Configure short Cargo paths on Windows
         if: runner.os == 'Windows'
         shell: pwsh
-        run: echo "CARGO_HOME=C:\c" >> $env:GITHUB_ENV
+        run: |
+          echo "CARGO_HOME=C:\c" >> $env:GITHUB_ENV
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> $env:GITHUB_ENV
       - uses: mozilla-actions/sccache-action@v0.0.9
       - uses: Swatinem/rust-cache@v2
         with:
@@ -61,6 +73,23 @@ jobs:
           version=$(sed -n 's/^revision=//p' version.properties | tr -d '\r')
           test "${GITHUB_REF_NAME}" = "${version}"
       - run: make desktop-build
+      - name: Verify desktop artifacts
+        shell: bash
+        run: |
+          shopt -s nullglob
+          case "${{ matrix.name }}" in
+            linux-x64) patterns=("electron/dist/*.AppImage" "electron/dist/*.deb" "electron/dist/*.rpm") ;;
+            windows-x64) patterns=("electron/dist/*.exe") ;;
+            macos-arm64) patterns=("electron/dist/*.dmg") ;;
+            *) echo "Unknown matrix target: ${{ matrix.name }}" >&2; exit 1 ;;
+          esac
+          for pattern in "${patterns[@]}"; do
+            matches=( $pattern )
+            if [ ${#matches[@]} -eq 0 ]; then
+              echo "Missing expected artifact for ${{ matrix.name }}: $pattern" >&2
+              exit 1
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: tron-desktop-${{ matrix.name }}
@@ -73,6 +102,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   wsl:
+    needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -94,8 +124,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   draft-release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [desktop, wsl]
+    if: ${{ success() && startsWith(github.ref, 'refs/tags/') }}
+    needs: [check, desktop, wsl]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -106,6 +136,19 @@ jobs:
       - name: Prepare release files
         run: |
           mkdir release
+          shopt -s nullglob
+          for pattern in \
+            'artifacts/tron-desktop-linux-x64/*.AppImage' \
+            'artifacts/tron-desktop-linux-x64/*.deb' \
+            'artifacts/tron-desktop-linux-x64/*.rpm' \
+            'artifacts/tron-desktop-windows-x64/*.exe' \
+            'artifacts/tron-desktop-macos-arm64/*.dmg'; do
+            matches=( $pattern )
+            if [ ${#matches[@]} -eq 0 ]; then
+              echo "Missing expected desktop artifact: $pattern" >&2
+              exit 1
+            fi
+          done
           for file in artifacts/tron-desktop-*/*; do
             [ -f "$file" ] || continue
             name=$(basename "$file")
@@ -114,6 +157,13 @@ jobs:
               exit 1
             fi
             cp "$file" release/
+          done
+          wsl_dir="artifacts/tron-wsl-backend-x86_64/${GITHUB_REF_NAME}/x86_64-unknown-linux-gnu"
+          for file in tron-backend SHA256SUMS runtime-dependencies.txt; do
+            if [ ! -f "$wsl_dir/$file" ]; then
+              echo "Missing expected WSL artifact: $wsl_dir/$file" >&2
+              exit 1
+            fi
           done
           tar -czf release/tron-wsl-backend-x86_64.tar.gz -C artifacts/tron-wsl-backend-x86_64 .
           (cd release && sha256sum * > SHA256SUMS)

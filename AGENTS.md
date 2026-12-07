@@ -10,6 +10,7 @@
 
 - 后端 JSON 响应统一使用 `ApiResponse<T>` [ `tron-backend/src/response.rs` (`code`, `message`, `data`)]。每个http接口使用独立的DTO定义，不要混用
 - 不要在项目内新增技术设计文档、脑爆文档、产品设计等过程文档
+- `tron-frontend/package-lock.json` 绝对不能包含指向其他本地仓库的相对路径（如 `../../...`、`file:../...` 等本地 link）；更新或提交前端依赖前需确认所有外部包均从远端 registry 解析，避免 CI 环境因缺少本地兄弟仓库导致 `npm ci` / `make fe-check` 失败
 - 发布新的正式版都要修改CHANGELOG和推送tag，tag不要带"v"前缀
 - 推送代码到远程后，必须确保 GitHub CI 代码检查流程通过；推送 tag 到远程后，必须确保 GitHub CI 发布流程全部通过。过程中如出现任何异常，必须修复并重新推送，直至流程全部通过
 

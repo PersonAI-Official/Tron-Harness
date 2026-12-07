@@ -20,3 +20,4 @@
 - 保持组件目录准确：核实文件路径、主要导出、使用说明、无障碍行为、国际化注意事项和行为验证。
 - 修改默认侧边栏层级时，同时更新 `shellNavigation.ts` 和内置 SQLite 菜单迁移；API 驱动的导航使用持久化树。
 - Chat API、SSE 和附件请求必须在 `Accept-Language` 中使用当前可见文档的语言区域，包括通过 `@tron/chat-internal-adapter` 发送的请求。
+- `package-lock.json` 绝对不能包含指向其他本地仓库的相对路径（如 `../../...`、`file:../...` 等本地 link），提交前需确保所有外部依赖均从远端 registry 解析，避免 CI 环境因缺少本地兄弟仓库而构建失败。
