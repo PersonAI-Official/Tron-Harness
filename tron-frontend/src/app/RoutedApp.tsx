@@ -51,7 +51,6 @@ export default function RoutedApp() {
   return (
     <FilePanelHostProvider>
       <TabPanelRegistryProvider>
-        <DesktopWindowControls />
         <ObservabilityTracingSync />
         <ServerAuthDeviceUnboundHandler />
           <Routes>
@@ -90,6 +89,7 @@ export default function RoutedApp() {
               }
             />
           </Routes>
+        <DesktopWindowControls />
       </TabPanelRegistryProvider>
     </FilePanelHostProvider>
   );

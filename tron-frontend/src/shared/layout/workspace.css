@@ -46,7 +46,18 @@ html[data-tron-window-chrome] .tron-shell-frame {
 }
 /* macOS uses native hover controls; Windows and Linux use web hover controls on the right edge. */
 html:is([data-tron-window-chrome="windows"], [data-tron-window-chrome="linux"]) :is(.tron-shell-frame, .tron-settings-frame) {
-  --tron-window-controls-right: 1.5rem;
+  --tron-window-controls-right: 2.75rem;
+}
+html:is([data-tron-window-chrome="windows"], [data-tron-window-chrome="linux"]) :is(.tron-shell-toolbar, .tron-settings-frame > header)::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 2.75rem;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+html:is([data-tron-window-chrome="windows"], [data-tron-window-chrome="linux"]) .tron-login::before {
+  right: 2.75rem;
 }
 html[data-tron-window-chrome] :is(.tron-shell-toolbar, .tron-settings-frame > header) {
   -webkit-app-region: drag;
@@ -137,28 +148,25 @@ html[data-tron-window-chrome] :is(.tron-shell-toolbar, .tron-settings-frame > he
   right: 0;
   z-index: 60;
   display: flex;
+  width: 2.75rem;
   height: var(--tron-window-controls-height);
   align-items: center;
   justify-content: flex-end;
-  padding-inline-end: 0.5rem;
-  pointer-events: none;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  background-color: rgba(0, 0, 0, 0.004);
 }
 body:has(.tron-shell-frame) .tron-window-controls {
   --tron-window-controls-height: max(3rem, 48px);
 }
 .tron-window-controls[data-visible="true"] {
-  pointer-events: auto;
-  -webkit-app-region: no-drag;
-}
-.tron-window-controls-trigger {
-  position: absolute;
-  inset: 0 0 0 auto;
-  width: 1.5rem;
-  pointer-events: auto;
-  -webkit-app-region: no-drag;
+  width: auto;
+  padding-inline-end: 0.5rem;
 }
 .tron-window-controls-pill {
-  position: relative;
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
   z-index: 1;
   display: inline-flex;
   align-items: center;
@@ -171,14 +179,20 @@ body:has(.tron-shell-frame) .tron-window-controls {
   backdrop-filter: blur(12px);
   box-shadow: 0 6px 20px color-mix(in srgb, var(--color-on-surface) 10%, transparent);
   opacity: 0;
-  transform: translateX(6px) scale(0.96);
+  visibility: hidden;
+  transform: translateY(-50%) translateX(6px) scale(0.96);
   pointer-events: none;
-  transition: opacity 140ms ease, transform 140ms ease;
+  transition: opacity 140ms ease, transform 140ms ease, visibility 0s linear 140ms;
 }
 .tron-window-controls[data-visible="true"] .tron-window-controls-pill {
+  position: relative;
+  top: auto;
+  right: auto;
   opacity: 1;
+  visibility: visible;
   transform: translateX(0) scale(1);
   pointer-events: auto;
+  transition: opacity 140ms ease, transform 140ms ease, visibility 0s;
 }
 .tron-window-control-btn {
   --tron-button-height: 1.75rem;

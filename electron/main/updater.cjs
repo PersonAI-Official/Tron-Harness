@@ -10,6 +10,7 @@ const { DEFAULT_PERSON_AI_SERVER_BASE_URL } = require("./helpers.cjs");
 const PRODUCT_CODE = "tron";
 const UPDATE_STATUS_EVENT = "update:status-changed";
 const UPDATE_HELPER_READY = "TRON_UPDATE_HELPER_READY";
+const UPDATE_HELPER_READY_TIMEOUT_MS = 30000;
 const execFileAsync = promisify(execFile);
 
 const OS_TYPES = Object.freeze({
@@ -330,10 +331,11 @@ function waitForChildExit(child) {
 function waitForHelperReady(child) {
   return new Promise((resolve, reject) => {
     let output = "", errors = "";
-    const timer = setTimeout(() => done(new Error("update helper readiness timed out")), 15000);
+    const timer = setTimeout(() => done(new Error("update helper readiness timed out")), UPDATE_HELPER_READY_TIMEOUT_MS);
     const stdout = (chunk) => {
       output += chunk.toString();
-      if (output.includes(`${UPDATE_HELPER_READY}\n`)) done();
+      const normalized = output.replace(/\r\n/g, "\n");
+      if (normalized.includes(`${UPDATE_HELPER_READY}\n`)) done();
       else if (output.length > 4096) done(new Error("invalid update helper response"));
     };
     const stderr = (chunk) => { if (errors.length < 4096) errors += chunk.toString(); };
@@ -352,6 +354,179 @@ function waitForHelperReady(child) {
     child.once("error", failed);
     child.once("exit", exited);
   });
+}
+
+function isWindowsSubPath(candidatePath, parentDir) {
+  const rawCandidate = String(candidatePath || "").trim();
+  const rawParent = String(parentDir || "").trim();
+  if (!rawCandidate || !rawParent) return false;
+  const resolvedCandidate = path.win32.resolve(rawCandidate);
+  const resolvedParent = path.win32.resolve(rawParent);
+  const relative = path.win32.relative(resolvedParent.toLowerCase(), resolvedCandidate.toLowerCase());
+  return relative === "" || (!relative.startsWith("..") && !path.win32.isAbsolute(relative));
+}
+
+function resolveWindowsPowerShellPath(env = process.env) {
+  const systemRoot = String(env?.SystemRoot || env?.WINDIR || "C:\\Windows").trim() || "C:\\Windows";
+  const candidate = path.win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  if (process.platform === "win32" && !fs.existsSync(candidate)) {
+    return "powershell.exe";
+  }
+  return candidate;
+}
+
+function psSingleQuote(value) {
+  return `'${String(value ?? "").replace(/'/g, "''")}'`;
+}
+
+function encodePowerShellCommand(script) {
+  return Buffer.from(String(script || ""), "utf16le").toString("base64");
+}
+
+function resolveWindowsStagingRoot(tempDir, installDir, env = process.env) {
+  const candidates = [
+    tempDir,
+    env?.TEMP,
+    env?.TMP,
+    env?.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, "Temp") : "",
+    os.tmpdir()
+  ].map((value) => String(value || "").trim()).filter(Boolean);
+  return candidates.find((candidate) => !isWindowsSubPath(candidate, installDir)) ?? candidates[0];
+}
+
+function resolveWindowsExecutablePath(installDir, executableName) {
+  const candidates = [];
+  if (executableName) candidates.push(path.win32.join(installDir, executableName));
+  for (const fallback of ["tron.exe", "Tron.exe"]) {
+    const candidate = path.win32.join(installDir, fallback);
+    if (!candidates.includes(candidate)) candidates.push(candidate);
+  }
+  return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
+}
+
+function buildWindowsUpdateScript({
+  installerPath,
+  sourceInstallerPath,
+  logPath,
+  installDir,
+  executableName,
+  parentPid,
+  workingDir
+}) {
+  // The helper and staged installer must run from outside $installDir so
+  // electron-builder's NSIS CHECK_APP_RUNNING macro does not kill them or fail
+  // on locked files inside the installation directory.
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    `$installerPath = ${psSingleQuote(installerPath)}`,
+    `$sourceInstallerPath = ${psSingleQuote(sourceInstallerPath || "")}`,
+    `$logPath = ${psSingleQuote(logPath)}`,
+    `$installDir = ${psSingleQuote(installDir)}`,
+    `$executableName = ${psSingleQuote(executableName || "tron.exe")}`,
+    `$workingDir = ${psSingleQuote(workingDir || os.tmpdir())}`,
+    `$parentPid = ${Number(parentPid)}`,
+    `$readyToken = ${psSingleQuote(UPDATE_HELPER_READY)}`,
+    "$utf8NoBom = New-Object System.Text.UTF8Encoding($false)",
+    "function Write-UpdaterLog([string]$message) {",
+    "  try {",
+    "    $dir = [System.IO.Path]::GetDirectoryName($logPath)",
+    "    if ($dir -and -not (Test-Path -LiteralPath $dir)) {",
+    "      $null = New-Item -ItemType Directory -Path $dir -Force",
+    "    }",
+    "    $line = \"$([DateTimeOffset]::UtcNow.ToString('o')) $message$([Environment]::NewLine)\"",
+    "    [System.IO.File]::AppendAllText($logPath, $line, $utf8NoBom)",
+    "  } catch {}",
+    "}",
+    "try {",
+    "  Write-UpdaterLog \"update helper started: pid=$PID; launcherPid=$parentPid; installer=$installerPath; installDir=$installDir\"",
+    "  [Console]::Out.Write(\"$readyToken`n\")",
+    "  [Console]::Out.Flush()",
+    "  Write-UpdaterLog 'update helper reported ready to launcher'",
+    "  $startedAt = Get-Date",
+    "  $deadline = $startedAt.AddSeconds(120)",
+    "  $nextProgressAt = $startedAt.AddSeconds(10)",
+    "  Write-UpdaterLog \"update helper: waiting for launcher process $parentPid to exit\"",
+    "  $parentProc = Get-Process -Id $parentPid -ErrorAction SilentlyContinue",
+    "  if (-not $parentProc) {",
+    "    Write-UpdaterLog \"update helper: launcher process $parentPid already exited\"",
+    "  } else {",
+    "    while (-not $parentProc.WaitForExit(100)) {",
+    "      $now = Get-Date",
+    "      if ($now -ge $deadline) {",
+    "        $elapsedMs = [int]($now - $startedAt).TotalMilliseconds",
+    "        Write-UpdaterLog \"update helper: launcher process $parentPid remained active for ${elapsedMs}ms; giving up\"",
+    "        exit 1",
+    "      }",
+    "      if ($now -ge $nextProgressAt) {",
+    "        $elapsedMs = [int]($now - $startedAt).TotalMilliseconds",
+    "        Write-UpdaterLog \"update helper: launcher process $parentPid is still active after ${elapsedMs}ms\"",
+    "        $nextProgressAt = $nextProgressAt.AddSeconds(10)",
+    "      }",
+    "    }",
+    "    $elapsedMs = [int]((Get-Date) - $startedAt).TotalMilliseconds",
+    "    Write-UpdaterLog \"update helper: launcher process $parentPid exited after ${elapsedMs}ms\"",
+    "  }",
+    "  $normalizedInstallDir = $installDir.TrimEnd('\\', '/') + '\\'",
+    "  $childDeadline = (Get-Date).AddSeconds(10)",
+    "  while ((Get-Date) -lt $childDeadline) {",
+    "    try {",
+    "      $remaining = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {",
+    "        try { $_.Path -and $_.Path.StartsWith($normalizedInstallDir, [System.StringComparison]::OrdinalIgnoreCase) } catch { $false }",
+    "      })",
+    "      if ($remaining.Count -eq 0) { break }",
+    "    } catch {",
+    "      break",
+    "    }",
+    "    Start-Sleep -Milliseconds 200",
+    "  }",
+    "  # NSIS requires /D= to be last and unquoted even when installDir contains spaces.",
+    "  $installerArgs = \"--updated /S /D=$installDir\"",
+    "  Write-UpdaterLog \"update helper starting NSIS installer: $installerPath; args=$installerArgs; cwd=$workingDir\"",
+    "  $installerProc = Start-Process -FilePath $installerPath -ArgumentList $installerArgs -WorkingDirectory $workingDir -WindowStyle Hidden -PassThru -Wait",
+    "  if (-not $installerProc) {",
+    "    Write-UpdaterLog 'update helper failed: NSIS installer returned no process handle'",
+    "    exit 1",
+    "  }",
+    "  if (-not $installerProc.HasExited) { $installerProc.WaitForExit() }",
+    "  $exitCode = $installerProc.ExitCode",
+    "  Write-UpdaterLog \"update helper NSIS installer exited: code=$exitCode\"",
+    "  if ($null -ne $exitCode -and $exitCode -ne 0) {",
+    "    exit 1",
+    "  }",
+    "  $candidates = @()",
+    "  if ($executableName) { $candidates += (Join-Path $installDir $executableName) }",
+    "  foreach ($fallback in @('tron.exe', 'Tron.exe')) {",
+    "    $candidate = Join-Path $installDir $fallback",
+    "    if ($candidates -notcontains $candidate) { $candidates += $candidate }",
+    "  }",
+    "  $executablePath = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1",
+    "  if (-not $executablePath) {",
+    "    Write-UpdaterLog \"update helper failed: updated executable not found in $installDir\"",
+    "    exit 1",
+    "  }",
+    "  Write-UpdaterLog \"update helper launching updated app: $executablePath\"",
+    "  $appProc = Start-Process -FilePath $executablePath -ArgumentList '--updated' -WorkingDirectory $installDir -PassThru",
+    "  $launchedPid = if ($appProc) { $appProc.Id } else { 'unknown' }",
+    "  Write-UpdaterLog \"update helper installed and launched app: pid=$launchedPid; executable=$executablePath\"",
+    "  if ($sourceInstallerPath -and ($sourceInstallerPath -ne $installerPath) -and (Test-Path -LiteralPath $sourceInstallerPath)) {",
+    "    try { Remove-Item -LiteralPath $sourceInstallerPath -Force -ErrorAction SilentlyContinue } catch {}",
+    "  }",
+    "  exit 0",
+    "} catch {",
+    "  Write-UpdaterLog \"update helper failed: $($_.Exception.GetType().FullName); $($_.Exception.Message)\"",
+    "  exit 1",
+    "} finally {",
+    "  if ($installerPath -and ($installerPath -ne $sourceInstallerPath) -and (Test-Path -LiteralPath $installerPath)) {",
+    "    try {",
+    "      Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue",
+    "      $parentDir = [System.IO.Path]::GetDirectoryName($installerPath)",
+    "      if ($parentDir -and ([System.IO.Path]::GetFileName($parentDir) -like 'tron-update-*')) {",
+    "        Remove-Item -LiteralPath $parentDir -Force -ErrorAction SilentlyContinue",
+    "      }",
+    "    } catch {}",
+    "  }",
+    "}"
+  ].join("\n");
 }
 
 function waitForWriterDrain(writer) {
@@ -415,7 +590,7 @@ async function runApplyUpdate(installerPath, options = {}) {
     await writeLog(logPath, `update helper spawned NSIS installer: pid=${child.pid ?? "unknown"}`);
     const installerResult = await installerExit;
     await writeLog(logPath, `update helper NSIS installer exited successfully: code=${installerResult.code}; signal=${installerResult.signal ?? "none"}`);
-    const executablePath = path.join(options.installDir || "", "Tron.exe");
+    const executablePath = resolveWindowsExecutablePath(options.installDir, options.executableName);
     if (!options.installDir || !path.win32.isAbsolute(options.installDir)) throw new Error("invalid update installation directory");
     await writeLog(logPath, `update helper launching updated app: ${executablePath}`);
     const app = spawnImpl(executablePath, ["--updated"], {
@@ -453,6 +628,8 @@ class Updater {
     this.update = null;
     this.downloadPromise = null;
     this.logPath = options.logPath ?? defaultUpdaterLogPath(this.dataDir);
+    this.tempDir = options.tempDir ?? os.tmpdir();
+    this.powershellPath = options.powershellPath ?? null;
   }
 
   getStatus() {
@@ -693,42 +870,74 @@ class Updater {
 
       if (this.platformName !== "win32") throw new Error(`automatic installation is not supported on ${this.platformName}`);
 
-      this.setStatus({ type: "installing", version });
-      this.onLog("INFO", "Starting Windows update helper", {
-        operation: "desktop.update.apply",
-        version,
-        installerPath: filePath,
-        helperExecutable: this.execPath,
-        launcherPid: process.pid,
-        installDir: path.dirname(this.execPath),
-        helperLogPath: this.logPath
-      });
-      const child = this.spawnImpl(this.execPath, ["--_tron-apply-update", filePath, this.logPath, path.dirname(this.execPath), String(process.pid)], {
-        detached: true,
-        stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true,
-        cwd: os.tmpdir()
-      });
-      child.stdin?.on("error", () => {});
-      this.onLog("INFO", "Windows update helper process created", {
-        operation: "desktop.update.apply", version, helperPid: child.pid ?? null
-      });
-      try { await waitForHelperReady(child); }
-      catch (error) { child.stdin?.end(); child.kill?.(); throw error; }
-      this.onLog("INFO", "Windows update helper reported ready; scheduling forced main-process exit", {
-        operation: "desktop.update.apply", version, helperPid: child.pid ?? null, exitDelayMs: 600
-      });
-      child.unref?.();
-      child.stdin?.unref?.();
-      child.stdout?.unref?.();
-      child.stderr?.unref?.();
-      setTimeout(() => {
-        this.onLog("INFO", "Forcing main process exit for update installation", {
+      const installDir = path.win32.dirname(this.execPath);
+      const executableName = path.win32.basename(this.execPath) || "tron.exe";
+      const stagingRoot = resolveWindowsStagingRoot(this.tempDir, installDir, this.env);
+      const stagingDir = await fsp.mkdtemp(path.join(stagingRoot, "tron-update-"));
+      const stagedInstallerPath = path.join(stagingDir, path.basename(filePath));
+      try {
+        await fsp.copyFile(filePath, stagedInstallerPath);
+        const powershellExecutable = this.powershellPath ?? resolveWindowsPowerShellPath(this.env);
+        const script = buildWindowsUpdateScript({
+          installerPath: stagedInstallerPath,
+          sourceInstallerPath: filePath,
+          logPath: this.logPath,
+          installDir,
+          executableName,
+          parentPid: process.pid,
+          workingDir: stagingRoot
+        });
+
+        this.setStatus({ type: "installing", version });
+        this.onLog("INFO", "Starting Windows update helper", {
+          operation: "desktop.update.apply",
+          version,
+          sourceInstallerPath: filePath,
+          installerPath: stagedInstallerPath,
+          helperExecutable: powershellExecutable,
+          launcherPid: process.pid,
+          installDir,
+          executableName,
+          helperLogPath: this.logPath
+        });
+        const child = this.spawnImpl(powershellExecutable, [
+          "-NoProfile",
+          "-NonInteractive",
+          "-WindowStyle", "Hidden",
+          "-ExecutionPolicy", "Bypass",
+          "-EncodedCommand", encodePowerShellCommand(script)
+        ], {
+          detached: true,
+          stdio: ["ignore", "pipe", "pipe"],
+          windowsHide: true,
+          cwd: stagingRoot
+        });
+        child.stdin?.on("error", () => {});
+        child.stdout?.on("error", () => {});
+        child.stderr?.on("error", () => {});
+        this.onLog("INFO", "Windows update helper process created", {
           operation: "desktop.update.apply", version, helperPid: child.pid ?? null
         });
-        this.exit(0);
-      }, 600).unref?.();
-      return true;
+        try { await waitForHelperReady(child); }
+        catch (error) { child.stdin?.end(); child.kill?.(); throw error; }
+        this.onLog("INFO", "Windows update helper reported ready; scheduling forced main-process exit", {
+          operation: "desktop.update.apply", version, helperPid: child.pid ?? null, exitDelayMs: 600
+        });
+        child.unref?.();
+        child.stdin?.unref?.();
+        child.stdout?.unref?.();
+        child.stderr?.unref?.();
+        setTimeout(() => {
+          this.onLog("INFO", "Forcing main process exit for update installation", {
+            operation: "desktop.update.apply", version, helperPid: child.pid ?? null
+          });
+          this.exit(0);
+        }, 600).unref?.();
+        return true;
+      } catch (error) {
+        await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+        throw error;
+      }
     } catch (error) {
       this.setStatus({ type: "error", version, message: describeError(error) });
       throw error;
@@ -747,12 +956,16 @@ module.exports = {
   OS_TYPES,
   Updater,
   buildApiUrl,
+  buildWindowsUpdateScript,
   compareVersions,
   createUpdater,
   currentOsType,
+  encodePowerShellCommand,
+  isWindowsSubPath,
   normalizeVersion,
   readJsonResponse,
   resolveInstallerFileName,
+  resolveWindowsPowerShellPath,
   runApplyUpdate,
   waitForLauncherExit
 };

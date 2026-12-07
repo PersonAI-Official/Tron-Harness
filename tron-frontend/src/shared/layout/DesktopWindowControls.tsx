@@ -62,12 +62,21 @@ export function DesktopWindowControls() {
       setChromeState(nextState);
     });
     const resetHover = () => setHovered(false);
+    const onDocumentMouseMove = (event: MouseEvent) => {
+      if (event.clientX >= window.innerWidth - 44 && event.clientY <= 48) {
+        setHovered(true);
+      }
+    };
     window.addEventListener("blur", resetHover);
+    document.addEventListener("mouseleave", resetHover);
+    document.addEventListener("mousemove", onDocumentMouseMove, { passive: true });
 
     return () => {
       active = false;
       unsubscribe();
       window.removeEventListener("blur", resetHover);
+      document.removeEventListener("mouseleave", resetHover);
+      document.removeEventListener("mousemove", onDocumentMouseMove);
     };
   }, [enabled]);
 
@@ -86,6 +95,11 @@ export function DesktopWindowControls() {
       data-visible={visible ? "true" : "false"}
       role="group"
       aria-label={t("aria.windowControls")}
+      onMouseEnter={() => setHovered(true)}
+      onPointerEnter={() => setHovered(true)}
+      onMouseMove={() => {
+        if (!hovered) setHovered(true);
+      }}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
@@ -94,11 +108,6 @@ export function DesktopWindowControls() {
         }
       }}
     >
-      <div
-        className="tron-window-controls-trigger"
-        aria-hidden="true"
-        onMouseEnter={() => setHovered(true)}
-      />
       <div className="tron-window-controls-pill">
         <Tooltip>
           <TooltipTrigger
