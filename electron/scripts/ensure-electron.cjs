@@ -66,7 +66,11 @@ function extractZip(zipPath) {
   if (process.platform === "win32") {
     childProcess.execFileSync(
       "powershell.exe",
-      ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${zipPath}' -DestinationPath '${distDir}' -Force`],
+      [
+        "-NoProfile",
+        "-Command",
+        `Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('${zipPath}', '${distDir}')`,
+      ],
       { stdio: "inherit" },
     );
     return;
