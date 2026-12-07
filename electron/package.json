@@ -96,5 +96,6 @@
         "Suggests: gnome-shell-extension-appindicator"
       ]
     }
-  }
+  },
+  "homepage": "https://github.com/PersonAI-Official/Tron-Harness"
 }

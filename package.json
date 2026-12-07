@@ -5,5 +5,6 @@
   "scripts": {
     "version:sync": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check"
-  }
+  },
+  "homepage": "https://github.com/PersonAI-Official/Tron-Harness"
 }
