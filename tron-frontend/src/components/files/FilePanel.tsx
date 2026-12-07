@@ -98,6 +98,14 @@ export function FilePanel({ tabKey, defaultRootPath }: { tabKey?: string; defaul
     coordinatorRef.current = coordinator;
   }, [coordinator]);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   useEffect(() => {
     return () => {
       const current = coordinatorRef.current;
@@ -217,32 +225,27 @@ export function FilePanel({ tabKey, defaultRootPath }: { tabKey?: string; defaul
   }, [activePath, coordinator, tabKey]);
 
   useEffect(() => {
-    if (!isDesktop || !defaultRootPath || root || autoOpenedRef.current) return;
+    if (!isDesktop || !defaultRootPath || autoOpenedRef.current) return;
     autoOpenedRef.current = true;
-    let cancelled = false;
 
     void (async () => {
       try {
         const info = await openRoot(defaultRootPath);
-        if (!info || cancelled) {
-          if (info && cancelled) {
-            void electronFs.closeRoot(info.rootId).catch(() => undefined);
-          }
+        if (!info) return;
+        if (!mountedRef.current) {
+          void electronFs.closeRoot(info.rootId).catch(() => undefined);
           return;
         }
-        if (coordinator && tabKey) {
-          coordinator.setActiveFile(tabKey, null);
-          coordinator.setActiveRoot(tabKey, info.path);
+        const currentCoordinator = coordinatorRef.current;
+        if (currentCoordinator && tabKey) {
+          currentCoordinator.setActiveFile(tabKey, null);
+          currentCoordinator.setActiveRoot(tabKey, info.path);
         }
       } catch {
         // 默认目录不可用时静默回退到空状态，由用户手动选择文件夹。
       }
     })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [coordinator, defaultRootPath, isDesktop, openRoot, root, tabKey]);
+  }, [defaultRootPath, isDesktop, openRoot, tabKey]);
 
   const handlePick = useCallback(async () => {
     autoOpenedRef.current = true;

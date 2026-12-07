@@ -76,10 +76,17 @@ export function useFsTree(options: UseFsTreeOptions = {}): UseFsTreeResult {
   }, [client]);
 
   const applyRoot = useCallback(async (info: FsRootInfo) => {
+    let rootEntries: FsEntry[];
+    try {
+      rootEntries = await client.list(info.rootId, "");
+    } catch (error) {
+      void client.closeRoot(info.rootId).catch(() => undefined);
+      throw error;
+    }
+
     rootRef.current = info;
     setRoot(info);
 
-    const rootEntries = await client.list(info.rootId, "");
     treeRef.current = new Map([["", rootEntries]]);
     setTree(treeRef.current);
     setSelectedPath(null);

@@ -217,10 +217,14 @@ const RightPanelTabs = memo(function RightPanelTabs({
     : defaultActiveKey;
 
   useEffect(() => {
+    if (!activeFileTabKey && activeKey.startsWith(FILE_TAB_KEY_PREFIX)) {
+      setActiveFileTab(activeKey, panelId);
+      return;
+    }
     if (!activeFileTabKey && routeActiveKey && routeActiveKey !== activeKey) {
       setRightPanelActiveKey(panelId, activeKey);
     }
-  }, [activeFileTabKey, activeKey, routeActiveKey, setRightPanelActiveKey, panelId]);
+  }, [activeFileTabKey, activeKey, routeActiveKey, setActiveFileTab, setRightPanelActiveKey, panelId]);
 
   const handleEdit = useCallback(
     (action: OperateType, info: EditableTabEditInfo) => {
@@ -242,10 +246,15 @@ const RightPanelTabs = memo(function RightPanelTabs({
         const fallbackKey = info.remainingTabs?.find(
           (item) => item.key !== info.key,
         )?.key;
-        setRightPanelActiveKey(panelId, fallbackKey ?? defaultActiveKey);
+        const nextKey = fallbackKey ?? defaultActiveKey;
+        if (nextKey.startsWith(FILE_TAB_KEY_PREFIX)) {
+          setActiveFileTab(nextKey, panelId);
+        } else {
+          setRightPanelActiveKey(panelId, nextKey);
+        }
       }
     },
-    [activeKey, closeFileTab, defaultActiveKey, removeRightPanelTab, setRightPanelActiveKey, panelId, tab.tabId, updateRightPanelState],
+    [activeKey, closeFileTab, defaultActiveKey, removeRightPanelTab, setActiveFileTab, setRightPanelActiveKey, panelId, tab.tabId, updateRightPanelState],
   );
 
   if (!items.length) {
@@ -316,11 +325,20 @@ const RightPanelContainer = memo(function RightPanelContainer() {
   const workspaceTabs = useTabStore((state) => state.workspaceTabs);
   const previousActiveTabId = useRef(activeTabId);
   const mountFilePanel = useFilePanelTarget();
-  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [hostElement, setHostElement] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (hostRef.current) mountFilePanel(hostRef.current);
-  }, [mountFilePanel]);
+    if (!hostElement) return;
+    mountFilePanel(hostElement);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      mountFilePanel(hostElement);
+    });
+    observer.observe(hostElement);
+    return () => {
+      observer.disconnect();
+    };
+  }, [hostElement, mountFilePanel]);
   const [settledActiveTabId, setSettledActiveTabId] = useState(activeTabId);
   const switchingToDefault =
     activeTabId === DEFAULT_TAB_ID &&
@@ -365,7 +383,7 @@ const RightPanelContainer = memo(function RightPanelContainer() {
   }
 
   return (
-    <div ref={hostRef} className="relative h-full w-full overflow-hidden">
+    <div ref={setHostElement} className="relative h-full w-full overflow-hidden">
       {panelTabs.map((tab) => {
         const isActive = tab.tabId === activeTabId && tab.workspaceCode === workspaceCode;
         return (
