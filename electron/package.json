@@ -3,7 +3,7 @@
   "homepage": "https://github.com/PersonAI-Official/Tron-Harness",
   "desktopName": "tron",
   "name": "tron-desktop-electron",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "private": true,
   "main": "main/index.cjs",
   "scripts": {

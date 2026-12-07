@@ -20,6 +20,25 @@ commits with that version number and the release-notes feature.
 Use direct HTTPS image URLs in Markdown, e.g. ![Feature demo](https://example.com/demo.gif).
 Remote images require a network connection and are not bundled with the text. -->
 
+## [1.1.4] - 2026-12-07
+
+### Agents & Chat
+
+- **Background command duration filtering**: Configured a unified 10-second async handoff threshold for system command tools and filtered the background commands list to show only commands that genuinely outlived the foreground wait window.
+- **Refined chat window and work rail behavior**: Adjusted container wrapping for non-floating chat windows, added localized copy for invalid tool calls, and improved session activity and work-rail status synchronization.
+- Upgraded `@personai/agent-ui-*` UI packages to `1.0.0-preview.39`.
+
+### Workspace & Navigation
+
+- **Batch archive sessions**: Added "Archive sessions" to workspace and work topic context menus to archive all sessions within a workspace (including child workspaces) or topic without archiving the workspace or topic itself.
+- **Inline topic renaming**: Added an inline edit control on the topic detail page to rename a work topic directly.
+- **Navigation menu rename & migration**: Renamed the built-in "MCP Servers" menu to "Space MCP" across frontend locales and database migration `0015_1_1_4.sql`.
+
+### Documentation & Build
+
+- **Added early-access upgrade notice**: Documented early-access installer overwrite and upgrade precautions in `README.md` and `README.zh-CN.md`.
+- **Normalized release tag workflow**: Updated `.github/workflows/build.yml` to trigger and validate semantic version tags without a `v` prefix (e.g. `1.1.4`).
+
 ## [1.1.3] - 2026-12-07
 
 ### Desktop & Interaction
