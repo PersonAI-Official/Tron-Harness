@@ -55,6 +55,10 @@ error.chat.session_title_required:
   en: "Enter a conversation name."
   zh-CN: "请输入会话名称。"
 
+error.chat.session_order_invalid:
+  en: "The conversation order is invalid. Refresh and try again."
+  zh-CN: "会话排序参数无效，请刷新后重试。"
+
 error.chat.workspace_required:
   en: "Select a workspace first."
   zh-CN: "请先选择工作空间。"

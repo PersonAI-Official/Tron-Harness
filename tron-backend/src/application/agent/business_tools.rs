@@ -132,7 +132,7 @@ pub(crate) fn framework_local_scope(
     // Local mounts use their canonical root as workspace identity. A future
     // distributed pack must replace these with deployment-stable mount IDs.
     for root in roots {
-        let canonical = std::fs::canonicalize(&root).map_err(|error| crate::domain::agent::ToolError::ExecutionFailed(error.to_string()))?;
+        let canonical = crate::shared::path::canonicalize(&root).map_err(|error| crate::domain::agent::ToolError::ExecutionFailed(error.to_string()))?;
         config = config.with_coordination_root(&canonical, "tron.local", canonical.to_string_lossy().into_owned());
     }
     Ok(config)
@@ -178,8 +178,7 @@ pub(crate) fn delegated_working_directory(
             "could not prepare delegated working directory: {error}"
         ))
     })?;
-    let canonical = path
-        .canonicalize()
+    let canonical = crate::shared::path::canonicalize(&path)
         .map_err(|error| crate::domain::agent::ToolError::ExecutionFailed(error.to_string()))?;
     // Check resolved symlinks as well as lexical relative paths.
     coding_tools::resolve_path(context, &canonical.to_string_lossy())?;

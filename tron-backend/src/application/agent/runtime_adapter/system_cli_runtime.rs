@@ -100,9 +100,11 @@ impl SystemCliRuntime {
             },
         )
             as eliteforge_agent_capability_external::ExternalAgentSink);
+        let effective_command =
+            super::super::system_agent_model_probe::resolve_effective_command(&self.command_name);
         let result = ExternalCli::new(
             self.kind,
-            &self.command_name,
+            effective_command.as_ref(),
             context
                 .execution_scope
                 .local_directory

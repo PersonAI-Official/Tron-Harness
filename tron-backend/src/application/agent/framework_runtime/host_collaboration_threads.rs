@@ -247,7 +247,7 @@ impl Runtime {
                                 .as_ref()
                                 .is_some_and(|value| value["kind"] == "ask_caller")
                         }) {
-                            feedback_host.notify_native_run(
+                            feedback_host.notify_native_run_with_source(
                                 &origin.run_id.to_string(),
                                 &tron_i18n::t!(
                                     "agent_runtime.collaboration.thread_awaiting_answer",
@@ -257,6 +257,7 @@ impl Runtime {
                                         .unwrap_or_default()
                                 ),
                                 thread.context.locale.as_str(),
+                                "ThreadAwaitingAnswer",
                             );
                         }
                     }

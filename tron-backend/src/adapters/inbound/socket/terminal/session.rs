@@ -39,7 +39,7 @@ impl PtySession {
         authorization: TerminalSessionAuthorization,
         output: UnboundedSender<TerminalSessionEvent>,
     ) -> Result<(Self, SessionDescriptor), TerminalSocketGatewayError> {
-        let current_directory = std::fs::canonicalize(&authorization.current_directory)
+        let current_directory = crate::shared::path::canonicalize(&authorization.current_directory)
             .map_err(|_| TerminalSocketGatewayError::PtyFailed)?
             .to_string_lossy()
             .into_owned();

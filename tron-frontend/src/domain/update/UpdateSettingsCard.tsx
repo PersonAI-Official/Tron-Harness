@@ -97,6 +97,12 @@ export function UpdateSettingsCard() {
         </div>
       ) : null}
 
+      {status.type === "updateAvailable" || status.type === "downloading" || status.type === "downloaded" || status.type === "installing" || status.type === "error" ? (
+        <p className="rounded-md bg-[var(--color-surface-container)] px-2.5 py-1.5 text-xs text-[var(--color-on-surface-variant)]">
+          {t("update.earlyStageNote")}
+        </p>
+      ) : null}
+
       {status.type === "updateAvailable" ? (
         <Button size="sm" onClick={() => void handleDownload()}>
 

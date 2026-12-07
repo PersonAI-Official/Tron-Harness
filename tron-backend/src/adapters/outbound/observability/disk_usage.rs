@@ -143,7 +143,7 @@ fn resolve_root(path: &Path) -> PathBuf {
     let mut ancestor = path;
     let mut tail = Vec::new();
     loop {
-        if let Ok(mut resolved) = fs::canonicalize(ancestor) {
+        if let Ok(mut resolved) = crate::shared::path::canonicalize(ancestor) {
             for name in tail.into_iter().rev() {
                 resolved.push(name);
             }

@@ -429,7 +429,7 @@ impl Tool for ChatAttachmentSaveTool {
                 .into_owned(),
             )
         })?;
-        let canonical_parent = fs::canonicalize(parent).map_err(|error| {
+        let canonical_parent = crate::shared::path::canonicalize(parent).map_err(|error| {
             ToolError::ExecutionFailed(t!(
                 "agent_runtime.tool.attachment.save_failed",
                 locale = locale,
@@ -704,7 +704,7 @@ fn prepare_save_target(
 
     // Re-validate after creating parent directories so newly created segments
     // resolve inside the authorized workspace and outside storage roots.
-    let canonical_parent = fs::canonicalize(parent).map_err(|error| {
+    let canonical_parent = crate::shared::path::canonicalize(parent).map_err(|error| {
         ToolError::ExecutionFailed(t!(
             "agent_runtime.tool.attachment.save_failed",
             locale = locale,

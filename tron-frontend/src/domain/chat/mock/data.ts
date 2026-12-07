@@ -561,11 +561,34 @@ export function archiveMockChatSession(sessionCode: string): ChatSession {
 }
 
 export function restoreMockChatSession(sessionCode: string): ChatSession {
-  const session = sessions.find((item) => item.sessionCode === sessionCode);
-  if (!session) throw new Error("chat session was not found");
+  const index = sessions.findIndex((item) => item.sessionCode === sessionCode);
+  if (index < 0) throw new Error("chat session was not found");
+  const [session] = sessions.splice(index, 1);
   session.status = "ACTIVE";
   session.updatedAt = new Date().toISOString();
+  sessions.unshift(session);
   return { ...session };
+}
+
+export function reorderMockChatSessions(workspaceCode: string, sessionCodes: string[]) {
+  const targetSet = new Set(sessionCodes);
+  const orderedMap = new Map<string, ChatSession>();
+  sessions.forEach((session) => {
+    if (session.workspaceCode === workspaceCode && targetSet.has(session.sessionCode)) {
+      orderedMap.set(session.sessionCode, session);
+    }
+  });
+  const slots: number[] = [];
+  sessions.forEach((session, index) => {
+    if (session.workspaceCode === workspaceCode && targetSet.has(session.sessionCode)) {
+      slots.push(index);
+    }
+  });
+  if (slots.length !== sessionCodes.length) return;
+  slots.forEach((slotIndex, offset) => {
+    const item = orderedMap.get(sessionCodes[offset]);
+    if (item) sessions[slotIndex] = item;
+  });
 }
 
 export function deleteMockChatSession(sessionCode: string): ChatSession {

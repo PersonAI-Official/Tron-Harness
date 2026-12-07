@@ -59,6 +59,8 @@ pub struct ChatSession {
     pub system_agent_session_id: Option<String>,
     pub title: String,
     pub status: ChatSessionStatus,
+    #[serde(default)]
+    pub sort_order: Option<i64>,
     pub last_run_code: Option<String>,
     pub last_run_status: Option<String>,
     pub created_at: String,
@@ -230,6 +232,7 @@ pub enum ChatError {
     SessionLocationChanged,
     ContainerDeleteRejected,
     SessionTitleRequired,
+    SessionOrderInvalid,
     StorageFailure,
     WorkspaceForbidden,
     WorkspaceRequired,
@@ -276,6 +279,7 @@ impl Display for ChatError {
             }
             Self::SessionLocationChanged => f.write_str("chat location changed; retry the request"),
             Self::SessionTitleRequired => f.write_str("chat session title is required"),
+            Self::SessionOrderInvalid => f.write_str("chat session order is invalid"),
             Self::StorageFailure => f.write_str("chat storage failure"),
             Self::WorkspaceForbidden => f.write_str("workspace access is forbidden"),
             Self::WorkspaceRequired => f.write_str("workspaceCode is required"),

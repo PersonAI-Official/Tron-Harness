@@ -30,7 +30,8 @@ const SESSION_PROJECTION_SQL: &str = "SELECT l.session_id, l.business_json, \
     (SELECT r.record FROM ef_runs r WHERE r.session_id=l.session_id \
         AND json_extract(r.record,'$.kind')<>'SUMMARY' \
         ORDER BY json_extract(r.record,'$.started_at_ms') DESC, r.id DESC LIMIT 1), \
-    (SELECT c.value FROM ef_session_context c WHERE c.session_id=l.session_id AND c.key='tron.external-reference') \
+    (SELECT c.value FROM ef_session_context c WHERE c.session_id=l.session_id AND c.key='tron.external-reference'), \
+    l.sort_order \
     FROM workspace_session_links l JOIN ef_sessions s ON s.id=l.session_id";
 
 /// Columns of SESSION_PROJECTION_SQL before the ChatSession mapping.
@@ -43,6 +44,7 @@ struct SessionProjection {
     updated_at_ms: i64,
     last_run_json: Option<String>,
     external_reference: Option<String>,
+    sort_order: Option<i64>,
 }
 fn session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionProjection> {
     Ok(SessionProjection {
@@ -54,6 +56,7 @@ fn session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionProjection> {
         updated_at_ms: row.get(5)?,
         last_run_json: row.get(6)?,
         external_reference: row.get(7)?,
+        sort_order: row.get(8)?,
     })
 }
 fn chat_session_from_row(row: SessionProjection) -> Result<ChatSession, ChatError> {
@@ -91,6 +94,7 @@ fn chat_session_from_row(row: SessionProjection) -> Result<ChatSession, ChatErro
         system_agent_session_id: runtime,
         title: row.title,
         status,
+        sort_order: row.sort_order,
         last_run_code: last.map(|r| r.id.to_string()),
         last_run_status: last.map(|r| {
             match r.status {
@@ -316,7 +320,7 @@ impl SqliteChatRepository {
             sessions.create(record).await?;
             db.call(move |c| {
                 c.execute(
-                    "INSERT INTO workspace_session_links VALUES (?1,?2,?3)",
+                    "INSERT INTO workspace_session_links(session_id,workspace_code,business_json) VALUES (?1,?2,?3)",
                     params![id, link.workspace_code, value],
                 )
             })
@@ -529,7 +533,12 @@ impl ChatRepository for SqliteChatRepository {
                             if inserted != 0 { c.execute("UPDATE topic_memos SET revision=revision+1 WHERE project_code=?1", [project])?; }
                         }
                     }
-                    c.execute("INSERT INTO workspace_session_links(session_id,workspace_code,business_json) VALUES(?1,?2,?3)", params![id,link.workspace_code,value])?;
+                    let first_order: i64 = c.query_row(
+                        "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM workspace_session_links WHERE workspace_code=?1 AND sort_order IS NOT NULL",
+                        [&link.workspace_code],
+                        |row| row.get(0),
+                    )?;
+                    c.execute("INSERT INTO workspace_session_links(session_id,workspace_code,business_json,sort_order) VALUES(?1,?2,?3,?4)", params![id,link.workspace_code,value,first_order])?;
                     Ok(())
                 }).await.map_err(|e|fw::StateError::Backend(e.to_string()))?; Ok(())
             }).await.map_err(chat_error)
@@ -578,9 +587,14 @@ impl ChatRepository for SqliteChatRepository {
                 .map(chat_session_from_row)
                 .collect::<Result<Vec<_>, _>>()?;
             result.sort_by(|a, b| {
-                b.updated_at
-                    .cmp(&a.updated_at)
-                    .then_with(|| b.session_code.cmp(&a.session_code))
+                match (a.sort_order, b.sort_order) {
+                    (Some(left), Some(right)) => left.cmp(&right),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                }
+                .then_with(|| b.updated_at.cmp(&a.updated_at))
+                .then_with(|| b.session_code.cmp(&a.session_code))
             });
             Ok(result)
         })
@@ -759,12 +773,21 @@ impl ChatRepository for SqliteChatRepository {
                     if let Some(project_code) = link.project_code {
                         let workspace_code = link.workspace_code.clone();
                         let changed = db.call(move |c| -> rusqlite::Result<Option<usize>> {
-                            let name: Option<String> = c.query_row("SELECT name FROM projects WHERE project_code=?1 AND workspace_code=?2", params![project_code, workspace_code], |row| row.get(0)).optional()?;
-                            let Some(name) = name else { return Ok(Some(0)); };
+                            let existing: Option<(String, String)> = c.query_row("SELECT name, status FROM projects WHERE project_code=?1 AND workspace_code=?2", params![project_code, workspace_code], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
+                            let Some((name, project_status)) = existing else { return Ok(Some(0)); };
                             if super::project_repository::active_name_exists(c, &workspace_code, &name, &project_code)? {
                                 return Ok(None);
                             }
-                            c.execute("UPDATE projects SET status='ACTIVE',archived_at=NULL WHERE project_code=?1 AND workspace_code=?2", params![project_code, workspace_code]).map(Some)
+                            if project_status == "ARCHIVED" {
+                                let first_order: i64 = c.query_row(
+                                    "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM projects WHERE workspace_code=?1 AND status='ACTIVE'",
+                                    [&workspace_code],
+                                    |row| row.get(0),
+                                )?;
+                                c.execute("UPDATE projects SET status='ACTIVE',archived_at=NULL,sort_order=?3 WHERE project_code=?1 AND workspace_code=?2", params![project_code, workspace_code, first_order]).map(Some)
+                            } else {
+                                Ok(Some(1))
+                            }
                         }).await.map_err(|error| fw::StateError::Backend(error.to_string()))?;
                         match changed {
                             None => { topic_name_conflict = true; return Err(fw::StateError::Conflict); }
@@ -773,12 +796,49 @@ impl ChatRepository for SqliteChatRepository {
                         }
                     }
                     if let Some(directory_code) = link.directory_code {
-                        let workspace_code = link.workspace_code;
-                        let changed = db.call(move |c| c.execute("UPDATE directories SET archived=0 WHERE directory_code=?1 AND workspace_code=?2", params![directory_code, workspace_code]))
+                        let workspace_code = link.workspace_code.clone();
+                        let changed = db.call(move |c| -> rusqlite::Result<usize> {
+                            let archived_state: Option<i64> = c.query_row(
+                                "SELECT archived FROM directories WHERE directory_code=?1 AND workspace_code=?2",
+                                params![directory_code, workspace_code],
+                                |row| row.get(0),
+                            ).optional()?;
+                            match archived_state {
+                                None => Ok(0),
+                                Some(0) => Ok(1),
+                                Some(_) => {
+                                    let first_order: i64 = c.query_row(
+                                        "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM directories WHERE workspace_code=?1 AND archived=0",
+                                        [&workspace_code],
+                                        |row| row.get(0),
+                                    )?;
+                                    c.execute(
+                                        "UPDATE directories SET archived=0,sort_order=?3 WHERE directory_code=?1 AND workspace_code=?2",
+                                        params![directory_code, workspace_code, first_order],
+                                    )
+                                }
+                            }
+                        })
                             .await.map_err(|error| fw::StateError::Backend(error.to_string()))?;
                         if changed == 0 { return Err(fw::StateError::NotFound); }
                     }
                     s.restore(id).await?;
+                    let session_id = id.to_owned();
+                    let workspace_code = link.workspace_code.clone();
+                    db.call(move |c| -> rusqlite::Result<()> {
+                        let first_order: i64 = c.query_row(
+                            "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM workspace_session_links WHERE workspace_code=?1 AND sort_order IS NOT NULL",
+                            [&workspace_code],
+                            |row| row.get(0),
+                        )?;
+                        c.execute(
+                            "UPDATE workspace_session_links SET sort_order=?2 WHERE session_id=?1",
+                            params![session_id, first_order],
+                        )?;
+                        Ok(())
+                    })
+                    .await
+                    .map_err(|error| fw::StateError::Backend(error.to_string()))?;
                 }
                 Ok(())
             })
@@ -864,11 +924,22 @@ impl ChatRepository for SqliteChatRepository {
                         let inserted = tx.execute("INSERT INTO topic_references(reference_code,project_code,kind,target_code,connection_code,label,url) SELECT ?1,?2,'Directory',directory_code,'',display_name,NULL FROM directories WHERE directory_code=?3 ON CONFLICT(project_code,kind,target_code,connection_code) DO NOTHING", params![reference, project, directory]).map_err(|_| ChatError::StorageFailure)?;
                         if inserted != 0 { tx.execute("UPDATE topic_memos SET revision=revision+1 WHERE project_code=?1", [project]).map_err(|_| ChatError::StorageFailure)?; }
                     }
+                    let container_changed =
+                        link.project_code != project || link.directory_code != placement_directory;
                     link.project_code = project;
                     link.directory_code = placement_directory;
                     link.working_directory_code = working;
                     let value = serde_json::to_string(&link).map_err(|_| ChatError::StorageFailure)?;
-                    tx.execute("UPDATE workspace_session_links SET business_json=?2 WHERE session_id=?1", params![id, value]).map_err(|_| ChatError::StorageFailure)?;
+                    if container_changed {
+                        let first_order: i64 = tx.query_row(
+                            "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM workspace_session_links WHERE workspace_code=?1 AND sort_order IS NOT NULL",
+                            [&link.workspace_code],
+                            |row| row.get(0),
+                        ).map_err(|_| ChatError::StorageFailure)?;
+                        tx.execute("UPDATE workspace_session_links SET business_json=?2, sort_order=?3 WHERE session_id=?1", params![id, value, first_order]).map_err(|_| ChatError::StorageFailure)?;
+                    } else {
+                        tx.execute("UPDATE workspace_session_links SET business_json=?2 WHERE session_id=?1", params![id, value]).map_err(|_| ChatError::StorageFailure)?;
+                    }
                     tx.commit().map_err(|_| ChatError::StorageFailure)
                 })();
                 Ok::<_, rusqlite::Error>(result)
@@ -880,6 +951,149 @@ impl ChatRepository for SqliteChatRepository {
         container: &ChatContainer,
     ) -> Result<ChatContainerSnapshot, ChatError> {
         blocking(self.read_container_snapshot(container))
+    }
+    fn reorder_sessions(
+        &mut self,
+        workspace_code: &str,
+        session_codes: &[String],
+    ) -> Result<(), ChatError> {
+        let workspace_code = workspace_code.to_owned();
+        let session_codes = session_codes.to_vec();
+        blocking(async {
+            self.framework().await?;
+            let db = self.host.shared_database().await.map_err(chat_error)?;
+            db.call(move |connection| {
+                let result = (|| -> Result<(), ChatError> {
+                    let tx = super::framework_storage::business_transaction(
+                        connection,
+                        rusqlite::TransactionBehavior::Immediate,
+                    )
+                    .map_err(|_| ChatError::StorageFailure)?;
+                    struct ActiveSessionOrderRow {
+                        session_id: String,
+                        link: Link,
+                        sort_order: Option<i64>,
+                        updated_at_ms: i64,
+                    }
+                    let rows = {
+                        let mut statement = tx
+                            .prepare(
+                                "SELECT l.session_id, l.business_json, l.sort_order, json_extract(s.record, '$.updated_at_ms')
+                                 FROM workspace_session_links l
+                                 JOIN ef_sessions s ON s.id = l.session_id
+                                 WHERE l.workspace_code = ?1
+                                   AND json_extract(s.record, '$.status') IN ('Active', 'ACTIVE')",
+                            )
+                            .map_err(|_| ChatError::StorageFailure)?;
+                        statement
+                            .query_map([&workspace_code], |row| {
+                                Ok((
+                                    row.get::<_, String>(0)?,
+                                    row.get::<_, String>(1)?,
+                                    row.get::<_, Option<i64>>(2)?,
+                                    row.get::<_, i64>(3)?,
+                                ))
+                            })
+                            .map_err(|_| ChatError::StorageFailure)?
+                            .collect::<Result<Vec<_>, _>>()
+                            .map_err(|_| ChatError::StorageFailure)?
+                    };
+                    let mut parsed = Vec::with_capacity(rows.len());
+                    for (session_id, link_json, sort_order, updated_at_ms) in rows {
+                        let link: Link = serde_json::from_str(&link_json)
+                            .map_err(|_| ChatError::StorageFailure)?;
+                        parsed.push(ActiveSessionOrderRow {
+                            session_id,
+                            link,
+                            sort_order,
+                            updated_at_ms,
+                        });
+                    }
+                    let by_id: std::collections::HashMap<&str, &ActiveSessionOrderRow> = parsed
+                        .iter()
+                        .map(|row| (row.session_id.as_str(), row))
+                        .collect();
+                    let Some(first_code) = session_codes.first() else {
+                        return Ok(());
+                    };
+                    let first = by_id
+                        .get(first_code.as_str())
+                        .copied()
+                        .ok_or(ChatError::SessionNotFound)?;
+                    if first.link.source_type != ChatSessionSourceType::Manual
+                        || first
+                            .link
+                            .source_code
+                            .as_deref()
+                            .is_some_and(|s| s.starts_with("__assistant:") || s.starts_with("__knowledge:"))
+                    {
+                        return Err(ChatError::SessionOrderInvalid);
+                    }
+                    let target_project = first.link.project_code.as_deref();
+                    let target_directory = first.link.directory_code.as_deref();
+                    for code in &session_codes {
+                        let row = by_id
+                            .get(code.as_str())
+                            .copied()
+                            .ok_or(ChatError::SessionNotFound)?;
+                        if row.link.source_type != ChatSessionSourceType::Manual
+                            || row
+                                .link
+                                .source_code
+                                .as_deref()
+                                .is_some_and(|s| s.starts_with("__assistant:") || s.starts_with("__knowledge:"))
+                            || row.link.project_code.as_deref() != target_project
+                            || row.link.directory_code.as_deref() != target_directory
+                        {
+                            return Err(ChatError::SessionOrderInvalid);
+                        }
+                    }
+                    let mut container_rows: Vec<&ActiveSessionOrderRow> = parsed
+                        .iter()
+                        .filter(|row| {
+                            row.link.source_type == ChatSessionSourceType::Manual
+                                && !row
+                                    .link
+                                    .source_code
+                                    .as_deref()
+                                    .is_some_and(|s| s.starts_with("__assistant:") || s.starts_with("__knowledge:"))
+                                && row.link.project_code.as_deref() == target_project
+                                && row.link.directory_code.as_deref() == target_directory
+                        })
+                        .collect();
+                    container_rows.sort_by(|a, b| {
+                        match (a.sort_order, b.sort_order) {
+                            (Some(left), Some(right)) => left.cmp(&right),
+                            (Some(_), None) => std::cmp::Ordering::Less,
+                            (None, Some(_)) => std::cmp::Ordering::Greater,
+                            (None, None) => std::cmp::Ordering::Equal,
+                        }
+                        .then_with(|| b.updated_at_ms.cmp(&a.updated_at_ms))
+                        .then_with(|| b.session_id.cmp(&a.session_id))
+                    });
+                    let current: Vec<(String, Option<i64>)> = container_rows
+                        .into_iter()
+                        .map(|row| (row.session_id.clone(), row.sort_order))
+                        .collect();
+                    let updates = super::sort_order::compute_sort_order_updates(&current, &session_codes)
+                        .ok_or(ChatError::SessionOrderInvalid)?;
+                    if !updates.is_empty() {
+                        let mut statement = tx
+                            .prepare("UPDATE workspace_session_links SET sort_order=?2 WHERE session_id=?1 AND workspace_code=?3")
+                            .map_err(|_| ChatError::StorageFailure)?;
+                        for (session_id, sort_order) in updates {
+                            statement
+                                .execute(params![session_id, sort_order, workspace_code])
+                                .map_err(|_| ChatError::StorageFailure)?;
+                        }
+                    }
+                    tx.commit().map_err(|_| ChatError::StorageFailure)
+                })();
+                Ok::<_, rusqlite::Error>(result)
+            })
+            .await
+            .map_err(|_| ChatError::StorageFailure)?
+        })
     }
     fn update_managed_session_location(
         &mut self,
@@ -939,10 +1153,15 @@ impl ChatRepository for SqliteChatRepository {
                     link.directory_code = None;
                     link.working_directory_code = working;
                     let value = serde_json::to_string(&link).map_err(|_| ChatError::StorageFailure)?;
+                    let first_order: i64 = tx.query_row(
+                        "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM workspace_session_links WHERE workspace_code=?1 AND sort_order IS NOT NULL",
+                        [&target_workspace],
+                        |row| row.get(0),
+                    ).map_err(|_| ChatError::StorageFailure)?;
                     // Rewrite the link row so the workspace index follows the move.
                     tx.execute(
-                        "UPDATE workspace_session_links SET workspace_code=?2, business_json=?3 WHERE session_id=?1",
-                        params![id, target_workspace, value],
+                        "UPDATE workspace_session_links SET workspace_code=?2, business_json=?3, sort_order=?4 WHERE session_id=?1",
+                        params![id, target_workspace, value, first_order],
                     ).map_err(|_| ChatError::StorageFailure)?;
                     tx.commit().map_err(|_| ChatError::StorageFailure)
                 })();

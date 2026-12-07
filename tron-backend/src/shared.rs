@@ -5,6 +5,7 @@ pub mod http_client;
 pub mod i18n_message;
 pub mod id;
 pub mod locale;
+pub mod path;
 pub mod random;
 pub mod sqlite_extensions;
 pub mod time;

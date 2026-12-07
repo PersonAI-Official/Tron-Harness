@@ -25,8 +25,12 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/directories/browse", get(browse))
         .route(
+            "/api/v1/directories/reorder",
+            axum::routing::put(reorder),
+        )
+        .route(
             "/api/v1/directories/{directory_code}",
-            patch(rename).delete(delete),
+            patch(update).delete(delete),
         )
 }
 
@@ -44,9 +48,17 @@ struct RegisterRequest {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RenameRequest {
-    name: String,
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UpdateDirectoryRequest {
+    name: Option<String>,
+    path: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReorderDirectoriesRequest {
+    workspace_code: String,
+    directory_codes: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -59,6 +71,7 @@ struct ListDirectoryResponse {
     name: String,
     parent_directory_code: Option<String>,
     available: bool,
+    sort_order: i64,
 }
 
 #[derive(Serialize)]
@@ -71,6 +84,7 @@ struct RegisterDirectoryResponse {
     name: String,
     parent_directory_code: Option<String>,
     available: bool,
+    sort_order: i64,
 }
 
 #[derive(Serialize)]
@@ -83,6 +97,7 @@ struct PickDirectoryResponse {
     name: String,
     parent_directory_code: Option<String>,
     available: bool,
+    sort_order: i64,
 }
 
 #[derive(Serialize)]
@@ -101,6 +116,7 @@ impl From<DirectoryView> for ListDirectoryResponse {
             name: value.name,
             parent_directory_code: value.parent_directory_code,
             available: value.available,
+            sort_order: value.sort_order,
         }
     }
 }
@@ -115,6 +131,7 @@ impl From<DirectoryView> for RegisterDirectoryResponse {
             name: value.name,
             parent_directory_code: value.parent_directory_code,
             available: value.available,
+            sort_order: value.sort_order,
         }
     }
 }
@@ -128,6 +145,7 @@ impl From<DirectoryView> for PickDirectoryResponse {
             name: value.name,
             parent_directory_code: value.parent_directory_code,
             available: value.available,
+            sort_order: value.sort_order,
         }
     }
 }
@@ -314,13 +332,30 @@ fn native_picker_locale(
     Ok(locale)
 }
 
-async fn rename(
+async fn update(
     State(state): State<AppState>,
     Path(code): Path<String>,
     headers: HeaderMap,
-    Json(request): Json<RenameRequest>,
+    Json(request): Json<UpdateDirectoryRequest>,
 ) -> Response {
-    match state.directories.rename(&code, &request.name) {
+    match state
+        .directories
+        .update(&code, request.name.as_deref(), request.path.as_deref())
+    {
+        Ok(()) => Json(ApiResponse::protocol_success(EmptyData {})).into_response(),
+        Err(error) => error_response(error, &headers),
+    }
+}
+
+async fn reorder(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<ReorderDirectoriesRequest>,
+) -> Response {
+    match state
+        .directories
+        .reorder(&request.workspace_code, request.directory_codes)
+    {
         Ok(()) => Json(ApiResponse::protocol_success(EmptyData {})).into_response(),
         Err(error) => error_response(error, &headers),
     }
@@ -385,7 +420,9 @@ pub(crate) fn error_response(error: DirectoryError, headers: &HeaderMap) -> Resp
             (StatusCode::BAD_REQUEST, "DIRECTORY_WORKSPACE_INVALID")
         }
         DirectoryError::PathInvalid => (StatusCode::BAD_REQUEST, "DIRECTORY_PATH_INVALID"),
+        DirectoryError::PathConflict => (StatusCode::CONFLICT, "DIRECTORY_PATH_CONFLICT"),
         DirectoryError::NameInvalid => (StatusCode::BAD_REQUEST, "DIRECTORY_NAME_INVALID"),
+        DirectoryError::OrderInvalid => (StatusCode::BAD_REQUEST, "DIRECTORY_ORDER_INVALID"),
         DirectoryError::NotFound => (StatusCode::NOT_FOUND, "DIRECTORY_NOT_FOUND"),
         DirectoryError::PickerBusy => (StatusCode::CONFLICT, "DIRECTORY_PICKER_BUSY"),
         DirectoryError::PickerUnavailable => (
@@ -404,8 +441,14 @@ pub(crate) fn error_response(error: DirectoryError, headers: &HeaderMap) -> Resp
         "DIRECTORY_PATH_INVALID" => {
             t!("tron.directory.path_invalid", locale = locale)
         }
+        "DIRECTORY_PATH_CONFLICT" => {
+            t!("tron.directory.path_conflict", locale = locale)
+        }
         "DIRECTORY_NAME_INVALID" => {
             t!("tron.directory.name_invalid", locale = locale)
+        }
+        "DIRECTORY_ORDER_INVALID" => {
+            t!("tron.directory.order_invalid", locale = locale)
         }
         "DIRECTORY_NOT_FOUND" => t!("tron.directory.not_found", locale = locale),
         "DIRECTORY_PICKER_BUSY" => t!("tron.directory.picker_busy", locale = locale),

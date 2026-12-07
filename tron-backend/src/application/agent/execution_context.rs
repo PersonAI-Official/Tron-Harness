@@ -46,8 +46,7 @@ pub async fn refresh_execution_context(
                 let value: serde_json::Value = serde_json::from_str(&observation.output).ok()?;
                 let path = value.get("cwd")?.as_str()?;
                 let candidate = std::path::Path::new(path);
-                let canonical = candidate
-                    .canonicalize()
+                let canonical = crate::shared::path::canonicalize(candidate)
                     .unwrap_or_else(|_| candidate.to_path_buf());
                 worktrees
                     .iter()

@@ -46,6 +46,7 @@ impl ChatService {
             system_agent_session_id: None,
             title: title.into(),
             status: ChatSessionStatus::Active,
+            sort_order: None,
             last_run_code: None,
             last_run_status: None,
             created_at: now.clone(),

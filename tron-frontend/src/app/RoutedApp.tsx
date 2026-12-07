@@ -9,6 +9,7 @@ import ProtectedRoute from "./route-page/ProtectedRoute";
 import AppRoutePage from "./route-page/AppRoutePage";
 import { TabPanelRegistryProvider } from "@/shared/layout/content/TabPanelRegistry";
 import { FilePanelHostProvider } from "@/shared/layout/content/FilePanelHostProvider";
+import { DesktopWindowControls } from "@/shared/layout/DesktopWindowControls";
 import { ProfileSelectionPage } from "@/domain/profile/pages/ProfileSelectionPage";
 import { buildApiUrl } from "@/shared/api/httpClient";
 import { subscribeSharedEvent } from "@/shared/api/sharedEventStream";
@@ -50,6 +51,7 @@ export default function RoutedApp() {
   return (
     <FilePanelHostProvider>
       <TabPanelRegistryProvider>
+        <DesktopWindowControls />
         <ObservabilityTracingSync />
         <ServerAuthDeviceUnboundHandler />
           <Routes>

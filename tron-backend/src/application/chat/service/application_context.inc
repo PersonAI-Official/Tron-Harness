@@ -191,7 +191,7 @@ fn push_session_workspace(
         return;
     }
     let canonical =
-        std::fs::canonicalize(trimmed).unwrap_or_else(|_| std::path::PathBuf::from(trimmed));
+        crate::shared::path::canonicalize(trimmed).unwrap_or_else(|_| std::path::PathBuf::from(trimmed));
     if !seen.insert(canonical.clone()) {
         return;
     }

@@ -152,3 +152,10 @@ impl From<StreamChatMessageRequest> for crate::application::chat::SendChatMessag
         }
     }
 }
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReorderChatSessionsRequest {
+    pub workspace_code: String,
+    pub session_codes: Vec<String>,
+}

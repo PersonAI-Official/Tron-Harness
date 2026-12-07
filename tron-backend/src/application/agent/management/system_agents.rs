@@ -829,11 +829,15 @@ fn managed_system_record(
 }
 
 fn resolve_dsh_command(command: &str) -> String {
-    if command != "dsh" {
-        return command.into();
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return String::new();
     }
-    if let Some(path) = resolve_executable_path(command) {
+    if let Some(path) = resolve_executable_path(trimmed) {
         return path.to_string_lossy().into_owned();
+    }
+    if trimmed != "dsh" {
+        return trimmed.into();
     }
     #[cfg(target_os = "macos")]
     {
@@ -849,5 +853,5 @@ fn resolve_dsh_command(command: &str) -> String {
             }
         }
     }
-    command.into()
+    trimmed.into()
 }

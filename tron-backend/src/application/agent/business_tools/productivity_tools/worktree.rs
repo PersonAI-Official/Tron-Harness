@@ -94,15 +94,14 @@ pub(super) async fn execute(
     match name {
         "worktree_list" => Ok(json!({"worktrees":worktrees(&directory, control, locale).await?})),
         "worktree_select" => {
-            let selected = PathBuf::from(text(input, "path", locale)?)
-                .canonicalize()
+            let selected = crate::shared::path::canonicalize(text(input, "path", locale)?)
                 .map_err(error)?;
             let items = worktrees(&directory, control, locale).await?;
             let registered = items.as_array().is_some_and(|items| {
                 items.iter().any(|item| {
                     item["path"]
                         .as_str()
-                        .and_then(|path| Path::new(path).canonicalize().ok())
+                        .and_then(|path| crate::shared::path::canonicalize(path).ok())
                         .as_ref()
                         == Some(&selected)
                 })
@@ -179,9 +178,8 @@ pub(super) async fn execute(
                         )
                     })?,
             );
-            let parent = root
-                .parent()
-                .ok_or_else(|| {
+            let parent = crate::shared::path::canonicalize(
+                root.parent().ok_or_else(|| {
                     error(
                         t!(
                             "agent_runtime.tool.worktree.repository_parent_missing",
@@ -189,11 +187,11 @@ pub(super) async fn execute(
                         )
                         .into_owned(),
                     )
-                })?
-                .canonicalize()
-                .map_err(error)?;
+                })?,
+            )
+            .map_err(error)?;
             let base = parent.join(".tron-worktrees");
-            if base.exists() && base.canonicalize().map_err(error)? != base {
+            if base.exists() && crate::shared::path::canonicalize(&base).map_err(error)? != base {
                 return Err(error(
                     t!("agent_runtime.tool.worktree.root_symlink", locale = locale).into_owned(),
                 ));

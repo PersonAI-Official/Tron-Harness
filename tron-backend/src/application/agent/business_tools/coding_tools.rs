@@ -1,7 +1,6 @@
 mod chat_attachments;
 
 use std::{
-    fs,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -133,7 +132,7 @@ fn canonicalize_existing_path(locale: &str, path: &Path) -> Result<PathBuf, Tool
             )
         })?;
     }
-    let mut canonical = fs::canonicalize(existing).map_err(|_| {
+    let mut canonical = crate::shared::path::canonicalize(existing).map_err(|_| {
         ToolError::ExecutionFailed(
             t!("agent_runtime.tool.path.cannot_resolve", locale = locale).into_owned(),
         )

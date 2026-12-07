@@ -1,12 +1,11 @@
 use crate::application::project::ProjectInstructionFile;
-use std::{fs, io::Read, path::Path};
+use std::{fs, io::Read};
 
 const LIMIT: usize = 32 * 1024;
 /// Project-only instructions. Never inspect machine-wide agent credentials/settings,
 /// follow external imports, or traverse sibling worktrees.
 pub(super) fn read(directory: &str) -> Result<Vec<ProjectInstructionFile>, String> {
-    let cwd = Path::new(directory)
-        .canonicalize()
+    let cwd = crate::shared::path::canonicalize(directory)
         .map_err(|e| format!("project instruction directory unavailable: {e}"))?;
     if !cwd.is_dir() {
         return Err("project instruction cwd is not a directory".into());
@@ -32,7 +31,7 @@ pub(super) fn read(directory: &str) -> Result<Vec<ProjectInstructionFile>, Strin
             ".claude/CLAUDE.md",
         ] {
             let path = directory.join(name);
-            let canonical = match path.canonicalize() {
+            let canonical = match crate::shared::path::canonicalize(&path) {
                 Ok(value) => value,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(e) => {

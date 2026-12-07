@@ -1,10 +1,11 @@
 import { Folder, FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/lib/utils";
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ChatSession } from "@/domain/chat/model";
 import type { ProjectRecord } from "@/domain/project";
-import { sortPinnedSessions } from "../hooks/usePinnedSessionCodes";
+import { sortPinnedSessions, splitPinnedSessionIds } from "../hooks/usePinnedSessionCodes";
+import { SidebarDropIndicator, useSidebarSortableItem } from "../hooks/useSidebarDragSort";
 
 import MessageItem from "./MessageItem";
 import ActionsMenu from "./ActionsMenu";
@@ -23,6 +24,10 @@ const SessionGroup = ({
   selected,
   pinned,
   pinnedSessionCodes,
+  dragScope,
+  siblingProjectCodes,
+  onReorderProjects,
+  onReorderSessions,
   onEdit,
   onPinnedChange,
   onRefresh,
@@ -37,6 +42,10 @@ const SessionGroup = ({
   selected: boolean;
   pinned: boolean;
   pinnedSessionCodes: string[];
+  dragScope: string;
+  siblingProjectCodes: string[];
+  onReorderProjects: (projectCodes: string[]) => void;
+  onReorderSessions: (containerKey: string, sessionCodes: string[]) => void;
   onEdit: () => void;
   onPinnedChange: () => void;
   onRefresh: () => void;
@@ -49,12 +58,36 @@ const SessionGroup = ({
   const [visibleSessionCount, setVisibleSessionCount] =
     useState(sessionListPageSize);
   const TopicIcon = open ? FolderOpen : Folder;
+  const { isDragging, dropEdge, dragHandleProps, dropContainerProps } = useSidebarSortableItem({
+    scope: dragScope,
+    id: project.projectCode,
+    siblingIds: siblingProjectCodes,
+    onReorder: onReorderProjects,
+  });
+  const orderedSessions = useMemo(
+    () => sortPinnedSessions(sessions, pinnedSessionCodes),
+    [sessions, pinnedSessionCodes],
+  );
+  const { pinnedSet, pinnedIds, unpinnedIds } = useMemo(
+    () => splitPinnedSessionIds(orderedSessions, pinnedSessionCodes),
+    [orderedSessions, pinnedSessionCodes],
+  );
+  const containerKey = `project:${project.projectCode}`;
+  const handleSessionReorder = useCallback(
+    (nextCodes: string[]) => onReorderSessions(containerKey, nextCodes),
+    [containerKey, onReorderSessions],
+  );
   return (
-    <section>
+    <section
+      className={cn("relative", isDragging && "opacity-50")}
+      {...dropContainerProps}
+    >
+      <SidebarDropIndicator edge={dropEdge} />
       <Item
         className={cn(
           "group/project flex pl-2 w-full min-w-0 items-center gap-1",
         )}
+        {...dragHandleProps}
         left={
           <ActionButton
             aria-expanded={open}
@@ -70,7 +103,7 @@ const SessionGroup = ({
           </ActionButton>
         }
         right={
-          <div className="flex shrink-0 gap-2 items-center opacity-0 pointer-events-none group-hover/project:opacity-100 group-hover/project:pointer-events-auto group-focus-within/project:opacity-100 group-focus-within/project:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto has-[button[data-popup-open]]:opacity-100 has-[button[data-popup-open]]:pointer-events-auto">
+          <div data-no-drag="true" className="flex shrink-0 gap-2 items-center opacity-0 pointer-events-none group-hover/project:opacity-100 group-hover/project:pointer-events-auto group-focus-within/project:opacity-100 group-focus-within/project:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto has-[button[data-popup-open]]:opacity-100 has-[button[data-popup-open]]:pointer-events-auto">
             <CreateByProject project={project} sessions={sessions} />
             <ActionsMenu
               pinned={pinned}
@@ -84,17 +117,23 @@ const SessionGroup = ({
       />
       {open ? (
         <div className="flex flex-col gap-0.5 pl-1.5">
-          {sortPinnedSessions(sessions, pinnedSessionCodes).slice(0, visibleSessionCount).map((session) => (
-            <MessageItem
-              key={session.sessionCode}
-              active={activeSessionCode === session.sessionCode}
-              onNavigate={onNavigate}
-              session={session}
-              pinned={pinnedSessionCodes.includes(session.sessionCode)}
-              onTogglePin={() => onToggleSessionPin(session.sessionCode)}
-              onRemovePin={() => onRemoveSessionPin(session.sessionCode)}
-            />
-          ))}
+          {orderedSessions.slice(0, visibleSessionCount).map((session) => {
+            const sessionPinned = pinnedSet.has(session.sessionCode);
+            return (
+              <MessageItem
+                key={session.sessionCode}
+                active={activeSessionCode === session.sessionCode}
+                onNavigate={onNavigate}
+                session={session}
+                pinned={sessionPinned}
+                dragScope={`session:${containerKey}:${sessionPinned ? "pinned" : "unpinned"}`}
+                siblingCodes={sessionPinned ? pinnedIds : unpinnedIds}
+                onReorder={handleSessionReorder}
+                onTogglePin={() => onToggleSessionPin(session.sessionCode)}
+                onRemovePin={() => onRemoveSessionPin(session.sessionCode)}
+              />
+            );
+          })}
           {sessions.length === 0 ? (
             <p className="py-1 pl-6 text-sm opacity-45">{t("shell:chatSidebar.noSessions")}</p>
           ) : null}

@@ -306,3 +306,17 @@ pub async fn patch_session(
         Err(error) => chat_error_response(error),
     }
 }
+
+pub async fn reorder_sessions(
+    State(state): State<AppState>,
+    _auth: RequestAuthContext,
+    Json(request): Json<ReorderChatSessionsRequest>,
+) -> Response {
+    match state
+        .chats
+        .reorder_sessions(&request.workspace_code, request.session_codes)
+    {
+        Ok(()) => Json(ApiResponse::protocol_success(EmptyData {})).into_response(),
+        Err(error) => chat_error_response(error),
+    }
+}

@@ -9,6 +9,7 @@ pub struct Directory {
     pub canonical_path: String,
     pub display_name: String,
     pub archived: bool,
+    pub sort_order: i64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -21,13 +22,16 @@ pub struct DirectoryView {
     pub name: String,
     pub parent_directory_code: Option<String>,
     pub available: bool,
+    pub sort_order: i64,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum DirectoryError {
     WorkspaceInvalid,
     PathInvalid,
+    PathConflict,
     NameInvalid,
+    OrderInvalid,
     NotFound,
     StorageFailure,
     PickerUnavailable,

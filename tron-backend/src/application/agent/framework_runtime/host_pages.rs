@@ -46,7 +46,7 @@ fn relative(value: &str) -> Result<(), String> {
 }
 fn inside(root: &Path, name: &str) -> Result<PathBuf, String> {
     relative(name)?;
-    let path = root.join(name).canonicalize().map_err(|e| e.to_string())?;
+    let path = crate::shared::path::canonicalize(root.join(name)).map_err(|e| e.to_string())?;
     if !path.starts_with(root) {
         return Err("page resource escapes root".into());
     }
@@ -133,7 +133,7 @@ pub(crate) fn read_pages(
     if !manifest.resources.iter().any(|r| r == "tron/pages.json") {
         return Ok(vec![]);
     }
-    let root = path.canonicalize().map_err(|e| e.to_string())?;
+    let root = crate::shared::path::canonicalize(path).map_err(|e| e.to_string())?;
     let file = inside(&root, "tron/pages.json")?;
     if fs::metadata(&file).map_err(|e| e.to_string())?.len() > 1024 * 1024 {
         return Err("page declaration too large".into());
@@ -219,7 +219,7 @@ impl FrameworkHost {
             .into_iter()
             .find(|p| p.id == page_id)
             .ok_or("capability page not found")?;
-        let root = pack.path.canonicalize().map_err(|e| e.to_string())?;
+        let root = crate::shared::path::canonicalize(&pack.path).map_err(|e| e.to_string())?;
         let files = assets(&inside(&root, &page.root)?)?;
         let mut hash = Sha256::new();
         hash.update(serde_json::to_vec(&page).map_err(|e| e.to_string())?);

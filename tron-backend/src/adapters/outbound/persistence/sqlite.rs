@@ -18,6 +18,7 @@ mod rag_repository;
 mod resource_repository;
 pub(crate) mod schema;
 mod skill_repository;
+pub(crate) mod sort_order;
 mod task_repository;
 mod topic_repository;
 mod variable_repository;

@@ -182,7 +182,7 @@ impl SessionImportWriter {
                 let bind_external = external_available && directory.as_ref().is_some_and(|directory| {
                     params.original_cwd.as_deref()
                         .and_then(super::providers::normalize_path)
-                        .as_deref() == Some(directory.path.as_str())
+                        == super::providers::normalize_path(&directory.path)
                 });
                 let bound_agent_code = if external_available { candidate_agent } else { MAIN_AGENT_CODE };
                 let external_context_key = format!("tron.external/{adapter_code}/{bound_agent_code}");
@@ -418,7 +418,7 @@ impl SessionImportWriter {
                     mapping.path.as_deref().map(str::trim).ok_or_else(|| {
                         fw::StateError::Invalid("source directory is missing".into())
                     })?;
-                let path = std::fs::canonicalize(path)
+                let path = crate::shared::path::canonicalize(path)
                     .map_err(|error| fw::StateError::Backend(error.to_string()))?;
                 let canonical = path
                     .to_str()

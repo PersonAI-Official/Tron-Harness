@@ -11,7 +11,7 @@ impl ChatService {
             project_code:None,directory_code:None,working_directory_code:None,user_code,task_code:(assistant.purpose == crate::domain::assistant::AssistantSessionPurpose::Task).then(|| assistant.correlation_key.clone()),source_type:ChatSessionSourceType::Manual,
             source_code:Some(format!("__assistant:{}",assistant.assistant_code)),agent_code:Some(assistant.assistant_code.clone()),
             system_agent_session_id:None,title:assistant.title.clone(),status:ChatSessionStatus::Active,
-            last_run_code:None,last_run_status:None,created_at:now.clone(),updated_at:now,
+            sort_order:None,last_run_code:None,last_run_status:None,created_at:now.clone(),updated_at:now,
         };
         let mut repository=self.repository();
         if let Ok(existing)=repository.get_session(&assistant.session_code){if existing.user_code!=session.user_code {return Err(ChatError::WorkspaceForbidden);}return Ok(existing)}
@@ -90,6 +90,7 @@ impl ChatService {
             title: normalized_optional(command.title)
                 .unwrap_or_else(|| DEFAULT_MANUAL_SESSION_TITLE.into()),
             status: ChatSessionStatus::Active,
+            sort_order: None,
             last_run_code: None,
             last_run_status: None,
             created_at: now.clone(),
@@ -112,7 +113,28 @@ impl ChatService {
             return Ok(existing);
         }
         repository.create_session(&session)?;
-        Ok(session)
+        repository.get_session(&session.session_code)
+    }
+
+    pub fn reorder_sessions(
+        &self,
+        workspace_code: &str,
+        session_codes: Vec<String>,
+    ) -> Result<(), ChatError> {
+        let workspace_code =
+            normalized_required(Some(workspace_code.to_owned())).ok_or(ChatError::WorkspaceRequired)?;
+        let mut seen = std::collections::HashSet::with_capacity(session_codes.len());
+        for code in &session_codes {
+            let trimmed = code.trim();
+            if trimmed.is_empty() || trimmed != code || !seen.insert(trimmed) {
+                return Err(ChatError::SessionOrderInvalid);
+            }
+        }
+        if session_codes.is_empty() {
+            return Ok(());
+        }
+        self.repository()
+            .reorder_sessions(&workspace_code, &session_codes)
     }
 
     pub fn list_session_groups(

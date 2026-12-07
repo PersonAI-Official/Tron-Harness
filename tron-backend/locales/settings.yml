@@ -100,9 +100,17 @@ tron.directory.path_invalid:
   en: "Choose an existing absolute directory path."
   zh-CN: "请选择存在的绝对目录路径。"
 
+tron.directory.path_conflict:
+  en: "This directory path is already in use by another project (including archived projects)."
+  zh-CN: "该目录路径已被其他工作区使用（含已归档工作区）。"
+
 tron.directory.name_invalid:
   en: "Enter a name of 1 to 200 characters."
   zh-CN: "请输入 1 至 200 个字符的名称。"
+
+tron.directory.order_invalid:
+  en: "The project order payload is invalid."
+  zh-CN: "工作区排序参数无效。"
 
 tron.directory.not_found:
   en: "The directory was not found."

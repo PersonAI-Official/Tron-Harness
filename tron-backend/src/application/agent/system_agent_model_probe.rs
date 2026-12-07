@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -43,9 +44,10 @@ impl SystemCommandProbe for ProcessSystemCommandProbe {
                 cli_version: None,
             });
         }
+        let effective_command = resolve_effective_command(command_name);
         if agent_code == "dsh" {
             let catalog = eliteforge_agent_capability_external::DshModelProbe::discover_blocking(
-                command_name,
+                effective_command.as_ref(),
                 eliteforge_agent_capability_external::DshCliOptions {
                     reuse_stored_credentials: true,
                     provider_profile: Some("desktop".into()),
@@ -94,7 +96,7 @@ impl SystemCommandProbe for ProcessSystemCommandProbe {
         let mut failures = Vec::new();
         for plan in command_plans {
             let plan_display = plan.join(" ");
-            let output = Command::new(command_name)
+            let output = Command::new(effective_command.as_ref())
                 .args(&plan)
                 .env("NO_COLOR", "1")
                 .output()
@@ -107,7 +109,7 @@ impl SystemCommandProbe for ProcessSystemCommandProbe {
             let models = parse_system_agent_models_output(&stdout);
             if !models.is_empty() {
                 let cli_version = if agent_code == "codex" {
-                    probe_cli_version(command_name)
+                    probe_cli_version(effective_command.as_ref())
                 } else {
                     None
                 };
@@ -120,7 +122,7 @@ impl SystemCommandProbe for ProcessSystemCommandProbe {
 
         if failures.is_empty() {
             let cli_version = if agent_code == "codex" {
-                probe_cli_version(command_name)
+                probe_cli_version(effective_command.as_ref())
             } else {
                 None
             };
@@ -137,47 +139,137 @@ impl SystemCommandProbe for ProcessSystemCommandProbe {
     }
 }
 
+#[cfg(any(windows, test))]
+const WINDOWS_SPAWNABLE_EXTENSIONS: [&str; 4] = [".com", ".exe", ".bat", ".cmd"];
+
+/// Resolve `command_name` to a directly spawnable executable path when found,
+/// otherwise return the trimmed input verbatim so downstream errors report it.
+pub(super) fn resolve_effective_command(command_name: &str) -> Cow<'_, str> {
+    let trimmed = command_name.trim();
+    match resolve_executable_path(trimmed)
+        .and_then(|path| path.into_os_string().into_string().ok())
+    {
+        Some(resolved) => Cow::Owned(resolved),
+        None => Cow::Borrowed(trimmed),
+    }
+}
+
 pub(super) fn resolve_executable_path(command_name: &str) -> Option<PathBuf> {
     let command_name = command_name.trim();
     if command_name.is_empty() {
         return None;
     }
-    if command_name.contains(std::path::MAIN_SEPARATOR) || command_name.contains('/') {
-        let path = Path::new(command_name);
-        return is_executable_file(path).then(|| path.to_path_buf());
+    #[cfg(windows)]
+    {
+        let pathext = std::env::var("PATHEXT").ok();
+        let path_var = std::env::var_os("PATH");
+        let search_dirs: Vec<PathBuf> = path_var
+            .as_deref()
+            .map(|value| std::env::split_paths(value).collect())
+            .unwrap_or_default();
+        resolve_windows_executable_in_paths(command_name, &search_dirs, pathext.as_deref())
     }
-    let path_var = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path_var) {
-        if dir.as_os_str().is_empty() {
-            continue;
+    #[cfg(not(windows))]
+    {
+        if command_name.contains(std::path::MAIN_SEPARATOR) || command_name.contains('/') {
+            let path = Path::new(command_name);
+            return is_executable_file(path).then(|| path.to_path_buf());
         }
-        #[cfg(windows)]
-        {
-            let direct = dir.join(command_name);
-            if is_executable_file(&direct) {
-                return Some(direct);
+        let path_var = std::env::var_os("PATH")?;
+        for dir in std::env::split_paths(&path_var) {
+            if dir.as_os_str().is_empty() {
+                continue;
             }
-            let pathext =
-                std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
-            for ext in pathext.split(';').filter(|ext| !ext.trim().is_empty()) {
-                let ext = ext.trim();
-                let candidate = dir.join(format!("{command_name}{ext}"));
-                if is_executable_file(&candidate) {
-                    return Some(candidate);
-                }
-            }
-        }
-        #[cfg(not(windows))]
-        {
             let candidate = dir.join(command_name);
             if is_executable_file(&candidate) {
                 return Some(candidate);
             }
         }
+        None
+    }
+}
+
+#[cfg(any(windows, test))]
+fn has_windows_spawnable_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            WINDOWS_SPAWNABLE_EXTENSIONS
+                .iter()
+                .any(|allowed| allowed[1..].eq_ignore_ascii_case(ext))
+        })
+}
+
+#[cfg(any(windows, test))]
+fn filter_windows_pathext(pathext: Option<&str>) -> Vec<String> {
+    let parsed: Vec<String> = pathext
+        .unwrap_or("")
+        .split(';')
+        .map(str::trim)
+        .filter(|ext| !ext.is_empty())
+        .map(|ext| {
+            if ext.starts_with('.') {
+                ext.to_string()
+            } else {
+                format!(".{ext}")
+            }
+        })
+        .filter(|ext| {
+            WINDOWS_SPAWNABLE_EXTENSIONS
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(ext))
+        })
+        .collect();
+    if parsed.is_empty() {
+        WINDOWS_SPAWNABLE_EXTENSIONS
+            .iter()
+            .map(|ext| (*ext).to_string())
+            .collect()
+    } else {
+        parsed
+    }
+}
+
+#[cfg(any(windows, test))]
+fn resolve_windows_path_candidate(base: &Path, pathext: Option<&str>) -> Option<PathBuf> {
+    if has_windows_spawnable_extension(base) {
+        return base.is_file().then(|| base.to_path_buf());
+    }
+    for ext in filter_windows_pathext(pathext) {
+        let mut candidate = base.as_os_str().to_os_string();
+        candidate.push(&ext);
+        let candidate = PathBuf::from(candidate);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
     }
     None
 }
 
+#[cfg(any(windows, test))]
+fn resolve_windows_executable_in_paths(
+    command_name: &str,
+    search_dirs: &[PathBuf],
+    pathext: Option<&str>,
+) -> Option<PathBuf> {
+    if command_name.contains('\\')
+        || command_name.contains('/')
+        || command_name.contains(std::path::MAIN_SEPARATOR)
+    {
+        return resolve_windows_path_candidate(Path::new(command_name), pathext);
+    }
+    for dir in search_dirs {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        if let Some(candidate) = resolve_windows_path_candidate(&dir.join(command_name), pathext) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
 fn is_executable_file(path: &Path) -> bool {
     if !path.is_file() {
         return false;
@@ -469,4 +561,91 @@ fn parse_reasoning_efforts(
                 .any(|name| name.eq_ignore_ascii_case(effort.provider_value()))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_windows_pathext_keeps_only_spawnable_extensions_in_order() {
+        assert_eq!(
+            filter_windows_pathext(Some(".COM;.EXE;.BAT;.CMD;.VBS;.JS;.PS1")),
+            vec![".COM", ".EXE", ".BAT", ".CMD"]
+        );
+        assert_eq!(
+            filter_windows_pathext(Some("cmd;exe;.py")),
+            vec![".cmd", ".exe"]
+        );
+        assert_eq!(
+            filter_windows_pathext(Some(".JS;.VBS;.PS1")),
+            vec![".com", ".exe", ".bat", ".cmd"]
+        );
+        assert_eq!(
+            filter_windows_pathext(None),
+            vec![".com", ".exe", ".bat", ".cmd"]
+        );
+    }
+
+    #[test]
+    fn windows_resolution_skips_extensionless_and_script_shims_in_favor_of_cmd_or_exe() {
+        let dir = tempfile::tempdir().unwrap();
+        let sh_shim = dir.path().join("dsh");
+        let ps1_shim = dir.path().join("dsh.ps1");
+        let js_shim = dir.path().join("dsh.js");
+        let cmd_shim = dir.path().join("dsh.cmd");
+        std::fs::write(&sh_shim, "#!/bin/sh\necho hi\n").unwrap();
+        std::fs::write(&ps1_shim, "Write-Host hi\n").unwrap();
+        std::fs::write(&js_shim, "console.log('hi');\n").unwrap();
+        std::fs::write(&cmd_shim, "@echo off\r\n").unwrap();
+
+        let search_dirs = vec![dir.path().to_path_buf()];
+        let resolved = resolve_windows_executable_in_paths(
+            "dsh",
+            &search_dirs,
+            Some(".com;.exe;.bat;.cmd;.vbs;.js;.ps1"),
+        );
+        assert_eq!(resolved.as_deref(), Some(cmd_shim.as_path()));
+
+        let exe_shim = dir.path().join("dsh.exe");
+        std::fs::write(&exe_shim, "MZ").unwrap();
+        let resolved_exe = resolve_windows_executable_in_paths(
+            "dsh",
+            &search_dirs,
+            Some(".com;.exe;.bat;.cmd"),
+        );
+        assert_eq!(resolved_exe.as_deref(), Some(exe_shim.as_path()));
+    }
+
+    #[test]
+    fn windows_resolution_ignores_extensionless_only_and_resolves_explicit_path_extensions() {
+        let dir = tempfile::tempdir().unwrap();
+        let sh_shim = dir.path().join("dsh");
+        std::fs::write(&sh_shim, "#!/bin/sh\n").unwrap();
+
+        let search_dirs = vec![dir.path().to_path_buf()];
+        assert_eq!(
+            resolve_windows_executable_in_paths("dsh", &search_dirs, Some(".com;.exe;.bat;.cmd")),
+            None
+        );
+
+        let path_without_ext = dir.path().join("dsh").to_string_lossy().into_owned();
+        assert_eq!(
+            resolve_windows_executable_in_paths(&path_without_ext, &[], Some(".com;.exe;.bat;.cmd")),
+            None
+        );
+
+        let cmd_shim = dir.path().join("dsh.cmd");
+        std::fs::write(&cmd_shim, "@echo off\r\n").unwrap();
+        assert_eq!(
+            resolve_windows_executable_in_paths(&path_without_ext, &[], Some(".com;.exe;.bat;.cmd")),
+            Some(cmd_shim.clone())
+        );
+
+        let explicit_cmd = cmd_shim.to_string_lossy().into_owned();
+        assert_eq!(
+            resolve_windows_executable_in_paths(&explicit_cmd, &[], Some(".com;.exe;.bat;.cmd")),
+            Some(cmd_shim)
+        );
+    }
 }

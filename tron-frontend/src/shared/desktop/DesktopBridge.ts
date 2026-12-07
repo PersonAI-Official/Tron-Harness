@@ -127,6 +127,11 @@ export interface DesktopInjectionEventRequest {
 
 type InvokeCommand<T> = (command: string, payload: Record<string, unknown>) => Promise<T>;
 
+export interface DesktopWindowChromeState {
+  fullscreen: boolean;
+  maximized: boolean;
+}
+
 type WindowWithElectronDesktop = Window & {
   tronDesktop?: {
     platform?: string;
@@ -135,6 +140,7 @@ type WindowWithElectronDesktop = Window & {
     onUpdateStatus?: (listener: (payload: unknown) => void) => () => void;
     onBackendEnvironmentStatus?: (listener: (status: BackendEnvironmentState["status"]) => void) => () => void;
     onNotificationActivated?: (listener: (payload: { id?: unknown }) => void) => () => void;
+    onWindowChromeChange?: (listener: (state: DesktopWindowChromeState) => void) => () => void;
   };
   __TAURI_INTERNALS__?: {
     invoke?: (command: string, payload?: Record<string, unknown>) => Promise<unknown>;
@@ -366,6 +372,43 @@ export class DesktopBridge {
     if (typeof window === "undefined") return null;
     const platform = (window as unknown as WindowWithElectronDesktop).tronDesktop?.platform;
     return typeof platform === "string" ? platform : null;
+  }
+
+  public async getWindowChromeState(): Promise<DesktopWindowChromeState> {
+    if (!this.electronHost || !this.invoke) return { fullscreen: false, maximized: false };
+    const response = await this.invoke("window:getChromeState", {});
+    const payload = response as { fullscreen?: unknown; maximized?: unknown } | null;
+    return {
+      fullscreen: payload?.fullscreen === true,
+      maximized: payload?.maximized === true,
+    };
+  }
+
+  public async minimizeWindow(): Promise<void> {
+    if (!this.electronHost || !this.invoke) return;
+    await this.invoke("window:minimize", {});
+  }
+
+  public async toggleMaximizeWindow(): Promise<boolean> {
+    if (!this.electronHost || !this.invoke) return false;
+    return await this.invoke("window:toggleMaximize", {}) === true;
+  }
+
+  public async closeWindow(): Promise<void> {
+    if (!this.electronHost || !this.invoke) return;
+    await this.invoke("window:close", {});
+  }
+
+  public onWindowChromeChange(listener: (state: DesktopWindowChromeState) => void): () => void {
+    if (typeof window === "undefined") return () => {};
+    const desktopWindow = window as unknown as WindowWithElectronDesktop;
+    if (typeof desktopWindow.tronDesktop?.onWindowChromeChange !== "function") return () => {};
+    return desktopWindow.tronDesktop.onWindowChromeChange((state) => {
+      listener({
+        fullscreen: state?.fullscreen === true,
+        maximized: state?.maximized === true,
+      });
+    });
   }
 
   public async getProcessMetrics(): Promise<DesktopProcessMetrics> {

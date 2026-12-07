@@ -5,13 +5,16 @@ const { pathToFileURL } = require("node:url");
 const windowChromePlatform = { darwin: "macos", win32: "windows", linux: "linux" }[process.platform];
 if (windowChromePlatform) {
   let fullscreen = false;
+  let maximized = false;
   const updateWindowChrome = () => {
     if (!document.documentElement) return;
     document.documentElement.dataset.tronWindowChrome = windowChromePlatform;
     document.documentElement.dataset.tronWindowFullscreen = String(fullscreen);
+    document.documentElement.dataset.tronWindowMaximized = String(maximized);
   };
   ipcRenderer.on("tron-desktop:window-chrome", (_event, state) => {
-    fullscreen = state.fullscreen === true;
+    fullscreen = state?.fullscreen === true;
+    maximized = state?.maximized === true;
     updateWindowChrome();
   });
   window.addEventListener("DOMContentLoaded", updateWindowChrome, { once: true });
@@ -42,6 +45,14 @@ contextBridge.exposeInMainWorld("tronDesktop", {
     const handler = () => listener();
     ipcRenderer.on("tron-desktop:close-tab-or-window", handler);
     return () => ipcRenderer.removeListener("tron-desktop:close-tab-or-window", handler);
+  },
+  onWindowChromeChange(listener) {
+    const handler = (_event, state) => listener({
+      fullscreen: state?.fullscreen === true,
+      maximized: state?.maximized === true
+    });
+    ipcRenderer.on("tron-desktop:window-chrome", handler);
+    return () => ipcRenderer.removeListener("tron-desktop:window-chrome", handler);
   }
 });
 

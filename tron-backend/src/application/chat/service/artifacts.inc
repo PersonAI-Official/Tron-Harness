@@ -24,12 +24,9 @@ impl ChatService {
             .find(|record| record.id == item_code)
             .ok_or(ChatError::ArtifactNotFound)?;
         let root = std::path::Path::new(&record.source.root);
-        let canonical_root = root
-            .canonicalize()
+        let canonical_root = crate::shared::path::canonicalize(root)
             .map_err(|_| ChatError::ArtifactUnavailable)?;
-        let resolved = root
-            .join(&record.source.relative_path)
-            .canonicalize()
+        let resolved = crate::shared::path::canonicalize(root.join(&record.source.relative_path))
             .map_err(|_| ChatError::ArtifactNotFound)?;
         if !resolved.starts_with(&canonical_root) {
             return Err(ChatError::ArtifactUnavailable);

@@ -5,7 +5,7 @@ use std::path::Path;
 /// The package directory is canonicalized so a symlinked README or package path
 /// cannot escape the installed version.
 pub(super) fn installed_readme(path: &Path) -> Result<Option<String>, String> {
-    let package = path.canonicalize().map_err(|error| error.to_string())?;
+    let package = crate::shared::path::canonicalize(path).map_err(|error| error.to_string())?;
     let mut names = Vec::new();
     for entry in std::fs::read_dir(&package).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
@@ -27,9 +27,7 @@ pub(super) fn installed_readme(path: &Path) -> Result<Option<String>, String> {
     let Some(name) = names.first() else {
         return Ok(None);
     };
-    let file = package
-        .join(name)
-        .canonicalize()
+    let file = crate::shared::path::canonicalize(package.join(name))
         .map_err(|error| error.to_string())?;
     if !file.starts_with(&package) {
         return Err("capability README escapes its package".into());

@@ -56,8 +56,7 @@ impl ResourceService {
                 .map(str::trim)
                 .filter(|path| !path.is_empty())
         {
-            let canonical_path = PathBuf::from(local_directory)
-                .canonicalize()
+            let canonical_path = crate::shared::path::canonicalize(local_directory)
                 .ok()
                 .map(|path| path.to_string_lossy().into_owned())
                 .unwrap_or_else(|| local_directory.to_string());
@@ -442,13 +441,11 @@ impl ResourceService {
         {
             return Err(ResourceError::PathDenied);
         }
-        let temp_root = std::env::temp_dir()
-            .canonicalize()
+        let temp_root = crate::shared::path::canonicalize(std::env::temp_dir())
             .map_err(|_| ResourceError::PathDenied)?;
         let local_root = agent_local_directory
             .filter(|path| !path.trim().is_empty())
-            .map(PathBuf::from)
-            .map(|path| path.canonicalize().map_err(|_| ResourceError::PathDenied))
+            .map(|path| crate::shared::path::canonicalize(path).map_err(|_| ResourceError::PathDenied))
             .transpose()?;
         let base = local_root.clone().unwrap_or_else(|| temp_root.clone());
         let candidate = if input.is_absolute() {
@@ -464,13 +461,11 @@ impl ResourceService {
             {
                 return Err(ResourceError::PathDenied);
             }
-            candidate
-                .canonicalize()
+            crate::shared::path::canonicalize(&candidate)
                 .map_err(|_| ResourceError::PathDenied)?
         } else {
             let parent = candidate.parent().ok_or(ResourceError::PathDenied)?;
-            let parent = parent
-                .canonicalize()
+            let parent = crate::shared::path::canonicalize(parent)
                 .map_err(|_| ResourceError::PathDenied)?;
             let file_name = candidate.file_name().ok_or(ResourceError::PathDenied)?;
             parent.join(file_name)

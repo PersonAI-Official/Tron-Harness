@@ -11,7 +11,11 @@ export function useSessionDirectoryContext(sessionCode: string, active: boolean,
     if (!active) return;
     const refresh = () => setFocusRevision((value) => value + 1);
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    window.addEventListener("tron:directories-changed", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("tron:directories-changed", refresh);
+    };
   }, [active]);
   const query = useServiceQueryState<SessionDirectoryContextData>({
     domain: "chat",

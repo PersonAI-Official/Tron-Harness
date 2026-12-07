@@ -14,6 +14,7 @@ pub struct Project {
     pub workspace_code: String,
     pub name: String,
     pub status: ProjectStatus,
+    pub sort_order: i64,
     pub created_at: String,
     pub updated_at: String,
     pub archived_at: Option<String>,
@@ -26,6 +27,7 @@ pub struct ProjectView {
     pub workspace_code: String,
     pub name: String,
     pub status: ProjectStatus,
+    pub sort_order: i64,
     pub created_at: String,
     pub updated_at: String,
     pub archived_at: Option<String>,
@@ -35,6 +37,7 @@ pub struct ProjectView {
 pub enum ProjectError {
     NotFound,
     ProjectCodeInvalid,
+    OrderInvalid,
     NameRequired,
     DuplicateName,
     WorkspaceInvalid,

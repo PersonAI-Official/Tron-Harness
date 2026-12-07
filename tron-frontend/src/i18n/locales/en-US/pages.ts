@@ -3831,6 +3831,7 @@ export const pages = {
       retry: "Retry",
     },
     available: "A new version is available. Tron will install it and restart automatically after downloading, stopping active tasks.",
+    earlyStageNote: "Note: Tron is currently in early development. If the upgrade fails, please uninstall and manually reinstall.",
     manualAvailable: "A new version is available. After downloading, the installer or its folder will open. Complete the installation and restart Tron manually.",
     manualDownloaded: "The update files are ready. Close Tron, install or replace it using the downloaded files, then restart the client.",
     currentVersion: "Current version",

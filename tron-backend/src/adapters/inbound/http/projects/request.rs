@@ -31,3 +31,10 @@ pub struct ArchiveProjectRequest {
 pub struct DeleteProjectRequest {
     pub project_code: String,
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReorderProjectsRequest {
+    pub workspace_code: String,
+    pub project_codes: Vec<String>,
+}

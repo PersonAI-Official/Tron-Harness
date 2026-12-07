@@ -5,6 +5,7 @@ export const chatApiEndpoints = {
   archiveChatSession: "POST /api/v1/chats/sessions/{sessionCode}/archive",
   deleteChatSession: "DELETE /api/v1/chats/sessions/{sessionCode}",
   createChatSession: "POST /api/v1/chats/sessions",
+  reorderChatSessions: "PUT /api/v1/chats/sessions/reorder",
   downloadChatSessionAttachment: "GET /api/v1/chats/sessions/{sessionCode}/attachments/{attachmentCode}",
   updateChatSession: "PATCH /api/v1/chats/sessions/{sessionCode}",
   listChatMessages: "GET /api/v1/chats/sessions/{sessionCode}/messages",

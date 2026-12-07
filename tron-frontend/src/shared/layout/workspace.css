@@ -44,14 +44,9 @@ html[data-tron-window-chrome] :is(.tron-shell-frame, .tron-settings-frame) {
 html[data-tron-window-chrome] .tron-shell-frame {
   --tron-shell-toolbar-height: max(3rem, 48px);
 }
-/* macOS uses native hover controls, so it needs no permanent left inset. */
+/* macOS uses native hover controls; Windows and Linux use web hover controls on the right edge. */
 html:is([data-tron-window-chrome="windows"], [data-tron-window-chrome="linux"]) :is(.tron-shell-frame, .tron-settings-frame) {
-  --tron-window-controls-left: env(titlebar-area-x, 0px);
-  --tron-window-controls-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px))));
-}
-html[data-tron-window-fullscreen="true"] :is(.tron-shell-frame, .tron-settings-frame) {
-  --tron-window-controls-left: 0px;
-  --tron-window-controls-right: 0px;
+  --tron-window-controls-right: 1.5rem;
 }
 html[data-tron-window-chrome] :is(.tron-shell-toolbar, .tron-settings-frame > header) {
   -webkit-app-region: drag;
@@ -134,6 +129,85 @@ html[data-tron-window-chrome] :is(.tron-shell-toolbar, .tron-settings-frame > he
 }
 .tron-shell-tool:focus-visible { background: var(--tron-button-ghost-hover-bg); }
 .tron-shell-tool > svg { stroke-width: 1.75; }
+/* Hover-revealed window controls on Windows and Linux without permanent toolbar reservation. */
+.tron-window-controls {
+  --tron-window-controls-height: max(2.5rem, 40px);
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  height: var(--tron-window-controls-height);
+  align-items: center;
+  justify-content: flex-end;
+  padding-inline-end: 0.5rem;
+  pointer-events: none;
+}
+body:has(.tron-shell-frame) .tron-window-controls {
+  --tron-window-controls-height: max(3rem, 48px);
+}
+.tron-window-controls[data-visible="true"] {
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+.tron-window-controls-trigger {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 1.5rem;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+.tron-window-controls-pill {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--color-outline-variant) 75%, transparent);
+  background: color-mix(in srgb, var(--color-background) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--color-on-surface) 10%, transparent);
+  opacity: 0;
+  transform: translateX(6px) scale(0.96);
+  pointer-events: none;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+.tron-window-controls[data-visible="true"] .tron-window-controls-pill {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+  pointer-events: auto;
+}
+.tron-window-control-btn {
+  --tron-button-height: 1.75rem;
+  --tron-button-radius: 999px;
+  --tron-button-shadow: none;
+  --tron-button-ghost-bg: transparent;
+  --tron-button-ghost-border: transparent;
+  --tron-button-ghost-fg: var(--color-on-surface-variant);
+  --tron-button-ghost-hover-bg: color-mix(in srgb, var(--color-on-surface) 8%, transparent);
+  --tron-button-ghost-hover-fg: var(--color-on-surface);
+  --tron-button-ghost-active-bg: color-mix(in srgb, var(--color-on-surface) 12%, transparent);
+  --tron-button-ghost-active-fg: var(--color-on-surface);
+  --tron-button-focus-width: 2px;
+  --tron-button-focus-ring: var(--color-focus-ring);
+  cursor: pointer;
+}
+.tron-window-control-btn-close {
+  --tron-button-ghost-hover-bg: color-mix(in srgb, var(--color-destructive) 16%, transparent);
+  --tron-button-ghost-hover-fg: var(--color-destructive);
+  --tron-button-ghost-active-bg: color-mix(in srgb, var(--color-destructive) 24%, transparent);
+  --tron-button-ghost-active-fg: var(--color-destructive);
+}
+@media (hover: none) and (pointer: coarse) {
+  .tron-window-controls { pointer-events: auto; -webkit-app-region: no-drag; }
+  .tron-window-controls-pill { opacity: 1; transform: none; pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tron-window-controls-pill { transition: none; }
+}
 .tron-shell-navigation[data-position="flow"] {
   z-index: 40;
   flex: 1;

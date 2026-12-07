@@ -36,7 +36,7 @@ impl ApplicationDirectoryInspector for GitApplicationDirectoryInspector {
         if !path.is_absolute() || !path.is_dir() {
             return result;
         }
-        let Ok(path) = path.canonicalize() else {
+        let Ok(path) = crate::shared::path::canonicalize(path) else {
             return result;
         };
         result.working_directory = Some(path.to_string_lossy().into_owned());

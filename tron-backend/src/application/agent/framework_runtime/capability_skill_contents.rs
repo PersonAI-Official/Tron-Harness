@@ -6,7 +6,7 @@ pub(super) fn skill_contents(
     package: &Path,
     manifest: &CapabilityPackManifest,
 ) -> Result<Vec<CapabilityContentInfo>, String> {
-    let package = package.canonicalize().map_err(|error| error.to_string())?;
+    let package = crate::shared::path::canonicalize(package).map_err(|error| error.to_string())?;
     let mut skills = BTreeMap::new();
     for root in &manifest.skills {
         let root = package.join(safe_relative(root).map_err(|error| error.to_string())?);
@@ -24,8 +24,7 @@ fn collect(
     if depth > 16 {
         return Err("capability skill directory nesting exceeds 16 levels".into());
     }
-    let directory = directory
-        .canonicalize()
+    let directory = crate::shared::path::canonicalize(directory)
         .map_err(|error| error.to_string())?;
     if !directory.starts_with(package) {
         return Err("capability skill directory escapes its package".into());

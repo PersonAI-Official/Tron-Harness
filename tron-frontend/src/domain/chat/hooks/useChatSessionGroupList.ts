@@ -3,6 +3,7 @@ import {
   createMockChatSession,
   deleteMockChatSession,
   getChatSessionGroups,
+  reorderMockChatSessions,
   restoreMockChatSession,
   updateMockChatSession,
 } from "@/domain/chat/mock/data";
@@ -145,9 +146,20 @@ export async function restoreChatSession(sessionCode: string): Promise<void> {
     ? restoreMockChatSession(sessionCode)
     : await restoreManagedChatSession(sessionCode);
   window.dispatchEvent(new Event("tron:directories-changed"));
+  window.dispatchEvent(new Event("tron:project-created"));
   window.dispatchEvent(new CustomEvent("tron:chat-session-updated", {
     detail: { workspaceCode: session.workspaceCode, sessionCode: session.sessionCode },
   }));
+}
+
+export function reorderChatSessions(workspaceCode: string, sessionCodes: string[]): Promise<void> {
+  if (getServiceDataSource("chat") === "mock") {
+    reorderMockChatSessions(workspaceCode, sessionCodes);
+    return Promise.resolve();
+  }
+  return requestApi<void>(chatApiEndpoints.reorderChatSessions, {
+    body: { workspaceCode, sessionCodes },
+  });
 }
 
 export function updateChatSession(sessionCode: string, input: UpdateChatSessionInput): Promise<ChatSession> {

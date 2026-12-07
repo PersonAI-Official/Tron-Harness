@@ -164,6 +164,17 @@ impl FrameworkHost {
     /// Queue host-owned context into a still-executing native run without
     /// attributing the notification to the human sender.
     pub fn notify_native_run(&self, key: &str, message: &str, locale: &str) -> bool {
+        self.notify_native_run_with_source(key, message, locale, "ChildRunCompletion")
+    }
+    /// Queue host-owned context into a still-executing native run with an
+    /// explicit provenance source identifier.
+    pub fn notify_native_run_with_source(
+        &self,
+        key: &str,
+        message: &str,
+        locale: &str,
+        source: &str,
+    ) -> bool {
         let control = self
             .0
             .control
@@ -191,7 +202,7 @@ impl FrameworkHost {
                                 ),
                                 avatar_url: None,
                             },
-                            source: Some("ChildRunCompletion".into()),
+                            source: Some(source.to_owned()),
                             correlation: None,
                         },
                     )

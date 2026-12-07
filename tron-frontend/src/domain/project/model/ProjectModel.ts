@@ -2,6 +2,7 @@ export interface ProjectRecord {
   projectCode: string;
   workspaceCode: string;
   name: string;
+  sortOrder?: number;
   updatedAt: string;
 }
 

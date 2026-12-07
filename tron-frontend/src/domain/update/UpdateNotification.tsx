@@ -118,6 +118,9 @@ export function UpdateNotification() {
           {isDownloaded ? <p className="mt-2 text-[13px] text-[var(--color-on-surface-variant)]">{t(manualInstall ? "update.manualDownloaded" : "update.downloaded")}</p> : null}
           {isInstalling ? <p className="mt-2 text-[13px] text-[var(--color-on-surface-variant)]">{t("update.installing")}</p> : null}
           {isError ? <p className="mt-2 break-words text-[13px] text-destructive">{status.message || t("update.errors.generic")}</p> : null}
+          <p className="mt-2 rounded-md bg-[var(--color-surface-container)] px-2.5 py-1.5 text-xs text-[var(--color-on-surface-variant)]">
+            {t("update.earlyStageNote")}
+          </p>
 
           {!isDownloading && !isInstalling ? (
             <div className="mt-3 flex flex-wrap items-center gap-2">

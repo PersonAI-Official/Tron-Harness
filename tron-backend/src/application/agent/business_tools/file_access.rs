@@ -130,9 +130,9 @@ pub(super) fn list_session_attachments(
 }
 
 pub(super) fn is_inside_storage_roots(resources: &ResourceService, path: &Path) -> bool {
-    let candidate = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let candidate = crate::shared::path::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     resources.storage_roots().iter().any(|root| {
-        let actual_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+        let actual_root = crate::shared::path::canonicalize(root).unwrap_or_else(|_| root.clone());
         candidate.starts_with(actual_root)
     })
 }

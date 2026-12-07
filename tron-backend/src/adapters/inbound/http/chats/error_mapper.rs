@@ -102,6 +102,11 @@ pub(crate) fn chat_error_response_for(error: ChatError, locale: SupportedLocale)
             "CHAT_SESSION_TITLE_REQUIRED",
             "session title is required".to_string(),
         ),
+        ChatError::SessionOrderInvalid => (
+            StatusCode::BAD_REQUEST,
+            "CHAT_SESSION_ORDER_INVALID",
+            "chat session order is invalid".to_string(),
+        ),
         ChatError::WorkspaceRequired => (
             StatusCode::BAD_REQUEST,
             "CHAT_WORKSPACE_REQUIRED",

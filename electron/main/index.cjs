@@ -253,11 +253,8 @@ function createMainWindow() {
     backgroundColor: palette.background,
     title: "Tron",
     width: 1440,
-    // macOS controls appear on hover without reserving space beside the brand.
+    // macOS uses hover traffic lights; Windows and Linux use hidden native bars with hover-revealed web controls.
     titleBarStyle: process.platform === "darwin" ? "customButtonsOnHover" : "hidden",
-    ...(process.platform !== "darwin"
-      ? { titleBarOverlay: { height: 40, color: "#00000000", symbolColor: palette.foreground } }
-      : {}),
     ...(["win32", "linux"].includes(process.platform) ? { icon: ICON_PATH } : {}),
     webPreferences: {
       webviewTag: true,
@@ -273,11 +270,17 @@ function createMainWindow() {
 
   state.mainWindow = window;
   const sendWindowChrome = () => {
-    window.webContents.send("tron-desktop:window-chrome", { fullscreen: window.isFullScreen() });
+    if (window.isDestroyed() || window.webContents.isDestroyed()) return;
+    window.webContents.send("tron-desktop:window-chrome", {
+      fullscreen: window.isFullScreen(),
+      maximized: window.isMaximized()
+    });
   };
   window.webContents.on("dom-ready", sendWindowChrome);
   window.on("enter-full-screen", sendWindowChrome);
   window.on("leave-full-screen", sendWindowChrome);
+  window.on("maximize", sendWindowChrome);
+  window.on("unmaximize", sendWindowChrome);
   const onBeforeInput = (event, input) => {
     if (process.platform === "darwin" || input.type !== "keyDown" || input.isAutoRepeat
       || input.alt || input.meta || input.control || input.shift || input.key !== "F11") return;
@@ -1333,6 +1336,33 @@ function registerIpcHandlers() {
 
     if (command === "getAppVersion") {
       return app.getVersion();
+    }
+
+    if (command === "window:getChromeState") {
+      const browserWindow = BrowserWindow.fromWebContents(_event.sender);
+      return {
+        fullscreen: browserWindow?.isFullScreen() ?? false,
+        maximized: browserWindow?.isMaximized() ?? false
+      };
+    }
+    if (command === "window:minimize") {
+      BrowserWindow.fromWebContents(_event.sender)?.minimize();
+      return true;
+    }
+    if (command === "window:toggleMaximize") {
+      const browserWindow = BrowserWindow.fromWebContents(_event.sender);
+      if (!browserWindow) return false;
+      if (browserWindow.isFullScreen()) {
+        browserWindow.setFullScreen(false);
+        return false;
+      }
+      if (browserWindow.isMaximized()) browserWindow.unmaximize();
+      else browserWindow.maximize();
+      return browserWindow.isMaximized();
+    }
+    if (command === "window:close") {
+      BrowserWindow.fromWebContents(_event.sender)?.close();
+      return true;
     }
 
     if (command === "showSystemNotification") {

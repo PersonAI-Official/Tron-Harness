@@ -38,6 +38,9 @@ pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> Stri
         "CHAT_SESSION_TITLE_REQUIRED" => {
             t!("error.chat.session_title_required", locale = locale)
         }
+        "CHAT_SESSION_ORDER_INVALID" => {
+            t!("error.chat.session_order_invalid", locale = locale)
+        }
         "CHAT_WORKSPACE_REQUIRED" | "AGENT_WORKSPACE_REQUIRED" => {
             t!("error.chat.workspace_required", locale = locale)
         }

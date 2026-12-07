@@ -14,10 +14,8 @@ pub(crate) fn read_navigation(
             ..Default::default()
         });
     }
-    let root = path.canonicalize().map_err(|e| e.to_string())?;
-    let file = path
-        .join(RESOURCE_PATH)
-        .canonicalize()
+    let root = crate::shared::path::canonicalize(path).map_err(|e| e.to_string())?;
+    let file = crate::shared::path::canonicalize(path.join(RESOURCE_PATH))
         .map_err(|e| e.to_string())?;
     if !file.starts_with(&root) {
         return Err("navigation resource escapes capability package".into());

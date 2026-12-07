@@ -18,10 +18,11 @@ import { cn } from "@/shared/lib/utils";
 import { useTabStore } from "@/store/tabStore";
 import ActionButton from "./ActionButton";
 import { useSessionActivity } from "../hooks/useSessionActivity";
+import { SidebarDropIndicator, useSidebarSortableItem } from "../hooks/useSidebarDragSort";
 import Item from "./Item";
 
 const MessageItem = ({
-  active, onRemovePin, onTogglePin, pinned, session,
+  active, onRemovePin, onTogglePin, pinned, session, dragScope, siblingCodes, onReorder,
 }: {
   active: boolean;
   onNavigate: (path: string) => void;
@@ -29,7 +30,16 @@ const MessageItem = ({
   onTogglePin: () => void;
   pinned: boolean;
   session: ChatSession;
+  dragScope?: string;
+  siblingCodes?: readonly string[];
+  onReorder?: (sessionCodes: string[]) => void;
 }) => {
+  const { isDragging, dropEdge, dragHandleProps, dropContainerProps } = useSidebarSortableItem({
+    scope: dragScope,
+    id: session.sessionCode,
+    siblingIds: siblingCodes,
+    onReorder,
+  });
   const { running, awaitingInput } = useSessionActivity(session.sessionCode);
   const toast = useToast();
   const { t } = useTranslation("shell");
@@ -197,59 +207,67 @@ const MessageItem = ({
     <>
       <ContextMenu>
         <ContextMenuTrigger className="block w-full text-left">
-          <Item
-            className={cn("group/session relative flex h-auto min-h-11 min-w-0 items-center py-2 pl-3", active && "bg-sidebar-accent text-sidebar-accent-foreground")}
-            left={
-              <Link
-                to={sessionPath}
-                title={session.title}
-                className="flex min-w-0 flex-1 items-center gap-1.5 text-base"
-                onClick={(event) => {
-                  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  if (session.workspaceCode && useTabStore.getState().workspaceCode !== session.workspaceCode) return;
-                  const path = sessionPath;
-                  useTabStore.getState().addTab({ title: session.title, path, closable: true, activeNav: `chat-session:${session.sessionCode}` });
-                }}
-              >
-                {pinned ? <Pin size={12} className="shrink-0 opacity-70" aria-label={t("shell:chatSidebar.session.pinned")} /> : null}
-                {awaitingInput ? (
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <span className="flex shrink-0 text-[var(--color-warning)]" role="img" aria-label={t("shell:chatSidebar.session.awaitingInput")}>
-                          <MessageCircleQuestion size={16} aria-hidden="true" />
-                        </span>
-                      }
-                    />
-                    <TooltipContent>{t("shell:chatSidebar.session.awaitingInput")}</TooltipContent>
-                  </Tooltip>
-                ) : running ? <LoaderCircle aria-label={t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" /> : null}
-                <span className="min-w-0 line-clamp-2 break-words leading-snug">{session.title}</span>
-              </Link>
-            }
-            right={
-              <div className={cn(
-                "pointer-events-none flex h-full shrink-0 items-center pl-1 opacity-0 transition-opacity",
-                "group-hover/session:pointer-events-auto group-hover/session:opacity-100",
-                "group-focus-within/session:pointer-events-auto group-focus-within/session:opacity-100",
-                "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
-              )}>
-                <ActionButton
-                  needHover
-                  disabled={running || Boolean(pendingAction)}
-                  className="size-6 justify-center rounded hover:bg-sidebar-accent disabled:pointer-events-none disabled:opacity-40"
+          <div className={cn("relative", isDragging && "opacity-50")} {...dropContainerProps}>
+            <SidebarDropIndicator edge={dropEdge} />
+            <Item
+              className={cn("group/session relative flex h-auto min-h-11 min-w-0 items-center py-2 pl-3", active && "bg-sidebar-accent text-sidebar-accent-foreground")}
+              {...dragHandleProps}
+              left={
+                <Link
+                  to={sessionPath}
+                  draggable={false}
+                  title={session.title}
+                  className="flex min-w-0 flex-1 items-center gap-1.5 text-base"
                   onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    void archive();
+                    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    if (session.workspaceCode && useTabStore.getState().workspaceCode !== session.workspaceCode) return;
+                    const path = sessionPath;
+                    useTabStore.getState().addTab({ title: session.title, path, closable: true, activeNav: `chat-session:${session.sessionCode}` });
                   }}
-                  aria-label={t("common:actions.archive", "Archive")}
                 >
-                  <Archive size={16} aria-hidden="true" />
-                </ActionButton>
-              </div>
-            }
-          />
+                  {pinned ? <Pin size={12} className="shrink-0 opacity-70" aria-label={t("shell:chatSidebar.session.pinned")} /> : null}
+                  {awaitingInput ? (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <span className="flex shrink-0 text-[var(--color-warning)]" role="img" aria-label={t("shell:chatSidebar.session.awaitingInput")}>
+                            <MessageCircleQuestion size={16} aria-hidden="true" />
+                          </span>
+                        }
+                      />
+                      <TooltipContent>{t("shell:chatSidebar.session.awaitingInput")}</TooltipContent>
+                    </Tooltip>
+                  ) : running ? <LoaderCircle aria-label={t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" /> : null}
+                  <span className="min-w-0 line-clamp-2 break-words leading-snug">{session.title}</span>
+                </Link>
+              }
+              right={
+                <div
+                  data-no-drag="true"
+                  className={cn(
+                    "pointer-events-none flex h-full shrink-0 items-center pl-1 opacity-0 transition-opacity",
+                    "group-hover/session:pointer-events-auto group-hover/session:opacity-100",
+                    "group-focus-within/session:pointer-events-auto group-focus-within/session:opacity-100",
+                    "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
+                  )}
+                >
+                  <ActionButton
+                    needHover
+                    disabled={running || Boolean(pendingAction)}
+                    className="size-6 justify-center rounded hover:bg-sidebar-accent disabled:pointer-events-none disabled:opacity-40"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      void archive();
+                    }}
+                    aria-label={t("common:actions.archive", "Archive")}
+                  >
+                    <Archive size={16} aria-hidden="true" />
+                  </ActionButton>
+                </div>
+              }
+            />
+          </div>
         </ContextMenuTrigger>
         <ContextMenuContent className="min-w-44">
           <ContextMenuItem className={contextMenuItemClassName} onClick={onTogglePin}>

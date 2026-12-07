@@ -20,6 +20,22 @@ commits with that version number and the release-notes feature.
 Use direct HTTPS image URLs in Markdown, e.g. ![Feature demo](https://example.com/demo.gif).
 Remote images require a network connection and are not bundled with the text. -->
 
+## [1.1.3] - 2026-12-07
+
+### Desktop & Interaction
+
+- **Sidebar drag-and-drop reordering**: Added drag-and-drop reordering for work topics, workspaces (including nested workspaces), and chat sessions in the sidebar with persisted display order; pinned and unpinned items are sorted independently.
+- **Workspace edit dialog**: Upgraded workspace "Rename" to "Edit", allowing updates to both the workspace name and folder path with directory path conflict validation.
+- **Refined Windows and Linux window controls**: Replaced the native Window Controls Overlay with a hidden native title bar and hover-revealed custom window controls in the top-right toolbar (minimize, maximize/restore, exit full screen, and close) synced with light and dark themes.
+- **Improved online update notice**: Added an early-development stage note to the desktop update popup and settings card reminding users to uninstall and manually reinstall if an upgrade fails.
+- Upgraded `@personai/agent-ui-*` UI packages to `1.0.0-preview.37`.
+
+### Agents & Compatibility Fixes
+
+- **Fixed Windows path canonicalization**: Standardized local path canonicalization with `dunce::canonicalize` and automatically stripped redundant `\\?\` and `\\?\UNC\` verbatim prefixes from historical persisted records across workspaces, external session imports, MCP servers, and skills.
+- **Fixed Windows external agent CLI resolution**: Filtered `PATHEXT` to skip extensionless files and script shims (such as `.ps1`, `.js`, and `.vbs`) in favor of spawnable `.com`, `.exe`, `.bat`, and `.cmd` executables, and improved `dsh` command resolution and runtime compatibility.
+- **Build metadata**: Added `homepage` metadata to the root and Electron package manifests for Linux installer builds.
+
 ## [1.1.2] - 2026-12-02
 
 ### Observability

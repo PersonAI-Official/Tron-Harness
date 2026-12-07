@@ -14,9 +14,7 @@ pub struct LocalObjectStorage {
 impl LocalObjectStorage {
     pub fn new(root: impl AsRef<Path>) -> Result<Self, ResourceError> {
         fs::create_dir_all(root.as_ref()).map_err(|_| ResourceError::StorageFailure)?;
-        let root = root
-            .as_ref()
-            .canonicalize()
+        let root = crate::shared::path::canonicalize(root.as_ref())
             .map_err(|_| ResourceError::StorageFailure)?;
         Ok(Self { root })
     }

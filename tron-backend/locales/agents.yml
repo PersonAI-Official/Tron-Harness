@@ -668,6 +668,10 @@ projects.code_invalid:
   en: "projectCode is invalid"
   zh-CN: "projectCode 无效"
 
+projects.order_invalid:
+  en: "project order is invalid"
+  zh-CN: "工作主题排序参数无效"
+
 projects.name_required:
   en: "project name is required"
   zh-CN: "必须提供项目名称"

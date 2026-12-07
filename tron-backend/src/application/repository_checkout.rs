@@ -255,9 +255,9 @@ async fn existing_matches(path: &Path, repository: &Repository) -> bool {
     #[cfg(windows)]
     let root = root.strip_suffix('\r').unwrap_or(root);
     output.status.success()
-        && std::fs::canonicalize(root)
+        && crate::shared::path::canonicalize(root)
             .ok()
-            .zip(std::fs::canonicalize(path).ok())
+            .zip(crate::shared::path::canonicalize(path).ok())
             .is_some_and(|(root, selected)| root == selected)
 }
 
@@ -268,7 +268,7 @@ fn reserve_destination(value: &str) -> Result<PathBuf, CheckoutError> {
     }
     let parent = requested.parent().ok_or(CheckoutError::InvalidPath)?;
     std::fs::create_dir_all(parent).map_err(|_| CheckoutError::InvalidPath)?;
-    let parent = std::fs::canonicalize(parent).map_err(|_| CheckoutError::InvalidPath)?;
+    let parent = crate::shared::path::canonicalize(parent).map_err(|_| CheckoutError::InvalidPath)?;
     let destination = parent.join(requested.file_name().ok_or(CheckoutError::InvalidPath)?);
     // Reserving the destination atomically prevents overwriting an existing path.
     std::fs::create_dir(&destination).map_err(|_| CheckoutError::InvalidPath)?;

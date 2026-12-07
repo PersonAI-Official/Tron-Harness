@@ -36,8 +36,7 @@ impl StorageRouter {
                 return Err(ResourceError::StorageProfileNotFound);
             }
             if let ResourceStorageProfile::Local(profile) = profile {
-                let root = PathBuf::from(&profile.root)
-                    .canonicalize()
+                let root = crate::shared::path::canonicalize(&profile.root)
                     .map_err(|_| ResourceError::StorageFailure)?;
                 roots.push(root);
             }

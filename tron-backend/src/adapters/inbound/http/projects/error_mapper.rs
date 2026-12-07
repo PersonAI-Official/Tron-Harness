@@ -31,6 +31,11 @@ pub fn project_error_response(error: ProjectError) -> Response {
             "PROJECT_CODE_INVALID",
             "projects.code_invalid",
         ),
+        ProjectError::OrderInvalid => (
+            StatusCode::BAD_REQUEST,
+            "PROJECT_ORDER_INVALID",
+            "projects.order_invalid",
+        ),
         ProjectError::NameRequired => (
             StatusCode::BAD_REQUEST,
             "PROJECT_NAME_REQUIRED",

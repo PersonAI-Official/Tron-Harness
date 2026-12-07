@@ -11,7 +11,14 @@ pub trait DirectoryRepository: Send + Sync {
     fn get(&self, directory_code: &str) -> Result<Directory, DirectoryError>;
     /// Reuses and restores an existing registration for the same canonical path.
     fn register(&self, directory: &Directory) -> Result<Directory, DirectoryError>;
-    fn rename(&self, directory_code: &str, name: &str) -> Result<(), DirectoryError>;
+    fn update(
+        &self,
+        directory_code: &str,
+        name: Option<&str>,
+        canonical_path: Option<&str>,
+    ) -> Result<(), DirectoryError>;
+    fn reorder(&self, workspace_code: &str, directory_codes: &[String])
+    -> Result<(), DirectoryError>;
 }
 
 pub struct DirectoryBrowserEntry {
@@ -83,13 +90,14 @@ impl DirectoryService {
                     name: directory.display_name.clone(),
                     parent_directory_code: parent.map(|item| item.directory_code.clone()),
                     available: path.is_dir(),
+                    sort_order: directory.sort_order,
                 }
             })
             .collect();
         result.sort_by(|a, b| {
-            a.name
-                .to_lowercase()
-                .cmp(&b.name.to_lowercase())
+            a.sort_order
+                .cmp(&b.sort_order)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
                 .then_with(|| a.directory_code.cmp(&b.directory_code))
         });
         Ok(result)
@@ -122,7 +130,7 @@ impl DirectoryService {
         if !selected.is_absolute() {
             return Err(DirectoryError::PathInvalid);
         }
-        let selected = std::fs::canonicalize(selected).map_err(|_| DirectoryError::PathInvalid)?;
+        let selected = crate::shared::path::canonicalize(selected).map_err(|_| DirectoryError::PathInvalid)?;
         let path = selected
             .to_str()
             .ok_or(DirectoryError::PathInvalid)?
@@ -193,24 +201,11 @@ impl DirectoryService {
         name: Option<&str>,
     ) -> Result<DirectoryView, DirectoryError> {
         self.check_workspace(workspace_code)?;
-        let selected = Path::new(path);
-        if !selected.is_absolute() {
-            return Err(DirectoryError::PathInvalid);
-        }
-        let canonical = std::fs::canonicalize(selected).map_err(|_| DirectoryError::PathInvalid)?;
-        if !canonical.is_dir() {
-            return Err(DirectoryError::PathInvalid);
-        }
-        let canonical_path = canonical
-            .to_str()
-            .ok_or(DirectoryError::PathInvalid)?
-            .to_owned();
-        let name = match name.map(str::trim) {
-            Some(name) if name.is_empty() || name.chars().count() > 200 => {
-                return Err(DirectoryError::NameInvalid);
-            }
-            Some(name) => name,
-            None => selected.file_name()
+        let canonical_path = canonicalize_existing_directory(path)?;
+        let name = match name {
+            Some(name) => validate_directory_name(name)?,
+            None => Path::new(path)
+                .file_name()
                 .and_then(|name| name.to_str())
                 .filter(|name| !name.is_empty())
                 .unwrap_or(path),
@@ -229,6 +224,7 @@ impl DirectoryService {
             canonical_path,
             display_name: name.to_owned(),
             archived: false,
+            sort_order: 0,
         })?;
         self.list(workspace_code)?
             .into_iter()
@@ -236,14 +232,45 @@ impl DirectoryService {
             .ok_or(DirectoryError::StorageFailure)
     }
 
-    pub fn rename(&self, code: &str, name: &str) -> Result<(), DirectoryError> {
+    pub fn update(
+        &self,
+        code: &str,
+        name: Option<&str>,
+        path: Option<&str>,
+    ) -> Result<(), DirectoryError> {
         let directory = self.repository.get(code)?;
         self.check_workspace(&directory.workspace_code)?;
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 200 {
-            return Err(DirectoryError::NameInvalid);
+        let next_name = name.map(validate_directory_name).transpose()?;
+        let next_path = match path {
+            // Keep an unchanged unavailable path intact when the user only renames.
+            Some(raw) if raw == directory.canonical_path => None,
+            Some(raw) => Some(canonicalize_existing_directory(raw)?),
+            None => None,
+        };
+        if next_name.is_none() && next_path.is_none() {
+            return Ok(());
         }
-        self.repository.rename(code, name)
+        self.repository
+            .update(code, next_name, next_path.as_deref())
+    }
+
+    pub fn reorder(
+        &self,
+        workspace_code: &str,
+        directory_codes: Vec<String>,
+    ) -> Result<(), DirectoryError> {
+        self.check_workspace(workspace_code)?;
+        let mut seen = std::collections::HashSet::with_capacity(directory_codes.len());
+        for code in &directory_codes {
+            let trimmed = code.trim();
+            if trimmed.is_empty() || trimmed != code || !seen.insert(trimmed) {
+                return Err(DirectoryError::OrderInvalid);
+            }
+        }
+        if directory_codes.is_empty() {
+            return Ok(());
+        }
+        self.repository.reorder(workspace_code, &directory_codes)
     }
 
     pub fn archive(
@@ -279,4 +306,28 @@ impl From<DirectoryError> for DirectoryArchiveError {
     fn from(value: DirectoryError) -> Self {
         Self::Directory(value)
     }
+}
+
+fn validate_directory_name(name: &str) -> Result<&str, DirectoryError> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 200 {
+        return Err(DirectoryError::NameInvalid);
+    }
+    Ok(trimmed)
+}
+
+fn canonicalize_existing_directory(path: &str) -> Result<String, DirectoryError> {
+    let selected = Path::new(path);
+    if !selected.is_absolute() {
+        return Err(DirectoryError::PathInvalid);
+    }
+    let canonical =
+        crate::shared::path::canonicalize(selected).map_err(|_| DirectoryError::PathInvalid)?;
+    if !canonical.is_dir() {
+        return Err(DirectoryError::PathInvalid);
+    }
+    canonical
+        .to_str()
+        .map(str::to_owned)
+        .ok_or(DirectoryError::PathInvalid)
 }

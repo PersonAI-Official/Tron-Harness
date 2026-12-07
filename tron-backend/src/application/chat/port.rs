@@ -101,6 +101,11 @@ pub trait ChatRepository: Send {
         working_directory_code: Option<&str>,
         reference_code: &str,
     ) -> Result<(), ChatError>;
+    fn reorder_sessions(
+        &mut self,
+        workspace_code: &str,
+        session_codes: &[String],
+    ) -> Result<(), ChatError>;
     fn container_snapshot(
         &mut self,
         container: &ChatContainer,

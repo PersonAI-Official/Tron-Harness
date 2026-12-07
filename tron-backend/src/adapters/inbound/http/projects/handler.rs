@@ -2,10 +2,14 @@ use super::{
     error_mapper::project_error_response,
     request::{
         ArchiveProjectRequest, DeleteProjectRequest, ProjectCodeRequest, ProjectWorkspaceRequest,
-        SaveProjectRequest,
+        ReorderProjectsRequest, SaveProjectRequest,
     },
 };
-use crate::{app::AppState, application::project::SaveProjectCommand, response::ApiResponse};
+use crate::{
+    app::AppState,
+    application::project::SaveProjectCommand,
+    response::{ApiResponse, EmptyData},
+};
 use axum::{
     Json,
     extract::State,
@@ -40,6 +44,18 @@ pub async fn save_project(
         name: request.name,
     }) {
         Ok(data) => Json(ApiResponse::success(data)).into_response(),
+        Err(error) => project_error_response(error),
+    }
+}
+pub async fn reorder_projects(
+    State(state): State<AppState>,
+    Json(request): Json<ReorderProjectsRequest>,
+) -> Response {
+    match state
+        .projects
+        .reorder(&request.workspace_code, request.project_codes)
+    {
+        Ok(()) => Json(ApiResponse::success(EmptyData {})).into_response(),
         Err(error) => project_error_response(error),
     }
 }

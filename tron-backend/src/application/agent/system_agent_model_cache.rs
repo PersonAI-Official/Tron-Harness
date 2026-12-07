@@ -125,7 +125,7 @@ pub(super) fn resolve_config_identity(agent_code: &str, command_name: &str) -> C
     let resolved_exe = resolve_executable_path(trimmed_command);
     let canonical_exe = resolved_exe
         .as_deref()
-        .map(|path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
+        .map(|path| crate::shared::path::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
     let binary_signature = canonical_exe
         .as_deref()
         .and_then(compute_binary_signature);

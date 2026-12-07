@@ -29,7 +29,7 @@ impl SqliteProjectRepositorySql<'_> {
         self.connection.query_row("SELECT max(id) FROM projects", [], |row| row.get::<_, Option<i64>>(0)).map_err(|_| ProjectError::StorageFailure).map(|value| value.unwrap_or(736_000_000_000_000_000) + 1)
     }
     fn list_projects(&mut self, workspace_code: &str) -> Result<Vec<Project>, ProjectError> {
-        let mut statement = self.connection.prepare("SELECT id, project_code, workspace_code, name, status, created_at, updated_at, archived_at FROM projects WHERE workspace_code = ?1 ORDER BY updated_at DESC, id DESC").map_err(|_| ProjectError::StorageFailure)?;
+        let mut statement = self.connection.prepare("SELECT id, project_code, workspace_code, name, status, sort_order, created_at, updated_at, archived_at FROM projects WHERE workspace_code = ?1 ORDER BY sort_order ASC, updated_at DESC, id DESC").map_err(|_| ProjectError::StorageFailure)?;
         statement
             .query_map([workspace_code], project_row)
             .map_err(|_| ProjectError::StorageFailure)?
@@ -37,7 +37,7 @@ impl SqliteProjectRepositorySql<'_> {
             .map_err(|_| ProjectError::StorageFailure)
     }
     fn get_project(&mut self, project_code: &str) -> Result<Project, ProjectError> {
-        self.connection.query_row("SELECT id, project_code, workspace_code, name, status, created_at, updated_at, archived_at FROM projects WHERE project_code = ?1", [project_code], project_row).optional().map_err(|_| ProjectError::StorageFailure)?.ok_or(ProjectError::NotFound)
+        self.connection.query_row("SELECT id, project_code, workspace_code, name, status, sort_order, created_at, updated_at, archived_at FROM projects WHERE project_code = ?1", [project_code], project_row).optional().map_err(|_| ProjectError::StorageFailure)?.ok_or(ProjectError::NotFound)
     }
     fn save_project(
         &mut self,
@@ -56,8 +56,51 @@ impl SqliteProjectRepositorySql<'_> {
         {
             return Err(ProjectError::DuplicateName);
         }
-        tx.execute("INSERT INTO projects (id, project_code, workspace_code, name, status, created_at, updated_at, archived_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(project_code) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at", params![project.id, project.project_code, project.workspace_code, project.name, project_status_to_storage(project.status), timestamp_to_millis(&project.created_at), timestamp_to_millis(&project.updated_at), option_timestamp_to_millis(project.archived_at.as_deref())]).map_err(|_| ProjectError::StorageFailure)?;
+        let first_order: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM projects WHERE workspace_code = ?1 AND status = 'ACTIVE'",
+                [&project.workspace_code],
+                |row| row.get(0),
+            )
+            .map_err(storage_error)?;
+        tx.execute("INSERT INTO projects (id, project_code, workspace_code, name, status, sort_order, created_at, updated_at, archived_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT(project_code) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at", params![project.id, project.project_code, project.workspace_code, project.name, project_status_to_storage(project.status), first_order, timestamp_to_millis(&project.created_at), timestamp_to_millis(&project.updated_at), option_timestamp_to_millis(project.archived_at.as_deref())]).map_err(|_| ProjectError::StorageFailure)?;
         tx.commit().map_err(|_| ProjectError::StorageFailure)
+    }
+    fn reorder_projects(
+        &mut self,
+        workspace_code: &str,
+        project_codes: &[String],
+    ) -> Result<(), ProjectError> {
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self
+            .connection, rusqlite::TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        let current = {
+            let mut statement = tx
+                .prepare("SELECT project_code, sort_order FROM projects WHERE workspace_code = ?1 AND status = 'ACTIVE' ORDER BY sort_order ASC, updated_at DESC, id DESC")
+                .map_err(storage_error)?;
+            statement
+                .query_map([workspace_code], |row| {
+                    Ok((row.get::<_, String>(0)?, Some(row.get::<_, i64>(1)?)))
+                })
+                .map_err(storage_error)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(storage_error)?
+        };
+        let Some(updates) = super::sort_order::compute_sort_order_updates(&current, project_codes)
+        else {
+            return Err(ProjectError::NotFound);
+        };
+        if !updates.is_empty() {
+            let mut statement = tx
+                .prepare("UPDATE projects SET sort_order = ?2 WHERE project_code = ?1 AND workspace_code = ?3 AND status = 'ACTIVE'")
+                .map_err(storage_error)?;
+            for (code, sort_order) in updates {
+                statement
+                    .execute(params![code, sort_order, workspace_code])
+                    .map_err(storage_error)?;
+            }
+        }
+        tx.commit().map_err(storage_error)
     }
     fn archive_project(
         &mut self,
@@ -79,9 +122,10 @@ fn project_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
         workspace_code: row.get(2)?,
         name: row.get(3)?,
         status: project_status_from_storage(&status).map_err(|_| rusqlite::Error::InvalidQuery)?,
-        created_at: timestamp_from_millis(row.get(5)?),
-        updated_at: timestamp_from_millis(row.get(6)?),
-        archived_at: row.get::<_, Option<i64>>(7)?.map(timestamp_from_millis),
+        sort_order: row.get(5)?,
+        created_at: timestamp_from_millis(row.get(6)?),
+        updated_at: timestamp_from_millis(row.get(7)?),
+        archived_at: row.get::<_, Option<i64>>(8)?.map(timestamp_from_millis),
     })
 }
 
@@ -156,6 +200,21 @@ impl ProjectRepository for SqliteProjectRepository {
             || storage_error(rusqlite::Error::InvalidQuery),
         )
     }
+    fn reorder_projects(
+        &mut self,
+        workspace_code: &str,
+        project_codes: &[String],
+    ) -> Result<(), ProjectError> {
+        let workspace_code = workspace_code.to_owned();
+        let project_codes = project_codes.to_vec();
+        self.connection.call(
+            move |connection| {
+                SqliteProjectRepositorySql { connection }
+                    .reorder_projects(&workspace_code, &project_codes)
+            },
+            || storage_error(rusqlite::Error::InvalidQuery),
+        )
+    }
     fn archive_project(
         &mut self,
         project_code: &str,
@@ -211,7 +270,7 @@ fn read_active_projects(
 ) -> Result<Vec<ProjectView>, ProjectError> {
     let (scope, args) = if let Some((offset, limit)) = window {
         (
-            "project_code IN (SELECT project_code FROM projects WHERE workspace_code=?1 AND status='ACTIVE' ORDER BY updated_at DESC,id DESC LIMIT ?2 OFFSET ?3)",
+            "project_code IN (SELECT project_code FROM projects WHERE workspace_code=?1 AND status='ACTIVE' ORDER BY sort_order ASC, updated_at DESC, id DESC LIMIT ?2 OFFSET ?3)",
             vec![
                 rusqlite::types::Value::Text(workspace_code.to_owned()),
                 rusqlite::types::Value::Integer(i64::try_from(limit).unwrap_or(i64::MAX)),
@@ -226,7 +285,7 @@ fn read_active_projects(
     };
     let mut statement = connection
         .prepare(&format!(
-            "SELECT project_code,workspace_code,name,status,created_at,updated_at,archived_at FROM projects WHERE {scope} ORDER BY updated_at DESC,id DESC"
+            "SELECT project_code,workspace_code,name,status,sort_order,created_at,updated_at,archived_at FROM projects WHERE {scope} ORDER BY sort_order ASC, updated_at DESC, id DESC"
         ))
         .map_err(storage_error)?;
     let mut rows = statement
@@ -240,10 +299,11 @@ fn read_active_projects(
             workspace_code: row.get(1).map_err(storage_error)?,
             name: row.get(2).map_err(storage_error)?,
             status: project_status_from_storage(&status)?,
-            created_at: timestamp_from_millis(row.get(4).map_err(storage_error)?),
-            updated_at: timestamp_from_millis(row.get(5).map_err(storage_error)?),
+            sort_order: row.get(4).map_err(storage_error)?,
+            created_at: timestamp_from_millis(row.get(5).map_err(storage_error)?),
+            updated_at: timestamp_from_millis(row.get(6).map_err(storage_error)?),
             archived_at: row
-                .get::<_, Option<i64>>(6)
+                .get::<_, Option<i64>>(7)
                 .map_err(storage_error)?
                 .map(timestamp_from_millis),
         });

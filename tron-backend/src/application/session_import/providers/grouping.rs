@@ -28,7 +28,7 @@ pub fn normalize_path(raw: &str) -> Option<String> {
     let cleaned = lexical_clean_path(trimmed);
     let path = Path::new(&cleaned);
     if path.is_dir()
-        && let Ok(canonical) = std::fs::canonicalize(path)
+        && let Ok(canonical) = crate::shared::path::canonicalize(path)
     {
         return Some(clean_path_string(&canonical));
     }

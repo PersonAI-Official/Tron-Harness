@@ -379,6 +379,7 @@ fn is_session_operation(code: &str) -> bool {
             | "cancel-goal"
             | "clear-goal"
             | "update-goal"
+            | "reorder"
     )
 }
 

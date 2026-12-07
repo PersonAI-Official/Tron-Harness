@@ -240,8 +240,7 @@ impl FrameworkHost {
         let directory = self.managed_working_directory(kind, context.user_code.as_deref(), id);
         fs::create_dir_all(&directory)
             .map_err(|error| format!("could not prepare session working directory: {error}"))?;
-        let directory = directory
-            .canonicalize()
+        let directory = crate::shared::path::canonicalize(&directory)
             .map_err(|error| format!("could not resolve session working directory: {error}"))?;
         let directory = directory.to_string_lossy().into_owned();
         if !context.execution_scope.allowed_local_directories.is_empty() {

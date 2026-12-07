@@ -3729,6 +3729,7 @@ export const pages = {
       retry: "重试",
     },
     available: "发现新版本。下载完成后将自动安装并重启 Tron，正在运行的任务会停止。",
+    earlyStageNote: "说明：当前处于早期开发阶段，如果升级失败，需要卸载后重新手动安装。",
     manualAvailable: "发现新版本。下载完成后将打开安装包或所在文件夹，请手动完成安装并重新启动 Tron。",
     manualDownloaded: "更新文件已下载。请关闭 Tron，使用下载的文件完成安装或替换，再重新启动客户端。",
     currentVersion: "当前版本",

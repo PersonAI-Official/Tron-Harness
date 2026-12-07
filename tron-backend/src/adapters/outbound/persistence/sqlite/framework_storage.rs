@@ -87,14 +87,14 @@ impl SharedDatabase {
             let absolute =
                 std::path::absolute(path).map_err(|_| rusqlite::Error::InvalidPath(path.into()))?;
             let resolved = if absolute.exists() {
-                std::fs::canonicalize(&absolute)
+                crate::shared::path::canonicalize(&absolute)
             } else {
                 let parent = absolute
                     .parent()
                     .ok_or_else(|| rusqlite::Error::InvalidPath(absolute.clone()))?;
                 std::fs::create_dir_all(parent)
                     .map_err(|_| rusqlite::Error::InvalidPath(absolute.clone()))?;
-                std::fs::canonicalize(parent)
+                crate::shared::path::canonicalize(parent)
                     .map(|parent| parent.join(absolute.file_name().unwrap()))
             }
             .map_err(|_| rusqlite::Error::InvalidPath(absolute))?;

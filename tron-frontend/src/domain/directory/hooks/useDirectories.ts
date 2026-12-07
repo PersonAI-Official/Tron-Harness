@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { reorderBySlots } from "@/shared/lib/reorderSlots";
 import { listDirectories, type DirectoryRecord } from "../api/directoryApi";
 
 export function useDirectories(workspaceCode: string) {
@@ -31,5 +32,20 @@ export function useDirectories(workspaceCode: string) {
     return () => controller.abort();
   }, [workspaceCode, revision]);
 
-  return { items: items.filter((item) => item.workspaceCode === workspaceCode), loading, error, refresh };
+  const applyOrder = useCallback((directoryCodes: string[]) => {
+    setItems((current) => reorderBySlots(current, (directory) => directory.directoryCode, directoryCodes));
+  }, []);
+
+  const restoreItems = useCallback((snapshot: DirectoryRecord[]) => {
+    setItems(snapshot);
+  }, []);
+
+  return {
+    items: items.filter((item) => item.workspaceCode === workspaceCode),
+    loading,
+    error,
+    refresh,
+    applyOrder,
+    restoreItems,
+  };
 }

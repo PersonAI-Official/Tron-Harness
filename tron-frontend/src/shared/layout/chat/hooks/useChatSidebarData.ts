@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ChatSession } from "@/domain/chat/model";
 import { useChatSessionGroupList } from "@/domain/chat/hooks";
 import { useProjectList } from "@/domain/project";
+import { reorderBySlots } from "@/shared/lib/reorderSlots";
 import { CHAT_SESSIONS_REMOVED_EVENT } from "@/shared/lib/shellEvents";
 
 export function useChatSidebarData(workspaceCode: string) {
@@ -9,7 +10,11 @@ export function useChatSidebarData(workspaceCode: string) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [createdSessions, setCreatedSessions] = useState<ChatSession[]>([]);
   const [sessionOverrides, setSessionOverrides] = useState<Record<string, ChatSession>>({});
+  const [optimisticSessionOrders, setOptimisticSessionOrders] = useState<Record<string, string[]>>({});
   const sessionGroups = useChatSessionGroupList(workspaceCode, refreshKey);
+  useEffect(() => {
+    setOptimisticSessionOrders({});
+  }, [workspaceCode]);
   useEffect(() => {
     const refreshSessions = () => setRefreshKey((value) => value + 1);
     const handleSessionCreated = (event: Event) => {
@@ -101,20 +106,70 @@ export function useChatSidebarData(workspaceCode: string) {
       setCreatedSessions((current) => current.filter((session) => !listedCodes.has(session.sessionCode)));
     }
   }, [createdSessions, sessionGroups]);
+  useEffect(() => {
+    setOptimisticSessionOrders((current) => {
+      const keys = Object.keys(current);
+      if (!keys.length) return current;
+      const manual = sessionGroups
+        .flatMap((group) => group.sessions)
+        .filter((session) => session.sourceType?.toUpperCase() === "MANUAL");
+      let changed = false;
+      const next = { ...current };
+      for (const key of keys) {
+        const expected = current[key];
+        const actual = manual
+          .filter((session) => {
+            if (key === "recent") return !session.projectCode && !session.directoryCode;
+            if (key.startsWith("project:")) return session.projectCode === key.slice("project:".length);
+            if (key.startsWith("directory:")) return session.directoryCode === key.slice("directory:".length);
+            return false;
+          })
+          .map((session) => session.sessionCode)
+          .filter((code) => expected.includes(code));
+        if (actual.length === expected.length && actual.every((code, index) => code === expected[index])) {
+          delete next[key];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [sessionGroups]);
+  const applyOptimisticOrder = useCallback(
+    (containerKey: string, items: ChatSession[]) => {
+      const orderedCodes = optimisticSessionOrders[containerKey];
+      if (!orderedCodes?.length) return items;
+      return reorderBySlots(items, (session) => session.sessionCode, orderedCodes);
+    },
+    [optimisticSessionOrders],
+  );
+  const setOptimisticSessionOrder = useCallback((containerKey: string, sessionCodes: string[] | null) => {
+    setOptimisticSessionOrders((current) => {
+      if (!sessionCodes) {
+        if (!(containerKey in current)) return current;
+        const next = { ...current };
+        delete next[containerKey];
+        return next;
+      }
+      return { ...current, [containerKey]: sessionCodes };
+    });
+  }, []);
   const sessionsByProject = useMemo(() => {
     const entries = sessions
       .filter(
         (session) => session.sourceType?.toUpperCase() === "MANUAL"
       );
     return new Map(
-      projects.projects.map((project) => [
-        project.projectCode,
-        entries.filter(
+      projects.projects.map((project) => {
+        const containerSessions = entries.filter(
           (session) => session.projectCode === project.projectCode
-        ),
-      ])
+        );
+        return [
+          project.projectCode,
+          applyOptimisticOrder(`project:${project.projectCode}`, containerSessions),
+        ];
+      })
     );
-  }, [projects.projects, sessions]);
+  }, [applyOptimisticOrder, projects.projects, sessions]);
   const recentSessions = useMemo(() => {
     const entries = sessions
       .filter(
@@ -122,20 +177,29 @@ export function useChatSidebarData(workspaceCode: string) {
           session.sourceType?.toUpperCase() === "MANUAL" &&
           !session.projectCode && !session.directoryCode,
       );
-    return [...entries].sort(
-      (left, right) =>
-        new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime(),
-    );
-  }, [sessions]);
+    return applyOptimisticOrder("recent", entries);
+  }, [applyOptimisticOrder, sessions]);
   const sessionsByDirectory = useMemo(() => {
-    const result = new Map<string, ChatSession[]>();
+    const grouped = new Map<string, ChatSession[]>();
     sessions.forEach((session) => {
       if (session.sourceType?.toUpperCase() !== "MANUAL" || !session.directoryCode) return;
-      const entries = result.get(session.directoryCode) ?? [];
+      const entries = grouped.get(session.directoryCode) ?? [];
       entries.push(session);
-      result.set(session.directoryCode, entries);
+      grouped.set(session.directoryCode, entries);
+    });
+    const result = new Map<string, ChatSession[]>();
+    grouped.forEach((entries, directoryCode) => {
+      result.set(directoryCode, applyOptimisticOrder(`directory:${directoryCode}`, entries));
     });
     return result;
-  }, [sessions]);
-  return { ...projects, recentSessions, sessionsByProject, sessionsByDirectory };
+  }, [applyOptimisticOrder, sessions]);
+  return {
+    ...projects,
+    recentSessions,
+    sessionsByProject,
+    sessionsByDirectory,
+    optimisticSessionOrders,
+    setOptimisticSessionOrder,
+    refreshSessions: useCallback(() => setRefreshKey((value) => value + 1), []),
+  };
 }

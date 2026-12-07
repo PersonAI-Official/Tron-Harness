@@ -10,6 +10,17 @@ export function sortPinnedSessions(sessions: ChatSession[], pinnedSessionCodes: 
   );
 }
 
+export function splitPinnedSessionIds(sessions: ChatSession[], pinnedSessionCodes: string[]) {
+  const pinnedSet = new Set(pinnedSessionCodes);
+  const pinnedIds: string[] = [];
+  const unpinnedIds: string[] = [];
+  for (const session of sessions) {
+    if (pinnedSet.has(session.sessionCode)) pinnedIds.push(session.sessionCode);
+    else unpinnedIds.push(session.sessionCode);
+  }
+  return { pinnedSet, pinnedIds, unpinnedIds };
+}
+
 function readPinnedSessionCodes(): string[] {
   try {
     const value = window.localStorage.getItem(storageKey);

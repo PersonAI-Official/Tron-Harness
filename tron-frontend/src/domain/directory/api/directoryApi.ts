@@ -8,6 +8,7 @@ export interface DirectoryRecord {
   name: string;
   parentDirectoryCode: string | null;
   available: boolean;
+  sortOrder?: number;
 }
 
 export interface DirectoryBrowserPage {
@@ -30,9 +31,20 @@ export function registerDirectory(workspaceCode: string, path: string): Promise<
   return requestApi("POST /api/v1/directories", { body: { workspaceCode, path } });
 }
 
-export function renameDirectory(directoryCode: string, name: string): Promise<void> {
+export interface UpdateDirectoryInput {
+  name?: string;
+  path?: string;
+}
+
+export function updateDirectory(directoryCode: string, payload: UpdateDirectoryInput): Promise<void> {
   return requestApi("PATCH /api/v1/directories/{directoryCode}", {
-    pathParams: { directoryCode }, body: { name },
+    pathParams: { directoryCode }, body: payload,
+  });
+}
+
+export function reorderDirectories(workspaceCode: string, directoryCodes: string[]): Promise<void> {
+  return requestApi("PUT /api/v1/directories/reorder", {
+    body: { workspaceCode, directoryCodes },
   });
 }
 

@@ -34,6 +34,7 @@ export interface ChatSession {
   systemAgentSessionId?: string | null;
   title: string;
   status: ChatSessionStatus;
+  sortOrder?: number | null;
   lastRunCode?: string | null;
   lastRunStatus?: string | null;
   createdAt: string;

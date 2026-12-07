@@ -1,10 +1,13 @@
 import { CREATE_TOPIC_SHORTCUT_EVENT, ADD_DIRECTORY_SHORTCUT_EVENT } from "@/shared/lib/keyboardShortcuts";
 import { useCreateChatTab } from "./hooks/useCreateChatTab";
 import { useDirectoryPicker } from "./hooks/useDirectoryPicker";
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useToast } from "@/components/ui/toast";
 import { useWorkspaceSpaces } from "@/shared/hooks/useWorkspaceSpaces";
+import { reorderChatSessions } from "@/domain/chat/hooks/useChatSessionGroupList";
+import { reorderProjects, type ProjectRecord } from "@/domain/project";
 import SessionGroup from "./components/SessionGroup";
 import RecentSessionGroup from "./components/RecentSessionGroup";
 import { DirectorySection } from "./components/DirectorySection";
@@ -12,7 +15,7 @@ import { ProjectCreateDialog } from "./components/ProjectCreateDialog";
 import { useChatSidebarData } from "./hooks/useChatSidebarData";
 import { usePinnedProjectCodes } from "./hooks/usePinnedProjectCodes";
 import { usePinnedSessionCodes } from "./hooks/usePinnedSessionCodes";
-import type { ProjectRecord } from "@/domain/project";
+import { SidebarDragProvider } from "./hooks/useSidebarDragSort";
 import { CHAT_PANEL_WIDGET_KEYS } from "@/shared/constants/chatPanelMenu";
 
 import { SectionHeader } from "./components/SectionHeader";
@@ -53,13 +56,24 @@ export function ChatNavigationProvider({
   children: ReactNode;
 }) {
   const { t } = useTranslation("shell");
+  const toast = useToast();
   const { selectedPrimarySpace, selectedSecondarySpace } = useWorkspaceSpaces();
   const workspaceCode =
     (selectedSecondarySpace ?? selectedPrimarySpace)?.workspaceCode ?? "";
   const { create: createQuickChat } = useCreateChatTab(workspaceCode);
   const directoryPicker = useDirectoryPicker(workspaceCode);
-  const { projects, loading, recentSessions, sessionsByProject, sessionsByDirectory } =
-    useChatSidebarData(workspaceCode);
+  const {
+    projects,
+    loading,
+    recentSessions,
+    sessionsByProject,
+    sessionsByDirectory,
+    applyOrder: applyProjectOrder,
+    restoreProjects,
+    optimisticSessionOrders,
+    setOptimisticSessionOrder,
+    refreshSessions,
+  } = useChatSidebarData(workspaceCode);
   const [projectListExpanded, setProjectListExpanded] = useState(true);
   const [visibleProjectCount, setVisibleProjectCount] =
     useState(sidebarListPageSize);
@@ -68,14 +82,44 @@ export function ChatNavigationProvider({
   const [editingProject, setEditingProject] = useState<ProjectRecord>();
   const { pinnedProjectCodes, togglePinned } = usePinnedProjectCodes();
   const { pinnedSessionCodes, togglePinnedSession, removePinnedSession } = usePinnedSessionCodes();
-  const orderedProjects = useMemo(() => {
+  const { orderedProjects, pinnedProjectIds, unpinnedProjectIds } = useMemo(() => {
     const pinned = new Set(pinnedProjectCodes);
-    return [...projects].sort(
+    const ordered = [...projects].sort(
       (left, right) =>
         Number(pinned.has(right.projectCode)) -
         Number(pinned.has(left.projectCode))
     );
+    const pinnedIds: string[] = [];
+    const unpinnedIds: string[] = [];
+    for (const project of ordered) {
+      if (pinned.has(project.projectCode)) pinnedIds.push(project.projectCode);
+      else unpinnedIds.push(project.projectCode);
+    }
+    return { orderedProjects: ordered, pinnedProjectIds: pinnedIds, unpinnedProjectIds: unpinnedIds };
   }, [pinnedProjectCodes, projects]);
+  const handleReorderProjects = useCallback(async (nextCodes: string[]) => {
+    if (!workspaceCode) return;
+    const snapshot = projects;
+    applyProjectOrder(nextCodes);
+    try {
+      await reorderProjects(workspaceCode, nextCodes);
+    } catch (error) {
+      restoreProjects(snapshot);
+      toast.error(error instanceof Error ? error.message : t("chatSidebar.project.reorderFailed"));
+    }
+  }, [applyProjectOrder, projects, restoreProjects, t, toast, workspaceCode]);
+  const handleReorderSessions = useCallback(async (containerKey: string, nextCodes: string[]) => {
+    if (!workspaceCode) return;
+    const previous = optimisticSessionOrders[containerKey] ?? null;
+    setOptimisticSessionOrder(containerKey, nextCodes);
+    try {
+      await reorderChatSessions(workspaceCode, nextCodes);
+      refreshSessions();
+    } catch (error) {
+      setOptimisticSessionOrder(containerKey, previous);
+      toast.error(error instanceof Error ? error.message : t("chatSidebar.session.reorderFailed"));
+    }
+  }, [optimisticSessionOrders, refreshSessions, setOptimisticSessionOrder, t, toast, workspaceCode]);
   useEffect(() => {
     if (selectedProjectCode && !projects.some((project) => project.projectCode === selectedProjectCode)) {
       setSelectedProjectCode(undefined);
@@ -108,28 +152,35 @@ export function ChatNavigationProvider({
             <div className="space-y-0.5" aria-busy={loading}>
               {orderedProjects
                 .slice(0, visibleProjectCount)
-                .map((project) => (
-                  <SessionGroup
-                    key={project.projectCode}
-                    project={project}
-                    activeSessionCode={activeSessionCode}
-                    onNavigate={navigateToPath}
-                    selected={project.projectCode === selectedProjectCode}
-                    sessions={
-                      sessionsByProject.get(project.projectCode) ?? []
-                    }
-                    pinned={pinnedProjectCodes.includes(project.projectCode)}
-                    pinnedSessionCodes={pinnedSessionCodes}
-                    onToggleSessionPin={togglePinnedSession}
-                    onRemoveSessionPin={removePinnedSession}
-                    onEdit={() => setEditingProject(project)}
-                    onPinnedChange={() => togglePinned(project.projectCode)}
-                    onRefresh={() =>
-                      window.dispatchEvent(new Event("tron:project-created"))
-                    }
-                    onSelect={setSelectedProjectCode}
-                  />
-                ))}
+                .map((project) => {
+                  const isPinned = pinnedProjectCodes.includes(project.projectCode);
+                  return (
+                    <SessionGroup
+                      key={project.projectCode}
+                      project={project}
+                      activeSessionCode={activeSessionCode}
+                      onNavigate={navigateToPath}
+                      selected={project.projectCode === selectedProjectCode}
+                      sessions={
+                        sessionsByProject.get(project.projectCode) ?? []
+                      }
+                      pinned={isPinned}
+                      pinnedSessionCodes={pinnedSessionCodes}
+                      dragScope={isPinned ? "project:pinned" : "project:unpinned"}
+                      siblingProjectCodes={isPinned ? pinnedProjectIds : unpinnedProjectIds}
+                      onReorderProjects={handleReorderProjects}
+                      onReorderSessions={handleReorderSessions}
+                      onToggleSessionPin={togglePinnedSession}
+                      onRemoveSessionPin={removePinnedSession}
+                      onEdit={() => setEditingProject(project)}
+                      onPinnedChange={() => togglePinned(project.projectCode)}
+                      onRefresh={() =>
+                        window.dispatchEvent(new Event("tron:project-created"))
+                      }
+                      onSelect={setSelectedProjectCode}
+                    />
+                  );
+                })}
               {orderedProjects.length > visibleProjectCount ? (
                 <ShowMoreButton
                   className="ml-2"
@@ -150,7 +201,8 @@ export function ChatNavigationProvider({
         onAdd={() => void directoryPicker.choose()} adding={directoryPicker.saving}
         sessions={sessionsByDirectory} activeSessionCode={activeSessionCode}
         onNavigate={navigateToPath} pinnedSessionCodes={pinnedSessionCodes}
-        onToggleSessionPin={togglePinnedSession} onRemoveSessionPin={removePinnedSession} />;
+        onToggleSessionPin={togglePinnedSession} onRemoveSessionPin={removePinnedSession}
+        onReorderSessions={handleReorderSessions} />;
     }
     if (menu.pageCode === CHAT_PANEL_WIDGET_KEYS.recents) {
       return (
@@ -166,6 +218,7 @@ export function ChatNavigationProvider({
           pinnedSessionCodes={pinnedSessionCodes}
           onToggleSessionPin={togglePinnedSession}
           onRemoveSessionPin={removePinnedSession}
+          onReorderSessions={handleReorderSessions}
         />
       );
     }
@@ -180,6 +233,7 @@ export function ChatNavigationProvider({
       createTopic: () => setProjectCreateOpen(true),
       addDirectory: () => { void directoryPicker.choose(); },
     }}>
+    <SidebarDragProvider>
     <ChatNavigationContext.Provider value={renderMenuItem}>
       {children}
       <ProjectCreateDialog
@@ -200,6 +254,7 @@ export function ChatNavigationProvider({
         }}
       />
     </ChatNavigationContext.Provider>
+    </SidebarDragProvider>
     </ChatCreationContext.Provider>
   );
 }

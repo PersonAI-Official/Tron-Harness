@@ -47,6 +47,11 @@ pub trait ProjectRepository: Send {
     fn list_projects(&mut self, workspace_code: &str) -> Result<Vec<Project>, ProjectError>;
     fn get_project(&mut self, project_code: &str) -> Result<Project, ProjectError>;
     fn save_project(&mut self, project: &Project) -> Result<(), ProjectError>;
+    fn reorder_projects(
+        &mut self,
+        workspace_code: &str,
+        project_codes: &[String],
+    ) -> Result<(), ProjectError>;
     fn archive_project(
         &mut self,
         project_code: &str,
@@ -118,7 +123,7 @@ impl ProjectService {
             return Err(ProjectError::NameRequired);
         }
         let now = current_timestamp();
-        let (id, project_code, created_at) = match command.project_code {
+        let (id, project_code, sort_order, created_at) = match command.project_code {
             Some(code) => {
                 validate_project_code(&code)?;
                 let current = {
@@ -134,7 +139,12 @@ impl ProjectService {
                 if current.status != ProjectStatus::Active {
                     return Err(ProjectError::Archived);
                 }
-                (current.id, current.project_code, current.created_at)
+                (
+                    current.id,
+                    current.project_code,
+                    current.sort_order,
+                    current.created_at,
+                )
             }
             None => {
                 let id = self
@@ -142,7 +152,7 @@ impl ProjectService {
                     .next_id()
                     .map_err(|_| ProjectError::StorageFailure)?
                     .value();
-                (id, format!("PROJECT-{id}"), now.clone())
+                (id, format!("PROJECT-{id}"), 0, now.clone())
             }
         };
         let project = Project {
@@ -151,18 +161,42 @@ impl ProjectService {
             workspace_code: command.workspace_code,
             name: name.to_string(),
             status: ProjectStatus::Active,
+            sort_order,
             created_at,
             updated_at: now,
             archived_at: None,
         };
-        {
+        let saved = {
             let mut repository = self
                 .repository
                 .lock()
                 .expect("project repository mutex poisoned");
             repository.save_project(&project)?;
+            repository.get_project(&project_code)?
+        };
+        self.view(saved)
+    }
+
+    pub fn reorder(
+        &self,
+        workspace_code: &str,
+        project_codes: Vec<String>,
+    ) -> Result<(), ProjectError> {
+        self.active_workspace(workspace_code)?;
+        let mut seen = std::collections::HashSet::with_capacity(project_codes.len());
+        for code in &project_codes {
+            validate_project_code(code)?;
+            if !seen.insert(code.as_str()) {
+                return Err(ProjectError::OrderInvalid);
+            }
         }
-        self.view(project)
+        if project_codes.is_empty() {
+            return Ok(());
+        }
+        self.repository
+            .lock()
+            .expect("project repository mutex poisoned")
+            .reorder_projects(workspace_code, &project_codes)
     }
 
     pub fn mutate_container(
@@ -215,6 +249,7 @@ impl ProjectService {
             workspace_code: project.workspace_code,
             name: project.name,
             status: project.status,
+            sort_order: project.sort_order,
             created_at: project.created_at,
             updated_at: project.updated_at,
             archived_at: project.archived_at,

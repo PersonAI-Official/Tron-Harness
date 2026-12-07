@@ -15,9 +15,6 @@ function createStartupScene({ app, window, WebContentsView, ipcMain, nativeTheme
     }
     window.setBackgroundColor(palette.background);
     view?.setBackgroundColor(palette.background);
-    if (process.platform !== "darwin") {
-      window.setTitleBarOverlay({ color: "#00000000", symbolColor: palette.foreground });
-    }
   };
   syncWindowTheme();
   const resize = () => {

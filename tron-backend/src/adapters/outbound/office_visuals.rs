@@ -48,7 +48,7 @@ async fn local_mac(format: &str, bytes: &[u8]) -> Result<Vec<u8>, KnowledgeBaseE
         .prefix("tron-office-chart-")
         .tempdir()
         .map_err(invalid_detail)?;
-    let job = temporary.path().canonicalize().map_err(invalid_detail)?;
+    let job = crate::shared::path::canonicalize(temporary.path()).map_err(invalid_detail)?;
     let profile = job.join("profile");
     let out = job.join("out");
     tokio::fs::create_dir_all(profile.join("user"))
