@@ -32,6 +32,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.95.0'
+      - name: Use short CARGO_HOME on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: echo "CARGO_HOME=C:\c" >> $env:GITHUB_ENV
       - uses: mozilla-actions/sccache-action@v0.0.9
       - uses: Swatinem/rust-cache@v2
         with:
