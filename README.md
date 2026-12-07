@@ -19,6 +19,39 @@
   <p>🎉 The project is under active development. We welcome contributions made together with agents. o7</p>
 </div>
 
+### ⚠️⚠️⚠️ Sorry This is Early Access
+
+> **Upgrade Notice**  
+> If in-app update or over-the-top installation fails, please **uninstall and clean up residual files**, then download and install the latest package cleanly. (Back up your data directory beforehand if you want to keep local sessions and settings.)
+>
+> - **Windows**:
+>   1. Uninstall **Tron** via *Settings → Apps → Installed apps*.
+>   2. Remove residual directories if needed:
+>      - `%APPDATA%\Tron` (and `%APPDATA%\tron-desktop-electron`, if present)
+>      - `%LOCALAPPDATA%\Tron` / `%LOCALAPPDATA%\tron-updater`
+> - **macOS**:
+>   1. Move `/Applications/Tron.app` to Trash.
+>   2. Remove app data and caches:
+>      ```bash
+>      rm -rf ~/Library/Application\ Support/Tron \
+>             ~/Library/Caches/com.tron.desktop \
+>             ~/Library/Preferences/com.tron.desktop.plist \
+>             ~/.tron
+>      ```
+> - **Linux**:
+>   1. Uninstall the package (`sudo apt remove tron` / `sudo rpm -e tron` / remove the AppImage).
+>   2. Remove config and runtime data:
+>      ```bash
+>      rm -rf ~/.config/Tron ~/.cache/Tron ~/.local/share/Tron ~/.tron
+>      ```
+> - **WSL (Windows Subsystem for Linux backend)**:
+>   Inside your WSL distribution terminal, clean up the backend release cache:
+>   ```bash
+>   rm -rf ~/.tron/desktop/releases
+>   # To completely reset WSL backend data (clears local runtime state):
+>   # rm -rf ~/.tron
+>   ```
+
 ## Interface Preview
 
 <p align="center">

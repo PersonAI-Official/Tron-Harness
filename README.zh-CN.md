@@ -19,6 +19,39 @@
   <p>🎉 项目正在持续开发。我们欢迎你与智能体一起贡献源码。o7</p>
 </div>
 
+### ⚠️⚠️⚠️ Sorry This is Early Access
+
+> **升级提示**  
+> 如果从旧版本在线升级或覆盖安装失败，建议先**完全卸载并清理残留文件**后，再重新下载当前版本安装包进行安装。（如需保留历史会话与配置，清理前请先备份对应数据目录。）
+>
+> - **Windows**：
+>   1. 通过「设置 → 应用 → 已安装的应用」卸载 **Tron**。
+>   2. 按需清理残留目录：
+>      - `%APPDATA%\Tron`（以及 `%APPDATA%\tron-desktop-electron`，如存在）
+>      - `%LOCALAPPDATA%\Tron` / `%LOCALAPPDATA%\tron-updater`
+> - **macOS**：
+>   1. 将 `/Applications/Tron.app` 移入废纸篓。
+>   2. 清理应用数据与缓存：
+>      ```bash
+>      rm -rf ~/Library/Application\ Support/Tron \
+>             ~/Library/Caches/com.tron.desktop \
+>             ~/Library/Preferences/com.tron.desktop.plist \
+>             ~/.tron
+>      ```
+> - **Linux**：
+>   1. 根据安装方式卸载（如 `sudo apt remove tron` / `sudo rpm -e tron` / 删除 AppImage）。
+>   2. 清理配置与运行数据：
+>      ```bash
+>      rm -rf ~/.config/Tron ~/.cache/Tron ~/.local/share/Tron ~/.tron
+>      ```
+> - **WSL（Windows 子系统后端）**：
+>   在对应的 WSL 发行版终端中执行，清理后端运行时与版本缓存：
+>   ```bash
+>   rm -rf ~/.tron/desktop/releases
+>   # 如需彻底重置 WSL 后端数据（会清除本地运行状态），可执行：
+>   # rm -rf ~/.tron
+>   ```
+
 ## 界面预览
 
 <p align="center">
