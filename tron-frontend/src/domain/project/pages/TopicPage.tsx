@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { useCallback, useEffect, useState } from "react";
+import { useLocation, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import { ExternalLink, FolderDown, Unlink } from "lucide-react";
+import { Check, ExternalLink, FolderDown, Pencil, Unlink, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { useChatSessionGroupList } from "@/domain/chat/hooks";
 import { useCreateChatTab } from "@/shared/layout/chat/hooks/useCreateChatTab";
-import { getProject } from "../api/projectApi";
+import { getProject, saveProject } from "../api/projectApi";
 import { removeTopicReference, type TopicReference } from "../api/topicApi";
 import type { ProjectRecord } from "../model/ProjectModel";
 import { TopicReferencePicker } from "../components/TopicReferencePicker";
@@ -16,7 +16,6 @@ import { TopicCheckoutDialog } from "../components/TopicCheckoutDialog";
 import { useTopicNotes } from "../hooks/useTopicNotes";
 import { useAuthStore } from "@/store/authStore";
 import { useTabStore } from "@/store/tabStore";
-import { CHAT_SESSIONS_REMOVED_EVENT } from "@/shared/lib/shellEvents";
 
 export function TopicPage() {
   const { projectCode = "" } = useParams();
@@ -32,19 +31,18 @@ function TopicDetail({ projectCode, userCode }: { projectCode: string; userCode:
   const { memo, notes, phase, loadError, editor } = useTopicNotes(projectCode, userCode);
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [savingName, setSavingName] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [checkoutReference, setCheckoutReference] = useState<TopicReference | null>(null);
   const [revision, setRevision] = useState(0);
-  const [sessionsRevision, setSessionsRevision] = useState(0);
   const refresh = useCallback(() => {
     setRevision((value) => value + 1);
-    setSessionsRevision((value) => value + 1);
     void editor.refresh();
   }, [editor]);
   const workspaceCode = project?.workspaceCode ?? "";
-  const groups = useChatSessionGroupList(workspaceCode, sessionsRevision);
   const { create } = useCreateChatTab(workspaceCode, projectCode);
-  const sessions = useMemo(() => groups.flatMap((group) => group.sessions).filter((session) => session.projectCode === projectCode), [groups, projectCode]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,21 +71,11 @@ function TopicDetail({ projectCode, userCode }: { projectCode: string; userCode:
     const changed = (event: Event) => {
       const detail = (event as CustomEvent<{ oldProjectCode?: string | null; projectCode?: string | null }>).detail;
       if (detail?.oldProjectCode !== projectCode && detail?.projectCode !== projectCode) return;
-      setSessionsRevision((value) => value + 1);
       void editor.refresh();
     };
-    const refreshSessions = () => {
-      setSessionsRevision((value) => value + 1);
-    };
     window.addEventListener("tron:topic-location-changed", changed);
-    window.addEventListener("tron:chat-session-created", refreshSessions);
-    window.addEventListener("tron:chat-session-updated", refreshSessions);
-    window.addEventListener(CHAT_SESSIONS_REMOVED_EVENT, refreshSessions);
     return () => {
       window.removeEventListener("tron:topic-location-changed", changed);
-      window.removeEventListener("tron:chat-session-created", refreshSessions);
-      window.removeEventListener("tron:chat-session-updated", refreshSessions);
-      window.removeEventListener(CHAT_SESSIONS_REMOVED_EVENT, refreshSessions);
     };
   }, [projectCode, editor]);
 
@@ -116,14 +104,86 @@ function TopicDetail({ projectCode, userCode }: { projectCode: string; userCode:
     } finally { setPending(false); }
   }
 
+  function startRename() {
+    if (!project || savingName) return;
+    setNameDraft(project.name);
+    setEditingName(true);
+  }
+
+  function cancelRename() {
+    setEditingName(false);
+    setNameDraft("");
+  }
+
+  async function saveRename() {
+    if (!project || savingName) return;
+    const trimmed = nameDraft.trim();
+    if (!trimmed || trimmed === project.name) {
+      cancelRename();
+      return;
+    }
+    setSavingName(true);
+    try {
+      const saved = await saveProject({
+        projectCode: project.projectCode,
+        workspaceCode: project.workspaceCode,
+        name: trimmed,
+      });
+      setProject(saved);
+      setEditingName(false);
+      window.dispatchEvent(new Event("tron:project-created"));
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : t("chatSidebar.project.saveFailed"));
+    } finally {
+      setSavingName(false);
+    }
+  }
+
   const pageError = error ?? loadError;
-  const busy = pending;
+  const busy = pending || savingName;
   if (pageError) return <div className="p-6"><p role="alert">{pageError instanceof Error ? pageError.message : t("topic.loadFailed")}</p><Button variant="outline" onClick={refresh}>{t("topic.retry")}</Button></div>;
   if (!project || !memo) return <div className="p-6">{t("chatSidebar.loading")}</div>;
 
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-8 p-6">
-      <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-semibold">{project.name}</h1><Button disabled={busy} onClick={() => void openChat()}>{t("chatSidebar.newChat")}</Button></header>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        {editingName ? (
+          <form
+            className="flex min-w-0 flex-1 items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveRename();
+            }}
+          >
+            <Input
+              aria-label={t("chatSidebar.projectDialog.nameLabel")}
+              className="max-w-md"
+              value={nameDraft}
+              disabled={savingName}
+              autoFocus
+              placeholder={t("chatSidebar.projectDialog.namePlaceholder")}
+              onChange={(event) => setNameDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") cancelRename();
+              }}
+            />
+            <Button type="submit" size="icon-sm" variant="ghost" aria-label={t("chatSidebar.projectDialog.saveChanges")} disabled={savingName || !nameDraft.trim()}>
+              <Check size={16} aria-hidden="true" />
+            </Button>
+            <Button type="button" size="icon-sm" variant="ghost" aria-label={t("chatSidebar.project.cancel")} disabled={savingName} onClick={cancelRename}>
+              <X size={16} aria-hidden="true" />
+            </Button>
+          </form>
+        ) : (
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="truncate text-xl font-semibold">{project.name}</h1>
+            <Button type="button" size="icon-sm" variant="ghost" aria-label={t("chatSidebar.project.edit")} title={t("chatSidebar.project.edit")} disabled={busy} onClick={startRename}>
+              <Pencil size={14} aria-hidden="true" />
+            </Button>
+          </div>
+        )}
+        <Button disabled={busy} onClick={() => void openChat()}>{t("chatSidebar.newChat")}</Button>
+      </header>
       <section className="space-y-3" aria-labelledby="topic-notes-title">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="topic-notes-title" className="font-medium">{t("topic.notes")}</h2>
@@ -153,9 +213,6 @@ function TopicDetail({ projectCode, userCode }: { projectCode: string; userCode:
             </div>
           </li>)}
         </ul>}
-      </section>
-      <section className="space-y-3" aria-labelledby="topic-sessions-title"><h2 id="topic-sessions-title" className="font-medium">{t("topic.sessions")}</h2>
-        {sessions.length ? <ul className="space-y-1">{sessions.map((session) => <li key={session.sessionCode}><Link className="text-sm underline" to={`/chats?${new URLSearchParams({ sessionCode: session.sessionCode, workspaceCode })}`}>{session.title}</Link></li>)}</ul> : <p className="text-sm text-muted-foreground">{t("chatSidebar.noSessions")}</p>}
       </section>
       <TopicReferencePicker open={pickerOpen} onOpenChange={setPickerOpen} projectCode={projectCode} workspaceCode={workspaceCode} revision={memo.revision} onAdded={editor.acceptMemo} />
       <TopicCheckoutDialog projectCode={projectCode} workspaceCode={workspaceCode} reference={checkoutReference} onClose={() => setCheckoutReference(null)} onPrepared={editor.acceptMemo} />

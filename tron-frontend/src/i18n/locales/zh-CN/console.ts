@@ -44,7 +44,7 @@ export const consoleMessages = {
       details: "记忆详情",
     },
     mcpServers: {
-      index: "MCP 服务",
+      index: "空间MCP",
     },
     rag: {
       index: "RAG 管理",

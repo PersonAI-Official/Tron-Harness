@@ -17,6 +17,12 @@ export interface BackgroundCommandItem {
   tty: boolean;
 }
 
+export const BACKGROUND_COMMAND_MIN_AGE_MS = 10_000;
+
+export function filterBackgroundCommands(items: BackgroundCommandItem[]): BackgroundCommandItem[] {
+  return items.filter((item) => item.ageMs >= BACKGROUND_COMMAND_MIN_AGE_MS);
+}
+
 export function backgroundCommandsEndpoint(sessionCode: string, taskId?: string) {
   return `/api/v1/chats/sessions/${encodeURIComponent(sessionCode)}/commands${taskId ? `/${encodeURIComponent(taskId)}/stop` : ""}`;
 }
@@ -45,10 +51,11 @@ export function ChatBackgroundCommandsControl({
         setItems([]);
         return [] as BackgroundCommandItem[];
       }
-      const next = await requestApi<BackgroundCommandItem[]>(
+      const raw = await requestApi<BackgroundCommandItem[]>(
         backgroundCommandsEndpoint(sessionCode),
         { signal },
       );
+      const next = filterBackgroundCommands(raw);
       if (!signal?.aborted) {
         setItems(next);
         if (next.length === 0) setOpen(false);

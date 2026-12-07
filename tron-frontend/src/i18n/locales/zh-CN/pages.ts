@@ -2013,6 +2013,7 @@ export const pages = {
         commandSummary: "执行：{{command}}",
         searchSummary: "{{name}}：{{query}}",
         unknownTarget: "工具调用（目标工具未知）",
+        invalidCall: "无效工具调用",
       },
       rail: {
         waitingModel: "等待模型...",

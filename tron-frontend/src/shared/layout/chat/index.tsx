@@ -79,8 +79,7 @@ export function ChatNavigationProvider({
     useState(sidebarListPageSize);
   const [selectedProjectCode, setSelectedProjectCode] = useState<string>();
   const [projectCreateOpen, setProjectCreateOpen] = useState(false);
-  const [editingProject, setEditingProject] = useState<ProjectRecord>();
-  const { pinnedProjectCodes, togglePinned } = usePinnedProjectCodes();
+  const { pinnedProjectCodes } = usePinnedProjectCodes();
   const { pinnedSessionCodes, togglePinnedSession, removePinnedSession } = usePinnedSessionCodes();
   const { orderedProjects, pinnedProjectIds, unpinnedProjectIds } = useMemo(() => {
     const pinned = new Set(pinnedProjectCodes);
@@ -172,8 +171,7 @@ export function ChatNavigationProvider({
                       onReorderSessions={handleReorderSessions}
                       onToggleSessionPin={togglePinnedSession}
                       onRemoveSessionPin={removePinnedSession}
-                      onEdit={() => setEditingProject(project)}
-                      onPinnedChange={() => togglePinned(project.projectCode)}
+                      onEdit={() => navigateToPath(`/topics/${encodeURIComponent(project.projectCode)}`)}
                       onRefresh={() =>
                         window.dispatchEvent(new Event("tron:project-created"))
                       }
@@ -237,20 +235,18 @@ export function ChatNavigationProvider({
     <ChatNavigationContext.Provider value={renderMenuItem}>
       {children}
       <ProjectCreateDialog
-        open={projectCreateOpen || Boolean(editingProject)}
-        project={editingProject}
+        open={projectCreateOpen}
         workspaceCode={workspaceCode}
         onOpenChange={(open) => {
           if (!open) {
             setProjectCreateOpen(false);
-            setEditingProject(undefined);
           }
         }}
         onSaved={(project) => {
           setSelectedProjectCode(project.projectCode);
           setProjectListExpanded(true);
           window.dispatchEvent(new Event("tron:project-created"));
-          if (!editingProject) navigateToPath(`/topics/${encodeURIComponent(project.projectCode)}`);
+          navigateToPath(`/topics/${encodeURIComponent(project.projectCode)}`);
         }}
       />
     </ChatNavigationContext.Provider>

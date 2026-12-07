@@ -19,6 +19,13 @@ pub enum ChatContainer {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContainerMutation {
+    ArchiveSessions,
+    ArchiveContainer,
+    DeleteContainer,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatContainerSnapshot {
     pub directory_codes: Vec<String>,
@@ -115,7 +122,7 @@ pub trait ChatRepository: Send {
         &mut self,
         container: &ChatContainer,
         expected: &ChatContainerSnapshot,
-        delete: bool,
+        mutation: ContainerMutation,
     ) -> Result<(), ChatError>;
     /// Move a session to a (possibly different) workspace and topic. The
     /// working directory must already belong to the target workspace.

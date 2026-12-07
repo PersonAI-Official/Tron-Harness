@@ -150,6 +150,10 @@ pub(super) fn tool_group_labels(
     labels
 }
 
+pub(crate) const COMMAND_ASYNC_AFTER_MS: u64 = 10_000;
+const COMMAND_ASYNC_AFTER: std::time::Duration =
+    std::time::Duration::from_millis(COMMAND_ASYNC_AFTER_MS);
+
 pub(super) struct LocalScope;
 #[async_trait]
 impl local::LocalToolScopeProvider for LocalScope {
@@ -162,7 +166,7 @@ impl local::LocalToolScopeProvider for LocalScope {
             return Ok(local::LocalToolGrant {
                 terminal_owner: None,
                 filesystem: local::FileSystemToolsConfig::new("."),
-                commands: local::SystemCommandConfig::new(),
+                commands: local::SystemCommandConfig::new().with_async_after(COMMAND_ASYNC_AFTER),
                 tool_ids: BTreeSet::new(),
                 call_names: BTreeMap::new(),
                 exposed_tool_ids: None,
@@ -202,6 +206,7 @@ impl local::LocalToolScopeProvider for LocalScope {
             filesystem,
             commands: local::SystemCommandConfig::new()
                 .with_shell(shell)
+                .with_async_after(COMMAND_ASYNC_AFTER)
                 .with_auto_capture_overflow(true),
             tool_ids: ids.clone(),
             call_names: names,

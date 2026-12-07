@@ -498,12 +498,7 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
       </div>
     );
   }, [externalStatus, t]);
-  return <>{turnDeletion.dialog}
-    {activeSession && tabVisible && (!config.floating || !props.windowState || (props.windowState.open && !props.windowState.collapsed)) && <SudoPasswordDialog
-      key={activeSession.sessionCode} sessionCode={activeSession.sessionCode}
-      workspaceCode={activeSession.workspaceCode ?? config.workspaceCode ?? ""}
-      assistantCode={activeSession.ownerAssistantCode ?? undefined} knowledgeBaseId={knowledgeBaseId} />}
-    <div className={cn("ef-chat", className)}>
+  const chatContent = <>
     <ChatRuntimeWindow {...props} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
     composerTop={(props.composerTop || externalStatusNotice) ? <>{props.composerTop}{externalStatusNotice}</> : undefined}
     onArtifactPreview={handleArtifactPreview}
@@ -547,6 +542,17 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
         </div>
       </DialogContent>
     </Dialog>
-    </div>
+  </>;
+  const wrapWithContainer = config.floating === false || Boolean(className);
+  return <>{turnDeletion.dialog}
+    {activeSession && tabVisible && (!config.floating || !props.windowState || (props.windowState.open && !props.windowState.collapsed)) && <SudoPasswordDialog
+      key={activeSession.sessionCode} sessionCode={activeSession.sessionCode}
+      workspaceCode={activeSession.workspaceCode ?? config.workspaceCode ?? ""}
+      assistantCode={activeSession.ownerAssistantCode ?? undefined} knowledgeBaseId={knowledgeBaseId} />}
+    {wrapWithContainer ? (
+      <div className={cn(config.floating === false && "ef-chat", className)}>
+        {chatContent}
+      </div>
+    ) : chatContent}
   </>;
 }

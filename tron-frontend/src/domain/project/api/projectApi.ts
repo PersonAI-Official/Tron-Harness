@@ -9,6 +9,7 @@ export const projectApiEndpoints = {
   get: "POST /api/v1/projects/get",
   save: "POST /api/v1/projects/save",
   reorder: "POST /api/v1/projects/reorder",
+  archiveSessions: "POST /api/v1/projects/archive-sessions",
   archive: "POST /api/v1/projects/archive",
   delete: "POST /api/v1/projects/delete",
 } as const;
@@ -30,6 +31,12 @@ export function saveProject(input: SaveProjectInput) {
 export function reorderProjectsRequest(workspaceCode: string, projectCodes: string[]) {
   return requestApi<void>(projectApiEndpoints.reorder, {
     body: { workspaceCode, projectCodes },
+  });
+}
+
+export function archiveProjectSessions(projectCode: string) {
+  return requestApi<{ sessionCodes: string[] }>(projectApiEndpoints.archiveSessions, {
+    body: { projectCode },
   });
 }
 

@@ -203,7 +203,7 @@ impl ProjectService {
         &self,
         project_code: &str,
         chats: &crate::application::chat::ChatService,
-        delete: bool,
+        mutation: crate::application::chat::ContainerMutation,
     ) -> Result<Vec<String>, ProjectContainerError> {
         let project = self
             .repository
@@ -214,7 +214,7 @@ impl ProjectService {
         self.active_workspace(&project.workspace_code)
             .map_err(ProjectContainerError::Project)?;
         chats
-            .mutate_project(&project.workspace_code, project_code, delete)
+            .mutate_project(&project.workspace_code, project_code, mutation)
             .map_err(ProjectContainerError::Chat)
     }
 

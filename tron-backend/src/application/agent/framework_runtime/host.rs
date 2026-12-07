@@ -461,6 +461,19 @@ impl FrameworkHost {
         self.0.command_tasks.clone()
     }
 
+    /// Return only commands that outlived the foreground wait window and moved to background.
+    pub fn list_background_commands(
+        &self,
+        session_code: &str,
+    ) -> Vec<eliteforge_agent_capability_tools::RunningCommandRecord> {
+        self.0
+            .command_tasks
+            .list_running(session_code)
+            .into_iter()
+            .filter(|item| item.age_ms >= super::COMMAND_ASYNC_AFTER_MS)
+            .collect()
+    }
+
     pub(crate) fn bind_assistants(&self, service: crate::application::assistant::AssistantService) {
         let _ = self.0.assistants.set(service);
     }

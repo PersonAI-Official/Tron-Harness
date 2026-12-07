@@ -2079,6 +2079,7 @@ export const pages = {
         commandSummary: "Run: {{command}}",
         searchSummary: "{{name}}: {{query}}",
         unknownTarget: "Tool call (target unknown)",
+        invalidCall: "Invalid tool call",
       },
       rail: {
         waitingModel: "Waiting for model...",

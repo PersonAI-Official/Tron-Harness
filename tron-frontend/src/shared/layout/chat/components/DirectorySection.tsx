@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { useToast } from "@/components/ui/toast";
 import type { ChatSession } from "@/domain/chat/model";
 import { notifyArchivedChatSessions } from "@/domain/chat/hooks/useChatSessionGroupList";
-import { archiveDirectory, deleteDirectory, reorderDirectories, type DirectoryRecord } from "@/domain/directory/api/directoryApi";
+import { archiveDirectory, archiveDirectorySessions, deleteDirectory, reorderDirectories, type DirectoryRecord } from "@/domain/directory/api/directoryApi";
 import { useDirectories } from "@/domain/directory/hooks/useDirectories";
 import { cn } from "@/shared/lib/utils";
 import { useCreateChatTab } from "../hooks/useCreateChatTab";
@@ -120,6 +120,7 @@ function DirectoryNode({
   const directory = node.directory;
   const [open, setOpen] = useState(true);
   const [editOpen, setEditOpen] = useState(false);
+  const [archiveSessionsOpen, setArchiveSessionsOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -157,18 +158,36 @@ function DirectoryNode({
     } catch { toast.error(t("chatSidebar.directory.copyFailed")); }
   }
 
-  async function mutate(remove: boolean) {
+  async function mutate(action: "archiveSessions" | "archive" | "delete") {
     if (pending) return;
     setPending(true);
     try {
-      const archived = await (remove ? deleteDirectory(directory.directoryCode) : archiveDirectory(directory.directoryCode));
-      notifyArchivedChatSessions(archived.sessionCodes, { directoryCodes: subtreeCodes(node) });
+      const archived = await (
+        action === "delete"
+          ? deleteDirectory(directory.directoryCode)
+          : action === "archive"
+            ? archiveDirectory(directory.directoryCode)
+            : archiveDirectorySessions(directory.directoryCode)
+      );
+      notifyArchivedChatSessions(
+        archived.sessionCodes,
+        action === "archiveSessions" ? undefined : { directoryCodes: subtreeCodes(node) },
+      );
+      setArchiveSessionsOpen(false);
       setArchiveOpen(false);
       setDeleteOpen(false);
+      if (action === "archiveSessions") {
+        toast.success(t("chatSidebar.directory.archiveSessionsSuccess"));
+      }
       window.dispatchEvent(new Event("tron:directories-changed"));
       window.dispatchEvent(new Event("tron:project-created"));
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : t(remove ? "chatSidebar.directory.deleteFailed" : "chatSidebar.directory.archiveFailed"));
+      const fallbackKey = action === "delete"
+        ? "chatSidebar.directory.deleteFailed"
+        : action === "archive"
+          ? "chatSidebar.directory.archiveFailed"
+          : "chatSidebar.directory.archiveSessionsFailed";
+      toast.error(reason instanceof Error ? reason.message : t(fallbackKey));
       window.dispatchEvent(new Event("tron:project-created"));
     } finally { setPending(false); }
   }
@@ -191,7 +210,14 @@ function DirectoryNode({
           <div data-no-drag="true" className="flex shrink-0 items-center gap-2 opacity-0 pointer-events-none group-hover/directory:opacity-100 group-hover/directory:pointer-events-auto group-focus-within/directory:opacity-100 group-focus-within/directory:pointer-events-auto has-[button[data-popup-open]]:opacity-100 has-[button[data-popup-open]]:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto">
             <ActionButton aria-label={t("chatSidebar.directory.newChat", { name: directory.name })} onClick={() => create()}><Plus size={15} aria-hidden="true" /></ActionButton>
             <DropdownMenu><DropdownMenuTrigger render={<ActionButton aria-label={t("common:actions.more")}><MoreHorizontal size={16} aria-hidden="true" /></ActionButton>} />
-              <DropdownMenuContent align="start"><DropdownMenuItem onClick={() => void copyPath()}>{t("chatSidebar.directory.copyPath")}</DropdownMenuItem><DropdownMenuItem onClick={() => setEditOpen(true)}>{t("chatSidebar.directory.edit")}</DropdownMenuItem><DropdownMenuItem disabled={pending} onClick={() => setArchiveOpen(true)}>{t("chatSidebar.directory.archive")}</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" disabled={pending} onClick={() => setDeleteOpen(true)}>{t("chatSidebar.directory.delete")}</DropdownMenuItem></DropdownMenuContent>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onClick={() => setEditOpen(true)}>{t("chatSidebar.directory.edit")}</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void copyPath()}>{t("chatSidebar.directory.copyPath")}</DropdownMenuItem>
+                <DropdownMenuItem disabled={pending} onClick={() => setArchiveSessionsOpen(true)}>{t("chatSidebar.directory.archiveSessions")}</DropdownMenuItem>
+                <DropdownMenuItem disabled={pending} onClick={() => setArchiveOpen(true)}>{t("chatSidebar.directory.archive")}</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" disabled={pending} onClick={() => setDeleteOpen(true)}>{t("chatSidebar.directory.delete")}</DropdownMenuItem>
+              </DropdownMenuContent>
             </DropdownMenu>
           </div>
         }
@@ -227,8 +253,9 @@ function DirectoryNode({
         })}
       </div> : null}
       <DirectoryEditDialog directory={directory} open={editOpen} onOpenChange={setEditOpen} />
-      <ConfirmDialog open={archiveOpen} pending={pending} title={t("chatSidebar.directory.archiveTitle")} description={t("chatSidebar.directory.archiveDescription", { name: directory.name })} cancelText={t("chatSidebar.directory.cancel")} confirmText={t("chatSidebar.directory.archive")} onCancel={() => setArchiveOpen(false)} tone="default" onConfirm={() => void mutate(false)} />
-      <ConfirmDialog open={deleteOpen} pending={pending} title={t("chatSidebar.directory.deleteTitle")} description={t("chatSidebar.directory.deleteDescription", { name: directory.name })} cancelText={t("chatSidebar.directory.cancel")} confirmText={t("chatSidebar.directory.delete")} onCancel={() => setDeleteOpen(false)} onConfirm={() => void mutate(true)} />
+      <ConfirmDialog open={archiveSessionsOpen} pending={pending} title={t("chatSidebar.directory.archiveSessionsTitle")} description={t("chatSidebar.directory.archiveSessionsDescription", { name: directory.name })} cancelText={t("chatSidebar.directory.cancel")} confirmText={t("chatSidebar.directory.archiveSessions")} onCancel={() => setArchiveSessionsOpen(false)} tone="default" onConfirm={() => void mutate("archiveSessions")} />
+      <ConfirmDialog open={archiveOpen} pending={pending} title={t("chatSidebar.directory.archiveTitle")} description={t("chatSidebar.directory.archiveDescription", { name: directory.name })} cancelText={t("chatSidebar.directory.cancel")} confirmText={t("chatSidebar.directory.archive")} onCancel={() => setArchiveOpen(false)} tone="default" onConfirm={() => void mutate("archive")} />
+      <ConfirmDialog open={deleteOpen} pending={pending} title={t("chatSidebar.directory.deleteTitle")} description={t("chatSidebar.directory.deleteDescription", { name: directory.name })} cancelText={t("chatSidebar.directory.cancel")} confirmText={t("chatSidebar.directory.delete")} onCancel={() => setDeleteOpen(false)} onConfirm={() => void mutate("delete")} />
     </section>
   );
 }

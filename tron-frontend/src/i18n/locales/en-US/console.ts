@@ -44,7 +44,7 @@ export const consoleMessages = {
       details: "Memory Details",
     },
     mcpServers: {
-      index: "MCP Servers",
+      index: "Space MCP",
     },
     rag: {
       index: "RAG Management",

@@ -22,6 +22,7 @@ pub(crate) struct ContextLayoutContributorInfo {
 mod assistant_context;
 
 mod tools;
+pub(crate) use tools::COMMAND_ASYNC_AFTER_MS;
 
 mod capability_catalog;
 mod host;

@@ -1,5 +1,5 @@
 import { contextBlockName } from "@/shared/context/contextBlockPresentation";
-import { isRawToolNameOverride, parseToolPayload, toolCommandLinePreview, toolDisplayName, unwrapGatewayToolCall, type ToolActionSummary } from "@personai/agent-ui-chat-core";
+import { isRawToolNameOverride, isValidToolIdentifier, parseToolPayload, toolCommandLinePreview, toolDisplayName, unwrapGatewayToolCall, type ToolActionSummary } from "@personai/agent-ui-chat-core";
 import type { ChatWorkRailLabels } from "@tron/chat-core";
 import { fetchToolDomains, listTools } from "@/domain/agent/api";
 import { listToolDomainsMock, listToolsMock } from "@/domain/agent/mock";
@@ -49,13 +49,18 @@ export function useChatWorkRailLabels() {
     const resolveToolName = (runtimeName: string, args: unknown) => {
       const payload = parseToolPayload(args);
       const unwrapped = unwrapGatewayToolCall(runtimeName, payload ?? args);
+      const viaGateway = runtimeName.trim() === "tool_execute";
       // A rejected envelope can still identify its target even when the inner
       // arguments are invalid. Never infer a target when none was recorded.
-      const gatewayTarget = runtimeName.trim() === "tool_execute" && typeof payload?.tool === "string"
+      const gatewayTarget = viaGateway && typeof payload?.tool === "string"
         ? payload.tool.trim() : "";
-      const toolName = gatewayTarget || unwrapped.toolName;
+      const toolName = (gatewayTarget || unwrapped.toolName).trim();
       const toolArgs = gatewayTarget && unwrapped.toolName === "tool_execute" ? undefined : unwrapped.args;
-      if (toolName.trim() === "tool_execute") return t("chat.management.tool.unknownTarget");
+      if (toolName === "tool_execute") return t("chat.management.tool.unknownTarget");
+      if (!isValidToolIdentifier(toolName)) return t("chat.management.tool.invalidCall");
+      if (viaGateway && catalog.tools.size > 0 && !catalog.tools.has(toolName)) {
+        return t("chat.management.tool.invalidCall");
+      }
       const commandLine = toolCommandLinePreview(toolName, toolArgs);
       if (commandLine) {
         return t("chat.management.tool.commandSummary", { command: commandLine });

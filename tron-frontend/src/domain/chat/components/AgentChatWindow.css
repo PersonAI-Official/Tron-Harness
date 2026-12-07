@@ -9,7 +9,7 @@
 }
 
 /* Keep session detail conversations and composers readable on ultrawide displays. */
-.tron-session-detail-chat > .ef-chat__footer {
+.tron-session-detail-chat .ef-chat__footer {
   width: min(100%, 72rem);
   margin-inline: auto;
 }

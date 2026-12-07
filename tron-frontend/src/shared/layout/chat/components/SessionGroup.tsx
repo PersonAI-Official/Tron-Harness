@@ -29,7 +29,6 @@ const SessionGroup = ({
   onReorderProjects,
   onReorderSessions,
   onEdit,
-  onPinnedChange,
   onRefresh,
   onToggleSessionPin,
   onRemoveSessionPin,
@@ -47,7 +46,6 @@ const SessionGroup = ({
   onReorderProjects: (projectCodes: string[]) => void;
   onReorderSessions: (containerKey: string, sessionCodes: string[]) => void;
   onEdit: () => void;
-  onPinnedChange: () => void;
   onRefresh: () => void;
   onToggleSessionPin: (sessionCode: string) => void;
   onRemoveSessionPin: (sessionCode: string) => void;
@@ -106,10 +104,8 @@ const SessionGroup = ({
           <div data-no-drag="true" className="flex shrink-0 gap-2 items-center opacity-0 pointer-events-none group-hover/project:opacity-100 group-hover/project:pointer-events-auto group-focus-within/project:opacity-100 group-focus-within/project:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto has-[button[data-popup-open]]:opacity-100 has-[button[data-popup-open]]:pointer-events-auto">
             <CreateByProject project={project} sessions={sessions} />
             <ActionsMenu
-              pinned={pinned}
               project={project}
               onEdit={onEdit}
-              onPinnedChange={onPinnedChange}
               onRefresh={onRefresh}
             />
           </div>

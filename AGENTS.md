@@ -11,6 +11,7 @@
 - 后端 JSON 响应统一使用 `ApiResponse<T>` [ `tron-backend/src/response.rs` (`code`, `message`, `data`)]。每个http接口使用独立的DTO定义，不要混用
 - 不要在项目内新增技术设计文档、脑爆文档、产品设计等过程文档
 - 发布新的正式版都要修改CHANGELOG和推送tag，tag不要带"v"前缀
+- 推送代码到远程后，必须确保 GitHub CI 代码检查流程通过；推送 tag 到远程后，必须确保 GitHub CI 发布流程全部通过。过程中如出现任何异常，必须修复并重新推送，直至流程全部通过
 
 ## 国际化（i18n）
 

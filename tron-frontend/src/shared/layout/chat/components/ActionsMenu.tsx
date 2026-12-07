@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { useTranslation } from "react-i18next";
 import { notifyArchivedChatSessions } from "@/domain/chat/hooks/useChatSessionGroupList";
-import { archiveProject, deleteProject, type ProjectRecord } from "@/domain/project";
+import { archiveProject, archiveProjectSessions, deleteProject, type ProjectRecord } from "@/domain/project";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   DropdownMenu,
@@ -17,36 +17,53 @@ import ActionButton from "./ActionButton";
 
 const ActionsMenu = ({
   onEdit,
-  onPinnedChange,
   onRefresh,
-  pinned,
   project,
 }: {
   onEdit: () => void;
-  onPinnedChange: () => void;
   onRefresh: () => void;
-  pinned: boolean;
   project: ProjectRecord;
 }) => {
   const toast = useToast();
   const { t } = useTranslation("shell");
+  const [archiveSessionsOpen, setArchiveSessionsOpen] = useState(false);
   const [archiveChatsOpen, setArchiveChatsOpen] = useState(false);
   const [removalOpen, setRemovalOpen] = useState(false);
   const [pending, setPending] = useState(false);
 
-  async function mutate(remove: boolean) {
+  async function mutate(action: "archiveSessions" | "archive" | "delete") {
     if (pending) return;
     setPending(true);
     try {
-      const result = await (remove ? deleteProject(project.projectCode) : archiveProject(project.projectCode));
-      notifyArchivedChatSessions(result.sessionCodes, { projectCodes: [project.projectCode] });
+      const result = await (
+        action === "delete"
+          ? deleteProject(project.projectCode)
+          : action === "archive"
+            ? archiveProject(project.projectCode)
+            : archiveProjectSessions(project.projectCode)
+      );
+      notifyArchivedChatSessions(
+        result.sessionCodes,
+        action === "archiveSessions" ? undefined : { projectCodes: [project.projectCode] },
+      );
       window.dispatchEvent(new Event("tron:project-created"));
       onRefresh();
+      setArchiveSessionsOpen(false);
       setArchiveChatsOpen(false);
       setRemovalOpen(false);
-      toast.success(t(remove ? "chatSidebar.project.removed" : "chatSidebar.project.archived"));
+      const successKey = action === "delete"
+        ? "chatSidebar.project.removed"
+        : action === "archive"
+          ? "chatSidebar.project.archived"
+          : "chatSidebar.project.archiveSessionsSuccess";
+      toast.success(t(successKey));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t(remove ? "chatSidebar.project.removeFailed" : "chatSidebar.project.archiveFailed"));
+      const fallbackKey = action === "delete"
+        ? "chatSidebar.project.removeFailed"
+        : action === "archive"
+          ? "chatSidebar.project.archiveFailed"
+          : "chatSidebar.project.archiveSessionsFailed";
+      toast.error(error instanceof Error ? error.message : t(fallbackKey));
     } finally { setPending(false); }
   }
 
@@ -67,13 +84,13 @@ const ActionsMenu = ({
           align="start"
           onClick={(event) => event.stopPropagation()}
         >
-          <DropdownMenuItem onClick={onPinnedChange}>
-            {pinned
-              ? t("shell:chatSidebar.project.unpin")
-              : t("shell:chatSidebar.project.pin")}
-          </DropdownMenuItem>
           <DropdownMenuItem onClick={onEdit}>{t("shell:chatSidebar.project.edit")}</DropdownMenuItem>
-          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            disabled={pending}
+            onClick={() => setArchiveSessionsOpen(true)}
+          >
+            {t("shell:chatSidebar.project.archiveSessions")}
+          </DropdownMenuItem>
           <DropdownMenuItem
             disabled={pending}
             onClick={() => setArchiveChatsOpen(true)}
@@ -92,6 +109,19 @@ const ActionsMenu = ({
       </DropdownMenu>
       <ConfirmDialog
         cancelText={t("shell:chatSidebar.project.cancel")}
+        confirmText={t("shell:chatSidebar.project.archiveSessions")}
+        description={t("shell:chatSidebar.project.archiveSessionsDescription", {
+          name: project.name,
+        })}
+        open={archiveSessionsOpen}
+        pending={pending}
+        title={t("shell:chatSidebar.project.archiveSessionsTitle")}
+        tone="default"
+        onCancel={() => setArchiveSessionsOpen(false)}
+        onConfirm={() => void mutate("archiveSessions")}
+      />
+      <ConfirmDialog
+        cancelText={t("shell:chatSidebar.project.cancel")}
         confirmText={t("shell:chatSidebar.project.archiveChats")}
         description={t("shell:chatSidebar.confirmations.archiveDescription", {
           name: project.name,
@@ -101,7 +131,7 @@ const ActionsMenu = ({
         title={t("shell:chatSidebar.confirmations.archiveTitle")}
         tone="default"
         onCancel={() => setArchiveChatsOpen(false)}
-        onConfirm={() => void mutate(false)}
+        onConfirm={() => void mutate("archive")}
       />
       <ConfirmDialog
         cancelText={t("shell:chatSidebar.project.cancel")}
@@ -113,7 +143,7 @@ const ActionsMenu = ({
         pending={pending}
         title={t("shell:chatSidebar.confirmations.removeTitle")}
         onCancel={() => setRemovalOpen(false)}
-        onConfirm={() => void mutate(true)}
+        onConfirm={() => void mutate("delete")}
       />
     </>
   );

@@ -46,8 +46,9 @@ impl SqliteChatRepository {
         &self,
         container: &ChatContainer,
         expected: &ChatContainerSnapshot,
-        delete: bool,
+        mutation: ContainerMutation,
     ) -> Result<(), ChatError> {
+        let delete = mutation == ContainerMutation::DeleteContainer;
         let framework = self.framework().await?;
         let sessions = framework
             .sessions()
@@ -103,33 +104,35 @@ impl SqliteChatRepository {
                     Ok(())
                 }).await.map_err(|e| fw::StateError::Backend(e.to_string()))?;
             }
-            let container = container.clone();
-            db.call(move |c| -> rusqlite::Result<()> {
-                match container {
-                    ChatContainer::Project { workspace_code, project_code } => {
-                        if delete {
-                            c.execute("DELETE FROM projects WHERE project_code=?1 AND workspace_code=?2", params![project_code, workspace_code])?;
-                        } else {
-                            c.execute("UPDATE projects SET status='ARCHIVED',archived_at=CAST(strftime('%s','now') AS INTEGER)*1000,updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE project_code=?1 AND workspace_code=?2", params![project_code, workspace_code])?;
-                        }
-                    }
-                    ChatContainer::Directory { workspace_code, .. } => {
-                        for code in actual.directory_codes {
+            if mutation != ContainerMutation::ArchiveSessions {
+                let container = container.clone();
+                db.call(move |c| -> rusqlite::Result<()> {
+                    match container {
+                        ChatContainer::Project { workspace_code, project_code } => {
                             if delete {
-                                c.execute("UPDATE topic_memos SET revision=revision+1 WHERE project_code IN (SELECT project_code FROM topic_references WHERE kind='Directory' AND target_code=?1)", [&code])?;
-                                c.execute("DELETE FROM topic_references WHERE kind='Directory' AND target_code=?1", [&code])?;
-                                // Other topics may use this directory only for execution.
-                                // Keep those chats; remove their now-invalid directory reference.
-                                c.execute("UPDATE workspace_session_links SET business_json=json_set(business_json,'$.working_directory_code',NULL) WHERE workspace_code=?1 AND json_extract(business_json,'$.working_directory_code')=?2", params![workspace_code, code])?;
-                                c.execute("DELETE FROM directories WHERE directory_code=?1 AND workspace_code=?2", params![code, workspace_code])?;
+                                c.execute("DELETE FROM projects WHERE project_code=?1 AND workspace_code=?2", params![project_code, workspace_code])?;
                             } else {
-                                c.execute("UPDATE directories SET archived=1 WHERE directory_code=?1 AND workspace_code=?2", params![code, workspace_code])?;
+                                c.execute("UPDATE projects SET status='ARCHIVED',archived_at=CAST(strftime('%s','now') AS INTEGER)*1000,updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE project_code=?1 AND workspace_code=?2", params![project_code, workspace_code])?;
+                            }
+                        }
+                        ChatContainer::Directory { workspace_code, .. } => {
+                            for code in actual.directory_codes {
+                                if delete {
+                                    c.execute("UPDATE topic_memos SET revision=revision+1 WHERE project_code IN (SELECT project_code FROM topic_references WHERE kind='Directory' AND target_code=?1)", [&code])?;
+                                    c.execute("DELETE FROM topic_references WHERE kind='Directory' AND target_code=?1", [&code])?;
+                                    // Other topics may use this directory only for execution.
+                                    // Keep those chats; remove their now-invalid directory reference.
+                                    c.execute("UPDATE workspace_session_links SET business_json=json_set(business_json,'$.working_directory_code',NULL) WHERE workspace_code=?1 AND json_extract(business_json,'$.working_directory_code')=?2", params![workspace_code, code])?;
+                                    c.execute("DELETE FROM directories WHERE directory_code=?1 AND workspace_code=?2", params![code, workspace_code])?;
+                                } else {
+                                    c.execute("UPDATE directories SET archived=1 WHERE directory_code=?1 AND workspace_code=?2", params![code, workspace_code])?;
+                                }
                             }
                         }
                     }
-                }
-                Ok(())
-            }).await.map_err(|e| fw::StateError::Backend(e.to_string()))?;
+                    Ok(())
+                }).await.map_err(|e| fw::StateError::Backend(e.to_string()))?;
+            }
             Ok(())
         }).await.map_err(|error| match error {
             fw::StateError::Conflict => ChatError::SessionLocationChanged,

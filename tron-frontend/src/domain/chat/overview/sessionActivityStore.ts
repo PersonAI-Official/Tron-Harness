@@ -69,7 +69,13 @@ export const useSessionActivityStore = create<SessionActivityState>((set) => ({
   },
 }));
 
-const RUNTIME_TOOL_NAMES = new Set([
+const RUNTIME_TOOL_START_NAMES = new Set([
+  "command_exec_stop",
+  "terminal_start",
+  "terminal_stop",
+]);
+
+const RUNTIME_TOOL_RESULT_NAMES = new Set([
   "command_exec",
   "command_exec_stop",
   "terminal_start",
@@ -184,7 +190,7 @@ export function observeSessionActivityEvent(
       const oldest = tracker.calls.keys().next().value;
       if (oldest) tracker.calls.delete(oldest);
     }
-    if (RUNTIME_TOOL_NAMES.has(event.toolCallName)) {
+    if (RUNTIME_TOOL_START_NAMES.has(event.toolCallName)) {
       useSessionActivityStore.getState().bumpRuntimeSignal(sessionCode);
     }
     return;
@@ -219,7 +225,7 @@ export function observeSessionActivityEvent(
     const envelope = parseObject(event.content);
     const failed = envelope?.isError === true;
 
-    if (!toolName || RUNTIME_TOOL_NAMES.has(toolName) || toolName === "batch") {
+    if (!toolName || RUNTIME_TOOL_RESULT_NAMES.has(toolName) || toolName === "batch") {
       useSessionActivityStore.getState().bumpRuntimeSignal(sessionCode);
     }
 

@@ -64,20 +64,16 @@ pub async fn reorder_projects(
 struct ArchiveProjectResponse {
     session_codes: Vec<String>,
 }
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DeleteProjectResponse {
-    session_codes: Vec<String>,
-}
 
-pub async fn archive_project(
-    State(state): State<AppState>,
-    Json(request): Json<ArchiveProjectRequest>,
+async fn mutate_project_container(
+    state: AppState,
+    project_code: String,
+    mutation: crate::application::chat::ContainerMutation,
 ) -> Response {
     match tokio::task::spawn_blocking(move || {
         state
             .projects
-            .mutate_container(&request.project_code, &state.chats, false)
+            .mutate_container(&project_code, &state.chats, mutation)
     })
     .await
     {
@@ -90,24 +86,40 @@ pub async fn archive_project(
     }
 }
 
+pub async fn archive_project_sessions(
+    State(state): State<AppState>,
+    Json(request): Json<ArchiveProjectRequest>,
+) -> Response {
+    mutate_project_container(
+        state,
+        request.project_code,
+        crate::application::chat::ContainerMutation::ArchiveSessions,
+    )
+    .await
+}
+
+pub async fn archive_project(
+    State(state): State<AppState>,
+    Json(request): Json<ArchiveProjectRequest>,
+) -> Response {
+    mutate_project_container(
+        state,
+        request.project_code,
+        crate::application::chat::ContainerMutation::ArchiveContainer,
+    )
+    .await
+}
+
 pub async fn delete_project(
     State(state): State<AppState>,
     Json(request): Json<DeleteProjectRequest>,
 ) -> Response {
-    match tokio::task::spawn_blocking(move || {
-        state
-            .projects
-            .mutate_container(&request.project_code, &state.chats, true)
-    })
+    mutate_project_container(
+        state,
+        request.project_code,
+        crate::application::chat::ContainerMutation::DeleteContainer,
+    )
     .await
-    {
-        Ok(Ok(session_codes)) => Json(ApiResponse::success(DeleteProjectResponse {
-            session_codes,
-        }))
-        .into_response(),
-        Ok(Err(error)) => container_error_response(error),
-        Err(_) => project_error_response(crate::domain::project::ProjectError::StorageFailure),
-    }
 }
 
 fn container_error_response(error: crate::application::project::ProjectContainerError) -> Response {

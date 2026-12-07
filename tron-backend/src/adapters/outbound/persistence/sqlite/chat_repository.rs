@@ -4,7 +4,7 @@ use super::framework_storage::{blocking, chat_error};
 use crate::{
     application::{
         agent::FrameworkHost,
-        chat::{ChatContainer, ChatContainerSnapshot, ChatRepository},
+        chat::{ChatContainer, ChatContainerSnapshot, ChatRepository, ContainerMutation},
     },
     domain::chat::*,
 };
@@ -1173,9 +1173,9 @@ impl ChatRepository for SqliteChatRepository {
         &mut self,
         container: &ChatContainer,
         expected: &ChatContainerSnapshot,
-        delete: bool,
+        mutation: ContainerMutation,
     ) -> Result<(), ChatError> {
-        blocking(self.apply_container_mutation(container, expected, delete))
+        blocking(self.apply_container_mutation(container, expected, mutation))
     }
     fn update_session_run(
         &mut self,

@@ -38,7 +38,7 @@ pub async fn list(
     Path(session): Path<String>,
 ) -> Result<Json<ApiResponse<Vec<RunningCommandRecord>>>, Response> {
     ensure_session(&state, &session)?;
-    let items = state.agent_framework.command_tasks().list_running(&session);
+    let items = state.agent_framework.list_background_commands(&session);
     Ok(Json(ApiResponse::protocol_success(items)))
 }
 

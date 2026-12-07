@@ -2,7 +2,7 @@ name: Build packages
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    tags: ['[0-9]*.[0-9]*.[0-9]*']
 permissions:
   contents: read
 jobs:
@@ -55,7 +55,7 @@ jobs:
         shell: bash
         run: |
           version=$(sed -n 's/^revision=//p' version.properties | tr -d '\r')
-          test "${GITHUB_REF_NAME}" = "v${version}"
+          test "${GITHUB_REF_NAME}" = "${version}"
       - run: make desktop-build
       - uses: actions/upload-artifact@v4
         with:
@@ -81,7 +81,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           version=$(sed -n 's/^revision=//p' version.properties | tr -d '\r')
-          test "${GITHUB_REF_NAME}" = "v${version}"
+          test "${GITHUB_REF_NAME}" = "${version}"
       - run: make be-build-wsl WSL_ARCH=x86_64
       - uses: actions/upload-artifact@v4
         with:

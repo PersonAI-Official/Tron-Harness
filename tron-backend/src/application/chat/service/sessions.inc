@@ -285,25 +285,32 @@ impl ChatService {
         self.repository().get_session(session_code)
     }
 
+    pub fn archive_directory_sessions(&self, workspace_code: &str, directory_code: &str) -> Result<Vec<String>, ChatError> {
+        self.mutate_container(crate::application::chat::ChatContainer::Directory {
+            workspace_code: workspace_code.into(), directory_code: directory_code.into(),
+        }, crate::application::chat::ContainerMutation::ArchiveSessions)
+    }
+
     pub fn archive_directory(&self, workspace_code: &str, directory_code: &str) -> Result<Vec<String>, ChatError> {
         self.mutate_container(crate::application::chat::ChatContainer::Directory {
             workspace_code: workspace_code.into(), directory_code: directory_code.into(),
-        }, false)
+        }, crate::application::chat::ContainerMutation::ArchiveContainer)
     }
 
     pub fn delete_directory(&self, workspace_code: &str, directory_code: &str) -> Result<Vec<String>, ChatError> {
         self.mutate_container(crate::application::chat::ChatContainer::Directory {
             workspace_code: workspace_code.into(), directory_code: directory_code.into(),
-        }, true)
+        }, crate::application::chat::ContainerMutation::DeleteContainer)
     }
 
-    pub fn mutate_project(&self, workspace_code: &str, project_code: &str, delete: bool) -> Result<Vec<String>, ChatError> {
+    pub fn mutate_project(&self, workspace_code: &str, project_code: &str, mutation: crate::application::chat::ContainerMutation) -> Result<Vec<String>, ChatError> {
         self.mutate_container(crate::application::chat::ChatContainer::Project {
             workspace_code: workspace_code.into(), project_code: project_code.into(),
-        }, delete)
+        }, mutation)
     }
 
-    fn mutate_container(&self, container: crate::application::chat::ChatContainer, delete: bool) -> Result<Vec<String>, ChatError> {
+    fn mutate_container(&self, container: crate::application::chat::ChatContainer, mutation: crate::application::chat::ContainerMutation) -> Result<Vec<String>, ChatError> {
+        let delete = mutation == crate::application::chat::ContainerMutation::DeleteContainer;
         // Keep run admission and chat placement locked until the entire batch is committed.
         let admission = self.active_runs.lock_admission().map_err(|_| ChatError::StorageFailure)?;
         let mut repository = self.repository();
@@ -322,7 +329,7 @@ impl ChatService {
                 attachments.extend(resources.chat_session_attachment_records(code).map_err(chat_error_from_resource)?);
             }
         }
-        repository.mutate_container(&container, &snapshot, delete)?;
+        repository.mutate_container(&container, &snapshot, mutation)?;
         admission.retire(&snapshot.session_codes).map_err(|_| ChatError::StorageFailure)?;
         drop(repository);
         drop(admission);

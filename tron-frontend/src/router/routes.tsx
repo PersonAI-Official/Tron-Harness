@@ -312,8 +312,8 @@ const registeredRoutes: AppRoute[] = [
   {
     pageId: "mcpServers.index",
     route: "/mcp-servers",
-    activeNav: "MCP Servers",
-    title: "MCP Servers",
+    activeNav: "Space MCP",
+    title: "Space MCP",
     titleTranslationKey: "console:routeTitles.mcpServers.index",
     archetype: "data-table",
     shellConfig: { searchPlaceholder: "Search MCP servers..." },

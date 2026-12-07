@@ -3,6 +3,7 @@ import { requestApi } from "@/shared/api/httpClient";
 import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import {
   backgroundCommandsEndpoint,
+  filterBackgroundCommands,
   type BackgroundCommandItem,
 } from "@/domain/chat/components/ChatBackgroundCommandsControl";
 import {
@@ -79,7 +80,8 @@ export function useSessionRuntimeProcesses({
     ]);
     if (signal?.aborted) return;
     if (cmdResult.status === "fulfilled") {
-      setCommands((current) => (sameCommands(current, cmdResult.value) ? current : cmdResult.value));
+      const backgroundCommands = filterBackgroundCommands(cmdResult.value);
+      setCommands((current) => (sameCommands(current, backgroundCommands) ? current : backgroundCommands));
     }
   }, [apiEnabled, sessionCode]);
 

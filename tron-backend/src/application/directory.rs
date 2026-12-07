@@ -273,6 +273,18 @@ impl DirectoryService {
         self.repository.reorder(workspace_code, &directory_codes)
     }
 
+    pub fn archive_sessions(
+        &self,
+        code: &str,
+        chats: &crate::application::chat::ChatService,
+    ) -> Result<Vec<String>, DirectoryArchiveError> {
+        let directory = self.repository.get(code)?;
+        self.check_workspace(&directory.workspace_code)?;
+        chats
+            .archive_directory_sessions(&directory.workspace_code, code)
+            .map_err(DirectoryArchiveError::Chat)
+    }
+
     pub fn archive(
         &self,
         code: &str,

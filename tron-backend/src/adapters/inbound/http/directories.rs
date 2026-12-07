@@ -20,6 +20,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/directories/pick", post(pick))
         .route("/api/v1/directories/pick-path", post(pick_path))
         .route(
+            "/api/v1/directories/{directory_code}/archive-sessions",
+            post(archive_sessions),
+        )
+        .route(
             "/api/v1/directories/{directory_code}/archive",
             post(archive),
         )
@@ -358,6 +362,27 @@ async fn reorder(
     {
         Ok(()) => Json(ApiResponse::protocol_success(EmptyData {})).into_response(),
         Err(error) => error_response(error, &headers),
+    }
+}
+
+async fn archive_sessions(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    match tokio::task::spawn_blocking(move || state.directories.archive_sessions(&code, &state.chats)).await
+    {
+        Ok(Ok(session_codes)) => Json(ApiResponse::protocol_success(ArchiveDirectoryResponse {
+            session_codes,
+        }))
+        .into_response(),
+        Ok(Err(crate::application::directory::DirectoryArchiveError::Directory(error))) => {
+            error_response(error, &headers)
+        }
+        Ok(Err(crate::application::directory::DirectoryArchiveError::Chat(error))) => {
+            crate::adapters::inbound::http::chats::error_mapper::chat_error_response(error)
+        }
+        Err(_) => error_response(DirectoryError::StorageFailure, &headers),
     }
 }
 

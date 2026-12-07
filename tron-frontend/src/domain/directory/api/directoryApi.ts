@@ -48,6 +48,10 @@ export function reorderDirectories(workspaceCode: string, directoryCodes: string
   });
 }
 
+export function archiveDirectorySessions(directoryCode: string): Promise<{ sessionCodes: string[] }> {
+  return requestApi("POST /api/v1/directories/{directoryCode}/archive-sessions", { pathParams: { directoryCode } });
+}
+
 export function archiveDirectory(directoryCode: string): Promise<{ sessionCodes: string[] }> {
   return requestApi("POST /api/v1/directories/{directoryCode}/archive", { pathParams: { directoryCode } });
 }
