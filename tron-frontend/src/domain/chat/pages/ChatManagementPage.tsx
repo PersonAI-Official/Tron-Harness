@@ -2186,6 +2186,8 @@ export function ChatManagementPage() {
   const activeSessionCodeRef = useRef("");
   const modelSelectionSessionRef = useRef("");
   const requestedSessionCodeSyncedRef = useRef("");
+  const autoEnsuredSystemAgentsRef = useRef(new Set<string>());
+  const systemModelsInFlightRef = useRef(new Set<string>());
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const submitterRef = useRef<AgentChatSubmitter | null>(null);
   const attachmentFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -3009,6 +3011,11 @@ export function ChatManagementPage() {
     const target = chatAgents.find((agent) => agent.agentCode === agentCode);
     if (!target || target.kind !== "system") return;
     if (!force && target.modelCacheState === "READY" && target.models.length > 0) return;
+    if (systemModelsInFlightRef.current.has(agentCode)) return;
+    if (force) {
+      autoEnsuredSystemAgentsRef.current.add(`${activeWorkspaceCode}:${agentCode}`);
+    }
+    systemModelsInFlightRef.current.add(agentCode);
     setSystemModelsRefreshingCode(agentCode);
     try {
       const result = getServiceDataSource("agent") === "api"
@@ -3040,9 +3047,23 @@ export function ChatManagementPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("chat.management.modelSelector.refreshModelsFailed"));
     } finally {
+      systemModelsInFlightRef.current.delete(agentCode);
       setSystemModelsRefreshingCode((current) => (current === agentCode ? "" : current));
     }
   }, [activeWorkspaceCode, chatAgents, t, toast]);
+
+  useEffect(() => {
+    autoEnsuredSystemAgentsRef.current.clear();
+  }, [activeWorkspaceCode]);
+
+  useEffect(() => {
+    if (!activeWorkspaceCode || !selectedAgent || selectedAgent.kind !== "system") return;
+    if (selectedAgent.modelCacheState === "READY" && selectedAgent.models.length > 0) return;
+    const ensureKey = `${activeWorkspaceCode}:${selectedAgent.agentCode}`;
+    if (autoEnsuredSystemAgentsRef.current.has(ensureKey)) return;
+    autoEnsuredSystemAgentsRef.current.add(ensureKey);
+    void ensureSystemAgentModels(selectedAgent.agentCode, false);
+  }, [activeWorkspaceCode, ensureSystemAgentModels, selectedAgent]);
 
   function handleModelSelectorOpenChange(open: boolean) {
     if (!open || !selectedAgent || selectedAgent.kind !== "system") return;

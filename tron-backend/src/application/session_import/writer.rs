@@ -45,6 +45,7 @@ pub struct ImportSessionParams {
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
     pub turns: Vec<WriterTurn>,
+    pub supports_external_binding: bool,
     pub duplicate_policy: DuplicatePolicy,
 }
 
@@ -179,11 +180,13 @@ impl SessionImportWriter {
                 }
                 let directory = self.resolve_directory(&params.workspace_code, &params.mapping)?;
                 let directory_code = directory.as_ref().map(|directory| directory.code.as_str());
-                let bind_external = external_available && directory.as_ref().is_some_and(|directory| {
-                    params.original_cwd.as_deref()
-                        .and_then(super::providers::normalize_path)
-                        == super::providers::normalize_path(&directory.path)
-                });
+                let bind_external = params.supports_external_binding
+                    && external_available
+                    && directory.as_ref().is_some_and(|directory| {
+                        params.original_cwd.as_deref()
+                            .and_then(super::providers::normalize_path)
+                            == super::providers::normalize_path(&directory.path)
+                    });
                 let bound_agent_code = if external_available { candidate_agent } else { MAIN_AGENT_CODE };
                 let external_context_key = format!("tron.external/{adapter_code}/{bound_agent_code}");
                 let cursor_context_key = format!("tron.external-cursor/{adapter_code}/{bound_agent_code}");

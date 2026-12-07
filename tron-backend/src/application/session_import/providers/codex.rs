@@ -423,6 +423,7 @@ pub fn load_transcript(
                 created_at_ms: normalize_epoch_ms(row.created_at_ms),
                 updated_at_ms: normalize_epoch_ms(row.updated_at_ms),
                 turns: parsed.turns,
+                supports_external_binding: true,
             });
         }
     }
@@ -466,6 +467,7 @@ pub fn load_transcript(
                     created_at_ms,
                     updated_at_ms,
                     turns: parsed.turns,
+                    supports_external_binding: true,
                 });
             }
         }

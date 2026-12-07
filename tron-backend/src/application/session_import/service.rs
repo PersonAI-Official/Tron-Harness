@@ -614,6 +614,7 @@ impl SessionImportService {
                         assistant_text: turn.assistant_text,
                     })
                     .collect(),
+                supports_external_binding: transcript.supports_external_binding,
                 duplicate_policy: command.duplicate_policy,
             };
 

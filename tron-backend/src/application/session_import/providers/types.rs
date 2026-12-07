@@ -148,6 +148,7 @@ pub struct ImportedTranscript {
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
     pub turns: Vec<ImportedTurn>,
+    pub supports_external_binding: bool,
 }
 
 /// Cap any single message text at 256 KiB (UTF-8 boundary safe) with a truncation suffix.

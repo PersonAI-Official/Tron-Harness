@@ -265,6 +265,7 @@ pub fn load_transcript(
         created_at_ms: normalize_epoch_ms(row.time_created),
         updated_at_ms: normalize_epoch_ms(row.time_updated),
         turns,
+        supports_external_binding: true,
     })
 }
 

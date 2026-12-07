@@ -698,6 +698,24 @@ impl AgentRunContextBuilder {
             &resolved_agent,
             context.execution_scope.local_directory.clone(),
         )?;
+        let requested_system_agent_session_id = if matches!(
+            runtime_selection,
+            RuntimeAdapterSelection::DshHeadless { .. }
+        ) {
+            if let Some(session_id) = requested_system_agent_session_id {
+                let probe_id = session_id.clone();
+                let adoptable = tokio::task::spawn_blocking(move || {
+                    crate::application::session_import::providers::dsh::is_headless_adoptable_session(&probe_id)
+                })
+                .await
+                .unwrap_or(true);
+                adoptable.then_some(session_id)
+            } else {
+                None
+            }
+        } else {
+            requested_system_agent_session_id
+        };
         if let Some(message) =
             crate::application::agent::execution_context_message(&context.execution_scope)
         {

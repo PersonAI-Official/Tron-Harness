@@ -192,7 +192,7 @@ impl FrameworkHost {
             sink,
             result: std::sync::Mutex::new(None),
         };
-        let binding = super::super::native_sessions::Binding::open(
+        let mut binding = super::super::native_sessions::Binding::open(
             store.as_ref(),
             &session,
             &execution,
@@ -200,6 +200,20 @@ impl FrameworkHost {
             &self.0.native_bindings,
         )
         .await?;
+        if !resume && adapter_key == "DSH_HEADLESS"
+            && let Some(native) = binding.session.as_ref()
+        {
+            let probe_id = native.session_id.clone();
+            let adoptable = tokio::task::spawn_blocking(move || {
+                crate::application::session_import::providers::dsh::is_headless_adoptable_session(&probe_id)
+            })
+            .await
+            .unwrap_or(true);
+            if !adoptable {
+                binding.session = None;
+                execution.context.system_agent_session_id = None;
+            }
+        }
         let native_session_id = binding
             .session
             .as_ref()

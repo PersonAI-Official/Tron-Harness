@@ -230,6 +230,7 @@ pub fn load_transcript(
                 created_at_ms,
                 updated_at_ms,
                 turns: parsed.turns,
+                supports_external_binding: parsed.headless_adoptable,
             });
         }
     }
@@ -345,6 +346,116 @@ fn load_workspace_metadata(path: &Path) -> WorkspaceMetadata {
     meta
 }
 
+const SESSION_CANDIDATE_FILES: &[&str] = &[
+    "session.v4.jsonl.zstd",
+    "session.v3.jsonl.zstd",
+    "session.v4.jsonl",
+    "session.jsonl",
+];
+
+fn find_session_file_in_dir(sess_path: &Path) -> Option<PathBuf> {
+    if !sess_path.is_dir() {
+        return None;
+    }
+    SESSION_CANDIDATE_FILES
+        .iter()
+        .map(|name| sess_path.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+fn is_ignored_session_bucket(cwd_path: &Path) -> bool {
+    !cwd_path.is_dir()
+        || matches!(
+            cwd_path.file_name().and_then(|name| name.to_str()),
+            Some("archived" | "archived_sessions" | "deleted" | "trash")
+        )
+}
+
+/// Returns `false` when the local dsh session carries an agent preset or metadata
+/// that `dsh --profile headless` explicitly refuses to adopt.
+pub(crate) fn is_headless_adoptable_session(external_session_id: &str) -> bool {
+    let trimmed = external_session_id.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let Some(root) = default_root() else {
+        return true;
+    };
+    let sessions_dir = root.join("sessions");
+    let Ok(cwd_dirs) = std::fs::read_dir(&sessions_dir) else {
+        return true;
+    };
+    for cwd_entry in cwd_dirs.flatten() {
+        let cwd_path = cwd_entry.path();
+        if is_ignored_session_bucket(&cwd_path) {
+            continue;
+        }
+        let Some(file_path) = find_session_file_in_dir(&cwd_path.join(trimmed)) else {
+            continue;
+        };
+        if let Some(adoptable) = inspect_headless_adoptability(&file_path, trimmed) {
+            return adoptable;
+        }
+    }
+    true
+}
+
+fn inspect_headless_adoptability(path: &Path, expected_session_id: &str) -> Option<bool> {
+    let file = File::open(path).ok()?;
+    let is_zstd = path.extension().and_then(|e| e.to_str()) == Some("zstd");
+    if is_zstd {
+        let decoder = zstd::stream::read::Decoder::new(BufReader::new(file)).ok()?;
+        let mut reader = BufReader::new(decoder);
+        inspect_headless_adoptability_stream(&mut reader, expected_session_id)
+    } else {
+        let mut reader = BufReader::new(file);
+        inspect_headless_adoptability_stream(&mut reader, expected_session_id)
+    }
+}
+
+fn inspect_headless_adoptability_stream<R: BufRead>(
+    reader: &mut R,
+    expected_session_id: &str,
+) -> Option<bool> {
+    let mut saw_session = false;
+    let mut has_agent_preset = false;
+    let mut is_subagent = false;
+    let mut has_cwd = false;
+    let mut line = Vec::new();
+    loop {
+        match super::types::read_jsonl_line(reader, &mut line) {
+            Ok(true) => {}
+            _ => break,
+        }
+        let Ok(val) = serde_json::from_slice::<Value>(&line) else {
+            continue;
+        };
+        match val.get("type").and_then(Value::as_str).unwrap_or("") {
+            "session" => {
+                if val.get("id").and_then(Value::as_str) != Some(expected_session_id) {
+                    return None;
+                }
+                saw_session = true;
+                if val.get("agentPreset").is_some_and(|v| !v.is_null()) {
+                    has_agent_preset = true;
+                }
+                if val.get("origin").and_then(Value::as_str) == Some("subagent") {
+                    is_subagent = true;
+                }
+                has_cwd = val
+                    .get("cwd")
+                    .and_then(Value::as_str)
+                    .is_some_and(|c| !c.trim().is_empty());
+            }
+            "agent-preset/selected" => {
+                has_agent_preset = true;
+            }
+            _ => {}
+        }
+    }
+    saw_session.then_some(!has_agent_preset && !is_subagent && has_cwd)
+}
+
 fn collect_dsh_session_files(sessions_dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(cwd_dirs) = std::fs::read_dir(sessions_dir) else {
@@ -352,34 +463,15 @@ fn collect_dsh_session_files(sessions_dir: &Path) -> Vec<PathBuf> {
     };
     for cwd_entry in cwd_dirs.flatten() {
         let cwd_path = cwd_entry.path();
-        if !cwd_path.is_dir()
-            || matches!(
-                cwd_path.file_name().and_then(|name| name.to_str()),
-                Some("archived" | "archived_sessions" | "deleted" | "trash")
-            )
-        {
+        if is_ignored_session_bucket(&cwd_path) {
             continue;
         }
         let Ok(sess_dirs) = std::fs::read_dir(&cwd_path) else {
             continue;
         };
         for sess_entry in sess_dirs.flatten() {
-            let sess_path = sess_entry.path();
-            if !sess_path.is_dir() {
-                continue;
-            }
-            const CANDIDATES: &[&str] = &[
-                "session.v4.jsonl.zstd",
-                "session.v3.jsonl.zstd",
-                "session.v4.jsonl",
-                "session.jsonl",
-            ];
-            for name in CANDIDATES {
-                let candidate = sess_path.join(name);
-                if candidate.is_file() {
-                    out.push(candidate);
-                    break;
-                }
+            if let Some(candidate) = find_session_file_in_dir(&sess_entry.path()) {
+                out.push(candidate);
             }
         }
     }
@@ -392,6 +484,7 @@ struct ParsedDshSession {
     created_at_ms: Option<i64>,
     title: Option<String>,
     turns: Vec<ImportedTurn>,
+    headless_adoptable: bool,
 }
 
 fn parse_dsh_session_file(
@@ -423,6 +516,7 @@ fn parse_dsh_stream<R: BufRead>(
     let mut cwd: Option<String> = None;
     let mut created_at_ms: Option<i64> = None;
     let mut title: Option<String> = None;
+    let mut has_agent_preset = false;
 
     let mut turns: Vec<ImportedTurn> = Vec::new();
     let mut cur_user: Vec<String> = Vec::new();
@@ -498,6 +592,9 @@ fn parse_dsh_stream<R: BufRead>(
                 {
                     return Ok(None);
                 }
+                if val.get("agentPreset").is_some_and(|v| !v.is_null()) {
+                    has_agent_preset = true;
+                }
                 let raw_cwd = val.get("cwd").and_then(Value::as_str).map(str::to_owned);
                 if let Some(ref c) = raw_cwd
                     && is_tron_managed_cwd(c)
@@ -508,6 +605,9 @@ fn parse_dsh_stream<R: BufRead>(
                 session_id = Some(sid.to_owned());
                 cwd = raw_cwd;
                 created_at_ms = val.get("createdAt").and_then(Value::as_i64);
+            }
+            "agent-preset/selected" => {
+                has_agent_preset = true;
             }
             "session/title" => {
                 if let Some(t) = val
@@ -595,12 +695,16 @@ fn parse_dsh_stream<R: BufRead>(
         return Ok(None);
     };
 
+    let headless_adoptable =
+        !has_agent_preset && cwd.as_deref().is_some_and(|c| !c.trim().is_empty());
+
     Ok(Some(ParsedDshSession {
         session_id: sid,
         cwd,
         created_at_ms,
         title,
         turns,
+        headless_adoptable,
     }))
 }
 
