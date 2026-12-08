@@ -78,24 +78,44 @@ export function useCapabilityCenter() {
         return installCenterRelease(action.releaseId, action.installedVersion);
       return importCapabilityPack(action.file);
     },
-    onSuccess: (_, action) => {
-      const key =
-        action.kind === "install" ? "installedNotice" : "importedNotice";
-      toast.success(t(`capabilityCenter.${key}`));
+    onSuccess: (result, action) => {
+      if (action.kind === "install") {
+        if ("status" in result && result.status === "pending") {
+          toast.info(t("capabilityCenter.installQueuedNotice"));
+          return;
+        }
+        const key =
+          "enabled" in result && !result.enabled
+            ? "installedDisabledNotice"
+            : "installedNotice";
+        toast.success(t(`capabilityCenter.${key}`));
+        return;
+      }
+      toast.success(t("capabilityCenter.importedNotice"));
     },
     onError: (error) =>
       toast.error(error.message, {
         title: t("capabilityCenter.operationFailed"),
       }),
-    onSettled: async (_, error) => {
+    onSettled: async (result, error, action) => {
+      const pending =
+        action.kind === "install" &&
+        result != null &&
+        "status" in result &&
+        result.status === "pending";
       // Reconcile even after a partial runtime failure; never leave an optimistic installed state.
-      notifyCapabilityResourcesChanged();
-      window.dispatchEvent(new Event("tron:navigation-updated"));
-      await client.invalidateQueries({
-        queryKey: ["capability-center"],
-        predicate: (query) =>
-          !isCenterReleaseUnavailable(error) || query.queryKey[1] !== "detail",
-      });
+      if (!pending) {
+        notifyCapabilityResourcesChanged();
+        window.dispatchEvent(new Event("tron:navigation-updated"));
+      }
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["capability-queue"] }),
+        client.invalidateQueries({
+          queryKey: ["capability-center"],
+          predicate: (query) =>
+            !isCenterReleaseUnavailable(error) || query.queryKey[1] !== "detail",
+        }),
+      ]);
     },
   });
   const execute = async (action: CenterAction) => {

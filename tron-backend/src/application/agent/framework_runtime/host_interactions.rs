@@ -1,4 +1,5 @@
 //! Native interaction validation remains authoritative; the host only maps product answers.
+use super::super::NativeResumeError;
 use super::{FrameworkHost, map_error};
 use crate::{
     application::chat::ChatResumeEntry,
@@ -23,22 +24,29 @@ impl FrameworkHost {
             .map_err(map_error)
     }
     /// Returns the validated interactions' logical run, not the latest owned run.
-    pub async fn validate_native_resume(
+    pub(crate) async fn validate_native_resume(
         &self,
         session: &str,
         resume: &[ChatResumeEntry],
-    ) -> Result<Option<fw::RunId>, AgentError> {
-        let pending = self.pending_native_interactions(session).await?;
+    ) -> Result<Option<fw::RunId>, NativeResumeError> {
+        let pending = self
+            .pending_native_interactions(session)
+            .await
+            .map_err(NativeResumeError::Runtime)?;
         if resume.is_empty() {
             if pending.is_empty() {
                 return Ok(None);
             }
-            return Err(AgentError::AwaitingUserInput);
+            return Err(AgentError::AwaitingUserInput.into());
         }
         let _admission = self.0.config_lock.lock().await;
         self.ensure_open()
-            .map_err(AgentError::InvalidConfiguration)?;
-        let agent = self.agent().await.map_err(map_error)?;
+            .map_err(|error| NativeResumeError::Runtime(AgentError::InvalidConfiguration(error)))?;
+        let agent = self
+            .agent()
+            .await
+            .map_err(map_error)
+            .map_err(NativeResumeError::Runtime)?;
         let mut logical_run = None;
         let mut ids = std::collections::BTreeSet::new();
         let requested = resume
@@ -46,7 +54,7 @@ impl FrameworkHost {
             .map(|entry| native_id(&entry.interrupt_id))
             .collect::<Result<Vec<_>, _>>()?;
         if requested.iter().any(|id| !ids.insert(*id)) {
-            return Err(invalid("duplicate interaction response"));
+            return Err(invalid("duplicate interaction response").into());
         }
         let records = agent
             .interactions(session, &requested)
@@ -57,7 +65,7 @@ impl FrameworkHost {
                 .replace(record.run_id)
                 .is_some_and(|previous| previous != record.run_id)
             {
-                return Err(invalid("responses belong to different logical runs"));
+                return Err(invalid("responses belong to different logical runs").into());
             }
             let value = answer_value(&record.request, &entry.payload)?;
             validate_record_response(&record, value)?;

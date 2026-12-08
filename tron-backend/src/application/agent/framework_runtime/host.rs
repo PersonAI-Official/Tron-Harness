@@ -65,6 +65,10 @@ mod host_interactions;
 pub(super) mod host_navigation;
 #[path = "host_pack_pins.rs"]
 mod host_pack_pins;
+#[path = "host_pack_configuration.rs"]
+mod host_pack_configuration;
+#[path = "host_pack_isolation.rs"]
+mod host_pack_isolation;
 #[path = "host_pages.rs"]
 pub(super) mod host_pages;
 #[path = "host_run.rs"]
@@ -87,6 +91,26 @@ use capability_state::{load_capability_state, persist_capability_state};
 
 #[derive(Clone)]
 pub struct FrameworkHost(Arc<Host>);
+
+#[derive(Clone, Default)]
+pub(in crate::application::agent::framework_runtime) struct WeakFrameworkHost(
+    std::sync::Weak<Host>,
+);
+
+impl WeakFrameworkHost {
+    pub(in crate::application::agent::framework_runtime) fn upgrade(
+        &self,
+    ) -> Option<FrameworkHost> {
+        self.0.upgrade().map(FrameworkHost)
+    }
+}
+
+impl FrameworkHost {
+    pub(in crate::application::agent::framework_runtime) fn weak(&self) -> WeakFrameworkHost {
+        WeakFrameworkHost(Arc::downgrade(&self.0))
+    }
+}
+
 struct Host {
     runtime_config:
         std::sync::RwLock<Option<crate::application::system_config::BackendRuntimeConfig>>,
@@ -96,6 +120,7 @@ struct Host {
     path: PathBuf,
     state_path: PathBuf,
     pack_root: PathBuf,
+    pack_failures: std::sync::RwLock<BTreeMap<String, host_pack_isolation::PackFailure>>,
     capability_state: std::sync::RwLock<BTreeMap<String, bool>>,
     extension_state: std::sync::RwLock<BTreeMap<String, bool>>,
     config_lock: tokio::sync::Mutex<()>,
@@ -122,6 +147,7 @@ struct Host {
     capability_queue: OnceCell<crate::application::capability::CapabilityQueueService>,
     capability_queue_lock: tokio::sync::Mutex<()>,
     capability_queue_running: std::sync::Mutex<Option<String>>,
+    capability_queue_notify: tokio::sync::Notify,
     navigation: OnceCell<crate::application::navigation::NavigationService>,
     skills: std::sync::RwLock<BTreeMap<String, Vec<String>>>,
     installed_packs: std::sync::RwLock<BTreeMap<String, Vec<String>>>,
@@ -550,8 +576,14 @@ impl FrameworkHost {
     }
 
     pub fn capability_state(&self) -> (BTreeMap<String, bool>, BTreeMap<String, bool>) {
+        let mut packs = self.0.capability_state.read().unwrap().clone();
+        for (id, failure) in self.0.pack_failures.read().unwrap().iter() {
+            if failure.blocks_runtime {
+                packs.insert(id.clone(), false);
+            }
+        }
         (
-            self.0.capability_state.read().unwrap().clone(),
+            packs,
             self.0.extension_state.read().unwrap().clone(),
         )
     }
@@ -594,7 +626,7 @@ impl FrameworkHost {
         bytes: Vec<u8>,
         locale: &str,
     ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
-        self.import_pack_checked(bytes, None, locale.to_owned())
+        self.import_pack_checked(bytes, None, false, locale.to_owned())
             .await
     }
     pub async fn import_center_pack(
@@ -604,13 +636,19 @@ impl FrameworkHost {
         expected_version: Option<String>,
         locale: &str,
     ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
-        self.import_pack_checked(bytes, Some((manifest, expected_version)), locale.to_owned())
-            .await
+        self.import_pack_checked(
+            bytes,
+            Some((manifest, expected_version)),
+            true,
+            locale.to_owned(),
+        )
+        .await
     }
     async fn import_pack_checked(
         &self,
         bytes: Vec<u8>,
         expected: Option<(serde_json::Value, Option<String>)>,
+        enable_by_default: bool,
         locale: String,
     ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
         let _guard = self.0.config_lock.lock().await;
@@ -640,29 +678,67 @@ impl FrameworkHost {
         if Self::builtin_pack(&package_id) {
             return Err("bundled capability package ids cannot be imported".into());
         }
+        let result = self
+            .commit_pack_import(&package_id, bytes, enable_by_default, locale)
+            .await;
+        if let Err(error) = &result {
+            self.record_pack_failure(&package_id, error.clone(), false);
+        }
+        result
+    }
+
+    async fn commit_pack_import(
+        &self,
+        package_id: &str,
+        bytes: Vec<u8>,
+        enable_by_default: bool,
+        locale: String,
+    ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
         let bytes = self.validate_pack_import(bytes).await?;
         self.check_pack_references(&package_id).await?;
-        self.invalidate_environment().await?;
         let manager =
             eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
                 .map_err(|e| e.to_string())?;
-        for version in manager
+        let previous = manager
             .installed()
             .map_err(|e| e.to_string())?
-            .iter()
+            .into_iter()
             .filter(|v| v.manifest.id == package_id)
-        {
+            .collect::<Vec<_>>();
+        let enable_after_install = enable_by_default
+            && (previous.is_empty()
+                || self
+                    .0
+                    .capability_state
+                    .read()
+                    .unwrap()
+                    .get(package_id)
+                    .copied()
+                    .unwrap_or(true));
+        // A new disabled pack stays unloaded: adding its files must not close the
+        // conversations' current assembly. Replacements or packs enabled on
+        // install must release old locks and rebuild the framework catalog.
+        if !previous.is_empty() || enable_after_install {
+            self.invalidate_environment().await?;
+        }
+        for version in &previous {
             manager
                 .check_remove(&package_id, &version.manifest.version)
                 .map_err(|e| e.to_string())?;
         }
         self.invalidate_tool_metadata();
         let root = self.0.pack_root.clone();
-        let pack = tokio::task::spawn_blocking(move || {
+        let mut pack = tokio::task::spawn_blocking(move || {
             crate::application::agent::install_capability_pack(&root, &bytes, &locale)
         })
         .await
         .map_err(|e| e.to_string())??;
+        self.clear_pack_failure(&pack.id);
+        capability_state::persist_pack_configuration(
+            &self.0.state_path,
+            &pack.id,
+            Some(self.pack_configuration(&pack.id)?),
+        )?;
         {
             let mut packs = self.0.capability_state.write().unwrap();
             packs.insert(pack.id.clone(), false);
@@ -686,8 +762,14 @@ impl FrameworkHost {
             .await;
         self.sync_pack_indexes(&pack.id, false).await?;
         self.sync_navigation_packs()?;
-        self.invalidate_environment().await?;
         self.framework().await.map_err(|e| e.to_string())?;
+        if self.pack_unavailable(&pack.id) {
+            return Err(self.pack_errors().remove(&pack.id).unwrap_or_default());
+        }
+        if enable_after_install {
+            self.set_pack_enabled_locked(&pack.id, true).await?;
+            pack.effective = true;
+        }
         Ok(pack)
     }
     async fn remove_retired_skill_indexes(&self, names: &[String]) {
@@ -758,9 +840,29 @@ impl FrameworkHost {
     }
     pub async fn set_pack_enabled(&self, id: &str, enabled: bool) -> Result<(), String> {
         let _guard = self.0.config_lock.lock().await;
+        self.set_pack_enabled_locked(id, enabled).await
+    }
+
+    async fn set_pack_enabled_locked(&self, id: &str, enabled: bool) -> Result<(), String> {
         // Enabling or disabling only changes the Agent selection; package files
         // and durable pins stay untouched, so a pending run can still resume.
         self.ensure_external_idle()?;
+        // A persisted switch is not proof that native plugins are ready. Fail
+        // before changing resources when an imported backend cannot initialize.
+        if enabled {
+            if self.pack_unavailable(id)
+                || (!Self::builtin_pack(id) && self.0.framework.get().is_some()
+                    && !self.0.installed_packs.read().unwrap().contains_key(id))
+            {
+                self.invalidate_environment().await?;
+                self.clear_pack_failure(id);
+            }
+            self.framework().await.map_err(|e| e.to_string())?;
+            if self.pack_unavailable(id) {
+                return Err(self.pack_errors().remove(id).unwrap_or_default());
+            }
+            self.clear_pack_failure(id);
+        }
         let mut packs = self.0.capability_state.read().unwrap().clone();
         let extensions = self.0.extension_state.read().unwrap().clone();
         let was_changed = packs.get(id).copied().unwrap_or(Self::builtin_pack(id)) != enabled;
@@ -866,6 +968,26 @@ impl FrameworkHost {
         self.invalidate_tool_metadata();
         // Package files are the deliverable: a failed auxiliary cleanup (skill
         // index, navigation, resource rows) must not keep the pack installed.
+        let mut owner_plugins = std::collections::HashSet::new();
+        let mut declared_tool_codes = std::collections::HashSet::new();
+        for version in &versions {
+            owner_plugins.extend(version.manifest.plugins.iter().cloned());
+            owner_plugins.extend(
+                version
+                    .manifest
+                    .implementations
+                    .iter()
+                    .filter(|implementation| implementation.extension == "framework.tool-provider")
+                    .map(|implementation| implementation.id.clone()),
+            );
+            declared_tool_codes.extend(
+                version
+                    .manifest
+                    .tools
+                    .iter()
+                    .map(|entry| entry.descriptor.id.clone()),
+            );
+        }
         let mut failures = Vec::new();
         for version in versions {
             if let Err(error) = manager.remove(id, &version.manifest.version) {
@@ -877,12 +999,25 @@ impl FrameworkHost {
                 tracing::warn!(%error, pack = id, "capability resources could not be removed");
             }
         }
+        if let Some(management) = self.0.agent_management.get() {
+            if let Err(error) =
+                management.forget_pack_tools(id, &owner_plugins, &declared_tool_codes)
+            {
+                tracing::warn!(%error, pack = id, "capability tools could not be pruned");
+            }
+        }
         if let Some(navigation) = self.0.navigation.get() {
             if let Err(error) = navigation.remove_pack(id) {
                 tracing::warn!(%error, pack = id, "capability navigation could not be removed");
             }
         }
         self.0.skills.write().unwrap().remove(id);
+        self.0.installed_packs.write().unwrap().remove(id);
+        self.0
+            .tool_catalog_issues
+            .write()
+            .unwrap()
+            .retain(|issue| issue.pack_id.as_deref() != Some(id));
         // Only purge leftovers once no installed version remains; a version that
         // another runtime still holds must keep its files intact.
         if failures.is_empty() {
@@ -898,6 +1033,8 @@ impl FrameworkHost {
             }
         }
         if failures.is_empty() {
+            capability_state::persist_pack_configuration(&self.0.state_path, id, None)?;
+            self.clear_pack_failure(id);
             Ok(())
         } else {
             Err(failures.join("; "))
@@ -1099,6 +1236,7 @@ impl FrameworkHost {
         let state_path = path.with_extension("capabilities.json");
         let pack_root = path.with_extension("capability-packs");
         let (packs, extensions) = load_capability_state(&state_path);
+        let failures = capability_state::load_pack_failures(&state_path);
         Self(Arc::new(Host {
             personai: Default::default(),
             runtime_config: Default::default(),
@@ -1107,6 +1245,7 @@ impl FrameworkHost {
             path,
             state_path,
             pack_root,
+            pack_failures: std::sync::RwLock::new(failures),
             capability_state: std::sync::RwLock::new(packs),
             extension_state: std::sync::RwLock::new(extensions),
             config_lock: tokio::sync::Mutex::new(()),
@@ -1129,6 +1268,7 @@ impl FrameworkHost {
             capability_queue: OnceCell::new(),
             capability_queue_lock: tokio::sync::Mutex::new(()),
             capability_queue_running: std::sync::Mutex::new(None),
+            capability_queue_notify: tokio::sync::Notify::new(),
             navigation: OnceCell::new(),
             skills: Default::default(),
             installed_packs: Default::default(),
@@ -1174,6 +1314,7 @@ impl FrameworkHost {
             token_calibrations: Default::default(),
             state_path: path.with_extension("capabilities.json"),
             pack_root: path.with_extension("capability-packs"),
+            pack_failures: Default::default(),
             path,
             capability_state: std::sync::RwLock::new(BTreeMap::new()),
             extension_state: std::sync::RwLock::new(BTreeMap::new()),
@@ -1197,6 +1338,7 @@ impl FrameworkHost {
             capability_queue: OnceCell::new(),
             capability_queue_lock: tokio::sync::Mutex::new(()),
             capability_queue_running: std::sync::Mutex::new(None),
+            capability_queue_notify: tokio::sync::Notify::new(),
             navigation: OnceCell::new(),
             skills: Default::default(),
             installed_packs: Default::default(),

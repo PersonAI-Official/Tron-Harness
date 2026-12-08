@@ -10,7 +10,10 @@
 !macro customInstallMode
   !ifndef BUILD_UNINSTALLER
     ${If} $hasPerMachineInstallation == "1"
-      MessageBox MB_OK|MB_ICONSTOP "检测到 Tron 曾为所有用户安装。$\r$\nTron was previously installed for all users.$\r$\n$\r$\n请先在“应用和功能”中卸载旧版本，再运行此安装包。$\r$\nUninstall the old version first, then run this installer again."
+      ${IfNot} ${Silent}
+        MessageBox MB_OK|MB_ICONSTOP "检测到 Tron 曾为所有用户安装。$\r$\nTron was previously installed for all users.$\r$\n$\r$\n请先在“应用和功能”中卸载旧版本，再运行此安装包。$\r$\nUninstall the old version first, then run this installer again."
+      ${EndIf}
+      SetErrorLevel 2
       Quit
     ${EndIf}
     StrCpy $isForceCurrentInstall "1"

@@ -796,6 +796,26 @@ capabilities.queue.uninstalled_body:
   en: "Uninstalled %{name} from the capability task queue."
   zh-CN: "已从能力任务队列卸载 %{name}。"
 
+capabilities.queue.installed_title:
+  en: "Capability pack installed"
+  zh-CN: "能力包已安装"
+
+capabilities.queue.installed_body:
+  en: "Installed and enabled %{name} from the capability center."
+  zh-CN: "已从能力中心安装并启用 %{name}。"
+
+capabilities.queue.installed_disabled_body:
+  en: "Updated %{name} from the capability center (kept disabled)."
+  zh-CN: "已从能力中心升级 %{name}（保持停用）。"
+
+capabilities.queue.install_failed_title:
+  en: "Capability pack installation failed"
+  zh-CN: "能力包安装失败"
+
+capabilities.queue.install_failed_body:
+  en: "Failed to install %{name}: %{error}"
+  zh-CN: "安装 %{name} 失败：%{error}"
+
 agents.system_agent.model_refresh_failed:
   en: "Failed to refresh models for %{name}: %{detail}"
   zh-CN: "刷新 %{name} 模型列表失败：%{detail}"

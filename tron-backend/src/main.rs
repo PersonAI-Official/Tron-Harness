@@ -6,6 +6,10 @@ use tron_backend::{
     config::AppConfig,
 };
 
+#[cfg(target_os = "linux")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> Result<(), Box<dyn Error>> {
     // Electron reads the SDK's platform codes before any backend is running.
     // This command must not load configuration or initialize storage.

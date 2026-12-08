@@ -22,6 +22,7 @@ export interface CapabilityPackRecord {
   provider: string;
   updatedAt: string | null;
   effective: boolean;
+  lastError: string | null;
   kind: "capability" | "plugin";
   contents: CapabilityContentRecord[];
 }

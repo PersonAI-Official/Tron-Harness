@@ -143,21 +143,67 @@ fn native_skill_descriptor(descriptor: &fw::ToolDescriptor) -> bool {
     )
 }
 
+fn revoke_tool_authority(state: &mut super::super::model::HostRunState, name: &str) {
+    state.product_tool_authority.remove(name);
+    state
+        .context
+        .effective_tools
+        .retain(|tool| tool.tool_name != name);
+    state.context.tools.retain(|tool| tool.tool_name != name);
+}
+
 pub(crate) struct ToolCatalogPolicy {
     tools_enabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
     management: Option<crate::application::agent::AgentManagementService>,
     skills: Option<crate::application::skill::SkillRegistryService>,
+    host: super::super::host::WeakFrameworkHost,
 }
 impl ToolCatalogPolicy {
     pub(crate) fn shared(
         tools_enabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
         management: Option<crate::application::agent::AgentManagementService>,
         skills: Option<crate::application::skill::SkillRegistryService>,
+        host: super::super::host::WeakFrameworkHost,
     ) -> Self {
         Self {
             tools_enabled,
             management,
             skills,
+            host,
+        }
+    }
+
+    fn optional_pack_id(binding: &fw::ToolBinding) -> Option<&str> {
+        binding
+            .source
+            .pack_id
+            .as_deref()
+            .filter(|id| !super::super::host::FrameworkHost::builtin_pack(id))
+    }
+
+    fn pack_blocked(&self, state: &super::super::model::HostRunState, pack_id: &str) -> bool {
+        state.isolated_packs.contains(pack_id)
+            || self
+                .host
+                .upgrade()
+                .is_some_and(|host| host.pack_unavailable(pack_id))
+    }
+
+    fn isolate_pack(
+        &self,
+        state: &mut super::super::model::HostRunState,
+        pack_id: &str,
+        error: String,
+    ) {
+        if state.isolated_packs.insert(pack_id.to_owned()) {
+            state
+                .pending_tool_bindings
+                .retain(|b| b.source.pack_id.as_deref() != Some(pack_id));
+        }
+        if let Some(host) = self.host.upgrade()
+            && !host.pack_unavailable(pack_id)
+        {
+            host.record_pack_failure(pack_id, error, true);
         }
     }
 }
@@ -201,23 +247,43 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
                 binding.source.pack_id.as_deref(),
             )
         {
-            state.product_tool_authority.remove(name);
-            state
-                .context
-                .effective_tools
-                .retain(|tool| &tool.tool_name != name);
-            state.context.tools.retain(|tool| &tool.tool_name != name);
+            revoke_tool_authority(&mut state, name);
             return Ok(fw::ToolBindingAdmission::Exclude);
         }
-        if self.management.is_some() {
-            state.pending_tool_bindings.push(binding.clone());
-        }
-        if let (Some(management), Some(selection)) =
-            (&self.management, state.context.tool_assignment.as_ref())
+        if let Some(pack_id) = Self::optional_pack_id(binding)
+            && self.pack_blocked(&state, pack_id)
         {
-            let record = management
-                .describe_tool_binding(binding)
-                .map_err(fw::AgentError::ToolSetup)?;
+            revoke_tool_authority(&mut state, name);
+            return Ok(fw::ToolBindingAdmission::Exclude);
+        }
+        let validated_record = if let Some(management) = &self.management {
+            match management.validate_tool_binding(binding, &state.validated_tool_categories) {
+                Ok(record) => {
+                    if let Some(category) = &record.category {
+                        state
+                            .validated_tool_categories
+                            .insert(category.code.clone());
+                    }
+                    state.pending_tool_bindings.push(binding.clone());
+                    Some(record)
+                }
+                Err(error) => {
+                    if let Some(pack_id) = Self::optional_pack_id(binding) {
+                        self.isolate_pack(&mut state, pack_id, error);
+                        revoke_tool_authority(&mut state, name);
+                        return Ok(fw::ToolBindingAdmission::Exclude);
+                    }
+                    return Err(fw::AgentError::ToolSetup(error));
+                }
+            }
+        } else {
+            None
+        };
+        if let (Some(management), Some(selection), Some(record)) = (
+            &self.management,
+            state.context.tool_assignment.as_ref(),
+            validated_record,
+        ) {
             if state.context.is_owning_assistant()
                 && selection.mode != crate::domain::agent::ToolAssignmentMode::AllPlatformTools
                 && crate::application::agent::tool_catalog::assistant_workspace_tool(&record)
@@ -298,11 +364,41 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         let host = HostExecution::from_extensions(&run.extensions)?;
         let mut state = host.state.lock().await;
         if let Some(management) = &self.management {
-            management
-                .register_tool_bindings(&state.pending_tool_bindings)
+            let isolated = management
+                .register_tool_bindings(
+                    &state.pending_tool_bindings,
+                    super::super::host::FrameworkHost::builtin_pack,
+                )
                 .map_err(fw::AgentError::ToolSetup)?;
             state.pending_tool_bindings.clear();
+            for (pack_id, error) in isolated {
+                self.isolate_pack(&mut state, &pack_id, error);
+            }
         }
+        let active_bindings: Vec<fw::ToolBinding> = if state.isolated_packs.is_empty() {
+            bindings.to_vec()
+        } else {
+            let blocked_names = bindings
+                .iter()
+                .filter(|binding| {
+                    binding
+                        .source
+                        .pack_id
+                        .as_deref()
+                        .is_some_and(|id| state.isolated_packs.contains(id))
+                })
+                .map(|binding| binding.descriptor.call_name.clone())
+                .collect::<std::collections::HashSet<_>>();
+            for name in &blocked_names {
+                revoke_tool_authority(&mut state, name);
+            }
+            bindings
+                .iter()
+                .filter(|binding| !blocked_names.contains(&binding.descriptor.call_name))
+                .cloned()
+                .collect()
+        };
+        let bindings = active_bindings.as_slice();
         // Legacy contexts use `tools` for both ACL and model exposure until an
         // effective catalog is supplied. Materialize that original ACL before
         // context/model preparation narrows `tools` to actual native bindings.

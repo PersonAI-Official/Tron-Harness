@@ -48,15 +48,7 @@ export function CapabilityExecutionQueueDialog({
   const text = (key: string) => t(`capabilityCenter.queue.${key}`);
   const time = useQueueTime();
   const operationLabel = (operation: CapabilityQueueOperation) =>
-    t(
-      `capabilityCenter.${
-        operation === "enable"
-          ? "enable"
-          : operation === "disable"
-          ? "disable"
-          : "uninstall"
-      }`
-    );
+    t(`capabilityCenter.${operation}`);
   const items = snapshot?.items ?? [];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -146,15 +138,7 @@ export function CapabilityOperationLogDialog({
   const text = (key: string) => t(`capabilityCenter.queue.${key}`);
   const time = useQueueTime();
   const operationLabel = (operation: CapabilityQueueOperation) =>
-    t(
-      `capabilityCenter.${
-        operation === "enable"
-          ? "enable"
-          : operation === "disable"
-          ? "disable"
-          : "uninstall"
-      }`
-    );
+    t(`capabilityCenter.${operation}`);
   const log = snapshot?.log ?? [];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

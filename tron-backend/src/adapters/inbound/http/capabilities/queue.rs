@@ -30,7 +30,7 @@ struct CapabilityQueueItemVo {
     id: String,
     pack_id: String,
     pack_name: String,
-    /// `enable`, `disable` or `uninstall`.
+    /// `enable`, `disable`, `uninstall` or `install`.
     operation: &'static str,
     force: bool,
     /// `queued` or `running`. Running is a transient in-memory state.

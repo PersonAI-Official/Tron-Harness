@@ -913,31 +913,39 @@ async fn ensure_native_resume(
     state: &AppState,
     session_code: &str,
     resume: &[crate::application::chat::ChatResumeEntry],
-) -> Result<(), Response> {
+) -> Result<Option<eliteforge_agent_core::RunId>, Response> {
+    use crate::application::agent::framework_runtime::NativeResumeError;
     use crate::domain::agent::AgentError;
     match state
         .agent_framework
         .validate_native_resume(session_code, resume)
         .await
     {
-        Ok(_) => Ok(()),
-        Err(AgentError::AwaitingUserInput) => Err(chat_error_response(ChatError::UserInputPending)),
-        Err(AgentError::InvalidConfiguration(_)) => Err(chat_error_response(
-            ChatError::UserInputAnswerInvalid("invalid native interaction response".into()),
-        )),
-        Err(AgentError::SessionBusy(session)) => {
+        Ok(run) => Ok(run),
+        Err(NativeResumeError::Response(AgentError::AwaitingUserInput)) => {
+            Err(chat_error_response(ChatError::UserInputPending))
+        }
+        Err(NativeResumeError::Response(AgentError::InvalidConfiguration(_))) => {
+            Err(chat_error_response(ChatError::UserInputAnswerInvalid(
+                "invalid native interaction response".into(),
+            )))
+        }
+        Err(NativeResumeError::Response(AgentError::SessionBusy(session))
+            | NativeResumeError::Runtime(AgentError::SessionBusy(session))) => {
             Err(chat_send_error_response(ChatSendError::Agent(
                 crate::application::agent::AgentInvocationError::SessionBusy(session),
             )))
         }
-        Err(AgentError::Cancelled) => Err(chat_send_error_response(ChatSendError::Agent(
+        Err(NativeResumeError::Response(AgentError::Cancelled)
+            | NativeResumeError::Runtime(AgentError::Cancelled)) => Err(chat_send_error_response(ChatSendError::Agent(
             crate::application::agent::AgentInvocationError::RunStopped,
         ))),
-        Err(_) => Err(chat_send_error_response(ChatSendError::Agent(
-            crate::application::agent::AgentInvocationError::RuntimeFailed(
-                "native interaction validation failed".into(),
-            ),
-        ))),
+        Err(NativeResumeError::Runtime(error) | NativeResumeError::Response(error)) => {
+            tracing::error!(%session_code, %error, "native interaction runtime failed");
+            Err(chat_send_error_response(ChatSendError::Agent(
+                crate::application::agent::AgentInvocationError::RuntimeFailed(error.to_string()),
+            )))
+        }
     }
 }
 

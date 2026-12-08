@@ -40,15 +40,18 @@ fn read_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<CapabilityQueueItem> {
         pack_name: row.get(2)?,
         operation: read_operation(row, 3)?,
         force: row.get(4)?,
-        locale: row.get(5)?,
-        created_at: row.get(6)?,
+        release_id: row.get(5)?,
+        expected_installed_version: row.get(6)?,
+        user_code: row.get(7)?,
+        locale: row.get(8)?,
+        created_at: row.get(9)?,
         status: CapabilityQueueStatus::Queued,
     })
 }
 
 fn items(connection: &Connection) -> Result<Vec<CapabilityQueueItem>, String> {
     let sql = format!(
-        "SELECT item_id,pack_id,pack_name,operation,force,locale,created_at \
+        "SELECT item_id,pack_id,pack_name,operation,force,release_id,expected_installed_version,user_code,locale,created_at \
          FROM capability_queue_items ORDER BY sequence LIMIT {CAPABILITY_QUEUE_LIMIT}"
     );
     let mut query = connection.prepare(&sql).map_err(failure)?;
@@ -121,7 +124,7 @@ impl CapabilityQueueRepository for SqliteCapabilityQueueRepository {
                 let existing = {
                     let mut query = transaction
                         .prepare(
-                            "SELECT item_id,pack_id,pack_name,operation,force,locale,created_at \
+                            "SELECT item_id,pack_id,pack_name,operation,force,release_id,expected_installed_version,user_code,locale,created_at \
                              FROM capability_queue_items WHERE pack_id=?1 AND operation=?2 LIMIT 1",
                         )
                         .map_err(failure)?;
@@ -162,14 +165,17 @@ impl CapabilityQueueRepository for SqliteCapabilityQueueRepository {
                 transaction
                     .execute(
                         "INSERT INTO capability_queue_items( \
-                             item_id,pack_id,pack_name,operation,force,locale,created_at) \
-                         VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                             item_id,pack_id,pack_name,operation,force,release_id,expected_installed_version,user_code,locale,created_at) \
+                         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
                         params![
                             item.id,
                             item.pack_id,
                             item.pack_name,
                             item.operation.storage_value(),
                             item.force,
+                            item.release_id,
+                            item.expected_installed_version,
+                            item.user_code,
                             item.locale,
                             item.created_at
                         ],

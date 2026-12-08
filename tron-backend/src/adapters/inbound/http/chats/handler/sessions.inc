@@ -262,16 +262,10 @@ pub async fn answer_user_input(
     } else {
         request.resume
     };
-    let interaction_run = match state
-        .agent_framework
-        .validate_native_resume(&session_code, &entries)
-        .await
-    {
+    let interaction_run = match ensure_native_resume(&state, &session_code, &entries).await {
         Ok(Some(run)) => run.to_string(),
         Ok(None) => return chat_error_response(ChatError::UserInputRequestNotFound),
-        Err(error) => {
-            return chat_error_response(ChatError::UserInputAnswerInvalid(error.to_string()));
-        }
+        Err(response) => return response,
     };
     let history = match state.agent_runs.get_run(&interaction_run) {
         Ok(record) => record,

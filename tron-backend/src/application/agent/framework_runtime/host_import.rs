@@ -46,6 +46,7 @@ impl FrameworkHost {
 
     pub(super) async fn validate_pack_import(&self, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
         let host = self.clone();
+        let runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
             use eliteforge_agent_capability_runtime::{CapabilityPackManager, InstallPolicy};
             let staging = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -101,6 +102,59 @@ impl FrameworkHost {
                         ));
                     }
                 }
+            }
+            if let Some(management) = host.0.agent_management.get() {
+                let mut catalog = super::host_tool_catalog::ImportedToolCatalog::default();
+                catalog.add(&installed.manifest);
+                let resources = host.0.capability_resources.get();
+                management.validate_tool_catalog_entries(catalog.entries(), |tool| {
+                    match tool.source.pack_id.as_deref() {
+                        Some(owner) => {
+                            FrameworkHost::builtin_pack(owner)
+                                || resources.is_some_and(|r| {
+                                    r.resource("tool", &tool.tool_code)
+                                        .ok()
+                                        .flatten()
+                                        .is_some_and(|owned| owned.pack_id == owner)
+                                })
+                        }
+                        None => {
+                            tool.source.plugin_id.is_some() || tool.source.provider_id.is_some()
+                        }
+                    }
+                })?;
+                if let Some(resources) = resources {
+                    for (entry, _) in catalog.entries() {
+                        let owner = resources.resource("tool", &entry.descriptor.id)?;
+                        if owner.as_ref().is_some_and(|owned| &owned.pack_id != id) {
+                            return Err(format!(
+                                "Tool {} conflicts with another tool",
+                                entry.descriptor.id
+                            ));
+                        }
+                    }
+                }
+            }
+            // Validate the native identity/protocol before committing files or
+            // disabling an existing version. Always release the staged process
+            // and version lock before the temporary directory is removed.
+            if installed.manifest.backend.is_some() {
+                let (configuration_version, configuration) =
+                    host.pack_runtime_configuration(&installed.manifest.id)?;
+                let instance = eliteforge_agent_capability_runtime::BackendInstance::new(
+                    manager,
+                    installed,
+                    "tron",
+                    configuration_version,
+                    configuration,
+                )
+                .map_err(|e| e.to_string())?;
+                runtime.block_on(async {
+                    let ready = instance.peer().await.map_err(|e| e.to_string());
+                    let shutdown = instance.shutdown().await.map_err(|e| e.to_string());
+                    ready?;
+                    shutdown
+                })?;
             }
             Ok(bytes)
         })

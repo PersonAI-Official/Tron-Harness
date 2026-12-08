@@ -39,6 +39,7 @@ pub struct CenterPack {
     pub category: Option<String>,
     pub installed_version: Option<String>,
     pub enabled: bool,
+    pub last_error: Option<String>,
     pub builtin: bool,
     pub update_available: bool,
     pub update_check_failed: bool,
@@ -63,6 +64,7 @@ impl CenterPack {
             category: Some(release.category),
             installed_version: local.map(|p| p.version.clone()),
             enabled: local.is_some_and(|p| p.effective),
+            last_error: local.and_then(|p| p.last_error.clone()),
             builtin: local.is_some_and(|p| p.builtin),
             update_available,
             update_check_failed: false,
@@ -81,10 +83,11 @@ impl CenterPack {
             description: pack.description,
             author: pack.provider,
             version: pack.version.clone(),
-            source: if builtin { "builtin" } else { "local" }.into(),
+            source: if builtin { "official" } else { "local" }.into(),
             category: None,
             installed_version: Some(pack.version),
             enabled: pack.effective,
+            last_error: pack.last_error,
             builtin,
             update_available: false,
             update_check_failed: failed,
@@ -113,6 +116,7 @@ pub async fn installed(
     let root = host.pack_root().to_path_buf();
     let locale = locale.to_owned();
     let (enabled, _) = host.capability_state();
+    let errors = host.pack_errors();
     let mut records = tokio::task::spawn_blocking(move || {
         query_installed_capability_packs(&root, &locale, false, None)
     })
@@ -122,6 +126,7 @@ pub async fn installed(
     records.retain(|p| p.kind == "capability");
     for pack in &mut records {
         pack.effective = enabled.get(&pack.id).copied().unwrap_or(pack.effective);
+        pack.last_error = errors.get(&pack.id).cloned();
     }
     Ok(records)
 }
@@ -145,6 +150,7 @@ pub async fn page(
         ));
     }
     let local = installed(host, locale).await?;
+    let errors = host.pack_errors();
     if query.status == CenterStatus::All {
         let result = provider
             .capability_center_page(
@@ -163,7 +169,9 @@ pub async fn page(
                 .into_iter()
                 .map(|r| {
                     let pack = local.iter().find(|p| p.id == r.pack_id);
-                    CenterPack::from_release(r, pack)
+                    let mut record = CenterPack::from_release(r, pack);
+                    record.last_error = errors.get(&record.pack_id).cloned();
+                    record
                 })
                 .collect(),
             result.total,
@@ -272,6 +280,32 @@ pub enum InstallBlock {
     Platform(String),
     Builtin,
     NotNewer,
+}
+
+pub fn install_block_message(block: InstallBlock, locale: &str) -> String {
+    match block {
+        InstallBlock::Manifest(detail) => format!(
+            "{}: {detail}",
+            tron_i18n::t!("capabilities.center.manifest_incompatible", locale = locale)
+        ),
+        InstallBlock::Identity => {
+            tron_i18n::t!("capabilities.center.release_mismatch", locale = locale).into_owned()
+        }
+        InstallBlock::Dependency(value) => format!(
+            "{}: {value}",
+            tron_i18n::t!("capabilities.center.dependency_required", locale = locale)
+        ),
+        InstallBlock::Platform(value) => format!(
+            "{}: {value}",
+            tron_i18n::t!("capabilities.center.platform_unsupported", locale = locale)
+        ),
+        InstallBlock::Builtin => {
+            tron_i18n::t!("capabilities.center.builtin", locale = locale).into_owned()
+        }
+        InstallBlock::NotNewer => {
+            tron_i18n::t!("capabilities.center.not_newer", locale = locale).into_owned()
+        }
+    }
 }
 
 pub fn validate_release(

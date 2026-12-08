@@ -264,7 +264,7 @@ export function CapabilityPacksPage() {
             <CapabilityCenterList
               records={records}
               busy={busy}
-              queuedPackIds={queue.pendingPackIds}
+              queuedItems={queue.pendingItemsByPack}
               onDetail={openDetail}
               onToggle={(pack) => queue.toggle(pack)}
               onRemove={(pack) => {
@@ -313,6 +313,7 @@ export function CapabilityPacksPage() {
           key={selected.packId}
           pack={selected}
           busy={busy}
+          queued={queue.pendingPackIds.has(selected.packId)}
           error={mutation.error}
           onReviewChange={() => mutation.reset()}
           onClose={() => setSelected(null)}
@@ -388,7 +389,7 @@ export function CapabilityPacksPage() {
         open={!!pendingImport}
         title={text("import")}
         tone="default"
-        description={`${pendingImport?.name ?? ""} — ${text("installNotice")}${
+        description={`${pendingImport?.name ?? ""} — ${text("importNotice")}${
           mutation.error ? `\n${mutation.error.message}` : ""
         }`}
         pending={busy}

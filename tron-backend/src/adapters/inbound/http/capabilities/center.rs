@@ -167,7 +167,7 @@ async fn detail(
         .map_err(|e| PersonAiApiError(e, auth.locale.clone()))?;
     let install_block_reason = center::validate_release(&detail, &local)
         .err()
-        .map(|e| block_message(e, &auth.locale));
+        .map(|e| center::install_block_message(e, &auth.locale));
     let pack = local.iter().find(|p| p.id == detail.summary.pack_id);
     Ok(Json(ApiResponse::protocol_success(DetailResponse {
         pack: CenterPack::from_release(detail.summary, pack),
@@ -246,6 +246,9 @@ struct InstallResponse {
     pack_id: String,
     version: String,
     enabled: bool,
+    item_id: String,
+    /// `pending`, `succeeded` or `failed`.
+    status: &'static str,
 }
 async fn install(
     auth: RequestAuthContext,
@@ -270,46 +273,60 @@ async fn install(
         Err(e) => return PersonAiApiError(e, auth.locale).into_response(),
     };
     if let Err(error) = center::validate_release(&detail, &local) {
-        return rejected(block_message(error, &auth.locale), &auth.locale);
+        return rejected(
+            center::install_block_message(error, &auth.locale),
+            &auth.locale,
+        );
     }
-    if local
-        .iter()
-        .find(|p| p.id == detail.summary.pack_id)
-        .map(|p| &p.version)
-        != request.expected_installed_version.as_ref()
-    {
+    let existing = local.iter().find(|p| p.id == detail.summary.pack_id);
+    if existing.map(|p| &p.version) != request.expected_installed_version.as_ref() {
         return rejected(
             tron_i18n::t!("capabilities.center.version_changed", locale = &auth.locale)
                 .into_owned(),
             &auth.locale,
         );
     }
-    let bytes = match state
-        .model_providers
-        .capability_center_download(&auth.user().user_code, &detail)
-        .await
-    {
-        Ok(bytes) => bytes,
-        Err(e) => return PersonAiApiError(e, auth.locale).into_response(),
+    let enabled = existing.is_some_and(|p| p.effective);
+    let (item, _) = match state.agent_framework.enqueue_capability_install(
+        &detail.summary.pack_id,
+        &detail.summary.name,
+        &id,
+        request.expected_installed_version,
+        &auth.user().user_code,
+        &auth.locale,
+    ) {
+        Ok(result) => result,
+        Err(crate::application::agent::CapabilityQueueEnqueueError::Full) => {
+            return (
+                StatusCode::CONFLICT,
+                Json(ApiResponse::protocol_error(
+                    "CAPABILITY_QUEUE_FULL",
+                    tron_i18n::t!("capabilities.queue.full", locale = &auth.locale).into_owned(),
+                )),
+            )
+                .into_response();
+        }
+        Err(crate::application::agent::CapabilityQueueEnqueueError::Unavailable(error)) => {
+            tracing::warn!(%error, "capability install queue enqueue failed");
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiResponse::protocol_error(
+                    "CAPABILITY_QUEUE_UNAVAILABLE",
+                    tron_i18n::t!("capabilities.queue.unavailable", locale = &auth.locale)
+                        .into_owned(),
+                )),
+            )
+                .into_response();
+        }
     };
-    match state
-        .agent_framework
-        .import_center_pack(
-            bytes,
-            detail.manifest,
-            request.expected_installed_version,
-            &auth.locale,
-        )
-        .await
-    {
-        Ok(pack) => Json(ApiResponse::protocol_success(InstallResponse {
-            pack_id: pack.id,
-            version: pack.version,
-            enabled: pack.effective,
-        }))
-        .into_response(),
-        Err(error) => rejected(error, &auth.locale),
-    }
+    Json(ApiResponse::protocol_success(InstallResponse {
+        pack_id: detail.summary.pack_id,
+        version: detail.summary.version,
+        enabled,
+        item_id: item.id,
+        status: "pending",
+    }))
+    .into_response()
 }
 fn rejected(error: String, locale: &str) -> Response {
     (
@@ -332,30 +349,4 @@ fn invalid_request(locale: &str) -> PersonAiApiError {
         ),
         locale.into(),
     )
-}
-
-fn block_message(block: center::InstallBlock, locale: &str) -> String {
-    match block {
-        center::InstallBlock::Manifest(detail) => format!(
-            "{}: {detail}",
-            tron_i18n::t!("capabilities.center.manifest_incompatible", locale = locale)
-        ),
-        center::InstallBlock::Identity => {
-            tron_i18n::t!("capabilities.center.release_mismatch", locale = locale).into_owned()
-        }
-        center::InstallBlock::Dependency(value) => format!(
-            "{}: {value}",
-            tron_i18n::t!("capabilities.center.dependency_required", locale = locale)
-        ),
-        center::InstallBlock::Platform(value) => format!(
-            "{}: {value}",
-            tron_i18n::t!("capabilities.center.platform_unsupported", locale = locale)
-        ),
-        center::InstallBlock::Builtin => {
-            tron_i18n::t!("capabilities.center.builtin", locale = locale).into_owned()
-        }
-        center::InstallBlock::NotNewer => {
-            tron_i18n::t!("capabilities.center.not_newer", locale = locale).into_owned()
-        }
-    }
 }

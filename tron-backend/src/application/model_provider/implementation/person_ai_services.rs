@@ -227,4 +227,13 @@ impl ModelProviderError {
         };
         PersonAiServiceErrorDescriptor { code, message_key }
     }
+
+    pub fn localized_message(&self, locale: &str) -> String {
+        let descriptor = self.person_ai_service_descriptor();
+        match self {
+            Self::Remote(detail) => detail.clone(),
+            Self::InvalidSelection(message) => message.render(locale),
+            _ => tron_i18n::translate(locale, descriptor.message_key).into_owned(),
+        }
+    }
 }

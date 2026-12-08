@@ -7,11 +7,12 @@ import { Card } from "@/components/ui/card";
 import { CapabilityLikeButton } from "./CapabilityLikeButton";
 import { capabilityDescription } from "../model/capabilityDescription";
 import type { CenterPack } from "../api/capabilityCenterApi";
+import type { CapabilityQueueItem } from "../api/capabilityQueueApi";
 
 interface Props {
   records: CenterPack[];
   busy: boolean;
-  queuedPackIds?: Set<string>;
+  queuedItems?: Map<string, CapabilityQueueItem>;
   onDetail: (pack: CenterPack) => void;
   onToggle: (pack: CenterPack) => void;
   onRemove: (pack: CenterPack) => void;
@@ -19,7 +20,7 @@ interface Props {
 export function CapabilityCenterList({
   records,
   busy,
-  queuedPackIds,
+  queuedItems,
   onDetail,
   onToggle,
   onRemove,
@@ -31,7 +32,12 @@ export function CapabilityCenterList({
       className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4"
       aria-label={text("results")}
     >
-      {records.map((pack) => (
+      {records.map((pack) => {
+        const queuedItem = queuedItems?.get(pack.packId);
+        const queued = Boolean(queuedItem);
+        const installQueued = queuedItem?.operation === "install";
+        const installRunning = installQueued && queuedItem.status === "running";
+        return (
         <li key={pack.packId} className="min-w-0">
           <Card
             data-settings-card
@@ -77,8 +83,14 @@ export function CapabilityCenterList({
                       {text(pack.enabled ? "enabled" : "disabled")}
                     </Badge>
                   ) : null}
-                  {queuedPackIds?.has(pack.packId) && (
-                    <Badge variant="info">{text("queue.queued")}</Badge>
+                  {queued && (
+                    <Badge variant="info">
+                      {text(
+                        installRunning
+                          ? "queue.installing"
+                          : "queue.queued"
+                      )}
+                    </Badge>
                   )}
                   {pack.category && (
                     <span className="break-words text-xs text-[var(--color-on-surface-variant)]">
@@ -104,6 +116,11 @@ export function CapabilityCenterList({
               <p className="truncate font-mono text-xs text-[var(--color-on-surface-variant)]">
                 {pack.packId}
               </p>
+              {pack.lastError && (
+                <p className="pointer-events-auto break-words text-xs text-[var(--color-error)]" role="status">
+                  {text("packFailed")}: {pack.lastError}
+                </p>
+              )}
               <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--color-on-surface-variant)]">
                 <span className="min-w-0 break-words">{pack.author}</span>
                 <span className="break-all font-mono tabular-nums">
@@ -132,7 +149,7 @@ export function CapabilityCenterList({
                         className="pointer-events-auto border-[var(--color-error)]/40 text-[var(--color-error)]"
                         variant="outline"
                         size="sm"
-                        disabled={busy || queuedPackIds?.has(pack.packId)}
+                        disabled={busy || queued}
                         onClick={() => onRemove(pack)}
                       >
                         {text("uninstall")}
@@ -142,10 +159,10 @@ export function CapabilityCenterList({
                       className="pointer-events-auto"
                       variant="outline"
                       size="sm"
-                      disabled={busy || queuedPackIds?.has(pack.packId)}
+                      disabled={busy || queued}
                       onClick={() => onToggle(pack)}
                     >
-                      {text(pack.enabled ? "disable" : "enable")}
+                      {text(pack.enabled ? "disable" : pack.lastError ? "retryEnable" : "enable")}
                     </Button>
                   </>
                 )}
@@ -154,17 +171,20 @@ export function CapabilityCenterList({
                     <Button
                       className="pointer-events-auto"
                       size="sm"
-                      disabled={busy}
+                      disabled={busy || queued}
                       onClick={() => onDetail(pack)}
                     >
-                      {text(pack.updateAvailable ? "update" : "install")}
+                      {installQueued
+                        ? text(installRunning ? "queue.installing" : "queue.queued")
+                        : text(pack.updateAvailable ? "update" : "install")}
                     </Button>
                   )}
               </div>
             </div>
           </Card>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

@@ -16,6 +16,8 @@ pub(super) struct HostRunState {
     /// Actual admitted native IDs for product exposure audits; never an executor.
     pub tool_catalog: std::collections::BTreeMap<String, String>,
     pub pending_tool_bindings: Vec<fw::ToolBinding>,
+    pub isolated_packs: std::collections::BTreeSet<String>,
+    pub validated_tool_categories: std::collections::HashSet<String>,
     pub tool_sequence: u32,
     pub tool_sequences: std::collections::BTreeMap<String, u32>,
     pub error: Option<crate::domain::agent::AgentError>,
@@ -55,6 +57,8 @@ impl HostRunState {
             trusted_prefix,
             tool_catalog: Default::default(),
             pending_tool_bindings: Vec::new(),
+            isolated_packs: Default::default(),
+            validated_tool_categories: Default::default(),
             tool_sequence: 0,
             tool_sequences: Default::default(),
             error: None,

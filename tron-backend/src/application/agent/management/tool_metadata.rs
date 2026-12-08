@@ -157,6 +157,68 @@ impl AgentManagementService {
         cache.discovered = Some(records);
         Ok(())
     }
+
+    pub(super) fn forget_pack_tool_records(
+        &self,
+        pack_id: &str,
+        owner_plugins: &HashSet<String>,
+        declared_tool_codes: &HashSet<String>,
+    ) -> Result<(), AgentManagementError> {
+        let mut cache = self.metadata_cache();
+        if cache.discovered.is_none() {
+            cache.discovered = Some(self.repository().list_discovered_tools()?);
+        }
+        let records = cache.discovered.as_ref().unwrap();
+        let mut stale = Vec::new();
+        let mut permission_codes: HashSet<String> = HashSet::new();
+        for record in records {
+            let owned_by_other_pack = record
+                .source
+                .pack_id
+                .as_deref()
+                .is_some_and(|other| other != pack_id);
+            if owned_by_other_pack {
+                continue;
+            }
+            let matches_pack = record.source.pack_id.as_deref() == Some(pack_id)
+                || record
+                    .source
+                    .plugin_id
+                    .as_deref()
+                    .is_some_and(|id| owner_plugins.contains(id))
+                || record
+                    .source
+                    .provider_id
+                    .as_deref()
+                    .is_some_and(|id| owner_plugins.contains(id))
+                || declared_tool_codes.contains(&record.tool_code);
+            if matches_pack {
+                stale.push(record.tool_code.clone());
+                permission_codes.insert(record.tool_code.clone());
+            }
+        }
+        for code in declared_tool_codes {
+            if !records.iter().any(|r| {
+                &r.tool_code == code
+                    && r.source.pack_id.as_deref().is_some_and(|other| other != pack_id)
+            }) {
+                permission_codes.insert(code.clone());
+            }
+        }
+        if !stale.is_empty() {
+            let mut records = cache.discovered.take().unwrap();
+            self.repository().forget_discovered_tools(&stale)?;
+            let stale_set: HashSet<&str> = stale.iter().map(String::as_str).collect();
+            records.retain(|r| !stale_set.contains(r.tool_code.as_str()));
+            cache.discovered = Some(records);
+        }
+        if !permission_codes.is_empty() {
+            let codes = permission_codes.into_iter().collect::<Vec<_>>();
+            cache.permissions = None;
+            self.repository().forget_tool_permissions(&codes)?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

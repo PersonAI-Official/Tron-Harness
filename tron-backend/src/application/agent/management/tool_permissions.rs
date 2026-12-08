@@ -175,12 +175,142 @@ impl AgentManagementService {
     pub(crate) fn register_tool_bindings(
         &self,
         bindings: &[eliteforge_agent_core::ToolBinding],
+        is_builtin_pack: impl Fn(&str) -> bool,
+    ) -> Result<Vec<(String, String)>, String> {
+        let mut records = Vec::with_capacity(bindings.len());
+        let mut isolated = Vec::new();
+        for binding in bindings {
+            match self.describe_tool_binding(binding) {
+                Ok(record) => records.push(record),
+                Err(error) => {
+                    if let Some(pack_id) = binding
+                        .source
+                        .pack_id
+                        .as_deref()
+                        .filter(|id| !is_builtin_pack(id))
+                    {
+                        isolated.push((pack_id.to_owned(), error));
+                    } else {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+        let errors = self.catalog_validation_errors(&records, &HashSet::new())?;
+        let mut valid = Vec::with_capacity(records.len());
+        for (record, error) in records.into_iter().zip(errors) {
+            if let Some(message) = error {
+                if let Some(pack_id) = record
+                    .source
+                    .pack_id
+                    .as_deref()
+                    .filter(|id| !is_builtin_pack(id))
+                {
+                    isolated.push((pack_id.to_owned(), message));
+                } else {
+                    return Err(message);
+                }
+            } else {
+                valid.push(record);
+            }
+        }
+        self.remember_tools(&valid)
+            .map_err(|_| "Could not save tool bindings".to_string())?;
+        Ok(isolated)
+    }
+
+    pub(crate) fn validate_tool_binding(
+        &self,
+        binding: &eliteforge_agent_core::ToolBinding,
+        extra_known: &HashSet<String>,
+    ) -> Result<ToolCatalogRecord, String> {
+        let record = self.describe_tool_binding(binding)?;
+        if let Some(error) = self
+            .catalog_validation_errors(std::slice::from_ref(&record), extra_known)?
+            .into_iter()
+            .flatten()
+            .next()
+        {
+            return Err(error);
+        }
+        Ok(record)
+    }
+
+    pub(crate) fn forget_pack_tools(
+        &self,
+        pack_id: &str,
+        owner_plugins: &HashSet<String>,
+        declared_tool_codes: &HashSet<String>,
     ) -> Result<(), String> {
-        let records = bindings
-            .iter()
-            .map(|binding| self.describe_tool_binding(binding))
-            .collect::<Result<Vec<_>, _>>()?;
-        self.register_catalog_records(&records)
+        self.forget_pack_tool_records(pack_id, owner_plugins, declared_tool_codes)
+            .map_err(|_| "Could not prune capability tools".to_string())
+    }
+
+    pub(crate) fn validate_tool_catalog_entries(
+        &self,
+        entries: &[(
+            eliteforge_agent_core::ToolCatalogEntry,
+            eliteforge_agent_core::ToolSource,
+        )],
+        is_active_owner: impl Fn(&ToolCatalogRecord) -> bool,
+    ) -> Result<(), String> {
+        let bundled = BusinessToolCatalog::list_tools(None, None, "en-US");
+        let existing = self
+            .cached_discovered_tools()
+            .map_err(|_| "Could not read tool catalog".to_string())?;
+        let mut seen_ids = HashSet::new();
+        let mut seen_names = HashSet::new();
+        let mut records = Vec::with_capacity(entries.len());
+        for (entry, source) in entries {
+            let id = &entry.descriptor.id;
+            let name = &entry.descriptor.call_name;
+            if bundled
+                .iter()
+                .any(|tool| &tool.tool_code == id || &tool.tool_name == name)
+                || !seen_ids.insert(id.clone())
+                || !seen_names.insert(name.clone())
+                || existing.iter().any(|tool| {
+                    (&tool.tool_code == id || &tool.tool_name == name)
+                        && (tool.source.pack_id != source.pack_id || source.pack_id.is_none())
+                        && is_active_owner(tool)
+                })
+            {
+                return Err(format!("Tool {} conflicts with another tool", id));
+            }
+            records.push(self.catalog_record_from_entry(entry, source)?);
+        }
+        if let Some(error) = self
+            .catalog_validation_errors(&records, &HashSet::new())?
+            .into_iter()
+            .flatten()
+            .next()
+        {
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn catalog_record_from_entry(
+        &self,
+        entry: &eliteforge_agent_core::ToolCatalogEntry,
+        source: &eliteforge_agent_core::ToolSource,
+    ) -> Result<ToolCatalogRecord, String> {
+        // Resolve existing call names to their stable platform toolCode so
+        // refreshed plugin metadata preserves permissions and assignments.
+        let mut record = self.describe_tool_descriptor(&entry.descriptor)?;
+        if let Some(domain) = &entry.domain_code {
+            record.domain_code = domain.clone();
+        }
+        if entry.category.is_some() {
+            record.category = entry.category.clone();
+        }
+        let declared_provider =
+            fixed_tool(&entry.descriptor.call_name).and_then(|tool| tool.source.provider_id);
+        record.source = source.clone();
+        if let Some(provider) = declared_provider {
+            record.source.provider_id = Some(provider);
+        }
+        Ok(record)
     }
 
     pub(crate) fn register_tool_catalog_entries(
@@ -202,9 +332,7 @@ impl AgentManagementService {
             if let Some(pack_id) = &source.pack_id {
                 owner_packs.insert(pack_id.clone());
             }
-            // Resolve existing call names to their stable platform toolCode so
-            // refreshed plugin metadata preserves permissions and assignments.
-            let mut record = match self.describe_tool_descriptor(&entry.descriptor) {
+            let record = match self.catalog_record_from_entry(entry, source) {
                 Ok(record) => record,
                 Err(message) => {
                     issues.push(ToolCatalogIssue {
@@ -218,21 +346,9 @@ impl AgentManagementService {
                     continue;
                 }
             };
-            if let Some(domain) = &entry.domain_code {
-                record.domain_code = domain.clone();
-            }
-            if entry.category.is_some() {
-                record.category = entry.category.clone();
-            }
-            let declared_provider =
-                fixed_tool(&entry.descriptor.call_name).and_then(|tool| tool.source.provider_id);
-            record.source = source.clone();
-            if let Some(provider) = declared_provider {
-                record.source.provider_id = Some(provider);
-            }
             records.push(record);
         }
-        let errors = self.catalog_validation_errors(&records)?;
+        let errors = self.catalog_validation_errors(&records, &HashSet::new())?;
         let mut valid = Vec::new();
         for (record, error) in records.into_iter().zip(errors) {
             if let Some(message) = error {
@@ -253,22 +369,10 @@ impl AgentManagementService {
         Ok((valid, issues))
     }
 
-    fn register_catalog_records(&self, records: &[ToolCatalogRecord]) -> Result<(), String> {
-        if let Some(error) = self
-            .catalog_validation_errors(records)?
-            .into_iter()
-            .flatten()
-            .next()
-        {
-            return Err(error);
-        }
-        self.remember_tools(records)
-            .map_err(|_| "Could not save tool bindings".to_string())
-    }
-
     fn catalog_validation_errors(
         &self,
         records: &[ToolCatalogRecord],
+        extra_known: &HashSet<String>,
     ) -> Result<Vec<Option<String>>, String> {
         // A provider may reuse an existing category. A new plugin category must
         // be under that plugin or capability pack's stable namespace.
@@ -285,6 +389,7 @@ impl AgentManagementService {
         .into_iter()
         .map(str::to_owned)
         .collect();
+        known.extend(extra_known.iter().cloned());
         known.extend(
             self.cached_discovered_tools()
                 .map_err(|_| "Could not read tool catalog".to_string())?
@@ -314,17 +419,31 @@ impl AgentManagementService {
             errors.push(None);
             // A package may use its own id as the category root. Accept that
             // equal name as its namespace; child categories keep the dotted
-            // prefix rule.
-            if [
-                &record.source.plugin_id,
-                &record.source.pack_id,
-                &record.source.provider_id,
-            ]
-            .into_iter()
-            .flatten()
-            .any(|owner| {
-                category.code == owner.as_str() || category.code.starts_with(&format!("{owner}."))
-            }) {
+            // prefix rule. Per-platform Computer Use packs share the logical
+            // `tron.computer-use` namespace across OS/architecture variants.
+            let in_computer_use_namespace = (category.code
+                == crate::domain::computer_use::DOMAIN
+                || category
+                    .code
+                    .starts_with(crate::domain::computer_use::PACK_ID_PREFIX))
+                && record
+                    .source
+                    .pack_id
+                    .as_deref()
+                    .is_some_and(crate::domain::computer_use::is_pack);
+            if in_computer_use_namespace
+                || [
+                    &record.source.plugin_id,
+                    &record.source.pack_id,
+                    &record.source.provider_id,
+                ]
+                .into_iter()
+                .flatten()
+                .any(|owner| {
+                    category.code == owner.as_str()
+                        || category.code.starts_with(&format!("{owner}."))
+                })
+            {
                 known.insert(category.code.clone());
             }
         }

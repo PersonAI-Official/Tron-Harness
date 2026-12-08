@@ -180,6 +180,12 @@ pub trait AgentManagementRepository: Send {
     ) -> Result<(), AgentManagementError> {
         Ok(())
     }
+    fn forget_tool_permissions(
+        &mut self,
+        _tool_codes: &[String],
+    ) -> Result<(), AgentManagementError> {
+        Ok(())
+    }
 
     fn agent_workspace_grants(
         &mut self,

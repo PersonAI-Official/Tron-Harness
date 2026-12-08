@@ -106,7 +106,9 @@ function resolveDesktopDataDir({ isPackaged = false, platformName = process.plat
   if (platformName === "win32" && isPackaged) {
     return path.win32.join(path.win32.dirname(execPath), "data");
   }
-  return path.join(homeDir, ".tron");
+  // Development and the installed application may run concurrently. A new
+  // port alone cannot isolate Grafeo's process-exclusive database lock.
+  return path.join(homeDir, isPackaged ? ".tron" : ".tron-dev");
 }
 
 function resolveControlDataDir(appDataDir) {

@@ -26,6 +26,20 @@ pub(crate) use tools::COMMAND_ASYNC_AFTER_MS;
 
 mod capability_catalog;
 mod host;
+
+/// Runtime initialization failures must not be reported as invalid user answers.
+#[derive(Debug)]
+pub(crate) enum NativeResumeError {
+    Runtime(crate::domain::agent::AgentError),
+    Response(crate::domain::agent::AgentError),
+}
+
+impl From<crate::domain::agent::AgentError> for NativeResumeError {
+    fn from(error: crate::domain::agent::AgentError) -> Self {
+        Self::Response(error)
+    }
+}
+
 mod host_remote_access;
 pub use capability_catalog::{
     CapabilityPackInfo, ExtensionImplementationInfo, capability_pack_catalog,

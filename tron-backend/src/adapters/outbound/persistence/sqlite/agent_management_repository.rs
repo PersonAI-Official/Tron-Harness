@@ -318,18 +318,13 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
         &mut self,
         tool_codes: &[String],
     ) -> Result<(), AgentManagementError> {
-        if tool_codes.is_empty() {
-            return Ok(());
-        }
-        let json =
-            serde_json::to_string(tool_codes).map_err(|_| AgentManagementError::StorageFailure)?;
-        self.connection
-            .execute(
-                "DELETE FROM platform_discovered_tools WHERE tool_code IN (SELECT value FROM json_each(?1))",
-                [json],
-            )
-            .map_err(storage_error)?;
-        Ok(())
+        delete_by_tool_codes(self.connection, "platform_discovered_tools", tool_codes)
+    }
+    fn forget_tool_permissions(
+        &mut self,
+        tool_codes: &[String],
+    ) -> Result<(), AgentManagementError> {
+        delete_by_tool_codes(self.connection, "platform_tool_permissions", tool_codes)
     }
 
     fn agent_workspace_grants(
@@ -1427,6 +1422,18 @@ impl AgentManagementRepository for SqliteAgentManagementRepository {
             || storage_error(rusqlite::Error::InvalidQuery),
         )
     }
+    fn forget_tool_permissions(
+        &mut self,
+        tool_codes: &[String],
+    ) -> Result<(), AgentManagementError> {
+        let tool_codes = tool_codes.to_vec();
+        self.connection.call(
+            move |connection| {
+                SqliteAgentManagementRepositorySql { connection }.forget_tool_permissions(&tool_codes)
+            },
+            || storage_error(rusqlite::Error::InvalidQuery),
+        )
+    }
     fn remember_discovered_tool(
         &mut self,
         tool: &crate::domain::agent::ToolCatalogRecord,
@@ -1900,4 +1907,23 @@ impl AgentManagementRepository for SqliteAgentManagementRepository {
             || storage_error(rusqlite::Error::InvalidQuery),
         )
     }
+}
+
+fn delete_by_tool_codes(
+    connection: &Connection,
+    table: &str,
+    tool_codes: &[String],
+) -> Result<(), AgentManagementError> {
+    if tool_codes.is_empty() {
+        return Ok(());
+    }
+    let json =
+        serde_json::to_string(tool_codes).map_err(|_| AgentManagementError::StorageFailure)?;
+    connection
+        .execute(
+            &format!("DELETE FROM {table} WHERE tool_code IN (SELECT value FROM json_each(?1))"),
+            [json],
+        )
+        .map_err(storage_error)?;
+    Ok(())
 }

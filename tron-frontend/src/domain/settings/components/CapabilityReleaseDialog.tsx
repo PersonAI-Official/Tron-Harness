@@ -24,6 +24,7 @@ import {
 interface Props {
   pack: CenterPack;
   busy: boolean;
+  queued?: boolean;
   error: Error | null;
   onReviewChange: () => void;
   onClose: () => void;
@@ -32,6 +33,7 @@ interface Props {
 export function CapabilityReleaseDialog({
   pack,
   busy,
+  queued = false,
   error,
   onReviewChange,
   onClose,
@@ -295,7 +297,13 @@ export function CapabilityReleaseDialog({
                   aria-hidden="true"
                   className="mt-0.5 shrink-0"
                 />
-                <p>{text("installNotice")}</p>
+                <p>
+                  {text(
+                    data.pack.installedVersion && !data.pack.enabled
+                      ? "updateDisabledNotice"
+                      : "installNotice"
+                  )}
+                </p>
               </div>
               {data.installBlockReason && (
                 <p
@@ -324,6 +332,7 @@ export function CapabilityReleaseDialog({
             data-dialog-primary
             disabled={
               busy ||
+              queued ||
               unavailable ||
               !data?.installable ||
               detail.isFetching ||
@@ -340,7 +349,9 @@ export function CapabilityReleaseDialog({
             )}
             {text(
               busy
-                ? "installing"
+                ? "working"
+                : queued
+                ? "queue.queued"
                 : data?.pack.installedVersion
                 ? "confirmUpdate"
                 : "confirmInstall"

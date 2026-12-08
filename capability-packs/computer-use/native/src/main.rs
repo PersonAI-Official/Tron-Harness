@@ -75,13 +75,14 @@ async fn run(
             let result = driver.call_tool("check_permissions".into(), "{}".into()).await?;
             println!("{}", result.raw_json);
         }
-        Some("call") if args.len() == 3 => {
-            let _owner = desktop::DesktopOwner::claim()?;
+        Some("call") if args.len() == 5 && args[3] == "--lock-directory" => {
+            let directory = desktop::lock_directory(&args[4])?;
+            let _owner = desktop::DesktopOwner::claim(&directory)?;
             let result = driver.call_tool(args[1].clone(), args[2].clone()).await?;
             println!("{}", result.raw_json);
             if result.is_error { return Err("desktop operation failed; see the structured result".into()); }
         }
-        _ => return Err("usage: tron-computer-use [backend|catalog|metadata|tools|doctor|call <tool> <json>|permissions [status|grant]]".into()),
+        _ => return Err("usage: tron-computer-use [backend|catalog|metadata|tools|doctor|call <tool> <json> --lock-directory <path>|permissions [status|grant]]".into()),
     }
     Ok(())
 }

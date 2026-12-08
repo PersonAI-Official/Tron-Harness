@@ -50,6 +50,21 @@ def emit(value):
     print(json.dumps(value), flush=True)
 
 
+def archive_parts(raw_name, is_dir):
+    if not isinstance(raw_name, str) or "\\" in raw_name or "\x00" in raw_name or raw_name.startswith("/"):
+        raise ValueError("invalid-wsl-package")
+    if not is_dir and raw_name.endswith("/"):
+        raise ValueError("invalid-wsl-package")
+    parts = []
+    for part in raw_name.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            raise ValueError("invalid-wsl-package")
+        parts.append(part)
+    return tuple(parts)
+
+
 def unpack(package, stage):
     with package.open("rb") as source:
         magic = source.read(4)
@@ -58,42 +73,74 @@ def unpack(package, stage):
         return
     allowed = {"tron-backend", "SHA256SUMS", "runtime-dependencies.txt"}
     seen = set()
+    dirs = []
+    prefix = None
     total = 0
 
-    def copy(name, size, source):
-        nonlocal total
-        name = name.removeprefix("./")
+    def record_dir(raw_name):
+        parts = archive_parts(raw_name, is_dir=True)
+        if len(parts) > 3:
+            raise ValueError("invalid-wsl-package")
+        if parts:
+            dirs.append(parts)
+
+    def copy(raw_name, size, source):
+        nonlocal prefix, total
+        parts = archive_parts(raw_name, is_dir=False)
+        if not parts or len(parts) > 4:
+            raise ValueError("invalid-wsl-package")
+        file_prefix, name = parts[:-1], parts[-1]
         if name not in allowed or name in seen or size < 0:
             raise ValueError("invalid-wsl-package")
-        total += size
-        if total > MAX_PACKAGE:
+        if prefix is None:
+            prefix = file_prefix
+        elif file_prefix != prefix:
+            raise ValueError("invalid-wsl-package")
+        if total + size > MAX_PACKAGE:
             raise ValueError("package-too-large")
         seen.add(name)
         with (stage / name).open("xb") as output:
-            shutil.copyfileobj(source, output, 1024 * 1024)
+            while chunk := source.read(1024 * 1024):
+                total += len(chunk)
+                if total > MAX_PACKAGE:
+                    raise ValueError("package-too-large")
+                output.write(chunk)
 
-    if magic[:2] == b"PK":
-        with zipfile.ZipFile(package) as archive:
-            if len(archive.infolist()) > 8:
-                raise ValueError("invalid-wsl-package")
-            for entry in archive.infolist():
-                if entry.is_dir() and entry.filename in ("./", "."):
-                    continue
-                if (entry.external_attr >> 16) & 0o170000 == 0o120000:
+    try:
+        if magic[:2] == b"PK":
+            with zipfile.ZipFile(package) as archive:
+                if len(archive.infolist()) > 16:
                     raise ValueError("invalid-wsl-package")
-                with archive.open(entry) as source:
-                    copy(entry.filename, entry.file_size, source)
-    else:
-        with tarfile.open(package, "r:*") as archive:
-            for index, entry in enumerate(archive):
-                if index > 8:
-                    raise ValueError("invalid-wsl-package")
-                if entry.isdir() and entry.name in (".", "./"):
-                    continue
-                if not entry.isfile():
-                    raise ValueError("invalid-wsl-package")
-                with archive.extractfile(entry) as source:
-                    copy(entry.name, entry.size, source)
+                for entry in archive.infolist():
+                    mode = (entry.external_attr >> 16) & 0o170000
+                    if mode == 0o120000:
+                        raise ValueError("invalid-wsl-package")
+                    if entry.is_dir():
+                        record_dir(entry.filename)
+                        continue
+                    if mode not in (0, 0o100000):
+                        raise ValueError("invalid-wsl-package")
+                    with archive.open(entry) as source:
+                        copy(entry.filename, entry.file_size, source)
+        else:
+            with tarfile.open(package, "r:*") as archive:
+                for index, entry in enumerate(archive):
+                    if index >= 16:
+                        raise ValueError("invalid-wsl-package")
+                    if entry.isdir():
+                        record_dir(entry.name)
+                        continue
+                    if not entry.isfile():
+                        raise ValueError("invalid-wsl-package")
+                    with archive.extractfile(entry) as source:
+                        if source is None:
+                            raise ValueError("invalid-wsl-package")
+                        copy(entry.name, entry.size, source)
+    except (zipfile.BadZipFile, tarfile.TarError) as error:
+        raise ValueError("invalid-wsl-package") from error
+
+    if "tron-backend" not in seen or prefix is None or any(prefix[:len(directory)] != directory for directory in dirs):
+        raise ValueError("invalid-wsl-package")
 
 
 def install(version, frontend):

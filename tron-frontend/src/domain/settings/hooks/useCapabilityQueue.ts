@@ -31,7 +31,7 @@ export function useCapabilityQueue() {
     queryFn: ({ signal }) => getCapabilityQueue(signal),
     retry: false,
     refetchInterval: (current) =>
-      active && (current.state.data?.items.length ?? 0) > 0 ? 3000 : false,
+      active && (current.state.data?.items.length ?? 0) > 0 ? 2000 : false,
   });
   // Background execution finishes while the user may be elsewhere. Watching the
   // log lets the open page refresh pack state and navigation exactly once per
@@ -43,11 +43,24 @@ export function useCapabilityQueue() {
     const ids = new Set(log.map((entry) => entry.id));
     const previous = seenLogIds.current;
     seenLogIds.current = ids;
-    if (!previous || !log.some((entry) => !previous.has(entry.id))) return;
+    if (!previous) return;
+    const finished = log.filter((entry) => !previous.has(entry.id));
+    if (finished.length === 0) return;
+    for (const entry of finished) {
+      if (entry.operation === "install") {
+        if (entry.succeeded) {
+          toast.success(t("capabilityCenter.installedNotice"));
+        } else {
+          toast.error(entry.error ?? t("capabilityCenter.queue.failed"), {
+            title: t("capabilityCenter.operationFailed"),
+          });
+        }
+      }
+    }
     notifyCapabilityResourcesChanged();
     window.dispatchEvent(new Event("tron:navigation-updated"));
     void client.invalidateQueries({ queryKey: CENTER_KEY });
-  }, [query.data, client]);
+  }, [query.data, client, t, toast]);
   const mutation = useMutation({
     mutationFn: (input: EnqueueInput) => enqueueCapabilityOperation(input),
     onSuccess: (result, input) => {
@@ -80,9 +93,16 @@ export function useCapabilityQueue() {
       ]);
     },
   });
-  const pendingPackIds = useMemo(
-    () => new Set((query.data?.items ?? []).map((item) => item.packId)),
+  const pendingItemsByPack = useMemo(
+    () =>
+      new Map(
+        (query.data?.items ?? []).map((item) => [item.packId, item] as const)
+      ),
     [query.data?.items]
+  );
+  const pendingPackIds = useMemo(
+    () => new Set(pendingItemsByPack.keys()),
+    [pendingItemsByPack]
   );
   const enqueue = useCallback(
     (
@@ -116,5 +136,6 @@ export function useCapabilityQueue() {
     uninstall,
     pending: mutation.isPending,
     pendingPackIds,
+    pendingItemsByPack,
   };
 }

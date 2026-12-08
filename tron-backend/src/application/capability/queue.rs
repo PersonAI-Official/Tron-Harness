@@ -23,12 +23,14 @@ pub const CAPABILITY_UNINSTALL_BUNDLED: &str = "101031001";
 pub const CAPABILITY_UNINSTALL_REFERENCED: &str = "101031002";
 pub const CAPABILITY_UNINSTALL_INCOMPLETE: &str = "101031003";
 pub const CAPABILITY_UNINSTALL_BUSY: &str = "101031004";
+pub const CAPABILITY_CENTER_INSTALL_INCOMPLETE: &str = "101038003";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CapabilityQueueOperation {
     Enable,
     Disable,
     Uninstall,
+    Install,
 }
 
 impl CapabilityQueueOperation {
@@ -37,6 +39,7 @@ impl CapabilityQueueOperation {
             Self::Enable => "enable",
             Self::Disable => "disable",
             Self::Uninstall => "uninstall",
+            Self::Install => "install",
         }
     }
 
@@ -45,6 +48,7 @@ impl CapabilityQueueOperation {
             "enable" => Some(Self::Enable),
             "disable" => Some(Self::Disable),
             "uninstall" => Some(Self::Uninstall),
+            "install" => Some(Self::Install),
             _ => None,
         }
     }
@@ -67,6 +71,12 @@ pub struct CapabilityQueueItem {
     pub operation: CapabilityQueueOperation,
     /// Explicit force confirmation; only meaningful for uninstall.
     pub force: bool,
+    /// Capability center release ID; only meaningful for install.
+    pub release_id: Option<String>,
+    /// Optimistic installed version check; only meaningful for install.
+    pub expected_installed_version: Option<String>,
+    /// User who initiated the capability center install; only meaningful for install.
+    pub user_code: Option<String>,
     pub locale: String,
     pub created_at: i64,
     pub status: CapabilityQueueStatus,

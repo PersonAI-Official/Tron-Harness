@@ -25,6 +25,7 @@ export interface CenterPack {
   category: string | null;
   installedVersion: string | null;
   enabled: boolean;
+  lastError: string | null;
   builtin: boolean;
   updateAvailable: boolean;
   updateCheckFailed: boolean;
@@ -103,11 +104,15 @@ export async function installCenterRelease(
     packId: string;
     version: string;
     enabled: boolean;
+    itemId?: string;
+    status?: "pending" | "succeeded" | "failed";
   }>("POST /api/v1/capabilities/center/releases/{id}/install", {
     pathParams: { id },
     body: { expectedInstalledVersion },
   });
-  window.dispatchEvent(new Event("tron:navigation-updated"));
+  if (result.status !== "pending") {
+    window.dispatchEvent(new Event("tron:navigation-updated"));
+  }
   return result;
 }
 

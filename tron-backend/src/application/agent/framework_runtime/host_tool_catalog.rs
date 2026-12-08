@@ -21,6 +21,10 @@ pub(super) struct ImportedToolCatalog {
 }
 
 impl ImportedToolCatalog {
+    pub(super) fn entries(&self) -> &CatalogEntries {
+        &self.entries
+    }
+
     pub fn add(&mut self, manifest: &eliteforge_agent_capability_runtime::CapabilityPackManifest) {
         self.pack_ids.insert(manifest.id.clone());
         let providers = manifest
@@ -231,6 +235,13 @@ impl FrameworkHost {
         for issue in &issues {
             tracing::warn!(tool_code = ?issue.tool_code, provider_id = ?issue.provider_id,
                 pack_id = ?issue.pack_id, error = %issue.message, "Tool catalog entry could not be loaded");
+            if issue.blocks_tool
+                && let Some(pack_id) = issue.pack_id.as_deref()
+                && !Self::builtin_pack(pack_id)
+                && !self.pack_unavailable(pack_id)
+            {
+                self.record_pack_failure(pack_id, issue.message.clone(), true);
+            }
         }
         let (state, _) = self.capability_state();
         let owned = records

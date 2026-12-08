@@ -2,8 +2,16 @@
   "manifest_version": 1,
   "id": "tron.computer-use",
   "name": "Computer Use · Cua Driver",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "framework": "^1.0.0",
+  "config_schema": {
+    "type": "object",
+    "required": ["lockDirectory"],
+    "additionalProperties": false,
+    "properties": {
+      "lockDirectory": {"type": "string", "minLength": 1}
+    }
+  },
   "skills": ["skills"],
   "backend": {"executables": {"native": "bin/tron-computer-use"}, "args": ["backend"]},
   "implementations": [

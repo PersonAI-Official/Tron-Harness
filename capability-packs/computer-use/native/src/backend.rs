@@ -108,6 +108,13 @@ impl BackendResource for RunLease {
 struct ComputerUseBackend {
     runtime: Runtime,
     leases: Leases,
+    lock_directory: OnceLock<std::path::PathBuf>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Configuration {
+    lock_directory: String,
 }
 
 #[async_trait]
@@ -115,10 +122,17 @@ impl CapabilityBackend for ComputerUseBackend {
     async fn initialize(
         &self,
         _: InstanceIdentity,
-        _: Value,
+        configuration: Value,
         _: Vec<String>,
     ) -> Result<(), RpcFault> {
         // Registration/discovery acquires neither desktop ownership nor TCC.
+        let configuration: Configuration = serde_json::from_value(configuration)
+            .map_err(|error| RpcFault::new(error.to_string()))?;
+        let directory = crate::desktop::lock_directory(&configuration.lock_directory)
+            .map_err(|error| RpcFault::new(error.to_string()))?;
+        self.lock_directory
+            .set(directory)
+            .map_err(|_| RpcFault::new("desktop configuration already initialized"))?;
         Ok(())
     }
     async fn shutdown(&self) -> Result<(), RpcFault> {
@@ -206,8 +220,12 @@ impl CapabilityBackend for ComputerUseBackend {
                     ));
                 }
                 if runtime.is_none() {
-                    let owner =
-                        DesktopOwner::claim().map_err(|error| RpcFault::new(error.to_string()))?;
+                    let directory = self
+                        .lock_directory
+                        .get()
+                        .ok_or_else(|| RpcFault::new("desktop configuration is missing"))?;
+                    let owner = DesktopOwner::claim(directory)
+                        .map_err(|error| RpcFault::new(error.to_string()))?;
                     let driver = CuaDriver::create(None)
                         .map_err(|error| RpcFault::new(error.to_string()))?;
                     *runtime = Some(DesktopRuntime {
@@ -282,7 +300,19 @@ impl CapabilityBackend for ComputerUseBackend {
 }
 
 pub async fn serve() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let manifest = serde_json::from_str(include_str!("../../manifest.json"))?;
+    // The packager assigns a platform-specific identity after compiling this
+    // executable. Read the final archive manifest, including for the Windows
+    // executable embedded in a WSL2 pack; cwd belongs to the instance data.
+    let executable = std::env::current_exe()?;
+    let root = executable
+        .parent()
+        .and_then(std::path::Path::parent)
+        .ok_or("missing capability package directory")?;
+    let manifest: CapabilityPackManifest =
+        serde_json::from_slice(&std::fs::read(root.join("manifest.json"))?)?;
+    if manifest.version.to_string() != env!("CARGO_PKG_VERSION") {
+        return Err("capability manifest and native runtime versions differ".into());
+    }
     let backend = Arc::new(ComputerUseBackend::default());
     let result = BackendServer::new(manifest, backend.clone())?.serve().await;
     let shutdown = backend.shutdown().await;

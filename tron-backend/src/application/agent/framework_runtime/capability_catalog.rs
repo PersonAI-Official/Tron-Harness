@@ -19,6 +19,7 @@ pub struct CapabilityPackInfo {
     pub provider: String,
     pub updated_at: Option<String>,
     pub effective: bool,
+    pub last_error: Option<String>,
     /// Stable classification. `provider` is localized for display, so it must
     /// not be compared with the literal "External".
     pub builtin: bool,
@@ -196,6 +197,7 @@ pub fn query_installed_capability_packs(
             }
         }
         packs.push(CapabilityPackInfo {
+            last_error: None,
             cua_driver_sdk_version: installed_upstream_sdk_version(&path, &manifest)?,
             readme: if include_contents && id.is_some() {
                 readme::installed_readme(&path)?
@@ -281,6 +283,7 @@ pub fn install_capability_pack(
         .map_err(|error| error.to_string())?;
     let contents = installed_contents(&installed.path, &installed.manifest, locale)?;
     Ok(CapabilityPackInfo {
+        last_error: None,
         cua_driver_sdk_version: installed_upstream_sdk_version(
             &installed.path,
             &installed.manifest,
@@ -398,6 +401,7 @@ fn capability_pack_entries(
     .filter(|entry| id.is_none_or(|id| entry.0 == id))
     .map(
         |(id, name, description, provider, version, updated_at)| CapabilityPackInfo {
+            last_error: None,
             contents: if include_contents {
                 builtin_contents(id, locale)
             } else {

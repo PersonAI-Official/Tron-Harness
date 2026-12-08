@@ -80,16 +80,15 @@ impl FrameworkHost {
             if !selected.insert(pack.manifest.id.clone()) {
                 continue;
             }
-            let managed = manager
-                .select(
-                    &pack.manifest.id,
-                    &semver::VersionReq::STAR,
-                    "tron",
-                    "default",
-                    serde_json::Value::Null,
-                )
-                .map_err(|e| e.to_string())?;
-            tool_catalog.add(&managed.installed().manifest);
+            tool_catalog.add(&pack.manifest);
+            let selection = self.select_installed_pack(&manager, &pack.manifest.id);
+            let managed = match selection {
+                Ok(managed) => managed,
+                Err(error) => {
+                    self.record_pack_failure(&pack.manifest.id, error, true);
+                    continue;
+                }
+            };
             sources.push((
                 pack.manifest.id.clone(),
                 fw::CapabilityPack::registry_skill_sources(&managed),
@@ -612,17 +611,20 @@ impl FrameworkHost {
                     self.0.tools_enabled.clone(),
                     self.0.agent_management.get().cloned(),
                     self.0.skill_registry.get().cloned(),
+                    self.weak(),
                 ),
             ))
             .plugin(fw::ToolMiddlewarePlugin::new(
                 "tron.harness.audit",
                 OptionalToolAudit(self.0.observe_enabled.clone()),
             ))
-            .capability_pack(eliteforge_agent_capability_tools::scoped_local_tools_pack_with_commands(
-                Arc::new(LocalScope),
-                self.pty(),
-                self.command_tasks(),
-            ))
+            .capability_pack(
+                eliteforge_agent_capability_tools::scoped_local_tools_pack_with_commands(
+                    Arc::new(LocalScope),
+                    self.pty(),
+                    self.command_tasks(),
+                ),
+            )
             .capability_pack(eliteforge_agent_capability_tools::agent_collaboration_pack())
             .capability_pack(eliteforge_agent_capability_development::capability_pack())
             .capability_pack(super::super::host_remote_access::capability_pack())
@@ -661,36 +663,38 @@ impl FrameworkHost {
             .map(|p| p.manifest.id)
             .collect::<std::collections::BTreeSet<_>>();
         for package in &packages {
-            if Self::builtin_pack(package) {
+            if Self::builtin_pack(package) || self.pack_unavailable(package) {
                 continue;
             }
-            let managed = manager
-                .select(
-                    package,
-                    &semver::VersionReq::STAR,
-                    "tron",
-                    "default",
-                    serde_json::Value::Null,
-                )
-                .map_err(|error| error.to_string())?;
-            let backend_skills = managed
-                .installed()
-                .manifest
-                .implementations
-                .iter()
-                .any(|implementation| implementation.extension == "framework.skills");
-            let managed = managed
-                .contributions(
-                    eliteforge_agent_capability_runtime::CapabilityContributionSelection {
-                        mcp: Some(vec![]),
-                        // A package-provided SkillProvider owns runtime parsing;
-                        // keep its directories for the registry, not a second
-                        // filesystem provider with different frontmatter rules.
-                        skills: backend_skills.then_some(vec![]),
-                        ..Default::default()
-                    },
-                )
-                .map_err(|e| e.to_string())?;
+            let candidate = (|| -> Result<_, String> {
+                let managed = self.select_installed_pack(&manager, package)?;
+                let backend_skills = managed
+                    .installed()
+                    .manifest
+                    .implementations
+                    .iter()
+                    .any(|implementation| implementation.extension == "framework.skills");
+                let managed = managed
+                    .contributions(
+                        eliteforge_agent_capability_runtime::CapabilityContributionSelection {
+                            mcp: Some(vec![]),
+                            // A package-provided SkillProvider owns runtime parsing;
+                            // keep its directories for the registry, not a second
+                            // filesystem provider with different frontmatter rules.
+                            skills: backend_skills.then_some(vec![]),
+                            ..Default::default()
+                        },
+                    )
+                    .map_err(|e| e.to_string())?;
+                Ok(managed)
+            })();
+            let managed = match candidate {
+                Ok(managed) => managed,
+                Err(error) => {
+                    self.record_pack_failure(package, error, true);
+                    continue;
+                }
+            };
             installed.insert(
                 package.clone(),
                 fw::CapabilityPack::plugins(&managed)
@@ -703,7 +707,7 @@ impl FrameworkHost {
         *self.0.installed_packs.write().unwrap() = installed;
         Ok(builder)
     }
-    pub(super) fn builtin_pack(id: &str) -> bool {
+    pub(in crate::application::agent::framework_runtime) fn builtin_pack(id: &str) -> bool {
         matches!(
             id,
             "framework.external-agent"
@@ -732,6 +736,7 @@ impl FrameworkHost {
                 .get(id)
                 .copied()
                 .unwrap_or_else(|| Self::builtin_pack(id))
+                && !self.pack_unavailable(id)
         };
         if pack_enabled(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID)
             && registry
@@ -744,7 +749,11 @@ impl FrameworkHost {
         }
         let installed = self.0.installed_packs.read().unwrap();
         for (id, active) in packs {
-            if *active && !Self::builtin_pack(id) && !installed.contains_key(id) {
+            if *active
+                && !Self::builtin_pack(id)
+                && !self.pack_unavailable(id)
+                && !installed.contains_key(id)
+            {
                 return Err(format!(
                     "capability package {id} is not installed in this Framework; restart the profile to install it"
                 ));
@@ -892,6 +901,22 @@ impl FrameworkHost {
     }
 
     async fn initialize_framework(&self) -> Result<Framework, fw::AgentError> {
+        loop {
+            let before = self.blocked_pack_ids();
+            match self.initialize_framework_attempt().await {
+                Ok(framework) if before != self.blocked_pack_ids() => {
+                    // A dependency may have been assembled before its failure was
+                    // discovered. Discard that generation and build without it.
+                    let _ = framework.close().await;
+                }
+                Ok(framework) => return Ok(framework),
+                Err(error) if self.isolate_plugin_error(&error) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    async fn initialize_framework_attempt(&self) -> Result<Framework, fw::AgentError> {
         if let Some(parent) = self.0.path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)
                 .map_err(|e| fw::AgentError::InvalidConfiguration(e.to_string()))?;
@@ -933,35 +958,40 @@ impl FrameworkHost {
             .map(|p| p.manifest.id)
             .collect::<std::collections::BTreeSet<_>>();
         for id in &packages {
-            if Self::builtin_pack(id) {
+            if Self::builtin_pack(id) || self.pack_unavailable(id) {
                 continue;
             }
-            let pack = manager
-                .select(
-                    id,
-                    &semver::VersionReq::STAR,
-                    "tron",
-                    "default",
-                    serde_json::Value::Null,
-                )
-                .map_err(|e| fw::AgentError::InvalidConfiguration(e.to_string()))?;
-            let selected: Arc<dyn fw::CapabilityPack> = Arc::new(pack);
-            let sources = fw::selected_capability_skill_sources(&[selected])
-                .map_err(|e| fw::AgentError::InvalidConfiguration(e.to_string()))?;
-            let mut names = std::collections::BTreeSet::new();
-            for source in sources {
-                if let fw::CapabilitySkillSource::Directory(directory) = source.source {
-                    let provider =
+            let discovery = async {
+                let pack = self
+                    .select_installed_pack(&manager, id)
+                    .map_err(fw::AgentError::InvalidConfiguration)?;
+                let selected: Arc<dyn fw::CapabilityPack> = Arc::new(pack);
+                let sources = fw::selected_capability_skill_sources(&[selected])
+                    .map_err(|e| fw::AgentError::InvalidConfiguration(e.to_string()))?;
+                let mut names = std::collections::BTreeSet::new();
+                for source in sources {
+                    if let fw::CapabilitySkillSource::Directory(directory) = source.source {
+                        let provider =
                         eliteforge_agent_official_plugin_skills::FileSystemSkillProvider::new(
                             eliteforge_agent_official_plugin_skills::FileSystemSkillsConfig::new()
                                 .without_system_directory()
                                 .without_local_directory()
                                 .with_system_directory(directory),
                         );
-                    let catalog = provider.discover().await?;
-                    names.extend(catalog.skills.into_iter().map(|s| s.name));
+                        let catalog = provider.discover().await?;
+                        names.extend(catalog.skills.into_iter().map(|s| s.name));
+                    }
                 }
+                Ok::<_, fw::AgentError>(names)
             }
+            .await;
+            let names = match discovery {
+                Ok(names) => names,
+                Err(error) => {
+                    self.record_pack_failure(id, error.to_string(), true);
+                    continue;
+                }
+            };
             installed_skills.insert(id.clone(), names.into_iter().collect());
         }
         let framework = self

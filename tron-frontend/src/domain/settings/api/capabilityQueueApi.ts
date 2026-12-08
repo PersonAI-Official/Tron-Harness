@@ -1,6 +1,10 @@
 import { requestApi } from "@/shared/api/httpClient";
 
-export type CapabilityQueueOperation = "enable" | "disable" | "uninstall";
+export type CapabilityQueueOperation =
+  | "enable"
+  | "disable"
+  | "uninstall"
+  | "install";
 
 export interface CapabilityQueueItem {
   id: string;

@@ -97,10 +97,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let archive = eliteforge_agent_capability_runtime::build_capability_archive(root, None)?;
     let validation = tempfile::tempdir()?;
-    let installed = CapabilityPackManager::new(validation.path())?
-        .install_bytes(&archive, InstallPolicy::Development)?;
+    let manager = CapabilityPackManager::new(validation.path())?;
+    let installed = manager.install_bytes(&archive, InstallPolicy::Development)?;
     if installed.manifest.id != variant.id || installed.manifest.version != manifest.version {
         return Err("归档校验后的能力包身份与目标变体不一致".into());
+    }
+    // On the target host, validate the actual packaged executable, rather than
+    // only the archive metadata. Cross-built artifacts need target-host checks.
+    if variant.platform_key == eliteforge_agent_capability_runtime::platform_key()
+        && (variant.family != variant::Family::Wsl || variant::is_wsl())
+    {
+        let runtime = tokio::runtime::Runtime::new()?;
+        runtime.block_on(async {
+            let instance = eliteforge_agent_capability_runtime::BackendInstance::new(
+                manager,
+                installed,
+                "tron",
+                "default",
+                json!({"lockDirectory": validation.path().join("desktop-lock")}),
+            )?;
+            let ready = instance.peer().await;
+            let shutdown = instance.shutdown().await;
+            ready?;
+            shutdown
+        })?;
     }
     let output = variant::output_directory(&repository);
     fs::create_dir_all(&output)?;

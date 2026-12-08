@@ -56,13 +56,13 @@ make capability-computer-use
 make capability-computer-use TARGET=macos COMPUTER_USE_RUST_TARGET=x86_64-apple-darwin
 
 # 在 WSL2 中组装 WSL 包，复用 Windows 上已构建好的同架构包
-make capability-computer-use TARGET=wsl COMPUTER_USE_WINDOWS_PACKAGE=/mnt/c/build/tron.computer-use.windows-x86_64-0.5.0.zip
+make capability-computer-use TARGET=wsl COMPUTER_USE_WINDOWS_PACKAGE=/mnt/c/build/tron.computer-use.windows-x86_64-0.5.1.zip
 ```
 
 构建机器需要 Rust/Cargo、Git 及目标平台 SDK 的系统构建工具；用户运行 ZIP 不需要 Rust、Git 或 `cua-driver`。命令使用锁定依赖编译 release 原生程序，核对官方技能来源，生成 `build-info.json`，再通过 Framework 正式归档器和安装器校验。产物：
 
 ```text
-output/capability-packs/computer-use/tron.computer-use.macos-aarch64-0.5.0.zip
+output/capability-packs/computer-use/tron.computer-use.macos-aarch64-0.5.1.zip
 ```
 
 `VERSION` 可留空，传入时必须与包 manifest 版本一致；包版本独立于 Tron 产品版本。`SKIP_TESTS` 接受 `true` 或 `false`，本目标不运行测试。当前归档是未签名包，能力中心安装使用同一份 ZIP。`manifest.json` 的版本属于能力包适配层；Cua SDK 的真实版本单独记录在 `upstream.json`，当前为 `0.47.17`。
@@ -83,7 +83,7 @@ WSL2 后端的桌面能力由独立的 `tron.computer-use.wsl-<arch>` 包提供�
 2. 先在 Windows 上构建 Windows 包，再在同架构 WSL2 中组装：
 
 ```sh
-make capability-computer-use TARGET=wsl COMPUTER_USE_WINDOWS_PACKAGE=/mnt/c/build/tron.computer-use.windows-x86_64-0.5.0.zip
+make capability-computer-use TARGET=wsl COMPUTER_USE_WINDOWS_PACKAGE=/mnt/c/build/tron.computer-use.windows-x86_64-0.5.1.zip
 ```
 
 组装时检查输入包的系统、架构、包版本、SDK 提交、原生程序哈希和工具目录；缺少或不匹配就失败。此路径不编译 Linux 桌面 SDK，也不要求运行用户额外安装驱动。

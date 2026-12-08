@@ -2371,12 +2371,13 @@ dependencies = [
 
 [[package]]
 name = "tron-computer-use-packager"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "eliteforge-agent-capability-runtime",
  "serde_json",
  "sha2",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

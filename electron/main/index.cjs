@@ -31,7 +31,7 @@ if (process.platform === "win32") {
 }
 
 // Chromium must receive these paths before readiness and the single-instance lock.
-if (process.platform === "win32" && app.isPackaged) {
+if (!app.isPackaged || process.platform === "win32") {
   for (const [name, directory] of Object.entries({
     userData: path.join(desktopDataDir, "electron"),
     sessionData: path.join(desktopDataDir, "electron"),
@@ -43,7 +43,7 @@ if (process.platform === "win32" && app.isPackaged) {
   }
 }
 
-if (["win32", "linux"].includes(process.platform) && !app.requestSingleInstanceLock()) {
+if ((!app.isPackaged || ["win32", "linux"].includes(process.platform)) && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
 const { createApplicationLogger } = require("./application-log.cjs");
@@ -450,8 +450,9 @@ function startBackend(resourcesDir) {
   const sidecarPath = resolveSidecarPath(resourcesDir);
   const appDataDir = state.appDataDir;
   const configPath = resolveBackendConfigPath(appDataDir, resourcesDir, {
-    relocateStorage: process.platform === "win32" && app.isPackaged,
-    backendInitialize: process.platform !== "win32"
+    relocateStorage: !app.isPackaged || process.platform === "win32",
+    backendInitialize: app.isPackaged && process.platform !== "win32",
+    profileConfig: !app.isPackaged
   });
   const logPath = resolveBackendLogPath(appDataDir);
   fs.mkdirSync(path.dirname(logPath), { recursive: true });

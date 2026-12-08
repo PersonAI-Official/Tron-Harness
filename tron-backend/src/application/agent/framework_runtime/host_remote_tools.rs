@@ -14,6 +14,9 @@ pub(super) struct PersonAiState {
     connection: Mutex<Option<(String, Arc<PersonAiConnection>)>>,
 }
 impl FrameworkHost {
+    pub(super) fn personai_providers(&self) -> Option<&ModelProviderService> {
+        self.0.personai.providers.get()
+    }
     pub fn bind_personai(&self, providers: ModelProviderService) -> Result<(), String> {
         self.0
             .personai
