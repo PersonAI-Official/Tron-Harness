@@ -31,6 +31,7 @@ jobs:
     outputs:
       ci_passed: ${{ steps.gate.outputs.ci_passed }}
       need_ci: ${{ steps.gate.outputs.need_ci }}
+      desktop_matrix: ${{ steps.matrix.outputs.include }}
     steps:
       - name: Check existing CI run for commit
         id: gate
@@ -64,6 +65,27 @@ jobs:
           echo "No CI run found for ${GITHUB_SHA}; running fallback check job."
           echo "ci_passed=false" >> "$GITHUB_OUTPUT"
           echo "need_ci=true" >> "$GITHUB_OUTPUT"
+      - name: Compute desktop matrix
+        id: matrix
+        run: |
+          target="all"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            target="${{ inputs.target }}"
+          fi
+          case "$target" in
+            linux-x64)
+              echo 'include=[{"os":"ubuntu-24.04","name":"linux-x64"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            windows-x64)
+              echo 'include=[{"os":"windows-2022","name":"windows-x64"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            macos-arm64)
+              echo 'include=[{"os":"macos-latest","name":"macos-arm64"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo 'include=[{"os":"ubuntu-24.04","name":"linux-x64"},{"os":"windows-2022","name":"windows-x64"},{"os":"macos-latest","name":"macos-arm64"}]' >> "$GITHUB_OUTPUT"
+              ;;
+          esac
   check:
     needs: ci-gate
     if: ${{ needs.ci-gate.outputs.need_ci == 'true' }}
@@ -74,7 +96,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        include: ${{ (github.event_name != 'workflow_dispatch' || inputs.target == 'all') && fromJSON('[{"os":"ubuntu-24.04","name":"linux-x64"},{"os":"windows-2022","name":"windows-x64"},{"os":"macos-latest","name":"macos-arm64"}]') || (inputs.target == 'linux-x64' && fromJSON('[{"os":"ubuntu-24.04","name":"linux-x64"}]') || (inputs.target == 'windows-x64' && fromJSON('[{"os":"windows-2022","name":"windows-x64"}]') || fromJSON('[{"os":"macos-latest","name":"macos-arm64"}]'))) }}
+        include: ${{ fromJson(needs.ci-gate.outputs.desktop_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env:
