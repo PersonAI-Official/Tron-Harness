@@ -224,10 +224,19 @@ jobs:
             found && /^## \[/ && $0 !~ "^## \\[" ver "\\]" { exit }
             found { print }
           ' CHANGELOG.en-US.md > release-notes.md
-          args=(--prerelease --title "$GITHUB_REF_NAME" --verify-tag)
-          if [ -s release-notes.md ]; then
-            args+=(--notes-file release-notes.md)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            edit_args=(--prerelease --title "$GITHUB_REF_NAME")
+            if [ -s release-notes.md ]; then
+              edit_args+=(--notes-file release-notes.md)
+            fi
+            gh release edit "$GITHUB_REF_NAME" "${edit_args[@]}"
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
           else
-            args+=(--generate-notes)
+            args=(--prerelease --title "$GITHUB_REF_NAME" --verify-tag)
+            if [ -s release-notes.md ]; then
+              args+=(--notes-file release-notes.md)
+            else
+              args+=(--generate-notes)
+            fi
+            gh release create "$GITHUB_REF_NAME" release/* "${args[@]}"
           fi
-          gh release create "$GITHUB_REF_NAME" release/* "${args[@]}"
