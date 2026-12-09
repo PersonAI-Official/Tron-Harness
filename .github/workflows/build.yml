@@ -1,6 +1,23 @@
 name: Build packages
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'Build target'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - linux-x64
+          - windows-x64
+          - macos-arm64
+          - wsl
+      release_tag:
+        description: 'Release tag to create/update (defaults to tag name or version.properties)'
+        required: false
+        default: ''
+        type: string
   push:
     tags: ['[0-9]*.[0-9]*.[0-9]*']
 permissions:
@@ -53,17 +70,11 @@ jobs:
     uses: ./.github/workflows/ci.yml
   desktop:
     needs: [ci-gate, check]
-    if: ${{ !failure() && !cancelled() && (needs.check.result == 'success' || needs.ci-gate.outputs.ci_passed == 'true') }}
+    if: ${{ !failure() && !cancelled() && (needs.check.result == 'success' || needs.ci-gate.outputs.ci_passed == 'true') && (github.event_name != 'workflow_dispatch' || inputs.target != 'wsl') }}
     strategy:
       fail-fast: true
       matrix:
-        include:
-          - os: ubuntu-24.04
-            name: linux-x64
-          - os: windows-2022
-            name: windows-x64
-          - os: macos-latest
-            name: macos-arm64
+        include: ${{ (github.event_name != 'workflow_dispatch' || inputs.target == 'all') && fromJSON('[{"os":"ubuntu-24.04","name":"linux-x64"},{"os":"windows-2022","name":"windows-x64"},{"os":"macos-latest","name":"macos-arm64"}]') || (inputs.target == 'linux-x64' && fromJSON('[{"os":"ubuntu-24.04","name":"linux-x64"}]') || (inputs.target == 'windows-x64' && fromJSON('[{"os":"windows-2022","name":"windows-x64"}]') || fromJSON('[{"os":"macos-latest","name":"macos-arm64"}]'))) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env:
@@ -148,7 +159,7 @@ jobs:
           retention-days: 14
   wsl:
     needs: [ci-gate, check]
-    if: ${{ !failure() && !cancelled() && (needs.check.result == 'success' || needs.ci-gate.outputs.ci_passed == 'true') }}
+    if: ${{ !failure() && !cancelled() && (needs.check.result == 'success' || needs.ci-gate.outputs.ci_passed == 'true') && (github.event_name != 'workflow_dispatch' || inputs.target == 'all' || inputs.target == 'wsl') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -172,6 +183,7 @@ jobs:
   draft-release:
     if: ${{ !failure() && !cancelled() && github.ref_type == 'tag' && needs.desktop.result == 'success' && needs.wsl.result == 'success' }}
     needs: [desktop, wsl]
+    if: ${{ !failure() && !cancelled() && (needs.desktop.result == 'success' || needs.wsl.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -184,18 +196,24 @@ jobs:
         run: |
           mkdir release
           shopt -s nullglob
-          for pattern in \
-            'artifacts/tron-desktop-linux-x64/*.AppImage' \
-            'artifacts/tron-desktop-linux-x64/*.deb' \
-            'artifacts/tron-desktop-linux-x64/*.rpm' \
-            'artifacts/tron-desktop-windows-x64/*.exe' \
-            'artifacts/tron-desktop-macos-arm64/*.dmg'; do
-            matches=( $pattern )
-            if [ ${#matches[@]} -eq 0 ]; then
-              echo "Missing expected desktop artifact: $pattern" >&2
-              exit 1
-            fi
-          done
+          is_full_build=true
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.target }}" != "all" ]; then
+            is_full_build=false
+          fi
+          if [ "$is_full_build" = "true" ]; then
+            for pattern in \
+              'artifacts/tron-desktop-linux-x64/*.AppImage' \
+              'artifacts/tron-desktop-linux-x64/*.deb' \
+              'artifacts/tron-desktop-linux-x64/*.rpm' \
+              'artifacts/tron-desktop-windows-x64/*.exe' \
+              'artifacts/tron-desktop-macos-arm64/*.dmg'; do
+              matches=( $pattern )
+              if [ ${#matches[@]} -eq 0 ]; then
+                echo "Missing expected desktop artifact: $pattern" >&2
+                exit 1
+              fi
+            done
+          fi
           for file in artifacts/tron-desktop-*/*; do
             [ -f "$file" ] || continue
             name=$(basename "$file")
@@ -205,38 +223,68 @@ jobs:
             fi
             cp "$file" release/
           done
-          wsl_dir="artifacts/tron-wsl-backend-x86_64/${GITHUB_REF_NAME}/x86_64-unknown-linux-gnu"
-          for file in tron-backend SHA256SUMS runtime-dependencies.txt; do
-            if [ ! -f "$wsl_dir/$file" ]; then
-              echo "Missing expected WSL artifact: $wsl_dir/$file" >&2
-              exit 1
-            fi
-          done
-          tar -czf release/tron-wsl-backend-x86_64.tar.gz -C artifacts/tron-wsl-backend-x86_64 .
+          wsl_dirs=( artifacts/tron-wsl-backend-x86_64/*/x86_64-unknown-linux-gnu )
+          if [ ${#wsl_dirs[@]} -gt 0 ]; then
+            wsl_dir="${wsl_dirs[0]}"
+            for file in tron-backend SHA256SUMS runtime-dependencies.txt; do
+              if [ ! -f "$wsl_dir/$file" ]; then
+                echo "Missing expected WSL artifact: $wsl_dir/$file" >&2
+                exit 1
+              fi
+            done
+            tar -czf release/tron-wsl-backend-x86_64.tar.gz -C artifacts/tron-wsl-backend-x86_64 .
+          elif [ "$is_full_build" = "true" ]; then
+            echo "Missing expected WSL artifact directory" >&2
+            exit 1
+          fi
           (cd release && sha256sum * > SHA256SUMS)
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          awk -v ver="$GITHUB_REF_NAME" '
+          release_tag="${{ inputs.release_tag }}"
+          if [ -z "$release_tag" ]; then
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+              release_tag="$GITHUB_REF_NAME"
+            else
+              release_tag=$(sed -n 's/^revision=//p' version.properties | tr -d '\r')
+            fi
+          fi
+          awk -v ver="$release_tag" '
             $0 ~ "^## \\[" ver "\\]" { found=1 }
             found && /^## \[/ && $0 !~ "^## \\[" ver "\\]" { exit }
             found { print }
           ' CHANGELOG.en-US.md > release-notes.md
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            edit_args=(--prerelease --title "$GITHUB_REF_NAME")
+          if gh release view "$release_tag" >/dev/null 2>&1; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.target }}" != "all" ]; then
+              if gh release download "$release_tag" -p "SHA256SUMS" -O release/SHA256SUMS.old 2>/dev/null; then
+                (
+                  cd release
+                  cp SHA256SUMS.old SHA256SUMS.merged
+                  for f in *; do
+                    [ "$f" = "SHA256SUMS" ] || [ "$f" = "SHA256SUMS.old" ] || [ "$f" = "SHA256SUMS.merged" ] && continue
+                    grep -v "  $f\$" SHA256SUMS.merged > SHA256SUMS.tmp || true
+                    mv SHA256SUMS.tmp SHA256SUMS.merged
+                    sha256sum "$f" >> SHA256SUMS.merged
+                  done
+                  sort -k2 SHA256SUMS.merged > SHA256SUMS
+                  rm -f SHA256SUMS.old SHA256SUMS.merged
+                )
+              fi
+            fi
+            edit_args=(--prerelease --title "$release_tag")
             if [ -s release-notes.md ]; then
               edit_args+=(--notes-file release-notes.md)
             fi
-            gh release edit "$GITHUB_REF_NAME" "${edit_args[@]}"
-            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+            gh release edit "$release_tag" "${edit_args[@]}"
+            gh release upload "$release_tag" release/* --clobber
           else
-            args=(--prerelease --title "$GITHUB_REF_NAME" --verify-tag)
+            args=(--prerelease --title "$release_tag" --verify-tag)
             if [ -s release-notes.md ]; then
               args+=(--notes-file release-notes.md)
             else
               args+=(--generate-notes)
             fi
-            gh release create "$GITHUB_REF_NAME" release/* "${args[@]}"
+            gh release create "$release_tag" release/* "${args[@]}"
           fi
