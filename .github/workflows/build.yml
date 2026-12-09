@@ -203,7 +203,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   draft-release:
-    if: ${{ !failure() && !cancelled() && github.ref_type == 'tag' && needs.desktop.result == 'success' && needs.wsl.result == 'success' }}
     needs: [desktop, wsl]
     if: ${{ !failure() && !cancelled() && (needs.desktop.result == 'success' || needs.wsl.result == 'success') }}
     runs-on: ubuntu-24.04
