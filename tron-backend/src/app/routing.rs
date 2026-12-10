@@ -16,15 +16,12 @@ use crate::adapters::inbound::http::{
     automations::routes as automation_routes,
     capabilities::routes as capability_routes,
     chats::routes::routes as chat_routes,
-    knowledge_graph::routes as knowledge_graph_routes,
     mcp::routes::management_routes as mcp_management_routes,
-    memory::routes as memory_routes,
     models::routes::routes as model_routes,
     navigation::routes as navigation_routes,
     profiles::routes as profile_routes,
     projects::routes::routes as project_routes,
     prompts::routes::routes as prompt_routes,
-    rag::routes as rag_routes,
     resources::routes::routes as resource_routes,
     session_imports::routes as session_import_routes,
     skills::routes::routes as skill_routes,
@@ -58,12 +55,8 @@ pub(super) fn build_protected_routes(state: &AppState) -> Router<AppState> {
         .merge(mcp_management_routes())
         .merge(task_routes())
         .merge(variable_routes())
-        .merge(memory_routes())
-        .merge(rag_routes())
-        .merge(crate::adapters::inbound::http::knowledge_bases::routes())
         .merge(resource_routes(&state.resources))
         .merge(session_import_routes())
-        .merge(knowledge_graph_routes::routes())
         .merge(skill_routes())
         .merge(system_config_routes())
         .merge(crate::adapters::inbound::http::skins::routes())

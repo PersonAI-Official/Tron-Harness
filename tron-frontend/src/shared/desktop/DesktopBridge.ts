@@ -40,6 +40,36 @@ export interface DesktopSystemNotificationResult {
   error?: string;
 }
 
+export type UpdateSourceType = "personai" | "github";
+export type UpdateSource = UpdateSourceType;
+
+export interface UpdateSourceConfig {
+  id: string;
+  name: string;
+  type: UpdateSourceType;
+  enabled: boolean;
+  builtIn: boolean;
+  priority: number;
+  serverUrl?: string;
+  githubRepo?: string;
+  githubApiBaseUrl?: string;
+  githubWebBaseUrl?: string;
+}
+
+export interface UpdateSourcesSettings {
+  activeSourceId: string;
+  sources: UpdateSourceConfig[];
+}
+
+export interface TestUpdateSourceResult {
+  ok: boolean;
+  latestVersion?: string;
+  hasUpdate?: boolean;
+  fileName?: string;
+  releaseDate?: string;
+  message?: string;
+}
+
 export type BackendEnvironmentSelection = { mode: "local" } | { mode: "wsl"; distribution: string };
 export interface BackendEnvironmentState {
   supported: boolean;
@@ -51,6 +81,9 @@ export interface BackendEnvironmentState {
     backendVersion?: string;
     architecture?: string;
     progress?: number;
+    source?: UpdateSource;
+    sourceId?: string;
+    sourceName?: string;
     message?: string;
   };
 }
@@ -69,6 +102,9 @@ export type UpdateStatusType =
 export interface UpdateStatus {
   type: UpdateStatusType;
   installationMode?: "automatic" | "manual";
+  source?: UpdateSource;
+  sourceId?: string;
+  sourceName?: string;
   version?: string;
   versionId?: string;
   releaseDate?: string;
@@ -314,6 +350,14 @@ function normalizeUpdateStatus(value: unknown): UpdateStatus {
 
   return {
     type,
+    installationMode: payload.installationMode === "automatic" || payload.installationMode === "manual"
+      ? payload.installationMode
+      : undefined,
+    source: payload.source === "personai" || payload.source === "github"
+      ? payload.source
+      : undefined,
+    sourceId: typeof payload.sourceId === "string" ? payload.sourceId : undefined,
+    sourceName: typeof payload.sourceName === "string" ? payload.sourceName : undefined,
     version: typeof payload.version === "string" ? payload.version : undefined,
     versionId: typeof payload.versionId === "string" ? payload.versionId : undefined,
     releaseDate: typeof payload.releaseDate === "string" ? payload.releaseDate : undefined,
@@ -533,6 +577,37 @@ export class DesktopBridge {
   public async getUpdateStatus(): Promise<UpdateStatus> {
     const response = await this.requireInvoke()("getUpdateStatus", {});
     return normalizeUpdateStatus(response);
+  }
+
+  public async getUpdateSources(): Promise<UpdateSourcesSettings> {
+    return this.requireInvoke()("getUpdateSources", {}) as Promise<UpdateSourcesSettings>;
+  }
+
+  public async setActiveUpdateSource(activeSourceId: string): Promise<UpdateSourcesSettings> {
+    return this.requireInvoke()("setActiveUpdateSource", { activeSourceId }) as Promise<UpdateSourcesSettings>;
+  }
+
+  public async saveUpdateSource(source: Partial<UpdateSourceConfig>): Promise<UpdateSourcesSettings> {
+    return this.requireInvoke()("saveUpdateSource", { source }) as Promise<UpdateSourcesSettings>;
+  }
+
+  public async deleteUpdateSource(id: string): Promise<UpdateSourcesSettings> {
+    return this.requireInvoke()("deleteUpdateSource", { id }) as Promise<UpdateSourcesSettings>;
+  }
+
+  public async reorderUpdateSources(ids: string[]): Promise<UpdateSourcesSettings> {
+    return this.requireInvoke()("reorderUpdateSources", { ids }) as Promise<UpdateSourcesSettings>;
+  }
+
+  public async resetUpdateSources(): Promise<UpdateSourcesSettings> {
+    return this.requireInvoke()("resetUpdateSources", {}) as Promise<UpdateSourcesSettings>;
+  }
+
+  public async testUpdateSource(
+    source: Partial<UpdateSourceConfig>,
+    accessToken: string,
+  ): Promise<TestUpdateSourceResult> {
+    return this.requireInvoke()("testUpdateSource", { source, accessToken }) as Promise<TestUpdateSourceResult>;
   }
 
   public onUpdateStatus(listener: (status: UpdateStatus) => void): () => void {

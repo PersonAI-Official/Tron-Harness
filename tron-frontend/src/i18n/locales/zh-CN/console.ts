@@ -38,11 +38,6 @@ export const consoleMessages = {
     agent: {
       main: "主智能体",
     },
-    memory: {
-      index: "记忆库",
-      new: "新建记忆",
-      details: "记忆详情",
-    },
     mcpServers: {
       index: "空间MCP",
     },
@@ -73,6 +68,7 @@ export const consoleMessages = {
       general: "通用设置",
       appearance: "外观设置",
       shortcuts: "快捷键",
+      updateSources: "更新源管理",
       agents: "智能体管理",
       mcpServers: "平台 MCP 服务",
       mcpServersNew: "连接 MCP 服务",
@@ -97,7 +93,6 @@ export const consoleMessages = {
       resources: "公共资源",
       resourcesNew: "新建公共资源",
       resourcesDetail: "公共资源详情",
-      memoryDomains: "记忆领域",
       variables: "公共变量",
       variablesDetail: "公共变量详情",
       variablesEdit: "编辑公共变量",

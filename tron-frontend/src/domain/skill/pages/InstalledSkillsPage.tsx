@@ -119,9 +119,7 @@ function InstalledSkillList() {
   async function sync() {
     setBusy(true);
     try {
-      const result = await updateRegistrySkills();
-      if (result.ragIndex?.failedCount)
-        toast.warning(result.ragIndex.warnings.join("; "));
+      await updateRegistrySkills();
       notifyCapabilityResourcesChanged();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));

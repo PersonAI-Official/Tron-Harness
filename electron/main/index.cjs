@@ -48,6 +48,7 @@ if ((!app.isPackaged || ["win32", "linux"].includes(process.platform)) && !app.r
 } else {
 const { createApplicationLogger } = require("./application-log.cjs");
 const { createUpdater, UPDATE_STATUS_EVENT } = require("./updater.cjs");
+const { createUpdateSourceStore } = require("./update-sources.cjs");
 
 const {
   BACKEND_HEALTH_PATH,
@@ -65,6 +66,7 @@ const {
   resolveSharedDatabasePath,
   resolveSharedGraphStoragePath,
   resolveSidecarPath,
+  resolveGithubReleaseRepo,
   resolveUpdateServerUrl,
   sanitizeUrl,
   waitBackendReady
@@ -144,6 +146,7 @@ const state = {
   injectionEnabled: false,
   mainWindow: null,
   updater: null,
+  updateSources: null,
   environment: { mode: "local" },
   wsl: null,
   switchingEnvironment: false,
@@ -172,6 +175,11 @@ function sendUpdaterStatus(status) {
 function requireUpdater() {
   if (!state.updater) throw new Error("desktop updater is not initialized");
   return state.updater;
+}
+
+function requireUpdateSources() {
+  if (!state.updateSources) throw new Error("update source store is not initialized");
+  return state.updateSources;
 }
 
 function buildWebviewInjectionScript(pageId, enabled) {
@@ -584,19 +592,38 @@ async function bootstrapRuntime() {
   } else {
     Menu.setApplicationMenu(null);
   }
+  state.updateSources = createUpdateSourceStore({
+    dataDir: appDataDir,
+    resourcesDir
+  });
   if (process.platform === "win32") {
     const { WslBackend } = require("./wsl-backend.cjs");
     const { fetchWslDownload } = require("./wsl-download.cjs");
+    let lastStartupWslPhase = "";
+    let lastStartupWslStep = -1;
     state.wsl = new WslBackend({
       dataDir: appDataDir,
       getVersion: () => app.getVersion(),
       getVersionServerUrl: () => resolveUpdateServerUrl(resourcesDir),
+      getGithubRepo: () => resolveGithubReleaseRepo(resourcesDir),
+      getUpdateSources: () => state.updateSources.getSettings(),
       frontendDir: state.frontendDistDir,
       sidecarPath: resolveSidecarPath(resourcesDir),
       fetchImpl: (url, options) => net.fetch(url, options),
       fetchDownloadImpl: (url, options) => fetchWslDownload(net, url, options),
       onStatus: (status) => {
         state.mainWindow?.webContents.send("backend-environment:status", status);
+        if (!state.backendReady && state.environment.mode === "wsl") {
+          const progressStep = typeof status.progress === "number" ? Math.floor(status.progress / 20) : -1;
+          if (status.phase !== lastStartupWslPhase || (status.phase === "downloading" && progressStep !== lastStartupWslStep)) {
+            lastStartupWslPhase = status.phase;
+            lastStartupWslStep = progressStep;
+            const sourcePart = status.sourceName || status.source ? ` [${status.sourceName || status.source}]` : "";
+            const progressPart = typeof status.progress === "number" ? ` ${status.progress}%` : "";
+            const detailPart = status.message ? `: ${status.message}` : "";
+            pushStartupLog(`[${new Date().toISOString()}] [wsl] ${status.phase}${sourcePart}${progressPart}${detailPart}`);
+          }
+        }
         if (status.backendExited && state.backendReady && state.environment.mode === "wsl") {
           state.backendReady = false;
           void handleBackendFailure(new Error(status.message)).catch(console.error);
@@ -610,6 +637,9 @@ async function bootstrapRuntime() {
     dataDir: appDataDir,
     getVersion: () => app.getVersion(),
     getVersionServerUrl: () => resolveUpdateServerUrl(resourcesDir),
+    getGithubRepo: () => resolveGithubReleaseRepo(resourcesDir),
+    getUpdateSources: () => state.updateSources.getSettings(),
+    fetchImpl: (url, options) => net.fetch(url, options),
     onStatus: sendUpdaterStatus,
     onLog: createApplicationLogger(path.join(appDataDir, "logs")),
     openInstaller: (filePath) => {
@@ -1394,9 +1424,6 @@ function registerIpcHandlers() {
       if (updater.getStatus().type !== "updateAvailable") {
         throw new Error("No downloadable update is available");
       }
-      if (!String(request.accessToken || "").trim()) {
-        throw new Error("An access token is required to download the update");
-      }
       void updater.startDownload(request.accessToken).catch((error) => {
         console.warn(`update download failed: ${error instanceof Error ? error.message : String(error)}`);
       });
@@ -1409,6 +1436,34 @@ function registerIpcHandlers() {
 
     if (command === "getUpdateStatus") {
       return requireUpdater().getStatus();
+    }
+
+    if (command === "getUpdateSources") {
+      return requireUpdateSources().getSettings();
+    }
+
+    if (command === "setActiveUpdateSource") {
+      return requireUpdateSources().setActiveSourceId(request.activeSourceId);
+    }
+
+    if (command === "saveUpdateSource") {
+      return requireUpdateSources().saveSource(request.source);
+    }
+
+    if (command === "deleteUpdateSource") {
+      return requireUpdateSources().deleteSource(request.id);
+    }
+
+    if (command === "reorderUpdateSources") {
+      return requireUpdateSources().reorderSources(request.ids);
+    }
+
+    if (command === "resetUpdateSources") {
+      return requireUpdateSources().resetBuiltInSources();
+    }
+
+    if (command === "testUpdateSource") {
+      return requireUpdater().testSource(request.source, request.accessToken);
     }
 
     if (command === "checkTargetPageEmbedding") {

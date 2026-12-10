@@ -6,7 +6,15 @@ const { execFile, spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { promisify } = require("node:util");
 const { buildApiUrl, normalizeVersion, readJsonResponse } = require("./updater.cjs");
-const { BACKEND_STARTUP_TIMEOUT_MS, findFreePort } = require("./helpers.cjs");
+const { BACKEND_STARTUP_TIMEOUT_MS, DEFAULT_GITHUB_RELEASE_REPO, findFreePort } = require("./helpers.cjs");
+const {
+  DEFAULT_GITHUB_API_BASE_URL,
+  DEFAULT_GITHUB_WEB_BASE_URL,
+  findGithubReleaseByVersion,
+  normalizeGithubRepo,
+  resolveGithubAssetSha256,
+  selectGithubWslAsset
+} = require("./github-release.cjs");
 const { secureDownloadUrl } = require("./wsl-download.cjs");
 
 const execFileAsync = promisify(execFile);
@@ -22,6 +30,10 @@ function decodeWslOutput(buffer) {
 function distributionName(value) {
   if (typeof value !== "string" || !value.trim() || /[\x00-\x1f]/.test(value) || value.length > 256) throw new Error("invalid-wsl-distribution");
   return value;
+}
+
+function isWslNotInstalledOutput(output) {
+  return /aka\.ms\/wslinstall|wsl\.exe --install|未安装适用于 Linux 的 Windows 子系统|Windows Subsystem for Linux is not installed/i.test(output);
 }
 
 function run(args, { input, timeout = 30000, binary = false } = {}) {
@@ -41,8 +53,12 @@ function run(args, { input, timeout = 30000, binary = false } = {}) {
     child.stdin.on("error", () => {});
     child.once("close", (code) => {
       clearTimeout(timer);
-      if (failure || code !== 0) reject(failure || new Error(decodeWslOutput(Buffer.concat(stderr)) || decodeWslOutput(Buffer.concat(stdout)) || "wsl-command-failed"));
-      else resolve(binary ? Buffer.concat(stdout) : decodeWslOutput(Buffer.concat(stdout)));
+      if (failure || code !== 0) {
+        const message = decodeWslOutput(Buffer.concat(stderr)) || decodeWslOutput(Buffer.concat(stdout)) || "wsl-command-failed";
+        reject(failure || new Error(isWslNotInstalledOutput(message) ? "wsl-not-installed" : message));
+      } else {
+        resolve(binary ? Buffer.concat(stdout) : decodeWslOutput(Buffer.concat(stdout)));
+      }
     });
     child.stdin.end(input);
   });
@@ -66,10 +82,31 @@ function requestText(url) {
 }
 
 class WslBackend {
-  constructor({ dataDir, getVersion, getVersionServerUrl, frontendDir, sidecarPath, fetchImpl = globalThis.fetch, fetchDownloadImpl = fetchImpl, onStatus = () => {} }) {
+  constructor({
+    dataDir,
+    getVersion,
+    getVersionServerUrl,
+    getGithubRepo = () => process.env.TRON_GITHUB_RELEASE_REPO || DEFAULT_GITHUB_RELEASE_REPO,
+    getUpdateSources = null,
+    githubApiBaseUrl = DEFAULT_GITHUB_API_BASE_URL,
+    githubWebBaseUrl = DEFAULT_GITHUB_WEB_BASE_URL,
+    checkTimeoutMs = 30000,
+    downloadTimeoutMs = 600000,
+    frontendDir,
+    sidecarPath,
+    fetchImpl = globalThis.fetch,
+    fetchDownloadImpl = fetchImpl,
+    onStatus = () => {}
+  }) {
     this.preferencePath = path.join(dataDir, "backend-environment.json");
     this.getVersion = getVersion;
     this.getVersionServerUrl = getVersionServerUrl;
+    this.getGithubRepo = getGithubRepo;
+    this.getUpdateSources = getUpdateSources;
+    this.githubApiBaseUrl = githubApiBaseUrl;
+    this.githubWebBaseUrl = githubWebBaseUrl;
+    this.checkTimeoutMs = checkTimeoutMs;
+    this.downloadTimeoutMs = downloadTimeoutMs;
     this.frontendDir = frontendDir;
     this.sidecarPath = sidecarPath;
     this.platforms = null;
@@ -168,36 +205,140 @@ class WslBackend {
     return this.platforms;
   }
 
-  async api(suffix) {
-    const response = await this.fetch(buildApiUrl(this.getVersionServerUrl(), suffix).href, {
-      headers: { Accept: "application/json", "X-Product-Code": "tron" }, signal: AbortSignal.timeout(30000)
+  async api(suffix, serverUrl) {
+    const response = await this.fetch(buildApiUrl(serverUrl || this.getVersionServerUrl(), suffix).href, {
+      headers: { Accept: "application/json", "X-Product-Code": "tron" }, signal: AbortSignal.timeout(this.checkTimeoutMs)
     });
     return readJsonResponse(response, "WSL package lookup");
   }
 
-  async ensureInstalled(distro) {
-    const version = normalizeVersion(this.getVersion());
-    this.setStatus("checking", { distribution: distro });
-    const info = await this.probe(distro);
-    let installation;
-    try { installation = JSON.parse(await run(argsFor(distro, ["python3", "-c", runtime, "inspect", version]))); } catch { /* Bootstrap Python and the runtime libraries on first use. */ }
-    if (installation?.installed) return { ...info, ...installation, backendVersion: version };
+  resolveWslSources() {
+    if (typeof this.getUpdateSources === "function") {
+      const settings = this.getUpdateSources();
+      const enabled = (Array.isArray(settings?.sources) ? settings.sources : []).filter((item) => item && item.enabled);
+      if (settings?.activeSourceId && settings.activeSourceId !== "auto") {
+        const pinned = enabled.find((item) => item.id === settings.activeSourceId);
+        if (pinned) {
+          return [pinned, ...enabled.filter((item) => item.id !== pinned.id)];
+        }
+      }
+      return enabled;
+    }
 
-    // The current API exposes the latest release only. Do not mix desktop assets
-    // with a different backend version or silently choose a generic Linux package.
-    const latest = await this.api("/versions/latest?product_code=tron");
-    if (normalizeVersion(latest?.version_number ?? latest?.versionNumber) !== version) throw new Error("wsl-version-mismatch");
+    return [
+      {
+        id: "builtin-personai",
+        name: "PersonAI",
+        type: "personai",
+        enabled: true,
+        serverUrl: this.getVersionServerUrl()
+      },
+      {
+        id: "builtin-github",
+        name: "GitHub Release",
+        type: "github",
+        enabled: true,
+        githubRepo: this.getGithubRepo(),
+        githubApiBaseUrl: this.githubApiBaseUrl,
+        githubWebBaseUrl: this.githubWebBaseUrl
+      }
+    ];
+  }
+
+  async resolvePersonAiWslCandidate(sourceConfig, version, info) {
+    const serverUrl = sourceConfig?.serverUrl || this.getVersionServerUrl();
+    const latest = await this.api("/versions/latest?product_code=tron", serverUrl);
+    if (normalizeVersion(latest?.version_number ?? latest?.versionNumber) !== version) {
+      throw new Error("wsl-version-mismatch");
+    }
     const packageInfo = latest?.packages?.find((entry) => Number(entry.os_type ?? entry.osType) === info.osType);
     const packageId = String(packageInfo?.id ?? packageInfo?.package_id ?? packageInfo?.packageId ?? "").trim();
-    if (!packageInfo || !packageId || !latest.id) throw new Error("wsl-package-not-published");
+    if (!packageInfo || !packageId || !latest.id) {
+      throw new Error("wsl-package-not-published");
+    }
+    return {
+      source: "personai",
+      sourceId: sourceConfig?.id || "builtin-personai",
+      sourceName: sourceConfig?.name || "PersonAI",
+      resolveDownload: async () => {
+        const link = await this.api(`/versions/${encodeURIComponent(String(latest.id))}/download?package_id=${encodeURIComponent(packageId)}`, serverUrl);
+        return {
+          url: secureDownloadUrl(link?.download_url ?? link?.downloadUrl),
+          expectedSha256: ""
+        };
+      }
+    };
+  }
 
-    this.setStatus("dependencies", { distribution: distro });
-    await run(argsFor(distro, ["sh", "-s"], true), { input: dependencies, timeout: 600000 });
-    const frontend = await run(argsFor(distro, ["wslpath", "-u", this.frontendDir]));
-    const link = await this.api(`/versions/${encodeURIComponent(String(latest.id))}/download?package_id=${encodeURIComponent(packageId)}`);
-    const url = secureDownloadUrl(link?.download_url ?? link?.downloadUrl);
-    this.setStatus("downloading", { distribution: distro, progress: 0 });
-    const response = await this.fetchDownload(url.href, { signal: AbortSignal.timeout(600000) });
+  async resolveGithubWslCandidate(sourceConfig, version, info) {
+    const repo = normalizeGithubRepo(sourceConfig?.githubRepo || this.getGithubRepo());
+    const release = await findGithubReleaseByVersion({
+      repo,
+      version,
+      fetchImpl: this.fetch,
+      apiBaseUrl: sourceConfig?.githubApiBaseUrl || this.githubApiBaseUrl,
+      webBaseUrl: sourceConfig?.githubWebBaseUrl || this.githubWebBaseUrl,
+      signal: AbortSignal.timeout(this.checkTimeoutMs)
+    });
+    if (!release) {
+      throw new Error("wsl-version-mismatch");
+    }
+    const asset = selectGithubWslAsset(release.assets, { architecture: info.architecture });
+    if (!asset) {
+      throw new Error("wsl-package-not-published");
+    }
+    return {
+      source: "github",
+      sourceId: sourceConfig?.id || "builtin-github",
+      sourceName: sourceConfig?.name || "GitHub Release",
+      resolveDownload: async () => {
+        const url = secureDownloadUrl(asset.downloadUrl);
+        const expectedSha256 = await resolveGithubAssetSha256({
+          release,
+          asset,
+          fetchImpl: this.fetch,
+          signal: AbortSignal.timeout(this.checkTimeoutMs)
+        });
+        return { url, expectedSha256 };
+      }
+    };
+  }
+
+  async resolveWslCandidates(version, info) {
+    const sources = this.resolveWslSources();
+    if (sources.length === 0) {
+      throw new Error("wsl-package-not-published");
+    }
+    const settled = await Promise.allSettled(
+      sources.map((sourceConfig) => (sourceConfig.type === "github"
+        ? this.resolveGithubWslCandidate(sourceConfig, version, info)
+        : this.resolvePersonAiWslCandidate(sourceConfig, version, info)))
+    );
+    const candidates = settled
+      .filter((result) => result.status === "fulfilled" && result.value)
+      .map((result) => result.value);
+    if (candidates.length > 0) return candidates;
+
+    const errors = settled
+      .filter((result) => result.status === "rejected")
+      .map((result) => result.reason);
+    for (const code of ["wsl-insecure-download-url", "wsl-package-not-published", "wsl-version-mismatch"]) {
+      const match = errors.find((error) => String(error?.message || "").includes(code));
+      if (match) throw match;
+    }
+    throw errors[0] || new Error("wsl-package-not-published");
+  }
+
+  async installFromCandidate(distro, version, frontend, candidate) {
+    const { url, expectedSha256 } = await candidate.resolveDownload();
+    this.setStatus("downloading", {
+      distribution: distro,
+      progress: 0,
+      source: candidate.source,
+      sourceId: candidate.sourceId,
+      sourceName: candidate.sourceName
+    });
+    const response = await this.fetchDownload(url.href, { signal: AbortSignal.timeout(this.downloadTimeoutMs) });
     if (!response.ok || !response.body) {
       await response.body?.cancel().catch(() => {});
       throw new Error("wsl-package-download-failed");
@@ -205,7 +346,10 @@ class WslBackend {
     try { secureDownloadUrl(response.url, url); }
     catch (error) { await response.body.cancel().catch(() => {}); throw error; }
     const total = Number(response.headers.get("content-length")) || 0;
-    if (total > MAX_DOWNLOAD) throw new Error("package-too-large");
+    if (total > MAX_DOWNLOAD) {
+      await response.body.cancel().catch(() => {});
+      throw new Error("package-too-large");
+    }
     const child = spawn("wsl.exe", argsFor(distro, ["python3", "-c", runtime, "install", version, frontend]), { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     let output = "", errors = "";
     child.stdout.on("data", (chunk) => { if (output.length < 16000) output += chunk; });
@@ -217,7 +361,7 @@ class WslBackend {
     });
     // Observe an early installer failure even while the download is in flight.
     completed.catch(() => {});
-    const timer = setTimeout(() => child.kill(), 660000);
+    const timer = setTimeout(() => child.kill(), this.downloadTimeoutMs + 60_000);
     const reader = response.body.getReader();
     try {
       let received = 0;
@@ -230,19 +374,61 @@ class WslBackend {
         if (received > MAX_DOWNLOAD) throw new Error("package-too-large");
         if (!child.stdin.write(Buffer.from(value))) await once(child.stdin, "drain");
         const progress = total ? Math.min(99, Math.floor(received * 100 / total)) : undefined;
-        if (progress !== this.status.progress) this.setStatus("downloading", { distribution: distro, progress });
+        if (progress !== this.status.progress) {
+          this.setStatus("downloading", {
+            distribution: distro,
+            progress,
+            source: candidate.source,
+            sourceId: candidate.sourceId,
+            sourceName: candidate.sourceName
+          });
+        }
       }
       if (!received || (total && received !== total)) throw new Error("wsl-package-incomplete");
-      this.setStatus("installing", { distribution: distro });
-      child.stdin.end(`\nTRON-DOWNLOAD-COMPLETE ${digest.digest("hex")} ${received}\n`);
+      const actualSha256 = digest.digest("hex");
+      if (expectedSha256 && actualSha256 !== expectedSha256) throw new Error("wsl-package-checksum-mismatch");
+      this.setStatus("installing", {
+        distribution: distro,
+        source: candidate.source,
+        sourceId: candidate.sourceId,
+        sourceName: candidate.sourceName
+      });
+      child.stdin.end(`\nTRON-DOWNLOAD-COMPLETE ${actualSha256} ${received}\n`);
       await completed;
-      return { ...info, ...JSON.parse(output), backendVersion: version };
+      return JSON.parse(output);
     } catch (error) {
       await reader.cancel().catch(() => {});
       child.stdin.destroy();
       child.kill();
       throw error;
     } finally { clearTimeout(timer); }
+  }
+
+  async ensureInstalled(distro) {
+    const version = normalizeVersion(this.getVersion());
+    this.setStatus("checking", { distribution: distro });
+    const info = await this.probe(distro);
+    let installation;
+    try { installation = JSON.parse(await run(argsFor(distro, ["python3", "-c", runtime, "inspect", version]))); } catch { /* Bootstrap Python and the runtime libraries on first use. */ }
+    if (installation?.installed) return { ...info, ...installation, backendVersion: version };
+
+    const candidates = await this.resolveWslCandidates(version, info);
+    this.setStatus("dependencies", { distribution: distro });
+    await run(argsFor(distro, ["sh", "-s"], true), { input: dependencies, timeout: 600000 });
+    const frontend = await run(argsFor(distro, ["wslpath", "-u", this.frontendDir]));
+
+    const errors = [];
+    for (const candidate of candidates) {
+      try {
+        const installed = await this.installFromCandidate(distro, version, frontend, candidate);
+        return { ...info, ...installed, backendVersion: version, source: candidate.source };
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+
+    const insecure = errors.find((error) => String(error?.message || "").includes("wsl-insecure-download-url"));
+    throw insecure || errors.at(-1) || new Error("wsl-package-download-failed");
   }
 
   async prepare(distro) {

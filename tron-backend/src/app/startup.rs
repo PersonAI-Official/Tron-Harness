@@ -1,25 +1,4 @@
-use std::{
-    error::Error,
-    fmt,
-    sync::{Arc, Mutex},
-};
-
-use crate::{
-    adapters::outbound::persistence::{
-        GrafeoAdapterConfig, GrafeoGraphExplorerStore, GrafeoGraphStore, GrafeoOntologyStore,
-        GrafeoStoreCore, sqlite::SqliteRagRepository,
-    },
-    application::{
-        graph::{GraphExplorerService, GraphService, OntologyService, ScopeResolver},
-        llm::LlmRuntimeService,
-        model_router::LlmModelRouter,
-        rag::{DefaultRagRuntime, RagService},
-        workspace::WorkspaceService,
-    },
-    domain::rag::RagError,
-};
-
-use super::AppRagService;
+use std::{error::Error, fmt};
 
 #[derive(Clone)]
 pub struct AppReadiness {
@@ -71,15 +50,11 @@ impl AppReadiness {
             return self.startup_status;
         };
 
-        let storage_ready = SqliteRagRepository::connect(&probe.database_url).is_ok();
-        let graph_ready = GrafeoStoreCore::connect(GrafeoAdapterConfig {
-            storage_path: probe.graph_storage_path.clone(),
-        })
-        .is_ok();
+        let storage_ready = crate::adapters::outbound::persistence::sqlite::framework_storage::SharedDatabase::open(&probe.database_url).is_ok();
         AppReadinessStatus {
             storage_ready,
-            graph_ready,
-            rag_ready: storage_ready && graph_ready,
+            graph_ready: true,
+            rag_ready: true,
         }
     }
 }
@@ -92,14 +67,6 @@ pub enum AppBootstrapError {
     ProfileRegistryInitFailed {
         source: crate::application::profile::ProfileRegistryError,
     },
-    GraphInitFailed {
-        graph_storage_path: String,
-        source: grafeo::Error,
-    },
-    RagInitFailed {
-        database_url: String,
-        source: RagError,
-    },
 }
 
 impl fmt::Display for AppBootstrapError {
@@ -111,19 +78,6 @@ impl fmt::Display for AppBootstrapError {
             Self::ProfileRegistryInitFailed { .. } => {
                 formatter.write_str("profile registry failed to initialize")
             }
-            Self::GraphInitFailed {
-                graph_storage_path, ..
-            } => write!(
-                formatter,
-                "graph dependency failed to initialize for storage path `{graph_storage_path}`"
-            ),
-            Self::RagInitFailed {
-                database_url,
-                source,
-            } => write!(
-                formatter,
-                "RAG dependency failed to initialize for database `{database_url}`: {source}"
-            ),
         }
     }
 }
@@ -133,74 +87,30 @@ impl Error for AppBootstrapError {
         match self {
             Self::DatabaseInitFailed { source } => Some(source),
             Self::ProfileRegistryInitFailed { source } => Some(source),
-            Self::GraphInitFailed { source, .. } => Some(source),
-            Self::RagInitFailed { source, .. } => Some(source),
         }
     }
 }
 
-pub(super) fn build_rag_service(
-    database_url: &str,
-    llm_runtime: LlmRuntimeService,
-    llm_router: LlmModelRouter,
-    graph_core: GrafeoStoreCore,
-) -> Result<AppRagService, AppBootstrapError> {
-    let sqlite = SqliteRagRepository::connect(database_url).map_err(|source| {
-        AppBootstrapError::RagInitFailed {
-            database_url: database_url.to_owned(),
-            source,
+pub(super) fn cleanup_legacy_graph_storage(graph_storage_path: &str) {
+    let trimmed = graph_storage_path.trim();
+    if trimmed.is_empty() || trimmed == ":memory:" {
+        return;
+    }
+    let main_path = std::path::PathBuf::from(trimmed);
+    let mut wal_os = main_path.as_os_str().to_os_string();
+    wal_os.push(".wal");
+    let wal_path = std::path::PathBuf::from(wal_os);
+    for path in [main_path, wal_path] {
+        if !path.exists() {
+            continue;
         }
-    })?;
-    let graph_index =
-        crate::adapters::outbound::persistence::SqliteRagGraphIndexRepository::open(database_url)
-            .map_err(|_| AppBootstrapError::RagInitFailed {
-            database_url: database_url.into(),
-            source: RagError::StorageFailure,
-        })?;
-    let graph = crate::application::rag::graph::GraphInfrastructure::new(
-        Arc::new(crate::adapters::outbound::persistence::GrafeoRagStore::new(
-            graph_core,
-        )),
-        Arc::new(graph_index),
-    );
-    Ok(RagService::new(
-        Arc::new(Mutex::new(sqlite)),
-        DefaultRagRuntime::new(llm_runtime, llm_router),
-    )
-    .with_graph_infrastructure(graph))
-}
-
-pub(super) fn build_graph_core(
-    graph_storage_path: &str,
-) -> Result<GrafeoStoreCore, AppBootstrapError> {
-    GrafeoStoreCore::connect(GrafeoAdapterConfig {
-        storage_path: graph_storage_path.to_owned(),
-    })
-    .map_err(|source| AppBootstrapError::GraphInitFailed {
-        graph_storage_path: graph_storage_path.to_owned(),
-        source,
-    })
-}
-
-pub(super) fn build_graph_services(
-    core: GrafeoStoreCore,
-    workspaces: WorkspaceService,
-    llm_runtime: LlmRuntimeService,
-) -> (GraphService, OntologyService, GraphExplorerService) {
-    let graphs = GraphService::with_embedding_runtime(
-        GrafeoGraphStore::new(core.clone()),
-        ScopeResolver::new(workspaces.clone()),
-        Arc::new(llm_runtime),
-    );
-    let ontologies = OntologyService::new(
-        GrafeoOntologyStore::new(core.clone()),
-        ScopeResolver::new(workspaces.clone()),
-    );
-    let explorer = GraphExplorerService::new(
-        GrafeoGraphExplorerStore::new(core),
-        ScopeResolver::new(workspaces.clone()),
-        workspaces,
-    );
-
-    (graphs, ontologies, explorer)
+        let result = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        if let Err(error) = result {
+            tracing::warn!(path = %path.display(), %error, "failed to remove legacy graph storage");
+        }
+    }
 }

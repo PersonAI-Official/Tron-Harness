@@ -97,11 +97,16 @@ async fn categories(
     auth: RequestAuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<CategoriesResponse>>, PersonAiApiError> {
-    let categories = state
+    let mut categories = state
         .model_providers
         .capability_center_categories(&auth.user().user_code)
         .await
         .map_err(|e| PersonAiApiError(e, auth.locale))?;
+    for builtin in crate::application::agent::framework_runtime::capability_catalog::builtin_pack_categories(auth.locale) {
+        if !categories.contains(&builtin) {
+            categories.push(builtin);
+        }
+    }
     Ok(Json(ApiResponse::protocol_success(CategoriesResponse {
         categories,
     })))

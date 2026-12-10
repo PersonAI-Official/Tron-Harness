@@ -52,7 +52,6 @@ export interface AgentChatWindowProps extends Omit<ChatRuntimeWindowProps, Mappe
   adapter: ChatAdapter;
   attachmentDownloader?: (attachment: ChatMessageAttachment) => Promise<Blob>;
   submitterRef?: Ref<AgentChatSubmitter>;
-  knowledgeBaseId?: string;
   agentIdentity?: { agentCode: string; name: string };
   speechScope?: string;
   config: ChatClientConfig;
@@ -142,7 +141,7 @@ function ComposerControls({ children }: { children: React.ReactNode }) {
 }
 
 /** Product context adapter only. Rendering, streaming, queues, stop and replay belong to Agent UI. */
-export function AgentChatWindow({ className, adapter, attachmentDownloader, submitterRef, config, knowledgeBaseId, agentIdentity, speechScope, initialSession, pendingAttachments,
+export function AgentChatWindow({ className, adapter, attachmentDownloader, submitterRef, config, agentIdentity, speechScope, initialSession, pendingAttachments,
   onPendingAttachmentsChange, onSessionChange, onRunStateChange, createSendInput, onError, onInfo, onArtifactPreview, footerAddon, draft: controlledDraft, onDraftChange, composerRef: hostComposerRef, onPlanCommand, ...props }: AgentChatWindowProps) {
   const feedback = useChatFeedback();
   const toast = useToast();
@@ -216,7 +215,7 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
   const suggestionAssistantCode = activeSession?.ownerAssistantCode ?? initialSession?.ownerAssistantCode
     ?? (initialSession?.sourceCode?.startsWith("__assistant:") ? initialSession.sourceCode.slice("__assistant:".length) : undefined);
   const inputSuggestions = useChatInputSuggestions(config.agentCode, activeSessionCode ?? initialSession?.sessionCode,
-    suggestionAssistantCode ?? undefined, config.workspaceCode ?? activeSession?.workspaceCode, knowledgeBaseId);
+    suggestionAssistantCode ?? undefined, config.workspaceCode ?? activeSession?.workspaceCode);
   // The server lists every internal command; only hosts that expose plan mode
   // keep `/plan` in the menu, so other composers never send it as chat content.
   const composerSuggestions = useMemo(() => {
@@ -548,7 +547,7 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
     {activeSession && tabVisible && (!config.floating || !props.windowState || (props.windowState.open && !props.windowState.collapsed)) && <SudoPasswordDialog
       key={activeSession.sessionCode} sessionCode={activeSession.sessionCode}
       workspaceCode={activeSession.workspaceCode ?? config.workspaceCode ?? ""}
-      assistantCode={activeSession.ownerAssistantCode ?? undefined} knowledgeBaseId={knowledgeBaseId} />}
+      assistantCode={activeSession.ownerAssistantCode ?? undefined} />}
     {wrapWithContainer ? (
       <div className={cn(config.floating === false && "ef-chat", className)}>
         {chatContent}

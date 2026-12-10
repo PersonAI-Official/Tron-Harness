@@ -120,14 +120,12 @@ impl ChatService {
             session.execution_mode
         };
         let agent = agent.with_tool_execution_mode(execution_mode);
-        let knowledge_context=self.knowledge_quality_context(&session,user_code.as_deref()).map_err(ChatSendError::Chat)?;
-        let knowledge_bound=knowledge_context.is_some();
         let agent = if let Some(assistant_code) = assistant_code {
             let service = agent.with_collaboration_owner(crate::domain::agent::AgentCollaborationOwner {
                 kind: "ASSISTANT".into(), code: assistant_code.into(), origin_session_code: Some(session.session_code.clone()), task_code: session.task_code.clone(),
             });
             service.with_platform_scope()
-        } else if knowledge_bound {agent.with_platform_scope()} else { agent };
+        } else { agent };
         let (attachments, invocation_attachments) = self
             .prepare_session_attachments(&session, attachments)
             .map_err(ChatSendError::Chat)?;
@@ -136,7 +134,6 @@ impl ChatService {
         } else {
             resume_prompt(&command.resume)
         };
-        let prompt=knowledge_context.map_or_else(||prompt.clone(),|context|format!("{context}\n\n用户请求：\n{prompt}"));
         let transcript_user_content =
             resume_user_message(&command.resume).unwrap_or_else(|| content.clone());
         let should_generate_title = should_generate_manual_session_title(&session);
@@ -151,7 +148,7 @@ impl ChatService {
         } else {
             ChatMessageChannel::MainAgent
         };
-        let effective_agent_code = if assistant_code.is_some() || knowledge_bound {
+        let effective_agent_code = if assistant_code.is_some() {
             session.agent_code.clone()
         } else {
             normalized_optional(command.agent_code.clone()).or(session.agent_code.clone())

@@ -56,7 +56,6 @@ static CHAT_SERVICE_COORDINATOR_NAMESPACE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone)]
 pub struct ChatService {
-    knowledge_quality: Arc<OnceLock<crate::application::knowledge_base::KnowledgeBaseService>>,
     assistants: Arc<std::sync::OnceLock<crate::application::assistant::AssistantService>>,
     repository: Arc<Mutex<Box<dyn ChatRepository>>>,
     /// Framework host for session management run control (threads, children).
@@ -112,7 +111,6 @@ impl ChatService {
         id_provider: Arc<dyn SnowflakeIdProvider>,
     ) -> Self {
         Self {
-            knowledge_quality: Arc::new(OnceLock::new()),
             assistants: Arc::new(std::sync::OnceLock::new()),
             repository: Arc::new(Mutex::new(Box::new(repository))),
             framework_host: None,
@@ -134,7 +132,6 @@ impl ChatService {
 
     pub fn clone_with_id_provider(&self, id_provider: Arc<dyn SnowflakeIdProvider>) -> Self {
         Self {
-            knowledge_quality: self.knowledge_quality.clone(),
             assistants: self.assistants.clone(),
             repository: self.repository.clone(),
             framework_host: self.framework_host.clone(),

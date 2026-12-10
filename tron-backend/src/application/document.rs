@@ -243,8 +243,6 @@ pub struct LocatedChunk {
     #[serde(default)]
     pub index_text: String,
     #[serde(default)]
-    pub source_spans: Vec<eliteforge_agent_core::ChunkSourceSpan>,
-    #[serde(default)]
     pub source_locations: Vec<serde_json::Value>,
     #[serde(default)]
     pub context_id: String,
@@ -749,12 +747,7 @@ fn parse_pdf(bytes: &[u8]) -> Result<ParsedDocument, LocalDocumentError> {
     Ok(result)
 }
 
-mod chunking;
 mod source_facts;
-pub use chunking::{
-    ChunkedDocument, chunk_document_input, span_location, split_document,
-    split_document_with_strategies,
-};
 pub use source_facts::source_fact_locations;
 
 fn excel_column(mut index: u32) -> String {

@@ -10,6 +10,7 @@ const SIDE_CAR_BASELINE_PORT = 8080;
 const MAX_PORT_PROBE = 80;
 const BACKEND_HEALTH_PATH = "/api/v1/health";
 const DEFAULT_PERSON_AI_SERVER_BASE_URL = "https://personai.chat/person-ai-index";
+const DEFAULT_GITHUB_RELEASE_REPO = "PersonAI-Official/Tron-Harness";
 
 function isHttpUrl(input) {
   try {
@@ -131,21 +132,39 @@ function resolveBackendLogPath(appDataDir) {
   return path.join(appDataDir, "logs", "tron-backend.log");
 }
 
+function readUpdateConfig(resourcesDir) {
+  if (!resourcesDir) return {};
+  const configPath = path.join(resourcesDir, "update-config.json");
+  try {
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    return config && typeof config === "object" ? config : {};
+  } catch (_error) {
+    return {};
+  }
+}
+
 function resolveUpdateServerUrl(resourcesDir) {
   const environmentUrl = String(process.env.TRON_VERSION_SERVER_URL || "").trim();
   if (environmentUrl) return environmentUrl;
 
-  const configPath = path.join(resourcesDir, "update-config.json");
-  try {
-    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-    if (typeof config.versionServerUrl === "string" && config.versionServerUrl.trim()) {
-      return config.versionServerUrl.trim();
-    }
-  } catch (_error) {
-    // Fall through to the Person-AI SDK default.
+  const config = readUpdateConfig(resourcesDir);
+  if (typeof config.versionServerUrl === "string" && config.versionServerUrl.trim()) {
+    return config.versionServerUrl.trim();
   }
 
   return DEFAULT_PERSON_AI_SERVER_BASE_URL;
+}
+
+function resolveGithubReleaseRepo(resourcesDir) {
+  const environmentRepo = String(process.env.TRON_GITHUB_RELEASE_REPO || "").trim();
+  if (environmentRepo) return environmentRepo;
+
+  const config = readUpdateConfig(resourcesDir);
+  if (typeof config.githubRepo === "string" && config.githubRepo.trim()) {
+    return config.githubRepo.trim();
+  }
+
+  return DEFAULT_GITHUB_RELEASE_REPO;
 }
 
 function resolveBackendConfigPath(appDataDir, resourcesDir, options = {}) {
@@ -299,6 +318,7 @@ async function checkTargetPageEmbeddingStatus(rawUrl) {
 
 module.exports = {
   BACKEND_HEALTH_PATH,
+  DEFAULT_GITHUB_RELEASE_REPO,
   DEFAULT_PERSON_AI_SERVER_BASE_URL,
   HOST,
   LAN_DEV_HOST,
@@ -313,6 +333,7 @@ module.exports = {
   resolveControlDataDir,
   resolveControlDatabasePath,
   resolveBackendConfigPath,
+  resolveGithubReleaseRepo,
   resolveUpdateServerUrl,
   resolveFrontendDistDir,
   resolveSharedDatabasePath,

@@ -70,7 +70,6 @@ import {
   setAgentSkills,
   CAPABILITY_RESOURCES_CHANGED,
 } from "@/domain/skill/api";
-import { InternalAgentKnowledgeField } from "../components/InternalAgentKnowledgeField";
 import { AgentWorkspaceField } from "../components/AgentWorkspaceField";
 import { persistAgentWorkspaceGrants } from "../hooks/agentWorkspaceGrants";
 import {
@@ -107,7 +106,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useQueryClient } from "@tanstack/react-query";
-import { setAgentKnowledgeLibraries } from "@/domain/knowledge-base/api/knowledgeBaseApi";
 import { InternalAgentBrowseItem } from "../components/InternalAgentBrowseItem";
 import { useInternalAgentGroups } from "../hooks/useInternalAgentGroups";
 import {
@@ -307,9 +305,6 @@ export function WorkspaceAgentsPage({
     Record<string, WorkspaceInternalAgentRecord>
   >({});
   const [skillDrafts, setSkillDrafts] = useState<Record<string, string[]>>({});
-  const [knowledgeDrafts, setKnowledgeDrafts] = useState<
-    Record<string, string[]>
-  >({});
   const [workspaceDrafts, setWorkspaceDrafts] = useState<
     Record<string, string[]>
   >({});
@@ -446,7 +441,6 @@ export function WorkspaceAgentsPage({
   useEffect(() => {
     setEditingAgentCode(null);
     setSkillDrafts({});
-    setKnowledgeDrafts({});
     setWorkspaceDrafts({});
     setRestoreBaselines({});
     void refreshWorkspaceData();
@@ -822,7 +816,6 @@ export function WorkspaceAgentsPage({
     if (
       !hasDraftChanges(row, draft) &&
       !skillDrafts[agentCode] &&
-      !knowledgeDrafts[agentCode] &&
       !workspaceDrafts[agentCode] &&
       !restoreBaselines[agentCode]
     ) {
@@ -995,21 +988,6 @@ export function WorkspaceAgentsPage({
           await setAgentSkills(agentCode, skillDrafts[agentCode]);
           await queryClient.invalidateQueries({ queryKey: ["agent-skills"] });
         }
-        if (knowledgeDrafts[agentCode]) {
-          await setAgentKnowledgeLibraries(
-            agentCode,
-            knowledgeDrafts[agentCode]
-          );
-          await Promise.all(
-            [
-              "knowledge-agent-libraries",
-              "knowledge-base",
-              "knowledge-bases",
-              "platform-knowledge-bases",
-              "knowledge-library-agent-grants",
-            ].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))
-          );
-        }
       }
       if (
         scope === "platform" &&
@@ -1026,11 +1004,6 @@ export function WorkspaceAgentsPage({
       }
       const hasPendingChanges = await refreshInternalAgent(agentCode, draft);
       setSkillDrafts((current) => {
-        const next = { ...current };
-        delete next[agentCode];
-        return next;
-      });
-      setKnowledgeDrafts((current) => {
         const next = { ...current };
         delete next[agentCode];
         return next;
@@ -1359,7 +1332,6 @@ export function WorkspaceAgentsPage({
                           }));
                           setInternalSaveState(agent.agentCode, "idle");
                           setSkillDrafts({});
-                          setKnowledgeDrafts({});
                           setWorkspaceDrafts({});
                           setRestoreBaselines({});
                           setEditingAgentTab("profile");
@@ -1482,8 +1454,6 @@ export function WorkspaceAgentsPage({
                                 <TabsContent value="resources" keepMounted className="tron-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto px-1 py-3">
                                   <AgentPolicyFields tools={tools} nativeSchemes={nativeSchemes} panel="resources" draft={draft} disabled={resourceEditingDisabled} onChange={(change) => setInternalDraft(agent.agentCode, change)} onAssignment={(kind) => openAssignmentDialog(agent.agentCode, kind)}>
                                     <InternalAgentSkillField agentCode={agent.agentCode} disabled={resourceEditingDisabled} selectedNames={skillDrafts[agent.agentCode]} onSelectionChange={(names) => setSkillDrafts((current) => ({ ...current, [agent.agentCode]: names }))} />
-                                    <InternalAgentKnowledgeField key={`${activeWorkspaceCode}:${agent.agentCode}:knowledge`} agentCode={agent.agentCode} agentName={translateInternalAgentName(t, { ...agent, name: draft.name })} disabled={editingDisabled} selectedIds={knowledgeDrafts[agent.agentCode]}
-                                      onSelectionChange={!agent.builtIn || scope === "platform" ? (ids) => setKnowledgeDrafts((current) => ({ ...current, [agent.agentCode]: ids })) : undefined} />
                                   </AgentPolicyFields>
                                 </TabsContent>
                                 <TabsContent value="advanced" keepMounted className="tron-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto px-1 py-3">
@@ -1564,7 +1534,6 @@ export function WorkspaceAgentsPage({
                                     !draft.name.trim() ||
                                     (!hasDraftChanges(agent, draft) &&
                                       !skillDrafts[agent.agentCode] &&
-                                      !knowledgeDrafts[agent.agentCode] &&
                                       !workspaceDrafts[agent.agentCode] &&
                                       !restoreBaselines[agent.agentCode])
                                   }

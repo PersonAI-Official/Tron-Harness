@@ -85,6 +85,8 @@ mod host_summary;
 mod file_coordination;
 #[path = "host_working_directory.rs"]
 mod host_working_directory;
+#[path = "long_term_memory.rs"]
+mod long_term_memory;
 #[path = "host_remote_tools.rs"]
 pub(super) mod remote_tools;
 use capability_state::{load_capability_state, persist_capability_state};
@@ -140,7 +142,6 @@ struct Host {
     agent: RuntimeCell<Agent>,
     internal_agents: std::sync::RwLock<BTreeMap<(String, String), Arc<OnceCell<Agent>>>>,
     mcp: OnceCell<crate::application::mcp::McpService>,
-    rag: OnceCell<crate::app::AppRagService>,
     skill_registry: OnceCell<crate::application::skill::SkillRegistryService>,
     prompt_service: OnceCell<crate::application::prompt::PromptService>,
     capability_resources: OnceCell<crate::application::capability::CapabilityResources>,
@@ -168,8 +169,7 @@ struct Host {
     resources: Option<crate::application::resource::ResourceService>,
     agent_management: OnceCell<crate::application::agent::AgentManagementService>,
     assistants: OnceCell<crate::application::assistant::AssistantService>,
-    memories: OnceCell<crate::app::AppMemoryService>,
-    knowledge_bases: OnceCell<crate::application::knowledge_base::KnowledgeBaseService>,
+    memories: OnceCell<Arc<dyn eliteforge_agent_core::LongTermMemory>>,
     topics: OnceCell<crate::application::topic::TopicService>,
     integrations: OnceCell<crate::application::connector::IntegrationService>,
     collaboration_builder:
@@ -413,10 +413,8 @@ impl FrameworkHost {
         service: crate::application::skill::SkillRegistryService,
         resources: crate::application::capability::CapabilityResources,
         mcp: crate::application::mcp::McpService,
-        rag: crate::app::AppRagService,
     ) -> Result<(), String> {
         self.0.mcp.set(mcp).map_err(|_| "MCP already bound")?;
-        self.0.rag.set(rag).map_err(|_| "RAG already bound")?;
         self.0
             .skill_registry
             .set(service)
@@ -433,7 +431,7 @@ impl FrameworkHost {
                 .with_extension("skills")
                 .join("capability-packs"),
         );
-        self.reconcile_capability_resources().map(|_| ())
+        self.reconcile_capability_resources()
     }
     pub(crate) fn bind_collaboration(
         &self,
@@ -508,41 +506,23 @@ impl FrameworkHost {
     }
     pub(crate) fn attach_memory_backend(
         &self,
-        context: &crate::domain::agent::AgentRunContext,
+        _context: &crate::domain::agent::AgentRunContext,
         extensions: &mut eliteforge_agent_core::Extensions,
     ) {
-        if let (Some(memory), Some(user)) = (self.memories(), context.user_code.as_deref()) {
-            let binding = memory.bind_backend(
-                crate::application::memory::MemoryRunContext::new(
-                    user,
-                    if context.is_owning_assistant() {
-                        ""
-                    } else {
-                        context.execution_workspace_code()
-                    },
-                ),
-                None,
-                None,
-            );
-            extensions.insert(eliteforge_agent_core::LongTermMemoryService(
-                binding.backend.clone(),
-            ));
-            extensions.insert(binding);
-        }
+        let backend = self
+            .memories()
+            .unwrap_or_else(|| Arc::new(long_term_memory::NoopLongTermMemory));
+        extensions.insert(eliteforge_agent_core::LongTermMemoryService(backend));
     }
-    pub(crate) fn bind_memories(&self, service: crate::app::AppMemoryService) {
-        self.0.memories.set(service).ok();
-    }
-    pub(crate) fn memories(&self) -> Option<crate::app::AppMemoryService> {
-        self.0.memories.get().cloned()
-    }
-    pub fn bind_knowledge_bases(
+    #[allow(dead_code)]
+    pub(crate) fn bind_long_term_memory(
         &self,
-        service: crate::application::knowledge_base::KnowledgeBaseService,
-    ) -> Result<(), AgentError> {
-        self.0.knowledge_bases.set(service).map_err(|_| {
-            AgentError::InvalidConfiguration("knowledge base service is already bound".into())
-        })
+        backend: Arc<dyn eliteforge_agent_core::LongTermMemory>,
+    ) {
+        let _ = self.0.memories.set(backend);
+    }
+    pub(crate) fn memories(&self) -> Option<Arc<dyn eliteforge_agent_core::LongTermMemory>> {
+        self.0.memories.get().cloned()
     }
 
     pub fn bind_topics(
@@ -757,10 +737,7 @@ impl FrameworkHost {
         if let Some(resources) = self.0.capability_resources.get() {
             resources.remove(&pack.id)?;
         }
-        let report = self.reconcile_capability_resources()?;
-        self.remove_retired_skill_indexes(&report.removed_skills)
-            .await;
-        self.sync_pack_indexes(&pack.id, false).await?;
+        self.reconcile_capability_resources()?;
         self.sync_navigation_packs()?;
         self.framework().await.map_err(|e| e.to_string())?;
         if self.pack_unavailable(&pack.id) {
@@ -771,54 +748,6 @@ impl FrameworkHost {
             pack.effective = true;
         }
         Ok(pack)
-    }
-    async fn remove_retired_skill_indexes(&self, names: &[String]) {
-        let (Some(skills), Some(rag)) = (self.0.skill_registry.get(), self.0.rag.get()) else {
-            return;
-        };
-        let Ok(active) =
-            skills.list_registry(crate::domain::skill::RegistrySkillListQuery { search: None })
-        else {
-            return;
-        };
-        let active = active
-            .into_iter()
-            .map(|skill| skill.skill_name)
-            .collect::<std::collections::BTreeSet<_>>();
-        let indexer =
-            crate::application::skill::SkillRagIndexService::new(skills.clone(), rag.clone());
-        for name in names.iter().filter(|name| !active.contains(*name)) {
-            if let Err(error) = indexer.remove_skill_index(name).await {
-                tracing::warn!(skill = %name, %error, "failed to remove retired skill index");
-            }
-        }
-    }
-    async fn sync_pack_indexes(&self, id: &str, enabled: bool) -> Result<(), String> {
-        if let (Some(skills), Some(rag)) = (self.0.skill_registry.get(), self.0.rag.get()) {
-            let indexer =
-                crate::application::skill::SkillRagIndexService::new(skills.clone(), rag.clone());
-            for skill in skills
-                .list_registry(crate::domain::skill::RegistrySkillListQuery { search: None })
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .filter(|s| s.provider_pack_id.as_deref() == Some(id))
-            {
-                let state = if enabled {
-                    indexer.index_registry_skill(&skill.skill_name).await
-                } else {
-                    indexer.disable_skill(&skill.skill_name).await
-                }
-                .map_err(|e| e.to_string())?;
-                if state.vector_status == crate::domain::skill::SkillRagIndexStatus::Failed
-                    || state.graph_status == crate::domain::skill::SkillRagIndexStatus::Failed
-                {
-                    return Err(state
-                        .last_error
-                        .unwrap_or_else(|| "skill index update failed".into()));
-                }
-            }
-        }
-        Ok(())
     }
     async fn check_pack_references(&self, id: &str) -> Result<(), String> {
         self.ensure_external_idle()?;
@@ -865,7 +794,6 @@ impl FrameworkHost {
         }
         let mut packs = self.0.capability_state.read().unwrap().clone();
         let extensions = self.0.extension_state.read().unwrap().clone();
-        let was_changed = packs.get(id).copied().unwrap_or(Self::builtin_pack(id)) != enabled;
         packs.insert(id.into(), enabled);
         if let Some(f) = self.0.framework.get() {
             self.main_selection(&f, &packs, &extensions)?;
@@ -887,9 +815,6 @@ impl FrameworkHost {
             }
             if let Some(resources) = self.0.capability_resources.get() {
                 resources.transition(id, enabled, &agents)?;
-            }
-            if !enabled || was_changed {
-                self.sync_pack_indexes(id, enabled).await?;
             }
             // Both durable configuration and native Agent selections must succeed.
             persist_capability_state(&self.0.state_path, &packs, &extensions)?;
@@ -1023,14 +948,8 @@ impl FrameworkHost {
         if failures.is_empty() {
             self.purge_pack_artifacts(id);
         }
-        match self.reconcile_capability_resources() {
-            Ok(report) => {
-                self.remove_retired_skill_indexes(&report.removed_skills)
-                    .await;
-            }
-            Err(error) => {
-                tracing::error!(%error, pack = id, "capability resources failed to reconcile after uninstall");
-            }
+        if let Err(error) = self.reconcile_capability_resources() {
+            tracing::error!(%error, pack = id, "capability resources failed to reconcile after uninstall");
         }
         if failures.is_empty() {
             capability_state::persist_pack_configuration(&self.0.state_path, id, None)?;
@@ -1261,7 +1180,6 @@ impl FrameworkHost {
             agent: RuntimeCell::new(),
             internal_agents: Default::default(),
             mcp: OnceCell::new(),
-            rag: OnceCell::new(),
             skill_registry: OnceCell::new(),
             prompt_service: OnceCell::new(),
             capability_resources: OnceCell::new(),
@@ -1290,7 +1208,6 @@ impl FrameworkHost {
             resources,
             assistants: OnceCell::new(),
             memories: OnceCell::new(),
-            knowledge_bases: OnceCell::new(),
             topics: OnceCell::new(),
             integrations: OnceCell::new(),
             agent_management: OnceCell::new(),
@@ -1331,7 +1248,6 @@ impl FrameworkHost {
             agent: RuntimeCell::new(),
             internal_agents: Default::default(),
             mcp: OnceCell::new(),
-            rag: OnceCell::new(),
             skill_registry: OnceCell::new(),
             prompt_service: OnceCell::new(),
             capability_resources: OnceCell::new(),
@@ -1360,7 +1276,6 @@ impl FrameworkHost {
             resources,
             assistants: OnceCell::new(),
             memories: OnceCell::new(),
-            knowledge_bases: OnceCell::new(),
             topics: OnceCell::new(),
             integrations: OnceCell::new(),
             agent_management: OnceCell::new(),

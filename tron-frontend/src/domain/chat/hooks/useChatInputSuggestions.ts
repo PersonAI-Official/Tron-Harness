@@ -13,19 +13,19 @@ interface InputSuggestionsResponse {
 }
 
 /** Server resolves persisted Agent ownership and returns only effective grants. */
-export function useChatEffectiveSkillsQuery(agentCode?: string, sessionCode?: string, assistantCode?: string, workspaceCode?: string | null, knowledgeBaseId?: string) {
+export function useChatEffectiveSkillsQuery(agentCode?: string, sessionCode?: string, assistantCode?: string, workspaceCode?: string | null) {
   const { i18n } = useTranslation("pages");
   const query = useQuery({
-    queryKey: ["chat-input-suggestions", agentCode, sessionCode, assistantCode, workspaceCode, knowledgeBaseId, i18n.resolvedLanguage],
+    queryKey: ["chat-input-suggestions", agentCode, sessionCode, assistantCode, workspaceCode, i18n.resolvedLanguage],
     queryFn: ({ signal }) => requestApi<InputSuggestionsResponse>("GET /api/v1/chats/input-suggestions", {
       queryParams: { agentCode, sessionCode, workspaceCode: workspaceCode ?? undefined },
-      headers: { ...(assistantCode ? { "X-Assistant-Code": assistantCode } : {}), ...(knowledgeBaseId ? { "X-Knowledge-Base-Code": knowledgeBaseId } : {}) }, signal,
+      headers: assistantCode ? { "X-Assistant-Code": assistantCode } : undefined, signal,
     }),
     // Suggestions change rarely; capability changes force a refetch through
     // CAPABILITY_RESOURCES_CHANGED, so a short cache window avoids refetching
     // on every composer remount.
     staleTime: 30_000,
-    enabled: Boolean(workspaceCode || assistantCode || knowledgeBaseId),
+    enabled: Boolean(workspaceCode || assistantCode),
   });
   const { refetch } = query;
   useEffect(() => {
@@ -37,10 +37,10 @@ export function useChatEffectiveSkillsQuery(agentCode?: string, sessionCode?: st
 }
 
 /** Server resolves persisted Agent ownership and returns only effective grants. */
-export function useChatInputSuggestions(agentCode?: string, sessionCode?: string, assistantCode?: string, workspaceCode?: string | null, knowledgeBaseId?: string) {
+export function useChatInputSuggestions(agentCode?: string, sessionCode?: string, assistantCode?: string, workspaceCode?: string | null) {
   const { t } = useTranslation("pages");
   const feedback = useChatFeedback();
-  const query = useChatEffectiveSkillsQuery(agentCode, sessionCode, assistantCode, workspaceCode, knowledgeBaseId);
+  const query = useChatEffectiveSkillsQuery(agentCode, sessionCode, assistantCode, workspaceCode);
   useEffect(() => {
     if (query.error) feedback.error(query.error.message, "Chat suggestions failed");
   }, [query.error, feedback.error, t]);

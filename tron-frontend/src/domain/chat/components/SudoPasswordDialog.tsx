@@ -13,12 +13,11 @@ interface SudoInput {
   cwd: string | null;
 }
 
-export function SudoPasswordDialog({ sessionCode, workspaceCode, assistantCode, knowledgeBaseId }: {
-  sessionCode: string; workspaceCode: string; assistantCode?: string; knowledgeBaseId?: string;
+export function SudoPasswordDialog({ sessionCode, workspaceCode, assistantCode }: {
+  sessionCode: string; workspaceCode: string; assistantCode?: string;
 }) {
   const headers: Record<string, string> = { "X-Tron-Sudo-Input": "1" };
   if (assistantCode) headers["X-Assistant-Code"] = assistantCode;
-  if (knowledgeBaseId) headers["X-Knowledge-Base-Code"] = knowledgeBaseId;
   const { t } = useTranslation("pages");
   const [pending, setPending] = useState<SudoInput | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,7 +55,7 @@ export function SudoPasswordDialog({ sessionCode, workspaceCode, assistantCode, 
     }
     void poll();
     return () => { disposed = true; controller.abort(); clearTimeout(timer); };
-  }, [sessionCode, workspaceCode, assistantCode, knowledgeBaseId]);
+  }, [sessionCode, workspaceCode, assistantCode]);
 
   async function answer(cancel: boolean) {
     if (!pending || submittingRef.current) return;

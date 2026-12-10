@@ -1,5 +1,5 @@
 use crate::domain::skill::*;
-use crate::shared::time::{option_timestamp_to_millis, timestamp_to_millis};
+use crate::shared::time::option_timestamp_to_millis;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -134,13 +134,11 @@ impl From<SkillSearchCandidate> for SkillSearchCandidateVo {
 #[serde(rename_all = "camelCase")]
 pub struct SkillRegistryMutationResultVo {
     pub skill_name: String,
-    pub rag_index: Option<SkillRagIndexSummaryVo>,
 }
 impl From<SkillRegistryMutationResult> for SkillRegistryMutationResultVo {
     fn from(value: SkillRegistryMutationResult) -> Self {
         Self {
             skill_name: value.skill_name,
-            rag_index: value.rag_index.map(Into::into),
         }
     }
 }
@@ -150,14 +148,12 @@ impl From<SkillRegistryMutationResult> for SkillRegistryMutationResultVo {
 pub struct SkillRegistryUninstallResultVo {
     pub skill_name: String,
     pub removed_assignments_count: usize,
-    pub rag_index: Option<SkillRagIndexBatchSummaryVo>,
 }
 impl From<SkillRegistryUninstallResult> for SkillRegistryUninstallResultVo {
     fn from(value: SkillRegistryUninstallResult) -> Self {
         Self {
             skill_name: value.skill_name,
             removed_assignments_count: value.removed_assignments_count,
-            rag_index: value.rag_index.map(Into::into),
         }
     }
 }
@@ -170,7 +166,6 @@ pub struct SkillRegistrySyncResultVo {
     pub removed_count: usize,
     pub checked: bool,
     pub updated: bool,
-    pub rag_index: Option<SkillRagIndexBatchSummaryVo>,
 }
 impl From<SkillRegistrySyncResult> for SkillRegistrySyncResultVo {
     fn from(value: SkillRegistrySyncResult) -> Self {
@@ -180,59 +175,6 @@ impl From<SkillRegistrySyncResult> for SkillRegistrySyncResultVo {
             removed_count: value.removed_count,
             checked: value.checked,
             updated: value.updated,
-            rag_index: value.rag_index.map(Into::into),
-        }
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SkillRagIndexSummaryVo {
-    pub desired_enabled: bool,
-    pub source_version: String,
-    pub vector_status: SkillRagIndexStatus,
-    pub graph_status: SkillRagIndexStatus,
-    pub content_hash: Option<String>,
-    pub structure_hash: Option<String>,
-    pub last_indexed_at: Option<i64>,
-    pub updated_at: i64,
-    pub last_error: Option<String>,
-    pub warnings: Vec<String>,
-}
-impl From<SkillRagIndexSummary> for SkillRagIndexSummaryVo {
-    fn from(value: SkillRagIndexSummary) -> Self {
-        Self {
-            desired_enabled: value.desired_enabled,
-            source_version: value.source_version,
-            vector_status: value.vector_status,
-            graph_status: value.graph_status,
-            content_hash: value.content_hash,
-            structure_hash: value.structure_hash,
-            last_indexed_at: option_timestamp_to_millis(value.last_indexed_at.as_deref()),
-            updated_at: timestamp_to_millis(&value.updated_at),
-            last_error: value.last_error,
-            warnings: value.warnings,
-        }
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SkillRagIndexBatchSummaryVo {
-    pub indexed_count: usize,
-    pub disabled_count: usize,
-    pub failed_count: usize,
-    pub warning_count: usize,
-    pub warnings: Vec<String>,
-}
-impl From<SkillRagIndexBatchSummary> for SkillRagIndexBatchSummaryVo {
-    fn from(value: SkillRagIndexBatchSummary) -> Self {
-        Self {
-            indexed_count: value.indexed_count,
-            disabled_count: value.disabled_count,
-            failed_count: value.failed_count,
-            warning_count: value.warning_count,
-            warnings: value.warnings,
         }
     }
 }

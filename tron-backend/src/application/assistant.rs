@@ -302,7 +302,7 @@ impl AssistantService {
             .ok_or(AssistantError::Storage)?;
         for (code,name,kind,prompt) in [
             ("main-assistant","PersonAI",AssistantKind::Main,main.role_prompt.clone()),
-            ("memory-assistant","记忆整理",AssistantKind::Memory,"整理当前用户所有工作区的稳定事实和已验证经验，排除自身及自身派发的记录。经验转为 Skill 时必须加载并遵循已安装启用的 skill-creator；产物进入待批准区，用户批准后安装。保留来源、避免重复，不将临时进度写入长期记忆。".into())
+            ("memory-assistant","自主学习",AssistantKind::Memory,"自主分析当前用户所有工作区的已验证经验，排除自身及自身派发的记录。经验转为 Skill 时必须加载并遵循已安装启用的 skill-creator；产物进入待批准区，用户批准后安装。保留来源、避免重复，仅沉淀经过验证的可复用经验。".into())
         ] {
             if self.get(code).is_ok() { continue; }
             self.management.initialize_assistant_definition(code,name,Some(prompt)).map_err(|_|AssistantError::Storage)?;

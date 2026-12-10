@@ -68,9 +68,8 @@ export function usePlatformDataHref() {
   const spaces = useWorkspaceSpaces();
   return (path: string) => {
     const url = new URL(path, "https://tron.local");
-    if (/^\/(memory|knowledge-base|knowledge-graph|rag)(\/|$)/.test(url.pathname)) url.pathname = `/settings${url.pathname}`;
     const workspace = params.get("workspaceCode") ?? spaces.selectedPrimarySpace?.workspaceCode;
-    if (workspace && !url.pathname.startsWith("/settings/knowledge-base") && !url.searchParams.has("workspaceCode")) url.searchParams.set("workspaceCode", workspace);
+    if (workspace && !url.searchParams.has("workspaceCode")) url.searchParams.set("workspaceCode", workspace);
     return `${url.pathname}${url.search}${url.hash}`;
   };
 }

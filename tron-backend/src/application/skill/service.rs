@@ -18,8 +18,6 @@ mod assignments;
 mod lock_file;
 mod parser;
 mod provider;
-mod rag_index;
-mod rag_index_payload;
 mod registry_files;
 mod registry_paths;
 mod registry_sync;
@@ -29,7 +27,6 @@ pub use provider::SkillAgentIdentity;
 mod projection;
 
 use self::{lock_file::*, parser::*, projection::*, registry_files::*};
-pub use rag_index::SkillRagIndexService;
 
 #[derive(Debug, Clone, Default)]
 pub struct InstallSkillCommand {
@@ -49,13 +46,6 @@ pub trait SkillRegistryRepository: Send {
     fn initialize_agent_skills(&mut self, agent: &str) -> Result<(), SkillError>;
     fn initialize_agents_skills(&mut self, agents: &[String]) -> Result<(), SkillError>;
     fn delete_pack_skills(&mut self, pack: &str) -> Result<Vec<String>, SkillError>;
-    fn get_rag_index_state(
-        &mut self,
-        skill_name: &str,
-    ) -> Result<Option<SkillRagIndexRecord>, SkillError>;
-    fn list_rag_index_states(&mut self) -> Result<Vec<SkillRagIndexRecord>, SkillError>;
-    fn delete_rag_index_state(&mut self, name: &str) -> Result<(), SkillError>;
-    fn upsert_rag_index_state(&mut self, state: &SkillRagIndexRecord) -> Result<(), SkillError>;
 }
 
 #[derive(Clone)]
@@ -63,7 +53,6 @@ pub struct SkillRegistryService {
     repository: Arc<Mutex<Box<dyn SkillRegistryRepository>>>,
     agents: Arc<std::sync::OnceLock<crate::application::agent::AgentManagementService>>,
     capabilities: Arc<std::sync::OnceLock<crate::application::capability::CapabilityResources>>,
-    index_lock: Arc<tokio::sync::Mutex<()>>,
     registry_root: PathBuf,
     mutation_lock: Arc<Mutex<()>>,
 }
@@ -113,7 +102,6 @@ impl SkillRegistryService {
             repository: Arc::new(Mutex::new(Box::new(repository))),
             agents: Arc::new(std::sync::OnceLock::new()),
             capabilities: Default::default(),
-            index_lock: Default::default(),
             registry_root: registry_root.into(),
             mutation_lock: Default::default(),
         }

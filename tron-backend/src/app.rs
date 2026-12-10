@@ -1,6 +1,6 @@
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, OnceLock},
 };
 
 mod assistant_heartbeat_check;
@@ -30,12 +30,12 @@ use crate::{
                 PersonAiModelProviderClient,
             },
             persistence::{
-                GrafeoStoreCore, SqliteAgentEventReplayStore, SqliteAgentManagementRepository,
+                SqliteAgentEventReplayStore, SqliteAgentManagementRepository,
                 SqliteAgentRunRepository, SqliteAutomationRepository,
                 SqliteChatRepository, SqliteConnectionRepository, SqliteDirectoryRepository,
-                SqliteMcpRepository, SqliteMemoryWorkDomainRepository, SqliteModelRepository,
+                SqliteMcpRepository, SqliteModelRepository,
                 SqliteNavigationRepository, SqliteProjectRepository, SqlitePromptRepository,
-                SqliteRagRepository, SqliteResourceRepository, SqliteSkillRegistryRepository,
+                SqliteResourceRepository, SqliteSkillRegistryRepository,
                 SqliteTaskRepository, SqliteTopicRepository, SqliteVariableRepository,
                 SqliteWorkspaceRepository,
             },
@@ -51,10 +51,8 @@ use crate::{
     application::chat::ChatService,
     application::connector::IntegrationService,
     application::directory::DirectoryService,
-    application::graph::{GraphExplorerService, GraphService, OntologyService},
     application::llm::LlmRuntimeService,
     application::mcp::McpService,
-    application::memory::{MemoryService, MemoryWorkDomainService},
     application::model::ModelService,
     application::model_provider::{ModelProviderService, ProviderAwareLlmRuntimeResolver},
     application::model_router::LlmModelRouter,
@@ -62,7 +60,6 @@ use crate::{
     application::profile::ProfileRegistryService,
     application::project::ProjectService,
     application::prompt::PromptService,
-    application::rag::{DefaultRagRuntime, RagService},
     application::resource::{ObjectStorage, ResourceService},
     application::short_term_memory::ShortTermMemoryService,
     application::skill::SkillRegistryService,
@@ -87,17 +84,10 @@ pub use self::startup::{AppBootstrapError, AppReadiness, AppReadinessStatus};
 use self::{
     automation_runner::MainAgentAutomationRunner,
     routing::{build_profile_routes, build_protected_routes},
-    startup::{build_graph_core, build_graph_services, build_rag_service},
+    startup::cleanup_legacy_graph_storage,
 };
 
 static GLOBAL_APP_STATE: OnceLock<AppState> = OnceLock::new();
-static GLOBAL_GRAPH_CORE: OnceLock<GrafeoStoreCore> = OnceLock::new();
-static GLOBAL_GRAPH_SERVICES: OnceLock<(GraphService, OntologyService, GraphExplorerService)> =
-    OnceLock::new();
-
-pub type AppRagService = RagService<Arc<Mutex<SqliteRagRepository>>, DefaultRagRuntime>;
-
-pub type AppMemoryService = MemoryService<Arc<Mutex<SqliteRagRepository>>, DefaultRagRuntime>;
 
 #[derive(Clone)]
 pub struct AppState(Arc<AppStateInner>);
@@ -141,9 +131,6 @@ pub struct AppStateInner {
     pub session_imports: crate::application::session_import::SessionImportService,
     pub short_term_memory: ShortTermMemoryService,
     pub event_bus: EventBusHandle,
-    pub graphs: GraphService,
-    pub ontologies: OntologyService,
-    pub graph_explorer: GraphExplorerService,
     pub tasks: TaskService,
     pub terminal: TerminalService,
     pub variables: VariableService,
@@ -160,11 +147,7 @@ pub struct AppStateInner {
     pub llm_runtime: LlmRuntimeService,
     pub llm_router: LlmModelRouter,
     pub mcp: McpService,
-    pub memory: AppMemoryService,
-    pub memory_work_domains: MemoryWorkDomainService,
     pub navigation: NavigationService,
-    pub rag: AppRagService,
-    pub knowledge_bases: crate::application::knowledge_base::KnowledgeBaseService,
 }
 
 impl std::ops::Deref for AppState {
@@ -357,17 +340,7 @@ impl AppState {
             &config,
             event_bus.clone(),
         );
-        let knowledge_base_repository =
-            crate::adapters::outbound::persistence::sqlite::SqliteKnowledgeBaseRepository::connect(
-                &config.database_url,
-            )
-            .map_err(|_| AppBootstrapError::RagInitFailed {
-                database_url: config.database_url.clone(),
-                source: crate::domain::rag::RagError::StorageFailure,
-            })?;
-        let resources = resources
-            .with_runtime_config(runtime_config.clone())
-            .with_privacy_policy(Arc::new(knowledge_base_repository.clone()));
+        let resources = resources.with_runtime_config(runtime_config.clone());
         let topics = TopicService::new(
             SqliteTopicRepository::connect(&config.database_url)
                 .expect("topic SQLite repository should initialize"),
@@ -428,80 +401,13 @@ impl AppState {
         let llm_router =
             LlmModelRouter::new(model_providers.clone()).with_configured_providers(models.clone());
         let prompts = prompts.with_llm_router(llm_router.clone());
-        let graph_core = if config.graph_storage_path == ":memory:" {
-            if let Some(core) = GLOBAL_GRAPH_CORE.get() {
-                core.clone()
-            } else {
-                let core = build_graph_core(&config.graph_storage_path)?;
-                let _ = GLOBAL_GRAPH_CORE.set(core.clone());
-                core
-            }
-        } else {
-            build_graph_core(&config.graph_storage_path)?
-        };
-        let rag = build_rag_service(
-            &config.database_url,
-            llm_runtime.clone(),
-            llm_router.clone(),
-            graph_core.clone(),
-        )?
-        .with_runtime_config(runtime_config.clone());
-        crate::application::rag::RagConfigRepository::recover_record_tasks(
-            &rag.repository_handle(),
-        )
-        .map_err(|source| AppBootstrapError::RagInitFailed {
-            database_url: config.database_url.clone(),
-            source,
-        })?;
-        if tokio::runtime::Handle::try_current().is_ok() {
-            rag.start_graph_maintenance()
-                .map_err(|_| AppBootstrapError::RagInitFailed {
-                    database_url: config.database_url.clone(),
-                    source: crate::domain::rag::RagError::StorageFailure,
-                })?;
-        }
-        let memory_repository = rag
-            .repository_handle()
-            .lock()
-            .expect("RAG repository")
-            .memory_repository();
-        let rag = rag.with_memory_repository(memory_repository);
-        let knowledge_bases = crate::application::knowledge_base::KnowledgeBaseService::new(
-            knowledge_base_repository,
-            rag.clone(),
-            resources.clone(),
-            agent_management.clone(),
-            llm_runtime.clone(),
-        )
-        .with_document_parser(Arc::new(
-            crate::adapters::outbound::person_ai_documents::PersonAiDocumentParser::new(
-                model_providers.clone(),
-            ),
-        ))
-        .with_image_descriptions(config.mineru.image_description.clone())
-        .with_visual_context(config.mineru.visual_context_enabled)
-        .with_office_renderer(Arc::new(
-            crate::adapters::outbound::office_visuals::LocalOfficeChartRenderer,
-        ))
-        .with_ingestion_config(config.mineru.ingestion.clone())
-        .with_runtime_config(runtime_config.clone());
-        if tokio::runtime::Handle::try_current().is_ok() {
-            knowledge_bases.start_ingestion_workers().map_err(|_| {
-                AppBootstrapError::RagInitFailed {
-                    database_url: config.database_url.clone(),
-                    source: crate::domain::rag::RagError::StorageFailure,
-                }
-            })?;
-        }
-        let memory = MemoryService::new(rag.clone());
-        let memory_work_domains = build_memory_work_domain_service(&config.database_url);
+        cleanup_legacy_graph_storage(&config.graph_storage_path);
         let agent_framework = crate::application::agent::FrameworkHost::for_database(
             &config.database_url,
             resources.clone(),
         )
         .expect("initialize Framework storage configuration");
         agent_framework.bind_runtime_config(runtime_config.clone());
-        agent_framework.bind_memories(memory.clone());
         agent_framework
             .bind_navigation(navigation.clone())
             .expect("capability navigation catalog");
@@ -510,7 +416,6 @@ impl AppState {
             .bind_personai(model_providers.clone())
             .expect("initial PersonAI tool credentials");
         skills.bind_agents(agent_management.clone());
-        knowledge_bases.bind_skills(skills.clone());
         agent_framework.bind_agent_management(agent_management.clone());
         let capability_resources=crate::application::capability::CapabilityResources::new(crate::adapters::outbound::persistence::sqlite::capability_repository::SqliteCapabilityRepository::connect(&config.database_url).expect("capability resource storage"));
         let capability_queue=crate::application::capability::CapabilityQueueService::new(crate::adapters::outbound::persistence::sqlite::capability_queue_repository::SqliteCapabilityQueueRepository::connect(&config.database_url).expect("capability queue storage"));
@@ -522,7 +427,6 @@ impl AppState {
             skills.clone(),
             capability_resources,
             mcp.clone(),
-            rag.clone(),
         ) {
             // A capability cache failure must not prevent the profile from
             // opening; the next startup or pack change retries reconciliation.
@@ -532,13 +436,6 @@ impl AppState {
             .bind_capability_queue(capability_queue)
             .expect("capability queue binding");
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            let indexer =
-                crate::application::skill::SkillRagIndexService::new(skills.clone(), rag.clone());
-            runtime.spawn(async move {
-                if let Err(error) = indexer.synchronize_all().await {
-                    tracing::error!("platform skill index synchronization failed: {error}");
-                }
-            });
             // 中断的运行不会提交终态检查点，因而不会释放能力包版本 pin；
             // 启动后按运行状态对账，避免历史 pin 永久阻止卸载。
             let pinned = agent_framework.clone();
@@ -555,9 +452,6 @@ impl AppState {
         agui_replay_store
             .bind_framework(&agent_framework)
             .expect("Framework replay storage");
-        agent_framework
-            .bind_knowledge_bases(knowledge_bases.clone())
-            .expect("initial knowledge-base binding");
         agent_framework
             .bind_topics(topics.clone())
             .expect("initial topic binding");
@@ -613,42 +507,9 @@ impl AppState {
             resources.clone(),
             prompts.clone(),
             mcp.clone(),
-            memory.clone(),
             short_term_memory.clone(),
         )
         .expect("default agent tools should register");
-        agent_tool_registry
-            .register(crate::application::agent::rag_search_tool(
-                rag.clone(),
-                knowledge_bases.clone(),
-            ))
-            .expect("RAG search tool should register");
-        agent_tool_registry
-            .register(crate::application::agent::rag_read_image_tool(
-                knowledge_bases.clone(),
-            ))
-            .expect("RAG image reader tool should register");
-        for tool in crate::application::agent::rag_graph_tools(rag.clone(), knowledge_bases.clone())
-        {
-            agent_tool_registry
-                .register(tool)
-                .expect("RAG graph tools should register");
-        }
-        let (graphs, ontologies, graph_explorer) = if config.graph_storage_path == ":memory:" {
-            if let Some(services) = GLOBAL_GRAPH_SERVICES.get() {
-                services.clone()
-            } else {
-                let services = build_graph_services(
-                    graph_core.clone(),
-                    workspaces.clone(),
-                    llm_runtime.clone(),
-                );
-                let _ = GLOBAL_GRAPH_SERVICES.set(services.clone());
-                services
-            }
-        } else {
-            build_graph_services(graph_core, workspaces.clone(), llm_runtime.clone())
-        };
 
         let agent_runs = AgentRunHistoryService::new(
             SqliteAgentRunRepository::with_host(agent_framework.clone())
@@ -714,22 +575,6 @@ impl AppState {
         assistants.bootstrap().expect("PersonAI defaults");
         agent_framework.bind_assistants(assistants.clone());
         chats.bind_assistants(assistants.clone());
-        chats.bind_knowledge_quality(knowledge_bases.clone());
-        knowledge_bases
-            .recover_quality_optimizations()
-            .map_err(|e| AppBootstrapError::DatabaseInitFailed {
-                source: std::io::Error::other(e.to_string()),
-            })?;
-        for tool in crate::application::agent::knowledge_quality_tools(
-            crate::application::knowledge_quality::KnowledgeQualityService::new(
-                knowledge_bases.clone(),
-            ),
-            chats.clone(),
-        ) {
-            agent_tool_registry
-                .register(tool)
-                .expect("knowledge evaluation tools should register");
-        }
         crate::application::assistant::register_assistant_tools(
             agent_tool_registry.as_ref(),
             assistants.clone(),
@@ -814,9 +659,6 @@ impl AppState {
             session_imports,
             short_term_memory,
             event_bus,
-            graphs,
-            ontologies,
-            graph_explorer,
             models,
             model_providers,
             prompts,
@@ -825,11 +667,7 @@ impl AppState {
             llm_runtime,
             llm_router,
             mcp,
-            memory,
-            memory_work_domains,
             navigation,
-            rag,
-            knowledge_bases,
             skills,
             system_config,
             skins,

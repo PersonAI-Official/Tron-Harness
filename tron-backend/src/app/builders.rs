@@ -84,12 +84,6 @@ fn build_resource_service(
     .with_profile_scope()
 }
 
-fn build_memory_work_domain_service(database_url: &str) -> MemoryWorkDomainService {
-    let repository = SqliteMemoryWorkDomainRepository::connect(database_url)
-        .expect("memory work domain SQLite repository should initialize");
-    MemoryWorkDomainService::new(repository)
-}
-
 fn build_navigation_service(database_url: &str, max_depth: usize) -> NavigationService {
     let repository = SqliteNavigationRepository::connect(database_url)
         .expect("navigation SQLite repository should initialize");

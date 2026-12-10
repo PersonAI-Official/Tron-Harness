@@ -100,49 +100,9 @@ export const routePages: Record<string, RoutePageComponent> = {
       default: module.ChatSessionReasoningPage,
     }))
   ),
-  "knowledgeBase.index": lazy(() =>
-    import("@/domain/knowledge-base/pages/KnowledgeBasePage").then(
-      (module) => ({ default: module.KnowledgeBasePage })
-    )
-  ),
-  "knowledgeBase.detail": lazy(() =>
-    import("@/domain/knowledge-base/pages/KnowledgeBaseDetailPage").then(
-      (module) => ({ default: module.KnowledgeBaseDetailPage })
-    )
-  ),
-  "knowledgeGraph.domainFiltering": lazy(() =>
-    import("@/domain/knowledge-graph/pages/KnowledgeGraphDomainPage").then(
-      (module) => ({ default: module.KnowledgeGraphDomainPage })
-    )
-  ),
-  "knowledgeGraph.index": lazy(() =>
-    import("@/domain/knowledge-graph/pages/KnowledgeGraphPage").then(
-      (module) => ({ default: module.KnowledgeGraphPage })
-    )
-  ),
-  "memory.details": lazy(() =>
-    import("@/domain/memory/pages/MemoryDetailsPage").then((module) => ({
-      default: module.MemoryDetailsPage,
-    }))
-  ),
-  "memory.index": lazy(() =>
-    import("@/domain/memory/pages/MemoryPage").then((module) => ({
-      default: module.MemoryPage,
-    }))
-  ),
-  "memory.new": lazy(() =>
-    import("@/domain/memory/pages/CreateMemoryPage").then((module) => ({
-      default: module.CreateMemoryPage,
-    }))
-  ),
   "mcpServers.index": lazy(() =>
     import("@/domain/mcp/pages/WorkspaceMcpServersPage").then((module) => ({
       default: module.WorkspaceMcpServersPage,
-    }))
-  ),
-  "rag.index": lazy(() =>
-    import("@/domain/rag/pages/RagPage").then((module) => ({
-      default: module.RagPage,
     }))
   ),
   "resources.index": lazy(() =>
@@ -305,11 +265,6 @@ export const routePages: Record<string, RoutePageComponent> = {
       default: module.CreatePlatformPromptPage,
     }))
   ),
-  "settings.memoryDomains": lazy(() =>
-    import("@/domain/memory/pages/PlatformMemoryDomainsPage").then(
-      (module) => ({ default: module.PlatformMemoryDomainsPage })
-    )
-  ),
   "settings.variables": lazy(() =>
     import("@/domain/variable/pages/PlatformVariablesPage").then((module) => ({
       default: module.PlatformVariablesPage,
@@ -348,6 +303,11 @@ export const routePages: Record<string, RoutePageComponent> = {
   "settings.toolsNativeSchemes": lazy(() =>
     import("@/domain/agent/pages/NativeToolSchemesPage").then((module) => ({
       default: module.NativeToolSchemesPage,
+    }))
+  ),
+  "settings.updateSources": lazy(() =>
+    import("@/domain/update/UpdateSourcesPage").then((module) => ({
+      default: module.UpdateSourcesPage,
     }))
   ),
   "tasks.detail": lazy(() =>

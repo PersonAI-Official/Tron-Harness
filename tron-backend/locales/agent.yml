@@ -52,42 +52,6 @@ agent_runtime.tool.graph.error.read_failed:
   en: "Could not read graph data"
   zh-CN: "图谱读取失败"
 
-agent_runtime.tool.memory.error.conflict:
-  en: "Memory changed; get the current version before editing."
-  zh-CN: "记忆已变更，请读取当前版本后编辑。"
-
-agent_runtime.tool.memory.error.not_found:
-  en: "Memory not found."
-  zh-CN: "记忆不存在。"
-
-agent_runtime.tool.memory.error.forbidden:
-  en: "Memory scope is outside this run."
-  zh-CN: "记忆范围超出当前运行授权。"
-
-agent_runtime.tool.memory.error.validation:
-  en: "Invalid memory content, scope or version."
-  zh-CN: "记忆内容、范围或版本无效。"
-
-agent_runtime.tool.memory.error.failed:
-  en: "Memory operation failed; retry or inspect diagnostics."
-  zh-CN: "记忆操作失败，请重试或查看诊断。"
-
-agent_runtime.tool.memory.cancelled:
-  en: "Memory request cancelled"
-  zh-CN: "记忆请求已取消"
-
-agent_runtime.tool.memory.timed_out:
-  en: "Memory request timed out"
-  zh-CN: "记忆请求超时"
-
-agent_runtime.tool.memory.worker_failed:
-  en: "Memory worker failed"
-  zh-CN: "记忆工具执行异常"
-
-agent_runtime.tool.memory.invalid_parameters:
-  en: "Invalid memory tool parameters"
-  zh-CN: "记忆工具参数无效"
-
 agent_runtime.tool.rag.cancelled:
   en: "Retrieval cancelled"
   zh-CN: "检索已取消"
@@ -437,8 +401,8 @@ agent_runtime.message.sender.user:
   zh-CN: "你"
 
 agent_runtime.message.sender.memory_maintenance:
-  en: "Memory maintenance"
-  zh-CN: "记忆整理"
+  en: "Self-learning"
+  zh-CN: "自主学习"
 
 agent_runtime.message.sender.system_notification:
   en: "System notice"
@@ -500,18 +464,6 @@ agent_runtime.context.knowledge.retrieval_warning:
   en: "[Knowledge-base retrieval notice: %{warning}]"
   zh-CN: "[知识库检索提示：%{warning}]"
 
-agent_runtime.context.memory.retrieval_failed:
-  en: "[Long-term memory retrieval failed; no memory evidence is available.]"
-  zh-CN: "[长期记忆检索失败，本轮没有可用记忆证据。]"
-
-agent_runtime.context.memory.retrieval_diagnostic:
-  en: "[Memory retrieval diagnostic: %{warning}]"
-  zh-CN: "[记忆检索诊断: %{warning}]"
-
-agent_runtime.context.memory.entry:
-  en: "[Long-term memory: %{memory_code} | sources: %{source}]\n%{content}"
-  zh-CN: "[长期记忆: %{memory_code} | 来源: %{source}]\n%{content}"
-
 agent_runtime.assistant.identity_service_unavailable:
   en: "PersonAI identity service unavailable"
   zh-CN: "PersonAI 身份服务不可用"
@@ -525,8 +477,8 @@ agent_runtime.assistant.prompt_missing:
   zh-CN: "缺少内置开发者提示词：%{key}"
 
 agent_runtime.assistant.guidance.lockstep:
-  en: "Coordinate other agents and use your assistant_memory_*, assistant_task_*, and notification tools for memories, your own tasks, and notifications. Delegate Harness platform configuration and workspace business data to the main agent."
-  zh-CN: "PersonAI 负责协调其他 Agent，并使用自己的 assistant_memory_*、assistant_task_* 和通知工具管理记忆、本人负责的任务及通知。Harness 平台配置和工作空间业务数据交给主 Agent 处理。"
+  en: "Coordinate other agents and use your assistant_task_* and notification tools for your own tasks and notifications. Delegate Harness platform configuration and workspace business data to the main agent."
+  zh-CN: "PersonAI 负责协调其他 Agent，并使用自己的 assistant_task_* 和通知工具管理本人负责的任务及通知。Harness 平台配置和工作空间业务数据交给主 Agent 处理。"
 
 agent_runtime.model.stream_overflow:
   en: "Model stream exceeded the bounded host handoff capacity"
@@ -705,8 +657,8 @@ agent_runtime.capability.pack.tron_harness.name:
   zh-CN: "Tron Harness"
 
 agent_runtime.capability.pack.tron_harness.description:
-  en: "Tron context, business tool policy and bundled theme / memory skills"
-  zh-CN: "Tron 上下文、业务工具策略及内置主题 / 记忆技能"
+  en: "Tron context, business tool policy and bundled theme / self-learning skills"
+  zh-CN: "Tron 上下文、业务工具策略及内置主题 / 自主学习技能"
 
 agent_runtime.tool.input.invalid:
   en: "Tool input is invalid: %{detail}"

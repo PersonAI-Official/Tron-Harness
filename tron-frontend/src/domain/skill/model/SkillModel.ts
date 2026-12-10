@@ -19,35 +19,6 @@ export type SkillUpdateStatus =
 
 export type SkillManagedBy = "Cli" | "Manual" | "BuiltIn";
 
-export type SkillRagIndexStatus =
-  | "PENDING"
-  | "INDEXED"
-  | "DISABLED"
-  | "WARNING"
-  | "FAILED"
-  | "STALE";
-
-export interface SkillRagIndexSummary {
-  desiredEnabled: boolean;
-  sourceVersion: string;
-  vectorStatus: SkillRagIndexStatus;
-  graphStatus: SkillRagIndexStatus;
-  contentHash?: string | null;
-  structureHash?: string | null;
-  lastIndexedAt?: number | null;
-  updatedAt?: number | null;
-  lastError?: string | null;
-  warnings: string[];
-}
-
-export interface SkillRagIndexBatchSummary {
-  indexedCount: number;
-  disabledCount: number;
-  failedCount: number;
-  warningCount: number;
-  warnings: string[];
-}
-
 export interface RegistrySkillRecord {
   skillName: string;
   sourceRef: string;
@@ -109,13 +80,11 @@ export interface InstallRegistrySkillPayload {
 
 export interface RegistrySkillMutationResult {
   skillName: string;
-  ragIndex?: SkillRagIndexSummary | null;
 }
 
 export interface RegistrySkillUninstallResult {
   skillName: string;
   removedAssignmentsCount: number;
-  ragIndex?: SkillRagIndexBatchSummary | null;
 }
 
 export interface RegistrySkillSyncResult {
@@ -124,5 +93,4 @@ export interface RegistrySkillSyncResult {
   removedCount: number;
   checked: boolean;
   updated: boolean;
-  ragIndex?: SkillRagIndexBatchSummary | null;
 }

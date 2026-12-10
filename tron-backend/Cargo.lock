@@ -96,7 +96,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a15f179cd60c4584b8a8c596927aadc462e27f2ca70c04e0071964a73ba7a75"
 dependencies = [
  "cfg-if",
- "const-random",
  "getrandom 0.3.4",
  "once_cell",
  "serde",
@@ -176,96 +175,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "arcstr"
-version = "1.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03918c3dbd7701a85c6b9887732e2921175f26c350b4563841d0958c21d57e6d"
-dependencies = [
- "serde",
-]
-
-[[package]]
 name = "arraydeque"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
-
-[[package]]
-name = "arrow-array"
-version = "58.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfd33d3e92f207444098c75b42de99d329562be0cf686b307b097cc52b4e999e"
-dependencies = [
- "ahash",
- "arrow-buffer",
- "arrow-data",
- "arrow-schema",
- "chrono",
- "half",
- "hashbrown 0.17.1",
- "num-complex",
- "num-integer",
- "num-traits",
-]
-
-[[package]]
-name = "arrow-buffer"
-version = "58.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c6cd424c2693bcdbc150d843dc9d4d137dd2de4782ce6df491ad11a3a0416c0"
-dependencies = [
- "bytes",
- "half",
- "num-bigint",
- "num-traits",
-]
-
-[[package]]
-name = "arrow-data"
-version = "58.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c88210023a2bfee1896af366309a3028fc3bcbd6515fa29a7990ee1baa08ee0"
-dependencies = [
- "arrow-buffer",
- "arrow-schema",
- "half",
- "num-integer",
- "num-traits",
-]
-
-[[package]]
-name = "arrow-ipc"
-version = "58.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "238438f0834483703d88896db6fe5a7138b2230debc31b34c0336c2996e3c64f"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-data",
- "arrow-schema",
- "arrow-select",
- "flatbuffers",
-]
-
-[[package]]
-name = "arrow-schema"
-version = "58.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f633dbfdf39c039ada1bf9e34c694816eb71fbb7dc78f613993b7245e078a1ed"
-
-[[package]]
-name = "arrow-select"
-version = "58.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8cd065c54172ac787cf3f2f8d4107e0d3fdc26edba76fdf4f4cc170258942222"
-dependencies = [
- "ahash",
- "arrow-array",
- "arrow-buffer",
- "arrow-data",
- "arrow-schema",
- "num-traits",
-]
 
 [[package]]
 name = "async-compression"
@@ -426,26 +339,6 @@ name = "base64ct"
 version = "1.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
-
-[[package]]
-name = "bincode"
-version = "2.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36eaf5d7b090263e8150820482d5d93cd964a81e4019913c972f4edcc6edb740"
-dependencies = [
- "bincode_derive",
- "serde",
- "unty",
-]
-
-[[package]]
-name = "bincode_derive"
-version = "2.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf95709a440f45e986983918d0e8a1f30a9b1df04918fc828670606804ac3c09"
-dependencies = [
- "virtue",
-]
 
 [[package]]
 name = "bit-set"
@@ -993,19 +886,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "crossbeam"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1137cd7e7fc0fb5d3c5a8678be38ec56e819125d8d7907411fe24ccb943faca8"
-dependencies = [
- "crossbeam-channel",
- "crossbeam-deque",
- "crossbeam-epoch",
- "crossbeam-queue",
- "crossbeam-utils",
-]
-
-[[package]]
 name = "crossbeam-channel"
 version = "0.5.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1029,15 +909,6 @@ name = "crossbeam-epoch"
 version = "0.9.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5b82ac4a3c2ca9c3460964f020e1402edd5753411d7737aa39c3714ad1b5420e"
-dependencies = [
- "crossbeam-utils",
-]
-
-[[package]]
-name = "crossbeam-queue"
-version = "0.3.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f58bbc28f91df819d0aa2a2c00cd19754769c2fad90579b3592b1c9ba7a3115"
 dependencies = [
  "crossbeam-utils",
 ]
@@ -1189,20 +1060,6 @@ dependencies = [
  "darling_core",
  "quote",
  "syn 3.0.5",
-]
-
-[[package]]
-name = "dashmap"
-version = "6.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6361d5c062261c78a176addb82d4c821ae42bed6089de0e12603cd25de2059c"
-dependencies = [
- "cfg-if",
- "crossbeam-utils",
- "hashbrown 0.14.5",
- "lock_api",
- "once_cell",
- "parking_lot_core",
 ]
 
 [[package]]
@@ -1451,33 +1308,24 @@ checksum = "91622ff5e7162018101f2fea40d6ebf4a78bbe5a49736a2020649edf9693679e"
 
 [[package]]
 name = "eliteforge-agent-capability-auto-routing"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "eliteforge-agent-core",
-]
-
-[[package]]
-name = "eliteforge-agent-capability-chunking"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
-dependencies = [
- "eliteforge-agent-core",
- "serde_json",
 ]
 
 [[package]]
 name = "eliteforge-agent-capability-development"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "eliteforge-agent-core",
 ]
 
 [[package]]
 name = "eliteforge-agent-capability-external"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "eliteforge-agent-core",
  "eliteforge-agent-framework",
@@ -1486,8 +1334,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-macros"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1497,8 +1345,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-personai"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1518,8 +1366,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-remote-access"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1529,8 +1377,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-runtime"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1557,8 +1405,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-tools"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "eliteforge-agent-core",
  "eliteforge-agent-official-plugin-tools-agents",
@@ -1569,8 +1417,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-connector"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1583,8 +1431,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-context"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1601,8 +1449,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-context-contracts"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1615,8 +1463,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-core"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-capability-macros",
@@ -1634,8 +1482,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-framework"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-capability-runtime",
@@ -1654,8 +1502,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-memory"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-context",
@@ -1668,8 +1516,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-a2ui"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1680,8 +1528,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-agent-external"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1696,8 +1544,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-agui"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "ag-ui",
  "async-trait",
@@ -1711,8 +1559,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-connector-gitee"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1723,8 +1571,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-connector-github"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-connector",
@@ -1734,8 +1582,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-connector-gitlab"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-connector",
@@ -1745,8 +1593,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-model-genai"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1759,8 +1607,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-model-http"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1777,8 +1625,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-otel"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1795,8 +1643,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-otel-collector"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "axum",
@@ -1813,8 +1661,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-skills"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1827,8 +1675,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-storage-local"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "cap-fs-ext",
@@ -1852,8 +1700,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-agents"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1864,8 +1712,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-discovery"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1875,8 +1723,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-human"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1886,8 +1734,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-local"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1911,8 +1759,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-mcp"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1930,8 +1778,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-media"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1946,8 +1794,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-web"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1960,8 +1808,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-plugin-core"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "futures",
@@ -1971,8 +1819,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-remote-protocol"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "base64 0.22.1",
  "hex",
@@ -1986,8 +1834,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-remote-rpc"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "eliteforge-agent-remote-protocol",
@@ -2000,8 +1848,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-remote-server"
-version = "1.0.8"
-source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.8#95f5f9ddd079bd5ee3979934fe305bd1b6d0cb24"
+version = "1.0.9"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.9#5e56dd2137579271a3ce91e2da3862e946fc3cbc"
 dependencies = [
  "async-trait",
  "axum",
@@ -2089,7 +1937,7 @@ dependencies = [
  "http-body",
  "http-body-util",
  "pin-project-lite",
- "rand 0.10.1",
+ "rand 0.10.4",
  "serde",
  "serde_json",
  "smallvec",
@@ -2202,16 +2050,6 @@ name = "find-msvc-tools"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
-
-[[package]]
-name = "flatbuffers"
-version = "25.12.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35f6839d7b3b98adde531effaf34f0c2badc6f4735d26fe74709d8e513a96ef3"
-dependencies = [
- "bitflags 2.13.0",
- "rustc_version",
-]
 
 [[package]]
 name = "flate2"
@@ -2592,133 +2430,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "grafeo"
-version = "0.5.42"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6ef2cdd865e5588ec212696aa3481dcdd33fe6a9dc7618d18d061e7ff5a6938"
-dependencies = [
- "grafeo-adapters",
- "grafeo-common",
- "grafeo-core",
- "grafeo-engine",
-]
-
-[[package]]
-name = "grafeo-adapters"
-version = "0.5.42"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38cf1373a739aeaa070430588c4026b3c1aa11cd0ad6e6673bda22a390aacda4"
-dependencies = [
- "bincode",
- "grafeo-common",
- "grafeo-core",
- "hashbrown 0.17.1",
- "parking_lot",
- "rayon",
- "serde",
- "smallvec",
- "thiserror 2.0.20",
-]
-
-[[package]]
-name = "grafeo-common"
-version = "0.5.42"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5f446c25eeedab9cccaabc85060dfa08dac2d1041974244864f36436b81ca5a"
-dependencies = [
- "arcstr",
- "bincode",
- "bumpalo",
- "byteorder",
- "bytes",
- "dashmap",
- "foldhash 0.2.0",
- "hashbrown 0.17.1",
- "indexmap 2.14.0",
- "parking_lot",
- "serde",
- "smallvec",
- "thiserror 2.0.20",
-]
-
-[[package]]
-name = "grafeo-core"
-version = "0.5.42"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e185dd750843637a2d99e56100c08ef4cc34ce4a7b5f9cb9566f873bbf54c90"
-dependencies = [
- "arcstr",
- "bincode",
- "byteorder",
- "bytes",
- "crc32fast",
- "crossbeam",
- "dashmap",
- "foldhash 0.2.0",
- "grafeo-common",
- "hashbrown 0.17.1",
- "indexmap 2.14.0",
- "ordered-float",
- "parking_lot",
- "rand 0.10.1",
- "rayon",
- "regex",
- "serde",
- "smallvec",
- "thiserror 2.0.20",
- "unicode-normalization",
-]
-
-[[package]]
-name = "grafeo-engine"
-version = "0.5.42"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ede967e6b0a16396c91752febdf037ab04ca69b851f6fb43565ee5f30586ee0d"
-dependencies = [
- "arcstr",
- "arrow-array",
- "arrow-ipc",
- "arrow-schema",
- "bincode",
- "bytes",
- "crc32fast",
- "crossbeam",
- "grafeo-adapters",
- "grafeo-common",
- "grafeo-core",
- "grafeo-storage",
- "hashbrown 0.17.1",
- "indexmap 2.14.0",
- "memmap2",
- "parking_lot",
- "rayon",
- "regex",
- "serde",
- "smallvec",
- "thiserror 2.0.20",
-]
-
-[[package]]
-name = "grafeo-storage"
-version = "0.5.42"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6857029da63e10209ae622ba85a87593ea08646ea17c02d5aa14461c7ff296f7"
-dependencies = [
- "bincode",
- "byteorder",
- "bytes",
- "crc32fast",
- "crossbeam",
- "fs2",
- "grafeo-common",
- "memmap2",
- "parking_lot",
- "serde",
- "thiserror 2.0.20",
- "tokio",
-]
-
-[[package]]
 name = "granit-parser"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2745,18 +2456,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
-]
-
-[[package]]
-name = "half"
-version = "2.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
-dependencies = [
- "cfg-if",
- "crunchy",
- "num-traits",
- "zerocopy",
 ]
 
 [[package]]
@@ -2789,8 +2488,6 @@ dependencies = [
  "allocator-api2",
  "equivalent",
  "foldhash 0.2.0",
- "serde",
- "serde_core",
 ]
 
 [[package]]
@@ -3609,7 +3306,7 @@ dependencies = [
  "log",
  "md-5 0.10.6",
  "nom 8.0.0",
- "rand 0.10.1",
+ "rand 0.10.4",
  "rangemap",
  "sha2 0.10.9",
  "stringprep",
@@ -3730,15 +3427,6 @@ name = "memchr"
 version = "2.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b947ae49db0d222b1dbc6b113ce7248a3fc3a6ca21b696717bfc000ba4484d8"
-
-[[package]]
-name = "memmap2"
-version = "0.9.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "714098028fe011992e1c3962653c96b2d578c4b4bce9036e15ff220319b1e0e3"
-dependencies = [
- "libc",
-]
 
 [[package]]
 name = "micromap"
@@ -4224,15 +3912,6 @@ dependencies = [
  "portable-atomic",
  "rand 0.9.4",
  "thiserror 2.0.20",
-]
-
-[[package]]
-name = "ordered-float"
-version = "5.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7d950ca161dc355eaf28f82b11345ed76c6e1f6eb1f4f4479e0323b9e2fbd0e"
-dependencies = [
- "num-traits",
 ]
 
 [[package]]
@@ -4797,9 +4476,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.1"
+version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2e8e8bcc7961af1fdac401278c6a831614941f6164ee3bf4ce61b7edb162207"
+checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
 dependencies = [
  "chacha20 0.10.0",
  "getrandom 0.4.2",
@@ -4870,26 +4549,6 @@ name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
-
-[[package]]
-name = "rayon"
-version = "1.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d"
-dependencies = [
- "either",
- "rayon-core",
-]
-
-[[package]]
-name = "rayon-core"
-version = "1.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
-dependencies = [
- "crossbeam-deque",
- "crossbeam-utils",
-]
 
 [[package]]
 name = "redox_syscall"
@@ -6610,7 +6269,6 @@ dependencies = [
  "cron",
  "dunce",
  "eliteforge-agent-capability-auto-routing",
- "eliteforge-agent-capability-chunking",
  "eliteforge-agent-capability-development",
  "eliteforge-agent-capability-external",
  "eliteforge-agent-capability-personai",
@@ -6646,7 +6304,6 @@ dependencies = [
  "fs2",
  "futures-util",
  "gmcrypto-core",
- "grafeo",
  "hex",
  "hmac 0.12.1",
  "image",
@@ -6821,7 +6478,7 @@ dependencies = [
  "num-traits",
  "phf 0.14.0",
  "quick-xml 0.41.0",
- "rand 0.10.1",
+ "rand 0.10.4",
  "rgb",
  "sha2 0.11.0",
  "thousands",
@@ -6918,12 +6575,6 @@ name = "untrusted"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
-
-[[package]]
-name = "unty"
-version = "0.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d49784317cd0d1ee7ec5c716dd598ec5b4483ea832a2dced265471cc0f690ae"
 
 [[package]]
 name = "url"
@@ -7036,12 +6687,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "virtue"
-version = "0.0.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "051eb1abcf10076295e815102942cc58f9d5e3b4560e46e53c21e8ff6f3af7b1"
 
 [[package]]
 name = "vsimd"

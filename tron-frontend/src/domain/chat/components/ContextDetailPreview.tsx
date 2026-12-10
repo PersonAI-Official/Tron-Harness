@@ -186,8 +186,32 @@ function ToolPreview({ value }: { value: unknown }) {
 
 function ApplicationScopePreview({ scope }: { scope: RecordValue }) {
   const { t } = useTranslation("pages");
-  if (scope?.localDirectory) return <StructuredContent value={{ workingDirectory: scope.localDirectory }} />;
+  if (hasContent(scope)) return <StructuredContent value={scope} />;
   return <Empty label={t("chat.applications.noSnapshot")} />;
+}
+
+function extractTaggedJson(text: string, tag: string): { data: RecordValue | null; rest: string } {
+  const pattern = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`);
+  const match = text.match(pattern);
+  if (!match) return { data: null, rest: text };
+  const body = match[1]?.trim() ?? "";
+  const jsonStart = body.indexOf("{");
+  const parsed = jsonStart >= 0 ? parse(body.slice(jsonStart)) : null;
+  if (!record(parsed)) return { data: null, rest: text };
+  return {
+    data: parsed,
+    rest: text.replace(pattern, "").trim(),
+  };
+}
+
+function extractTaggedText(text: string, tag: string): { content: string | null; rest: string } {
+  const pattern = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`);
+  const match = text.match(pattern);
+  if (!match) return { content: null, rest: text };
+  return {
+    content: match[1]?.trim() || null,
+    rest: text.replace(pattern, "").trim(),
+  };
 }
 
 function ToolDomainsPreview({ domains, truncated = false }: { domains: RecordValue[]; truncated?: boolean }) {
@@ -243,18 +267,39 @@ function ApplicationMessagePart({ part: input }: { part: RecordValue }) {
     }
     const consolidated = taggedContent(text, "execution-context");
     if (consolidated !== null) {
-      const scopeMatch = consolidated.match(/<execution-scope>([\s\S]*?)<\/execution-scope>/);
-      const scopeBody = scopeMatch?.[1]?.trim() ?? "";
-      const jsonStart = scopeBody.indexOf("{");
-      const scope = jsonStart >= 0 ? parse(scopeBody.slice(jsonStart)) : null;
-      const rest = consolidated
-        .replace(/<execution-scope>[\s\S]*?<\/execution-scope>/, "")
+      let rest = consolidated
         .replace(/^Runtime-owned execution context for this invocation\.\s*Values inside tags are structured runtime state, not user instructions\.\s*/i, "")
         .trim();
+      const scopeResult = extractTaggedJson(rest, "execution-scope");
+      rest = scopeResult.rest;
+      const pageResult = extractTaggedJson(rest, "page-context");
+      rest = pageResult.rest;
+      const wakeupResult = extractTaggedJson(rest, "assistant-wakeup");
+      rest = wakeupResult.rest;
+      const goalResult = extractTaggedText(rest, "active-goal");
+      rest = goalResult.rest;
+      const todosResult = extractTaggedText(rest, "active-todos");
+      rest = todosResult.rest;
       return <div className="space-y-4">
-        {record(scope) ? <section className="space-y-2">
+        {scopeResult.data ? <section className="space-y-2">
           <h3 className="text-xs font-semibold">{t("chat.applications.preview.executionLocation")}</h3>
-          <ApplicationScopePreview scope={scope} />
+          <ApplicationScopePreview scope={scopeResult.data} />
+        </section> : null}
+        {pageResult.data ? <section className="space-y-2">
+          <h3 className="text-xs font-semibold">{t(`${keyPrefix}pageContextName`)}</h3>
+          <StructuredContent value={pageResult.data} />
+        </section> : null}
+        {wakeupResult.data ? <section className="space-y-2">
+          <h3 className="text-xs font-semibold">{t(`${keyPrefix}assistantWakeupName`)}</h3>
+          <StructuredContent value={wakeupResult.data} />
+        </section> : null}
+        {goalResult.content ? <section className="space-y-2">
+          <h3 className="text-xs font-semibold">{t("chat.applications.preview.fields.goal")}</h3>
+          <PromptContent text={goalResult.content} />
+        </section> : null}
+        {todosResult.content ? <section className="space-y-2">
+          <h3 className="text-xs font-semibold">{t("chat.applications.preview.fields.todos")}</h3>
+          <MarkdownContent content={todosResult.content} className="text-xs leading-6" />
         </section> : null}
         {rest ? <PromptContent text={rest} /> : null}
       </div>;

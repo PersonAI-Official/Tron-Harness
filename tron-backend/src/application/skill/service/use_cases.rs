@@ -182,7 +182,6 @@ impl SkillRegistryService {
 
         Ok(SkillRegistryMutationResult {
             skill_name,
-            rag_index: None,
         })
     }
 
@@ -233,7 +232,6 @@ impl SkillRegistryService {
         Ok(SkillRegistryUninstallResult {
             skill_name,
             removed_assignments_count,
-            rag_index: None,
         })
     }
 

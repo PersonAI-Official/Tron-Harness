@@ -52,15 +52,11 @@ export function BackendEnvironmentSettings() {
 
   useEffect(() => {
     let active = true;
-    void bridge.getBackendEnvironment().then(async (value) => {
+    void bridge.getBackendEnvironment().then((value) => {
       if (!active) return;
       setEnvironment(value);
       lastStatus.current = value.status;
       setChoice(value.selection.mode === "wsl" ? `wsl:${value.selection.distribution}` : "local");
-      if (value.supported) {
-        try { const list = await bridge.listWslDistributions(); if (active) setDistributions(list); }
-        catch (reason) { if (active) setError({ message: String(reason), phase: "refresh" }); }
-      }
     }).catch((reason) => { if (active) setError({ message: String(reason), phase: "checking" }); });
     return () => { active = false; };
   }, [bridge]);
@@ -149,10 +145,13 @@ export function BackendEnvironmentSettings() {
     createWithMessage(t("backendEnvironment.analysisPrompt", { diagnostics: JSON.stringify(diagnostics, null, 2) }));
   }
 
+  const wslSourceLabel = environment.status.sourceName || (environment.status.source ? t(`update.sources.${environment.status.source}`) : "");
   const feedback = <>
     {busy && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
       <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin motion-reduce:animate-none" />
-      {t(`backendEnvironment.phases.${environment.status.phase}`)}{environment.status.progress !== undefined ? ` ${environment.status.progress}%` : ""}
+      {t(`backendEnvironment.phases.${environment.status.phase}`)}
+      {environment.status.progress !== undefined ? ` ${environment.status.progress}%` : ""}
+      {wslSourceLabel && (environment.status.phase === "downloading" || environment.status.phase === "installing") ? ` · ${wslSourceLabel}` : ""}
     </p>}
     {errorText && <div className="flex flex-wrap items-center justify-between gap-2">
       <p role="alert" className="min-w-0 break-words text-sm text-destructive">{errorCode ? t(`backendEnvironment.errors.${errorCode}`) : errorText}</p>
@@ -184,10 +183,15 @@ export function BackendEnvironmentSettings() {
       <dd className="min-w-0 break-words font-medium">{current}</dd>
     </dl>
     <div>
-      <Button variant="outline" disabled={busy} onClick={() => { setUninstallTarget(null); setChoice(activeChoice); setPanel("switch"); setPanelOpen(true); }}>{t("backendEnvironment.configure")}</Button>
+      <Button variant="outline" disabled={busy} onClick={() => { setUninstallTarget(null); setChoice(activeChoice); setPanel("switch"); setPanelOpen(true); void refresh(); }}>{t("backendEnvironment.configure")}</Button>
     </div>
     {!panelOpen && feedback}
-    <Dialog open={panelOpen} onOpenChange={(open) => { if (!busy) setPanelOpen(open); }}>
+    <Dialog open={panelOpen} onOpenChange={(open) => {
+      if (!busy) {
+        setPanelOpen(open);
+        if (!open && error?.phase === "refresh") setError(null);
+      }
+    }}>
       <DialogContent showCloseButton={!busy} className="gap-6 p-6 sm:max-w-xl">
         <DialogHeader className="pr-6">
           <div className="flex items-center gap-1">

@@ -21,7 +21,7 @@ export const observability = {
   settingsMaxTraceRecords: "最大保留链路数",
   settingsTraceLimitHint: "100–500,000 条已结束链路",
   settingsMaxDiskMb: "最大磁盘上限 (MiB)",
-  settingsMaxDiskHint: "16–102,400 MiB，超过后自动删旧并回收空间",
+  settingsMaxDiskHint: "超过上限后自动删旧并回收空间",
   settingsInvalidRange: "请检查输入范围：保留天数 1–365，最大链路 100–500,000，最大磁盘 16–102,400 MiB。",
   settingsSave: "保存并应用",
   settingsSaving: "应用中…",

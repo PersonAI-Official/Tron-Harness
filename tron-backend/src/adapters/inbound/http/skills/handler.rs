@@ -8,9 +8,8 @@ use axum::{
 };
 
 use crate::{
-    app::AppRagService,
-    application::skill::{SkillRagIndexService, SkillRegistryService},
-    domain::skill::{RegistrySkillListQuery, SkillRagIndexBatchSummary, SkillSearchMode},
+    application::skill::SkillRegistryService,
+    domain::skill::{RegistrySkillListQuery, SkillSearchMode},
     response::ApiResponse,
 };
 
@@ -21,13 +20,6 @@ use super::{
         SkillAgentsRequest,
     },
 };
-
-type AppSkillRagIndexService = SkillRagIndexService<
-    std::sync::Arc<
-        std::sync::Mutex<crate::adapters::outbound::persistence::sqlite::SqliteRagRepository>,
-    >,
-    crate::application::rag::DefaultRagRuntime,
->;
 
 pub async fn search_skills(
     auth: RequestAuthContext,
@@ -90,21 +82,16 @@ pub async fn get_registry_skill(
 pub async fn install_registry_skill(
     auth: RequestAuthContext,
     State(skills): State<SkillRegistryService>,
-    State(rag): State<AppRagService>,
     Json(request): Json<InstallRegistrySkillRequest>,
 ) -> Response {
     match skills.install_skill(request.into()) {
-        Ok(mut record) => {
-            let indexer = SkillRagIndexService::new(skills, rag);
-            record.rag_index = indexer.index_registry_skill(&record.skill_name).await.ok();
-            (
-                StatusCode::CREATED,
-                Json(ApiResponse::protocol_success(
-                    SkillRegistryMutationResultVo::from(record),
-                )),
-            )
-                .into_response()
-        }
+        Ok(record) => (
+            StatusCode::CREATED,
+            Json(ApiResponse::protocol_success(
+                SkillRegistryMutationResultVo::from(record),
+            )),
+        )
+            .into_response(),
         Err(error) => skill_error_response(error, &auth.locale),
     }
 }
@@ -112,18 +99,13 @@ pub async fn install_registry_skill(
 pub async fn uninstall_registry_skill(
     auth: RequestAuthContext,
     State(skills): State<SkillRegistryService>,
-    State(rag): State<AppRagService>,
     Path(skill_name): Path<String>,
 ) -> Response {
     match skills.uninstall_skill(&skill_name) {
-        Ok(mut record) => {
-            let indexer = SkillRagIndexService::new(skills, rag);
-            record.rag_index = Some(index_platform_summary(&indexer).await);
-            Json(ApiResponse::protocol_success(
-                SkillRegistryUninstallResultVo::from(record),
-            ))
-            .into_response()
-        }
+        Ok(record) => Json(ApiResponse::protocol_success(
+            SkillRegistryUninstallResultVo::from(record),
+        ))
+        .into_response(),
         Err(error) => skill_error_response(error, &auth.locale),
     }
 }
@@ -131,17 +113,12 @@ pub async fn uninstall_registry_skill(
 pub async fn rescan_registry_skills(
     auth: RequestAuthContext,
     State(skills): State<SkillRegistryService>,
-    State(rag): State<AppRagService>,
 ) -> Response {
     match skills.rescan_registry() {
-        Ok(mut record) => {
-            let indexer = SkillRagIndexService::new(skills, rag);
-            record.rag_index = Some(index_platform_summary(&indexer).await);
-            Json(ApiResponse::protocol_success(
-                SkillRegistrySyncResultVo::from(record),
-            ))
-            .into_response()
-        }
+        Ok(record) => Json(ApiResponse::protocol_success(
+            SkillRegistrySyncResultVo::from(record),
+        ))
+        .into_response(),
         Err(error) => skill_error_response(error, &auth.locale),
     }
 }
@@ -162,30 +139,13 @@ pub async fn check_registry_skill_updates(
 pub async fn update_registry_skills(
     auth: RequestAuthContext,
     State(skills): State<SkillRegistryService>,
-    State(rag): State<AppRagService>,
 ) -> Response {
     match skills.update_registry() {
-        Ok(mut record) => {
-            let indexer = SkillRagIndexService::new(skills, rag);
-            record.rag_index = Some(index_platform_summary(&indexer).await);
-            Json(ApiResponse::protocol_success(
-                SkillRegistrySyncResultVo::from(record),
-            ))
-            .into_response()
-        }
+        Ok(record) => Json(ApiResponse::protocol_success(
+            SkillRegistrySyncResultVo::from(record),
+        ))
+        .into_response(),
         Err(error) => skill_error_response(error, &auth.locale),
-    }
-}
-
-async fn index_platform_summary(indexer: &AppSkillRagIndexService) -> SkillRagIndexBatchSummary {
-    indexer.index_all().await.unwrap_or_else(index_error_batch)
-}
-
-fn index_error_batch(error: crate::domain::skill::SkillError) -> SkillRagIndexBatchSummary {
-    SkillRagIndexBatchSummary {
-        failed_count: 1,
-        warnings: vec![error.to_string()],
-        ..SkillRagIndexBatchSummary::default()
     }
 }
 

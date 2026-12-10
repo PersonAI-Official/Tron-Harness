@@ -24,13 +24,10 @@ export type ServiceDomain =
   | "agent"
   | "automation"
   | "chat"
-  | "knowledge-graph"
   | "mcp"
-  | "memory"
   | "model"
   | "prompt"
   | "project"
-  | "rag"
   | "resource"
   | "skill"
   | "task"
@@ -62,13 +59,10 @@ const domainEnvKeys: Record<ServiceDomain, string> = {
   agent: "AGENT",
   automation: "AUTOMATION",
   chat: "CHAT",
-  "knowledge-graph": "KNOWLEDGE_GRAPH",
   mcp: "MCP",
-  memory: "MEMORY",
   model: "MODEL",
   prompt: "PROMPT",
   project: "PROJECT",
-  rag: "RAG",
   resource: "RESOURCE",
   skill: "SKILL",
   task: "TASK",

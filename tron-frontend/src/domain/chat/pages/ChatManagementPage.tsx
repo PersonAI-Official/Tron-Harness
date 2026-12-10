@@ -2328,6 +2328,8 @@ export function ChatManagementPage() {
       if (manualAgentOverrideRef.current?.sessionKey === finishedKey) {
         manualAgentOverrideRef.current = null;
       }
+      window.setTimeout(() => setActiveChatDataRefreshKey((current) => current + 1), 1500);
+      window.setTimeout(() => setActiveChatDataRefreshKey((current) => current + 1), 3500);
     }
     if (state.sessionCode) {
       setActiveChatDataRefreshKey((current) => current + 1);
@@ -2498,6 +2500,9 @@ export function ChatManagementPage() {
         title: activeSession.title,
         titleTranslationKey: undefined,
       });
+      window.dispatchEvent(
+        new CustomEvent("tron:chat-session-updated", { detail: { session: activeSession } })
+      );
     }
   }, [requestedSessionCode, sessionGroups]);
 

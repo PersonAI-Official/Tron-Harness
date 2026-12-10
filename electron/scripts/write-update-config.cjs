@@ -7,5 +7,6 @@ if (!outputPath) {
 }
 
 const versionServerUrl = String(process.env.TRON_VERSION_SERVER_URL || "").trim();
+const githubRepo = String(process.env.TRON_GITHUB_RELEASE_REPO || "").trim();
 fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-fs.writeFileSync(outputPath, `${JSON.stringify({ versionServerUrl }, null, 2)}\n`, "utf8");
+fs.writeFileSync(outputPath, `${JSON.stringify({ versionServerUrl, githubRepo }, null, 2)}\n`, "utf8");

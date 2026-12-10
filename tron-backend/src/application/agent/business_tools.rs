@@ -1,13 +1,6 @@
 mod ask_user;
 mod coding_tools;
 mod file_access;
-mod graph_tools;
-mod memory_tools;
-mod rag_tools;
-pub use graph_tools::rag_graph_tools;
-mod knowledge_quality_tools;
-pub use knowledge_quality_tools::knowledge_quality_tools;
-pub use rag_tools::{rag_read_image_tool, rag_search_tool};
 mod platform_tools;
 mod productivity_tools;
 mod short_term_memory_tools;
@@ -17,12 +10,7 @@ use crate::{
     application::{
         automation::AutomationService,
         mcp::McpService,
-        memory::MemoryService,
         prompt::PromptService,
-        rag::{
-            RagDiagnosticsRepository, RagEmbeddingRuntime, RagIngestRepository,
-            RagSearchRepository, RagSearchRuntime,
-        },
         resource::ResourceService,
         short_term_memory::ShortTermMemoryService,
         skill::SkillRegistryService,
@@ -46,7 +34,7 @@ pub fn tool_record_to_effective_tool(record: ToolCatalogRecord) -> EffectiveTool
     }
 }
 
-pub fn register_default_agent_tools<R, E>(
+pub fn register_default_agent_tools(
     registry: &ToolRegistry,
     workspaces: WorkspaceService,
     automations: AutomationService,
@@ -56,24 +44,8 @@ pub fn register_default_agent_tools<R, E>(
     resources: ResourceService,
     prompts: PromptService,
     mcp: McpService,
-    memory: MemoryService<R, E>,
     short_term_memory: ShortTermMemoryService,
-) -> Result<(), ToolError>
-where
-    R: RagIngestRepository
-        + RagSearchRepository
-        + RagDiagnosticsRepository
-        + Clone
-        + Send
-        + Sync
-        + 'static,
-    E: RagEmbeddingRuntime
-        + crate::application::rag::RagGraphRuntime
-        + RagSearchRuntime
-        + Send
-        + Sync
-        + 'static,
-{
+) -> Result<(), ToolError> {
     let mut tools: Vec<std::sync::Arc<dyn Tool>> = platform_tools::platform_business_tools(
         workspaces,
         automations,
@@ -86,7 +58,6 @@ where
     );
     tools.extend(coding_tools::coding_domain_tools(resources.clone()));
     tools.extend(productivity_tools::tools(resources.clone()));
-    tools.extend(memory_tools::memory_business_tools(memory));
     tools.extend(short_term_memory_tools::short_term_memory_tools(
         short_term_memory,
     ));

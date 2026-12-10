@@ -305,12 +305,6 @@ export function ChatSessionOverviewPanel({
       <header className="flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate text-xs font-medium text-[var(--color-on-surface-variant)]">{t("chat.overview.title")}</span>
-          {totalRunningCount > 0 ? (
-            <Badge className="h-4 gap-1 rounded-full px-1.5 text-[10px]" variant="info">
-              <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
-              {totalRunningCount}
-            </Badge>
-          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <Button
@@ -618,7 +612,7 @@ export function ChatSessionOverviewPanel({
           badge={totalRunningCount > 0 ? (
             <Badge className="h-4 gap-1 rounded px-1.5 text-[10px]" variant="info">
               <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
-              {t("chat.overview.runningCount", { count: totalRunningCount })}
+              {totalRunningCount}
             </Badge>
           ) : null}
         >

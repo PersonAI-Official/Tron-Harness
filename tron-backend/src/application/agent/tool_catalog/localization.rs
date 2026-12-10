@@ -46,22 +46,7 @@ pub(super) fn localize_tool_record(
     };
     // Host aliases of official assistant tools keep the shared catalog identity
     // but present the host's own text, which lives in the shared resources too.
-    if record.domain_code == "assistant_memory" {
-        record.description = tron_i18n::t!(
-            "agent.toolCatalog.records.assistant_memory.description",
-            locale = locale
-        )
-        .into_owned();
-        record.input_schema["description"] = record.description.clone().into();
-        if let Some(scope) = record.input_schema.pointer_mut("/properties/scope") {
-            scope["description"] = tron_i18n::t!(
-                "agent.toolCatalog.records.assistant_memory.params.scope",
-                locale = locale
-            )
-            .into_owned()
-            .into();
-        }
-    } else if record.domain_code == "assistant_task" {
+    if record.domain_code == "assistant_task" {
         let scope = tron_i18n::t!(
             "agent.toolCatalog.records.assistant_task.scope",
             locale = locale

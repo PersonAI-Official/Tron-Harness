@@ -1,5 +1,4 @@
 //! Normal session access is always constrained by the caller's workspace.
-mod knowledge;
 use super::error_mapper::chat_error_response;
 use crate::adapters::inbound::http::auth::RequestAuthContext;
 use crate::{
@@ -45,14 +44,6 @@ pub async fn require_workspace(
     let runs = path.starts_with("/api/v1/agents/runs");
     if !chat && !replay && !runs {
         return next.run(request).await;
-    }
-    if let Some(kb) = request
-        .headers()
-        .get("x-knowledge-base-code")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned)
-    {
-        return knowledge::require(state, request, next, kb).await;
     }
     // PersonAI namespace is explicit and verified against durable ownership. The
     // submitted workspace is validated separately for execution, not ownership.

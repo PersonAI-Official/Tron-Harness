@@ -27,7 +27,7 @@ pub struct MineruConfig {
     pub base_url: String,
     pub timeout_seconds: u64,
     pub max_bytes: usize,
-    pub default_tier: crate::application::knowledge_base::parsing::ParsingTier,
+    pub default_tier: String,
     pub image_description: ImageDescriptionConfig,
     /// Explicit consent boundary: registered KB images may reach the answer model.
     pub visual_context_enabled: bool,
@@ -158,7 +158,7 @@ pub(super) struct MineruFileConfig {
     expected_parser_version: Option<String>,
     image_description: Option<ImageDescriptionConfig>,
     visual_context_enabled: Option<bool>,
-    default_tier: Option<crate::application::knowledge_base::parsing::ParsingTier>,
+    default_tier: Option<String>,
     enabled: Option<bool>,
     base_url: Option<String>,
     timeout_seconds: Option<u64>,

@@ -21,10 +21,6 @@ pub(crate) const HARNESS_TOOL_PROVIDER_ID: &str = "HarnessTools";
 /// Legacy workspace tool assignments resolve to PersonAI-specific implementations.
 pub(crate) fn assistant_tool_replacement(code: &str) -> Option<&'static str> {
     match code {
-        "memory.get" => Some("assistant.memory_get"),
-        "memory.search" => Some("assistant.memory_search"),
-        "memory.save" => Some("assistant.memory_save"),
-        "memory.delete" => Some("assistant.memory_delete"),
         "todo.update" => Some("assistant.todo_update"),
         "task.get" => Some("assistant.task_get"),
         "task.page" => Some("assistant.task_page"),
@@ -37,11 +33,7 @@ pub(crate) fn assistant_tool_replacement(code: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn assistant_workspace_tool(tool: &ToolCatalogRecord) -> bool {
-    matches!(
-        tool.tool_code.as_str(),
-        "memory.search" | "memory.get" | "memory.save" | "memory.delete"
-    ) || tool
-        .input_schema
+    tool.input_schema
         .pointer("/properties/workspaceCode")
         .is_some()
         || matches!(

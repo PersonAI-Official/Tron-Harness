@@ -3,9 +3,9 @@ use super::{ObservabilityError, TraceRepository};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const TRACE_RETENTION_DAYS: i64 = 7;
-pub const METRIC_RETENTION_DAYS: i64 = 3;
-pub const MAX_TRACE_RECORDS: usize = 10_000;
+pub const TRACE_RETENTION_DAYS: i64 = 1;
+pub const METRIC_RETENTION_DAYS: i64 = 1;
+pub const MAX_TRACE_RECORDS: usize = 500_000;
 pub const MAX_TELEMETRY_DISK_MB: u64 = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

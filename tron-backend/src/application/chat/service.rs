@@ -1,5 +1,4 @@
 include!("service/foundation.inc");
-mod knowledge_quality;
 pub mod management;
 include!("service/sessions.inc");
 include!("service/messages.inc");

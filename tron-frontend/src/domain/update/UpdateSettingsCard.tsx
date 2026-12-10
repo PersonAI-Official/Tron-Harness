@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
-import { SurfaceCard } from "@/shared";
 import { useToast } from "@/components/ui/toast";
-import { useUpdater } from "./useUpdater";
+import { SurfaceCard } from "@/shared";
 import { openReleaseNotes } from "./releaseNotesEvents";
+import { useUpdater } from "./useUpdater";
 
 function errorMessage(error: unknown) {
   return error instanceof Error && error.message ? error.message : String(error || "Update failed");
@@ -55,7 +54,8 @@ export function UpdateSettingsCard() {
 
   const progress = Math.max(0, Math.min(100, Math.round(status.progress ?? 0)));
   const manualInstall = status.installationMode === "manual";
-  const statusText = status.type === "upToDate"
+  const sourceLabel = status.sourceName || (status.source ? t(`update.sources.${status.source}`) : "");
+  const baseStatusText = status.type === "upToDate"
     ? t("update.status.upToDate")
     : status.type === "updateAvailable"
       ? t("update.status.available", { version: status.version })
@@ -66,29 +66,36 @@ export function UpdateSettingsCard() {
           : status.type === "installing"
             ? t("update.installing")
             : status.type === "error"
-              ? t("update.errors.generic")
+              ? (status.message ? `${t("update.errors.generic")}: ${status.message}` : t("update.errors.generic"))
               : "";
+  const statusText = baseStatusText && sourceLabel && status.type !== "error"
+    ? `${baseStatusText} · ${sourceLabel}`
+    : baseStatusText;
 
   return (
     <SurfaceCard className="space-y-4 xl:col-span-2" data-testid="update-settings-card">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold text-[var(--color-on-surface)]">{t("settingsGeneral.update.title")}</h2>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={openReleaseNotes}>
-            {t("update.releaseNotes.view")}
-          </Button>
-          <Button disabled={checking || status.type === "downloading"} size="sm" variant="secondary" onClick={() => void handleCheck()}>
-            {checking ? t("update.actions.checking") : t("update.actions.check")}
-          </Button>
-        </div>
+      <div>
+        <h2 className="text-sm font-semibold text-[var(--color-on-surface)]">{t("settingsGeneral.update.title")}</h2>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
         <span className="text-[var(--color-on-surface-variant)]">{t("update.currentVersion")}</span>
         <span className="font-medium text-[var(--color-on-surface)]">{appVersion || "-"}</span>
         {statusText ? <span className="text-[var(--color-on-surface-variant)]">{statusText}</span> : null}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={openReleaseNotes}>
+          {t("update.releaseNotes.view")}
+        </Button>
+        <Button
+          disabled={checking || status.type === "downloading" || status.type === "installing"}
+          size="sm"
+          variant="secondary"
+          onClick={() => void handleCheck()}
+        >
+          {checking ? t("update.actions.checking") : t("update.actions.check")}
+        </Button>
       </div>
 
       {status.type === "downloading" ? (
@@ -105,13 +112,11 @@ export function UpdateSettingsCard() {
 
       {status.type === "updateAvailable" ? (
         <Button size="sm" onClick={() => void handleDownload()}>
-
           {t(manualInstall ? "update.actions.downloadManual" : "update.actions.download")}
         </Button>
       ) : null}
       {status.type === "downloaded" ? (
         <Button size="sm" onClick={() => void handleApply()}>
-
           {t(manualInstall ? "update.actions.installManual" : "update.actions.install")}
         </Button>
       ) : null}

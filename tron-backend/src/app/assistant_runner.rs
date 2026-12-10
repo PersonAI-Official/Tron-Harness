@@ -227,7 +227,6 @@ impl PlatformAssistantExecutor {
             .with_agent_management(self.state.agent_management.clone());
             let runner = crate::application::assistant_memory::AssistantMemoryRunner::new(
                 self.state.assistant_memory.clone(),
-                self.state.memory.clone(),
                 self.state.agent_framework.clone(),
                 self.agent(),
                 router,

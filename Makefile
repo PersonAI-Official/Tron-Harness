@@ -163,7 +163,6 @@ FRONTEND_API_DATA_SOURCE_ASSIGNMENTS := \
 	VITE_TRON_CHAT_DATA_SOURCE=api \
 	VITE_TRON_KNOWLEDGE_GRAPH_DATA_SOURCE=api \
 	VITE_TRON_MCP_DATA_SOURCE=api \
-	VITE_TRON_MEMORY_DATA_SOURCE=api \
 	VITE_TRON_MODEL_DATA_SOURCE=api \
 	VITE_TRON_PROMPT_DATA_SOURCE=api \
 	VITE_TRON_PROJECT_DATA_SOURCE=api \
@@ -257,8 +256,6 @@ help:
 	@echo "Skill commands:"
 	@echo "  make skill-memory-dreaming-check"
 	@echo "                    Validate the memory dreaming skill"
-	@echo "  make skill-memory-spec-check"
-	@echo "                    Validate the memory spec skill"
 	@echo "  make skill-theme-check"
 	@echo "                    Validate the theme skill"
 	@echo "  make skill-creator-check"
@@ -476,6 +473,8 @@ endif
 
 .PHONY: desktop-check
 desktop-check:
+	$(NODE) --check "$(ELECTRON_DIR)/main/github-release.cjs"
+	$(NODE) --check "$(ELECTRON_DIR)/main/update-sources.cjs"
 	$(NODE) --check "$(ELECTRON_DIR)/main/updater.cjs"
 	$(NODE) --check "$(ELECTRON_DIR)/main/wsl-backend.cjs"
 	$(NODE) --check "$(ELECTRON_DIR)/main/wsl-download.cjs"
@@ -584,10 +583,6 @@ desktop-clean:
 .PHONY: skill-memory-dreaming-check
 skill-memory-dreaming-check:
 	$(PYTHON) "$(SKILL_VALIDATOR)" tron-backend/crates/tron-harness-capability/skills/eliteforge-memory-dreaming
-
-.PHONY: skill-memory-spec-check
-skill-memory-spec-check:
-	$(PYTHON) "$(SKILL_VALIDATOR)" tron-backend/crates/tron-harness-capability/skills/eliteforge-memory-spec
 
 .PHONY: skill-theme-check
 skill-theme-check:

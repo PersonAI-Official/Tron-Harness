@@ -16,6 +16,7 @@ import {
   Package,
   Puzzle,
   MessageSquareText,
+  RefreshCw,
   Settings2,
   Sparkles,
   Wrench,
@@ -44,6 +45,12 @@ export const settingsNavigation = [
         href: "/settings/shortcuts",
         icon: Keyboard,
         translationKey: "shell:settings.items.shortcuts",
+      },
+      {
+        label: "Update Sources",
+        href: "/settings/update-sources",
+        icon: RefreshCw,
+        translationKey: "shell:settings.items.updateSources",
       },
     ],
   },
@@ -117,17 +124,6 @@ export const settingsNavigation = [
     ],
   },
   {
-    groupKey: "data",
-    label: "Data",
-    translationKey: "shell:settings.groups.data",
-    items: [
-      { label: "Long-term Memory", href: "/settings/memory", icon: Database, translationKey: "shell:nav.items.memory" },
-      { label: "KnowledgeGraph", href: "/settings/knowledge-graph", icon: Network, translationKey: "shell:nav.items.knowledgeGraph" },
-      { label: "KnowledgeBase", href: "/settings/knowledge-base", icon: BookOpenText, translationKey: "shell:nav.items.knowledgeBase" },
-      { label: "RAG", href: "/settings/rag", icon: Database, translationKey: "shell:nav.items.rag" },
-    ],
-  },
-  {
     groupKey: "observability", label: "Observability", translationKey: "observability:title",
     items: [
       { label: "Dashboard", href: "/settings/observability/dashboard", icon: LayoutDashboard, translationKey: "observability:dashboard" },
@@ -166,12 +162,6 @@ export const settingsNavigation = [
         href: "/settings/session-management",
         icon: MessageSquareText,
         translationKey: "shell:settings.items.sessionManagement",
-      },
-      {
-        label: "Memory Domains",
-        href: "/settings/memory-domains",
-        icon: Boxes,
-        translationKey: "shell:settings.items.memoryDomains",
       },
       {
         label: "Navigation Domains",

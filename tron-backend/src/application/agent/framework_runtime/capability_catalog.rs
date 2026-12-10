@@ -24,6 +24,7 @@ pub struct CapabilityPackInfo {
     /// not be compared with the literal "External".
     pub builtin: bool,
     pub kind: String,
+    pub category: Option<String>,
     pub contents: Vec<CapabilityContentInfo>,
 }
 
@@ -219,6 +220,9 @@ pub fn query_installed_capability_packs(
             effective: false,
             builtin: false,
             kind: "capability".into(),
+            category: None,
+        });
+            kind: "capability".into(),
         });
     }
     Ok(packs)
@@ -271,6 +275,41 @@ fn builtin_pack_text_keys(id: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
+fn builtin_pack_category_key(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "framework.local.scoped" | "framework.web" | "framework.media" => {
+            "capabilities.center.builtin_category.core_tools"
+        }
+        "framework.external-agent"
+        | eliteforge_agent_capability_tools::AGENT_COLLABORATION_PACK => {
+            "capabilities.center.builtin_category.agent_collaboration"
+        }
+        eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID
+        | eliteforge_agent_capability_development::PACK_ID
+        | "tron.harness" => "capabilities.center.builtin_category.development",
+        "framework.personai" | eliteforge_agent_capability_remote_access::PACK_ID => {
+            "capabilities.center.builtin_category.platform_services"
+        }
+        _ => return None,
+    })
+}
+
+fn builtin_pack_category(id: &str, locale: &str) -> Option<String> {
+    builtin_pack_category_key(id).map(|key| tron_i18n::translate(locale, key).into_owned())
+}
+
+pub fn builtin_pack_categories(locale: &str) -> Vec<String> {
+    [
+        "capabilities.center.builtin_category.core_tools",
+        "capabilities.center.builtin_category.agent_collaboration",
+        "capabilities.center.builtin_category.development",
+        "capabilities.center.builtin_category.platform_services",
+    ]
+    .into_iter()
+    .map(|key| tron_i18n::translate(locale, key).into_owned())
+    .collect()
+}
+
 pub fn install_capability_pack(
     root: &std::path::Path,
     bytes: &[u8],
@@ -304,6 +343,7 @@ pub fn install_capability_pack(
         effective: false,
         builtin: false,
         kind: "capability".into(),
+        category: None,
     })
 }
 
@@ -391,7 +431,7 @@ fn capability_pack_entries(
         (
             "tron.harness",
             "Tron Harness",
-            "Tron context, business tool policy and bundled theme / memory skills",
+            "Tron context, business tool policy and bundled theme / self-learning skills",
             "Tron",
             env!("CARGO_PKG_VERSION"),
             Some("2026-10-10"),
@@ -418,6 +458,7 @@ fn capability_pack_entries(
             effective: true,
             builtin: true,
             kind: "capability".into(),
+            category: builtin_pack_category(id, locale),
         },
     )
     .collect()

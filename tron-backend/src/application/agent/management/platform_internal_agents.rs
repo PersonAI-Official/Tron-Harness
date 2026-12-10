@@ -53,7 +53,7 @@ impl AgentManagementService {
         config.name = name.into();
         config.description = match code {
             "main-assistant" => "统筹用户事务，协调智能体执行任务并跟进结果。",
-            "memory-assistant" => "整理稳定事实与已验证经验，维护长期记忆和可复用技能。",
+            "memory-assistant" => "自主分析已验证经验，沉淀并更新可复用技能。",
             _ => "",
         }
         .into();

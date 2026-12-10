@@ -254,10 +254,15 @@ def serve(version, port, nonce, startup_timeout_seconds):
     if not re.fullmatch(r"[0-9a-f]{32}", nonce) or not 1024 <= port <= 65535:
         raise ValueError("invalid-launch-parameters")
     lock = (desktop / "backend.lock").open("a")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        raise ValueError("wsl-backend-already-running")
+    for attempt in range(10):
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if attempt == 9:
+                lock.close()
+                raise ValueError("wsl-backend-already-running")
+            time.sleep(0.15)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", port))
     for name in ("logs", "control", "workspaces", "cache/sqlite-extensions"):

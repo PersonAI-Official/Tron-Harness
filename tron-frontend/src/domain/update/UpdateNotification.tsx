@@ -75,6 +75,7 @@ export function UpdateNotification() {
   const isInstalling = status.type === "installing";
   const isError = status.type === "error";
   const manualInstall = status.installationMode === "manual";
+  const sourceLabel = status.sourceName || (status.source ? t(`update.sources.${status.source}`) : "");
 
   return (
     <section
@@ -90,7 +91,11 @@ export function UpdateNotification() {
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-[var(--color-on-surface)]">{t("update.title")}</p>
-              {status.version ? <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)]">v{status.version}</p> : null}
+              {status.version ? (
+                <p className="mt-0.5 text-xs text-[var(--color-on-surface-variant)]">
+                  v{status.version}{sourceLabel ? ` · ${sourceLabel}` : ""}
+                </p>
+              ) : null}
             </div>
             {!isInstalling ? (
               <button

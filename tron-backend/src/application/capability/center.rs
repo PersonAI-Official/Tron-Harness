@@ -84,7 +84,7 @@ impl CenterPack {
             author: pack.provider,
             version: pack.version.clone(),
             source: if builtin { "official" } else { "local" }.into(),
-            category: None,
+            category: pack.category,
             installed_version: Some(pack.version),
             enabled: pack.effective,
             last_error: pack.last_error,

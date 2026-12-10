@@ -231,82 +231,12 @@ const registeredRoutes: AppRoute[] = [
     shellConfig: { searchPlaceholder: "Search tasks..." },
   },
   {
-    pageId: "knowledgeGraph.index",
-    route: "/knowledge-graph",
-    activeNav: "KnowledgeGraph",
-    title: "Knowledge Graph",
-    titleTranslationKey: "console:routeTitles.knowledgeGraph.index",
-    archetype: "graph",
-    shellConfig: {
-      searchPlaceholder: "Search concepts, relationships, and domains...",
-    },
-  },
-  {
-    pageId: "knowledgeGraph.domainFiltering",
-    route: "/knowledge-graph/domain-filtering",
-    activeNav: "KnowledgeGraph",
-    title: "Knowledge Graph Domain Filtering",
-    titleTranslationKey: "console:routeTitles.knowledgeGraph.domainFiltering",
-    archetype: "graph",
-    shellConfig: {
-      searchPlaceholder: "Search concepts, relationships, and domains...",
-    },
-  },
-  {
-    pageId: "knowledgeBase.index",
-    route: "/knowledge-base",
-    activeNav: "KnowledgeBase",
-    title: "Knowledge Base",
-    titleTranslationKey: "console:routeTitles.knowledgeBase.index",
-    archetype: "data-table",
-    shellConfig: {
-      searchPlaceholder: "Search knowledge bases...",
-    },
-  },
-  {
-    pageId: "knowledgeBase.detail",
-    pageContextTarget: { source: "path", parameter: "knowledgeBaseId" },
-    route: "/knowledge-base/:knowledgeBaseId",
-    activeNav: "KnowledgeBase",
-    title: "Knowledge Base",
-    titleTranslationKey: "pages:knowledgeLibrary.title",
-    archetype: "detail",
-  },
-  {
     pageId: "agent.main",
     route: "/agent",
     activeNav: "Main Agent",
     title: "Main Agent",
     titleTranslationKey: "console:routeTitles.agent.main",
     archetype: "chat",
-    shellConfig: { searchPlaceholder: "Search Tron..." },
-  },
-  {
-    pageId: "memory.index",
-    route: "/memory",
-    activeNav: "Memory",
-    title: "Memory Repository",
-    titleTranslationKey: "console:routeTitles.memory.index",
-    archetype: "data-table",
-    shellConfig: { searchPlaceholder: "Search Tron..." },
-  },
-  {
-    pageId: "memory.new",
-    route: "/memory/new",
-    activeNav: "Memory",
-    title: "Create Memory",
-    titleTranslationKey: "console:routeTitles.memory.new",
-    archetype: "form",
-    shellConfig: { searchPlaceholder: "Search Tron..." },
-  },
-  {
-    pageId: "memory.details",
-    pageContextTarget: { source: "query", parameter: "memoryId" },
-    route: "/memory/details",
-    activeNav: "Memory",
-    title: "Memory Details",
-    titleTranslationKey: "console:routeTitles.memory.details",
-    archetype: "detail",
     shellConfig: { searchPlaceholder: "Search Tron..." },
   },
   {
@@ -317,17 +247,6 @@ const registeredRoutes: AppRoute[] = [
     titleTranslationKey: "console:routeTitles.mcpServers.index",
     archetype: "data-table",
     shellConfig: { searchPlaceholder: "Search MCP servers..." },
-  },
-  {
-    pageId: "rag.index",
-    route: "/rag",
-    activeNav: "RAG",
-    title: "RAG Management",
-    titleTranslationKey: "console:routeTitles.rag.index",
-    archetype: "data-table",
-    shellConfig: {
-      searchPlaceholder: "Search corpora...",
-    },
   },
   {
     pageId: "resources.index",
@@ -469,6 +388,16 @@ const registeredRoutes: AppRoute[] = [
     archetype: "settings",
     layout: "settings",
     settingsNav: "Shortcuts",
+  },
+  {
+    pageId: "settings.updateSources",
+    route: "/settings/update-sources",
+    activeNav: "Settings",
+    title: "Update Sources",
+    titleTranslationKey: "console:routeTitles.settings.updateSources",
+    archetype: "settings",
+    layout: "settings",
+    settingsNav: "Update Sources",
   },
   {
     pageId: "settings.agents",
@@ -745,16 +674,6 @@ const registeredRoutes: AppRoute[] = [
     settingsNav: "Resources",
   },
   {
-    pageId: "settings.memoryDomains",
-    route: "/settings/memory-domains",
-    activeNav: "Settings",
-    title: "Memory Domains",
-    titleTranslationKey: "console:routeTitles.settings.memoryDomains",
-    archetype: "settings",
-    layout: "settings",
-    settingsNav: "Memory Domains",
-  },
-  {
     pageId: "settings.variables",
     route: "/settings/variables",
     activeNav: "Settings",
@@ -819,12 +738,7 @@ const registeredRoutes: AppRoute[] = [
   },
 ] as const;
 
-const platformDataLabels: Record<string, string> = {
-  memory: "Memory",
-  knowledgeGraph: "KnowledgeGraph",
-  knowledgeBase: "KnowledgeBase",
-  rag: "RAG",
-};
+const platformDataLabels: Record<string, string> = {};
 export const appRoutes: AppRoute[] = registeredRoutes.flatMap((route) => {
   const label = platformDataLabels[route.pageId.split(".")[0]];
   if (label) {

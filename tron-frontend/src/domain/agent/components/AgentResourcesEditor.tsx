@@ -10,9 +10,7 @@ import * as agentMocks from "../mock";
 import { fetchPlatformMcpServers, listPlatformMcpServersMock } from "@/domain/mcp";
 import type { WorkspaceMcpServerRecord } from "@/domain/mcp/model";
 import { setAgentSkills } from "@/domain/skill/api";
-import { setAgentKnowledgeLibraries } from "@/domain/knowledge-base/api/knowledgeBaseApi";
 import { InternalAgentSkillField } from "./InternalAgentSkillField";
-import { InternalAgentKnowledgeField } from "./InternalAgentKnowledgeField";
 import { InternalAgentAssignmentDialog, type InternalAgentAssignmentKind } from "./InternalAgentAssignmentDialog";
 import { AgentPolicyFields, newAgentPolicyDraft, type AgentPolicyDraft } from "./AgentPolicyFields";
 import { assistantToolsForRule, hasAssistantToolAlias } from "./assistantToolPolicy";
@@ -37,7 +35,6 @@ export const AgentResourcesEditor = forwardRef<AgentResourcesEditorHandle, {
   const [servers, setServers] = useState<WorkspaceMcpServerRecord[]>([]);
   const [nativeSchemes, setNativeSchemes] = useState<import("../model").NativeToolSchemeRecord[]>([]);
   const [skillDraft, setSkillDraft] = useState<string[] | undefined>();
-  const [knowledgeDraft, setKnowledgeDraft] = useState<string[] | undefined>();
   const [assignment, setAssignment] = useState<InternalAgentAssignmentKind | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(!!agentCode);
@@ -73,7 +70,7 @@ export const AgentResourcesEditor = forwardRef<AgentResourcesEditorHandle, {
       .finally(() => { if (!controller.signal.aborted) setCatalogLoading(false); });
     return () => controller.abort();
   }, [attempt]);
-  const dirty = !!baseline && !!draft && (policyKeys.some((key) => baseline[key] !== draft[key]) || (baseline.nativeToolSchemeCode ?? "") !== (draft.nativeToolSchemeCode ?? "") || baseline.mcpAccessMode !== draft.mcpAccessMode || !sameCodes(baseline.selectedCategoryCodes ?? [], draft.selectedCategoryCodes ?? []) || !sameCodes(baseline.selectedToolCodes, draft.selectedToolCodes) || !sameCodes(baseline.selectedServerCodes, draft.selectedServerCodes) || skillDraft !== undefined || knowledgeDraft !== undefined);
+  const dirty = !!baseline && !!draft && (policyKeys.some((key) => baseline[key] !== draft[key]) || (baseline.nativeToolSchemeCode ?? "") !== (draft.nativeToolSchemeCode ?? "") || baseline.mcpAccessMode !== draft.mcpAccessMode || !sameCodes(baseline.selectedCategoryCodes ?? [], draft.selectedCategoryCodes ?? []) || !sameCodes(baseline.selectedToolCodes, draft.selectedToolCodes) || !sameCodes(baseline.selectedServerCodes, draft.selectedServerCodes) || skillDraft !== undefined);
   function validate() {
     if (!draft) { if (dirty) throw new Error(error || t("agentSkills.loading")); return; }
     for (const key of ["maxSteps", "maxToolCalls", "maxParallelToolCalls"] as const) {
@@ -102,10 +99,9 @@ export const AgentResourcesEditor = forwardRef<AgentResourcesEditorHandle, {
       }
       if (saved.mcpAccessMode !== draft.mcpAccessMode) { saved = copy(await (api ? patchWorkspaceInternalAgentMcpPolicy(workspaceCode, code, { mcpAccessMode: draft.mcpAccessMode }) : agentMocks.patchWorkspaceInternalAgentMcpPolicyMock(workspaceCode, code, { mcpAccessMode: draft.mcpAccessMode }))); setBaseline(saved); }
       if (skillDraft !== undefined) { await setAgentSkills(code, skillDraft); setSkillDraft(undefined); await client.invalidateQueries({ queryKey: ["agent-skills", code] }); }
-      if (knowledgeDraft !== undefined) { await setAgentKnowledgeLibraries(code, knowledgeDraft); setKnowledgeDraft(undefined); await client.invalidateQueries({ queryKey: ["knowledge-agent-libraries"] }); }
       setBaseline(copy(draft)); notifyInternalAgentRegistryChanged();
     } finally { savingRef.current = false; setSaving(false); }
-  } }), [dirty, draft, baseline, agentCode, workspaceCode, loading, error, skillDraft, knowledgeDraft, client, t]);
+  } }), [dirty, draft, baseline, agentCode, workspaceCode, loading, error, skillDraft, client, t]);
   const blocked = disabled || saving || loading;
   const patch = (change: Partial<AgentPolicyDraft>) => setDraft((current) => current ? { ...current, ...change } : current);
   const assignmentTools = audience === "assistant" ? tools.map((tool) => tool.assistantAssignable === false
@@ -118,7 +114,6 @@ export const AgentResourcesEditor = forwardRef<AgentResourcesEditorHandle, {
       {error ? <div role="alert">{error}<Button type="button" variant="outline" disabled={disabled} onClick={() => setAttempt((value) => value + 1)}>{t("agentSkills.retry")}</Button></div> : null}
       {!draft ? <p role="status">{t("agentSkills.loading")}</p> : <AgentPolicyFields tools={tools} nativeSchemes={nativeSchemes} showNativeScheme={audience === "assistant" || workspaceCode !== PLATFORM_INTERNAL_AGENT_SCOPE} audience={audience} panel="resources" draft={draft} disabled={blocked || catalogLoading || !!error} onChange={patch} onAssignment={setAssignment}>
         <InternalAgentSkillField agentCode={agentCode ?? ""} disabled={blocked} selectedNames={skillDraft} onSelectionChange={setSkillDraft} />
-        <InternalAgentKnowledgeField agentCode={agentCode ?? ""} agentName={agentName} disabled={blocked} selectedIds={knowledgeDraft} onSelectionChange={setKnowledgeDraft} />
       </AgentPolicyFields>}
     </TabsContent>
     <TabsContent value="advanced" keepMounted className="tron-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto px-1 py-3">

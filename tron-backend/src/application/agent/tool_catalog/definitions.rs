@@ -1,10 +1,7 @@
 mod business;
 mod coding;
-mod knowledge_quality;
-mod memory;
 mod productivity;
-mod rag;
-mod rag_graph;
+mod short_term_memory;
 mod terminal;
 
 use serde_json::Value;
@@ -123,11 +120,6 @@ pub(super) fn domain_definitions() -> Vec<ToolDomainDefinition> {
             description_i18n_key: "agent.toolCatalog.domains.assistant.description",
         },
         ToolDomainDefinition {
-            domain_code: "assistant_memory",
-            name_i18n_key: "agent.toolCatalog.domains.assistant_memory.name",
-            description_i18n_key: "agent.toolCatalog.domains.assistant_memory.description",
-        },
-        ToolDomainDefinition {
             domain_code: "assistant_task",
             name_i18n_key: "agent.toolCatalog.domains.assistant_task.name",
             description_i18n_key: "agent.toolCatalog.domains.assistant_task.description",
@@ -239,10 +231,7 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
     let mut definitions = business::tool_definitions();
     definitions.extend(coding::tool_definitions());
     definitions.extend(terminal::tool_definitions());
-    definitions.extend(memory::tool_definitions());
-    definitions.extend(rag::tool_definitions());
-    definitions.extend(rag_graph::tool_definitions());
-    definitions.extend(knowledge_quality::tool_definitions());
+    definitions.extend(short_term_memory::tool_definitions());
     definitions.extend(productivity::tool_definitions());
     for tool in &mut definitions {
         if tool.domain_code == "harness_rag" || tool.tool_name == "workspace_page" {
@@ -285,26 +274,6 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
     let mut assistant_tools = Vec::new();
     for definition in &definitions {
         let (code, name, domain) = match definition.tool_code {
-            "memory.get" => (
-                "assistant.memory_get",
-                "assistant_memory_get",
-                "assistant_memory",
-            ),
-            "memory.search" => (
-                "assistant.memory_search",
-                "assistant_memory_search",
-                "assistant_memory",
-            ),
-            "memory.save" => (
-                "assistant.memory_save",
-                "assistant_memory_save",
-                "assistant_memory",
-            ),
-            "memory.delete" => (
-                "assistant.memory_delete",
-                "assistant_memory_delete",
-                "assistant_memory",
-            ),
             "todo.update" => (
                 "assistant.todo_update",
                 "assistant_todo_update",
@@ -350,9 +319,7 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
             .and_then(Value::as_object_mut)
         {
             properties.remove("workspaceCode");
-            if !code.starts_with("assistant.memory_") {
-                properties.remove("scopeCode");
-            }
+            properties.remove("scopeCode");
             if let Some(scope) = properties.get_mut("scope") {
                 scope["enum"] = json!(["User", "WorkDomain"]);
             }

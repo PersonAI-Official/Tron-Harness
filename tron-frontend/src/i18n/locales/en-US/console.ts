@@ -38,11 +38,6 @@ export const consoleMessages = {
     agent: {
       main: "Main Agent",
     },
-    memory: {
-      index: "Memory Repository",
-      new: "Create Memory",
-      details: "Memory Details",
-    },
     mcpServers: {
       index: "Space MCP",
     },
@@ -73,6 +68,7 @@ export const consoleMessages = {
       general: "General Settings",
       appearance: "Appearance Settings",
       shortcuts: "Keyboard Shortcuts",
+      updateSources: "Update Sources",
       agents: "Agent Management",
       mcpServers: "Platform MCP Servers",
       mcpServersNew: "Connect MCP server",
@@ -97,7 +93,6 @@ export const consoleMessages = {
       resources: "Shared Resources",
       resourcesNew: "New Shared Resource",
       resourcesDetail: "Shared Resource Detail",
-      memoryDomains: "Memory Domains",
       variables: "Public Variables",
       variablesDetail: "Public Variable Detail",
       variablesEdit: "Edit Public Variable",

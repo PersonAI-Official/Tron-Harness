@@ -68,7 +68,6 @@ async fn run_server() -> Result<(), Box<dyn Error>> {
         .observability()
         .await
         .map_err(|_| std::io::Error::other("initialize OTel collector"))?;
-    let ingestion = state.knowledge_bases.clone();
     let router = build_router_with_state(state.clone())?;
 
     if state.remote_service().is_some() {
@@ -120,7 +119,6 @@ async fn run_server() -> Result<(), Box<dyn Error>> {
                 std::process::exit(0);
             });
             tracing::warn!("shutdown requested: stopping ingestion, HTTP and Agent work");
-            ingestion.stop_ingestion_workers();
             framework.cancel_all_runs();
             let pty = framework.pty();
             let (report, terminal) = tokio::join!(

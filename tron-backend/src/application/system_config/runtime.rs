@@ -63,9 +63,6 @@ pub(super) fn apply_hot_settings(current: &mut AppConfig, next: AppConfig, paths
         current.mineru.ingestion.parse_capacity = parse_capacity;
         current.mineru.ingestion.embedding_capacity = embedding_capacity;
     }
-    if changed("ragRetrieval.") {
-        current.rag_retrieval = next.rag_retrieval;
-    }
     if changed("modelInvocation.") {
         current.model_invocation = next.model_invocation;
     }

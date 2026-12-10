@@ -1,4 +1,4 @@
 interface:
-  display_name: "EliteForge 记忆做梦"
-  short_description: "按批次整理可靠事实，并继续现有 Skill 生成、验证与审批流程。"
-  default_prompt: "使用 $eliteforge-memory-dreaming 按宿主批次协议整理事实与可复用 Skill。"
+  display_name: "EliteForge 自主学习"
+  short_description: "按批次增量分析已验证经验，并继续现有 Skill 生成、验证与审批流程。"
+  default_prompt: "使用 $eliteforge-memory-dreaming 按宿主批次协议沉淀可复用 Skill。"

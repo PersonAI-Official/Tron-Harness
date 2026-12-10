@@ -2,20 +2,14 @@
 use super::*;
 use eliteforge_agent_framework::FrameworkBuilder;
 
-/// Skills removed from the registry by the latest reconciliation.
-#[derive(Default)]
-pub(super) struct ReconcileReport {
-    pub removed_skills: Vec<String>,
-}
-
 impl FrameworkHost {
     /// Project current capability-pack skills and MCP declarations into the
     /// profile. Packs are authoritative; this runs at startup and after every
     /// install, upgrade or uninstall so stale resources cannot survive.
-    pub(super) fn reconcile_capability_resources(&self) -> Result<ReconcileReport, String> {
+    pub(super) fn reconcile_capability_resources(&self) -> Result<(), String> {
         use crate::application::capability::CapabilityResource;
         let Some(skills) = self.0.skill_registry.get() else {
-            return Ok(ReconcileReport::default());
+            return Ok(());
         };
         let (state, _) = self.capability_state();
         let mut sources: Vec<(String, Vec<fw::CapabilitySkillSource>)> = Vec::new();
@@ -196,7 +190,7 @@ impl FrameworkHost {
             desired.push((id, directories, active));
         }
         self.prune_embedded_skill_roots(&embedded_packs)?;
-        let removed_skills = skills
+        skills
             .reconcile_pack_directories(&desired)
             .map_err(|e| e.to_string())?;
         skills.rescan_registry().map_err(|e| e.to_string())?;
@@ -255,7 +249,7 @@ impl FrameworkHost {
             }
             resources.register(&owned)?;
         }
-        Ok(ReconcileReport { removed_skills })
+        Ok(())
     }
 
     /// Materialise embedded skills at a stable per-package path.

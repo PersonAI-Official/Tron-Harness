@@ -5,10 +5,8 @@ use crate::{
         agent::{AgentManagementService, AgentRunHistoryService},
         automation::AutomationService,
         chat::ChatService,
-        graph::{GraphExplorerService, GraphService, OntologyService},
         llm::LlmRuntimeService,
         mcp::McpService,
-        memory::MemoryWorkDomainService,
         model::ModelService,
         profile::ProfileRegistryService,
         prompt::PromptService,
@@ -23,7 +21,7 @@ use crate::{
     shared::event_bus::EventBusHandle,
 };
 
-use super::{AppMemoryService, AppRagService, AppReadiness, AppState};
+use super::{AppReadiness, AppState};
 
 impl FromRef<AppState> for crate::application::system_config::SystemConfigService {
     fn from_ref(state: &AppState) -> Self {
@@ -58,24 +56,6 @@ impl FromRef<AppState> for EventBusHandle {
 impl FromRef<AppState> for WorkspaceService {
     fn from_ref(state: &AppState) -> Self {
         state.workspaces.clone()
-    }
-}
-
-impl FromRef<AppState> for GraphService {
-    fn from_ref(state: &AppState) -> Self {
-        state.graphs.clone()
-    }
-}
-
-impl FromRef<AppState> for OntologyService {
-    fn from_ref(state: &AppState) -> Self {
-        state.ontologies.clone()
-    }
-}
-
-impl FromRef<AppState> for GraphExplorerService {
-    fn from_ref(state: &AppState) -> Self {
-        state.graph_explorer.clone()
     }
 }
 
@@ -139,24 +119,6 @@ impl FromRef<AppState> for LlmRuntimeService {
     }
 }
 
-impl FromRef<AppState> for AppRagService {
-    fn from_ref(state: &AppState) -> Self {
-        state.rag.clone()
-    }
-}
-
-impl FromRef<AppState> for AppMemoryService {
-    fn from_ref(state: &AppState) -> Self {
-        state.memory.clone()
-    }
-}
-
-impl FromRef<AppState> for MemoryWorkDomainService {
-    fn from_ref(state: &AppState) -> Self {
-        state.memory_work_domains.clone()
-    }
-}
-
 impl FromRef<AppState> for AgentRunHistoryService {
     fn from_ref(state: &AppState) -> Self {
         state.agent_runs.clone()
@@ -172,11 +134,5 @@ impl FromRef<AppState> for AgentManagementService {
 impl FromRef<AppState> for McpService {
     fn from_ref(state: &AppState) -> Self {
         state.mcp.clone()
-    }
-}
-
-impl FromRef<AppState> for crate::application::knowledge_base::KnowledgeBaseService {
-    fn from_ref(state: &AppState) -> Self {
-        state.knowledge_bases.clone()
     }
 }

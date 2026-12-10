@@ -3,8 +3,8 @@ use rusqlite::{Connection, params};
 use crate::{
     application::skill::SkillRegistryRepository,
     domain::skill::{
-        AgentSkillAssignment, RegistrySkill, SkillError, SkillManagedBy, SkillRagIndexRecord,
-        SkillRagIndexStatus, SkillSourceType, SkillUpdateStatus,
+        AgentSkillAssignment, RegistrySkill, SkillError, SkillManagedBy, SkillSourceType,
+        SkillUpdateStatus,
     },
     shared::time::{
         option_timestamp_from_millis, option_timestamp_to_millis, timestamp_from_millis,
@@ -157,79 +157,6 @@ impl SqliteSkillRegistryRepositorySql<'_> {
         tx.commit().map_err(storage_error)?;
         Ok(names)
     }
-
-    fn get_rag_index_state(
-        &mut self,
-        skill_name: &str,
-    ) -> Result<Option<SkillRagIndexRecord>, SkillError> {
-        let mut statement = self
-            .connection
-            .prepare(
-                "SELECT skill_name, source_version, desired_enabled,
-                        vector_status, graph_status, content_hash, structure_hash,
-                        last_indexed_at, last_error, updated_at
-                 FROM skill_rag_index_states
-                 WHERE skill_name = ?1",
-            )
-            .map_err(storage_error)?;
-        match statement.query_row(params![skill_name], map_rag_index_state_row) {
-            Ok(state) => Ok(Some(state)),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(error) => Err(storage_error(error)),
-        }
-    }
-
-    fn list_rag_index_states(&mut self) -> Result<Vec<SkillRagIndexRecord>, SkillError> {
-        let mut q = self.connection.prepare("SELECT skill_name,source_version,desired_enabled,vector_status,graph_status,content_hash,structure_hash,last_indexed_at,last_error,updated_at FROM skill_rag_index_states ORDER BY skill_name").map_err(storage_error)?;
-        q.query_map([], map_rag_index_state_row)
-            .map_err(storage_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(storage_error)
-    }
-
-    fn delete_rag_index_state(&mut self, name: &str) -> Result<(), SkillError> {
-        self.connection
-            .execute(
-                "DELETE FROM skill_rag_index_states WHERE skill_name=?1",
-                [name],
-            )
-            .map_err(storage_error)?;
-        Ok(())
-    }
-    fn upsert_rag_index_state(&mut self, state: &SkillRagIndexRecord) -> Result<(), SkillError> {
-        self.connection
-            .execute(
-                "INSERT INTO skill_rag_index_states (
-                    skill_name, source_version, desired_enabled,
-                    vector_status, graph_status, content_hash, structure_hash,
-                    last_indexed_at, last_error, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-                 ON CONFLICT(skill_name) DO UPDATE SET
-                    source_version = excluded.source_version,
-                    desired_enabled = excluded.desired_enabled,
-                    vector_status = excluded.vector_status,
-                    graph_status = excluded.graph_status,
-                    content_hash = excluded.content_hash,
-                    structure_hash = excluded.structure_hash,
-                    last_indexed_at = excluded.last_indexed_at,
-                    last_error = excluded.last_error,
-                    updated_at = excluded.updated_at",
-                params![
-                    state.skill_name,
-                    state.source_version,
-                    if state.desired_enabled { 1_i64 } else { 0_i64 },
-                    rag_status_to_storage(state.vector_status),
-                    rag_status_to_storage(state.graph_status),
-                    state.content_hash,
-                    state.structure_hash,
-                    option_timestamp_to_millis(state.last_indexed_at.as_deref()),
-                    state.last_error,
-                    timestamp_to_millis(&state.updated_at),
-                ],
-            )
-            .map_err(storage_error)?;
-        Ok(())
-    }
 }
 
 fn upsert_skill(connection: &Connection, skill: &RegistrySkill) -> Result<(), SkillError> {
@@ -276,21 +203,6 @@ fn upsert_skill(connection: &Connection, skill: &RegistrySkill) -> Result<(), Sk
     Ok(())
 }
 
-fn map_rag_index_state_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SkillRagIndexRecord> {
-    Ok(SkillRagIndexRecord {
-        skill_name: row.get(0)?,
-        source_version: row.get(1)?,
-        desired_enabled: row.get::<_, i64>(2)? != 0,
-        vector_status: rag_status_from_storage(&row.get::<_, String>(3)?)?,
-        graph_status: rag_status_from_storage(&row.get::<_, String>(4)?)?,
-        content_hash: row.get(5)?,
-        structure_hash: row.get(6)?,
-        last_indexed_at: option_timestamp_from_millis(row.get(7)?),
-        last_error: row.get(8)?,
-        updated_at: timestamp_from_millis(row.get(9)?),
-    })
-}
-
 fn source_type_to_storage(value: SkillSourceType) -> &'static str {
     match value {
         SkillSourceType::Marketplace => "Marketplace",
@@ -335,29 +247,6 @@ fn update_status_from_storage(value: &str) -> Result<SkillUpdateStatus, rusqlite
         "UpdateAvailable" => Ok(SkillUpdateStatus::UpdateAvailable),
         "Manual" => Ok(SkillUpdateStatus::Manual),
         "Error" => Ok(SkillUpdateStatus::Error),
-        _ => Err(rusqlite::Error::InvalidQuery),
-    }
-}
-
-fn rag_status_to_storage(value: SkillRagIndexStatus) -> &'static str {
-    match value {
-        SkillRagIndexStatus::Pending => "PENDING",
-        SkillRagIndexStatus::Indexed => "INDEXED",
-        SkillRagIndexStatus::Disabled => "DISABLED",
-        SkillRagIndexStatus::Warning => "WARNING",
-        SkillRagIndexStatus::Failed => "FAILED",
-        SkillRagIndexStatus::Stale => "STALE",
-    }
-}
-
-fn rag_status_from_storage(value: &str) -> Result<SkillRagIndexStatus, rusqlite::Error> {
-    match value {
-        "PENDING" => Ok(SkillRagIndexStatus::Pending),
-        "INDEXED" => Ok(SkillRagIndexStatus::Indexed),
-        "DISABLED" => Ok(SkillRagIndexStatus::Disabled),
-        "WARNING" => Ok(SkillRagIndexStatus::Warning),
-        "FAILED" => Ok(SkillRagIndexStatus::Failed),
-        "STALE" => Ok(SkillRagIndexStatus::Stale),
         _ => Err(rusqlite::Error::InvalidQuery),
     }
 }
@@ -487,44 +376,6 @@ impl SkillRegistryRepository for SqliteSkillRegistryRepository {
         self.connection.call(
             move |connection| {
                 SqliteSkillRegistryRepositorySql { connection }.delete_pack_skills(&pack)
-            },
-            || SkillError::StorageFailure,
-        )
-    }
-    fn get_rag_index_state(
-        &mut self,
-        skill_name: &str,
-    ) -> Result<Option<SkillRagIndexRecord>, SkillError> {
-        let skill_name = skill_name.to_owned();
-        self.connection.call(
-            move |connection| {
-                SqliteSkillRegistryRepositorySql { connection }.get_rag_index_state(&skill_name)
-            },
-            || SkillError::StorageFailure,
-        )
-    }
-    fn list_rag_index_states(&mut self) -> Result<Vec<SkillRagIndexRecord>, SkillError> {
-        self.connection.call(
-            move |connection| {
-                SqliteSkillRegistryRepositorySql { connection }.list_rag_index_states()
-            },
-            || SkillError::StorageFailure,
-        )
-    }
-    fn delete_rag_index_state(&mut self, name: &str) -> Result<(), SkillError> {
-        let name = name.to_owned();
-        self.connection.call(
-            move |connection| {
-                SqliteSkillRegistryRepositorySql { connection }.delete_rag_index_state(&name)
-            },
-            || SkillError::StorageFailure,
-        )
-    }
-    fn upsert_rag_index_state(&mut self, state: &SkillRagIndexRecord) -> Result<(), SkillError> {
-        let state = state.to_owned();
-        self.connection.call(
-            move |connection| {
-                SqliteSkillRegistryRepositorySql { connection }.upsert_rag_index_state(&state)
             },
             || SkillError::StorageFailure,
         )

@@ -23,7 +23,6 @@ import type {
   SkillSearchCandidate,
   SkillSearchMode,
 } from "@/domain/skill/model";
-import { skillIndexWarningMessage } from "@/domain/skill/utils/ragIndexWarning";
 import { SelectItem } from "@/components/ui/select";
 import { Button, buttonVariants } from "@/components/ui/button";
 
@@ -368,7 +367,6 @@ export function CreateSkillPage() {
         packageRef: string;
         skillName: string;
       }> = [];
-      const warnings: Array<{ message: string; skillName: string }> = [];
       const failedPackageRefs: string[] = [];
       let successCount = 0;
       let failureCount = 0;
@@ -386,15 +384,11 @@ export function CreateSkillPage() {
           totalCount: current?.totalCount ?? installQueue.length,
         }));
         try {
-          const result = await installRegistrySkill({
+          await installRegistrySkill({
             packageRef: candidate.packageRef,
             skillName: candidate.skillName,
             sourceRef: candidate.sourceRef,
           });
-          const warning = skillIndexWarningMessage(result.ragIndex);
-          if (warning) {
-            warnings.push({ message: warning, skillName: candidate.skillName });
-          }
           successCount += 1;
           setInstallProgress((current) => ({
             completedCount: index + 1,
@@ -443,13 +437,9 @@ export function CreateSkillPage() {
 
       const installedCount = installQueue.length - failures.length;
       if (!failures.length) {
-        if (warnings.length) {
-          toast.warning(`${warnings[0]?.skillName}: ${warnings[0]?.message}`);
-        } else {
-          toast.success(
-            `${installedCount} skill${installedCount > 1 ? "s" : ""} installed`,
-          );
-        }
+        toast.success(
+          `${installedCount} skill${installedCount > 1 ? "s" : ""} installed`,
+        );
         setSelectedPackageRefs([]);
         return;
       }

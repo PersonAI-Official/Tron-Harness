@@ -74,7 +74,6 @@ pub async fn approve(
         body.target_agent_codes,
     ) {
         Ok(item) => {
-            let item = index_if_installed(&state, &item).await;
             Json(ApiResponse::protocol_success(ApproveCandidateVo::from(
                 item,
             )))
@@ -134,26 +133,12 @@ pub async fn retry_install(
         &body.artifact_hash,
     ) {
         Ok(item) => {
-            let item = index_if_installed(&state, &item).await;
             Json(ApiResponse::protocol_success(
                 RetryCandidateInstallVo::from(item),
             ))
             .into_response()
         }
         Err(e) => error(e, &auth.locale),
-    }
-}
-async fn index_if_installed(state: &AppState, candidate: &SkillCandidate) -> SkillCandidate {
-    match state
-        .assistant_memory
-        .index_installed(candidate, state.rag.clone())
-        .await
-    {
-        Ok(candidate) => candidate,
-        Err(error) => {
-            tracing::warn!(candidate_code=%candidate.candidate_code,%error,"approved Skill registry index checkpoint needs retry");
-            candidate.clone()
-        }
     }
 }
 fn error(error: AssistantMemoryError, locale: &str) -> Response {

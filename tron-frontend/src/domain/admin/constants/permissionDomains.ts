@@ -1,1 +1,1 @@
-export const permissionDomains = ["Workspace", "Models", "Tasks", "Memory", "Skills", "MCP"] as const;
+export const permissionDomains = ["Workspace", "Models", "Tasks", "Skills", "MCP"] as const;

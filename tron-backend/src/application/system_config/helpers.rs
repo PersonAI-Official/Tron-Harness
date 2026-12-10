@@ -328,7 +328,6 @@ pub(super) fn effective_context_value(
         json!(effective.model_invocation),
     )?;
     set_value_at_path(&mut value, "remoteAccess", json!(effective.remote_access))?;
-    set_value_at_path(&mut value, "ragRetrieval", json!(effective.rag_retrieval))?;
     for (field, command) in [
         (
             "systemAgents.codexCommand",

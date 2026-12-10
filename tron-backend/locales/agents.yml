@@ -355,7 +355,7 @@ skills.pack.disabled_reason:
   en: "Capability pack %{pack} is disabled"
   zh-CN: "所属能力包 %{pack} 已禁用"
 
-# --- Skill candidates (assistant memory workflow) ---
+# --- Skill candidates (self-learning workflow) ---
 tron.assistant_memory.not_found:
   en: "Record not found"
   zh-CN: "记录不存在"
@@ -365,49 +365,24 @@ tron.assistant_memory.conflict:
   zh-CN: "制品或已安装技能已变更，请刷新后重新审核"
 
 tron.assistant_memory.busy:
-  en: "Memory session is already running"
-  zh-CN: "记忆会话正在运行"
+  en: "Self-learning session is already running"
+  zh-CN: "自主学习会话正在运行"
 
 tron.assistant_memory.invalid:
-  en: "Invalid memory or Skill operation"
-  zh-CN: "记忆或技能操作无效"
+  en: "Invalid self-learning or Skill operation"
+  zh-CN: "自主学习或技能操作无效"
 
 tron.assistant_memory.creator_required:
   en: "Install and enable skill-creator first"
   zh-CN: "请先安装并启用 skill-creator"
 
 tron.assistant_memory.storage:
-  en: "Memory workflow storage failed"
-  zh-CN: "记忆工作流存储失败"
+  en: "Self-learning workflow storage failed"
+  zh-CN: "自主学习工作流存储失败"
 
 tron.assistant_memory.installation:
   en: "Approved Skill installation failed"
   zh-CN: "已批准技能安装失败"
-
-# --- Memory ---
-tron.memory.invalid:
-  en: "Invalid memory content, scope or pagination"
-  zh-CN: "记忆内容、范围或分页参数无效"
-
-tron.memory.not_found:
-  en: "Memory not found"
-  zh-CN: "记忆不存在"
-
-tron.memory.forbidden:
-  en: "Memory scope is not accessible"
-  zh-CN: "无权访问此记忆范围"
-
-tron.memory.conflict:
-  en: "Memory changed or contains conflicting content; refresh before editing"
-  zh-CN: "记忆已变更或存在不同内容，请刷新后重新编辑"
-
-tron.memory.index:
-  en: "Memory index is unavailable"
-  zh-CN: "记忆索引暂不可用"
-
-tron.memory.storage:
-  en: "Could not access memory storage"
-  zh-CN: "记忆存储失败"
 
 # --- Provider models and speech input ---
 models.handler.load_failed:
@@ -654,6 +629,22 @@ capabilities.center.builtin:
 capabilities.center.not_newer:
   en: "The same or a newer version is already installed"
   zh-CN: "已安装相同或更高版本"
+
+capabilities.center.builtin_category.core_tools:
+  en: "Core Tools"
+  zh-CN: "核心工具"
+
+capabilities.center.builtin_category.agent_collaboration:
+  en: "Agent Collaboration"
+  zh-CN: "Agent 协同"
+
+capabilities.center.builtin_category.development:
+  en: "Development & Extensions"
+  zh-CN: "开发与扩展"
+
+capabilities.center.builtin_category.platform_services:
+  en: "Platform Services"
+  zh-CN: "平台服务"
 
 # --- Projects ---
 tron.projects.duplicate_name:

@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const os = require("node:os");
@@ -5,7 +6,23 @@ const path = require("node:path");
 const { execFile, spawn: defaultSpawn } = require("node:child_process");
 const { finished } = require("node:stream/promises");
 const { promisify } = require("node:util");
-const { DEFAULT_PERSON_AI_SERVER_BASE_URL } = require("./helpers.cjs");
+const {
+  DEFAULT_GITHUB_RELEASE_REPO,
+  DEFAULT_PERSON_AI_SERVER_BASE_URL
+} = require("./helpers.cjs");
+const {
+  DEFAULT_GITHUB_API_BASE_URL,
+  DEFAULT_GITHUB_WEB_BASE_URL,
+  GITHUB_USER_AGENT,
+  compareVersions,
+  ensureReleaseAssets,
+  listGithubReleases,
+  normalizeGithubRepo,
+  normalizeVersion,
+  resolveGithubAssetSha256,
+  selectGithubDesktopAsset,
+  validateDownloadUrl
+} = require("./github-release.cjs");
 
 const PRODUCT_CODE = "tron";
 const UPDATE_STATUS_EVENT = "update:status-changed";
@@ -67,41 +84,6 @@ function currentOsType(platformName = process.platform, archName = process.arch)
   }
 
   return OS_TYPES.GENERIC;
-}
-
-function versionSegments(value) {
-  return String(value || "")
-    .trim()
-    .replace(/^[vV]/, "")
-    .split(".")
-    .map((segment) => {
-      const digits = segment.match(/^\d+/)?.[0];
-      return digits ? Number.parseInt(digits, 10) : 0;
-    });
-}
-
-function compareVersions(left, right) {
-  const leftSegments = versionSegments(left);
-  const rightSegments = versionSegments(right);
-  const length = Math.max(leftSegments.length, rightSegments.length);
-
-  for (let index = 0; index < length; index += 1) {
-    const leftValue = leftSegments[index] ?? 0;
-    const rightValue = rightSegments[index] ?? 0;
-    if (leftValue !== rightValue) {
-      return leftValue > rightValue ? 1 : -1;
-    }
-  }
-
-  return 0;
-}
-
-function normalizeVersion(value) {
-  const version = String(value || "").trim().replace(/^[vV]/, "");
-  if (!version || !/^\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
-    return "";
-  }
-  return version;
 }
 
 function normalizeBaseUrl(value) {
@@ -772,6 +754,12 @@ class Updater {
     this.dataDir = options.dataDir ?? defaultDataDir();
     this.getVersion = options.getVersion ?? (() => "0.0.0");
     this.getVersionServerUrl = options.getVersionServerUrl ?? (() => process.env.TRON_VERSION_SERVER_URL || DEFAULT_PERSON_AI_SERVER_BASE_URL);
+    this.getGithubRepo = options.getGithubRepo ?? (() => process.env.TRON_GITHUB_RELEASE_REPO || DEFAULT_GITHUB_RELEASE_REPO);
+    this.getUpdateSources = options.getUpdateSources ?? null;
+    this.githubApiBaseUrl = options.githubApiBaseUrl ?? DEFAULT_GITHUB_API_BASE_URL;
+    this.githubWebBaseUrl = options.githubWebBaseUrl ?? DEFAULT_GITHUB_WEB_BASE_URL;
+    this.checkTimeoutMs = options.checkTimeoutMs ?? 20000;
+    this.downloadTimeoutMs = options.downloadTimeoutMs ?? 10 * 60 * 1000;
     this.platformName = options.platformName ?? process.platform;
     this.archName = options.archName ?? process.arch;
     this.execPath = options.execPath ?? process.execPath;
@@ -802,7 +790,13 @@ class Updater {
     if (this.status.type !== status.type) {
       this.onLog(status.type === "error" ? "ERROR" : "INFO",
         status.type === "error" ? status.message : `Update status: ${status.type}`,
-        { operation: "desktop.update", state: status.type, platform: this.platformName, architecture: this.archName });
+        {
+          operation: "desktop.update",
+          state: status.type,
+          source: status.source ?? undefined,
+          platform: this.platformName,
+          architecture: this.archName
+        });
     }
     this.status = { installationMode: this.platformName === "win32" ? "automatic" : "manual", ...status };
     this.onStatus(this.getStatus());
@@ -816,90 +810,341 @@ class Updater {
     return this.fetchImpl;
   }
 
-  requireToken(accessToken) {
-    const token = String(accessToken || "").trim();
-    if (!token) throw new Error("access token is required for update checks");
-    return token;
+  personAiHeaders(token) {
+    const headers = {
+      "X-Product-Code": PRODUCT_CODE,
+      Accept: "application/json"
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
   }
 
-  async requestJson(suffix, token, operation) {
+  async requestJson(suffix, token, operation, serverUrl) {
     const fetchImpl = this.requireFetch();
-    const url = buildApiUrl(this.getVersionServerUrl(), suffix);
+    const url = buildApiUrl(serverUrl || this.getVersionServerUrl(), suffix);
     const response = await fetchImpl(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "X-Product-Code": PRODUCT_CODE,
-        Accept: "application/json"
-      }
+      headers: this.personAiHeaders(token),
+      signal: AbortSignal.timeout(this.checkTimeoutMs)
     });
     return readJsonResponse(response, operation);
   }
 
-  async check(accessToken) {
-    if (this.downloadPromise || ["checking", "downloaded", "installing"].includes(this.status.type)) return this.getStatus();
-    const token = this.requireToken(accessToken);
-    this.setStatus({ type: "checking" });
+  resolveCheckSources() {
+    if (typeof this.getUpdateSources === "function") {
+      const settings = this.getUpdateSources();
+      const allSources = Array.isArray(settings?.sources) ? settings.sources : [];
+      const enabled = allSources.filter((item) => item && item.enabled);
+      if (settings?.activeSourceId && settings.activeSourceId !== "auto") {
+        const selected = enabled.find((item) => item.id === settings.activeSourceId);
+        return selected ? [selected] : [];
+      }
+      return enabled;
+    }
 
-    try {
-      const fetchImpl = this.requireFetch();
-      const url = buildApiUrl(this.getVersionServerUrl(), `/versions/latest?product_code=${encodeURIComponent(PRODUCT_CODE)}`);
-      const response = await fetchImpl(url, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "X-Product-Code": PRODUCT_CODE,
-          Accept: "application/json"
-        }
+    return [
+      {
+        id: "builtin-personai",
+        name: "PersonAI",
+        type: "personai",
+        enabled: true,
+        priority: 1,
+        serverUrl: this.getVersionServerUrl()
+      },
+      {
+        id: "builtin-github",
+        name: "GitHub Release",
+        type: "github",
+        enabled: true,
+        priority: 2,
+        githubRepo: this.getGithubRepo(),
+        githubApiBaseUrl: this.githubApiBaseUrl,
+        githubWebBaseUrl: this.githubWebBaseUrl
+      }
+    ];
+  }
+
+  async checkPersonAiSource(sourceConfig, token, extension, { includeCurrentVersion = false } = {}) {
+    const fetchImpl = this.requireFetch();
+    const serverUrl = sourceConfig?.serverUrl || this.getVersionServerUrl();
+    const url = buildApiUrl(serverUrl, `/versions/latest?product_code=${encodeURIComponent(PRODUCT_CODE)}`);
+    const response = await fetchImpl(url, {
+      headers: this.personAiHeaders(token),
+      signal: AbortSignal.timeout(this.checkTimeoutMs)
+    });
+
+    if (response.status === 404) {
+      return { status: "upToDate", source: "personai", sourceId: sourceConfig?.id, sourceName: sourceConfig?.name };
+    }
+
+    const latest = await readJsonResponse(response, "checking PersonAI updates");
+    const version = normalizeVersion(latest?.version_number ?? latest?.versionNumber);
+    if (!version) throw new Error("version service returned no valid version number");
+    const releaseDate = String(latest?.release_date ?? latest?.releaseDate ?? "");
+
+    if (compareVersions(version, this.getVersion()) <= 0) {
+      return {
+        status: "upToDate",
+        source: "personai",
+        sourceId: sourceConfig?.id,
+        sourceName: sourceConfig?.name,
+        ...(includeCurrentVersion ? { latestVersion: version, releaseDate } : {})
+      };
+    }
+
+    const osType = currentOsType(this.platformName, this.archName);
+    const packages = Array.isArray(latest?.packages) ? latest.packages : [];
+    const packageInfo = this.platformName === "linux" && !extension
+      ? null
+      : selectPackage(packages, osType, extension);
+    if (!packageInfo) {
+      this.onLog("INFO", extension
+        ? "No PersonAI update package matches the current Linux installation format"
+        : "No PersonAI update package published for the current platform", {
+        operation: "desktop.update.check", source: "personai", sourceId: sourceConfig?.id, version, platform: this.platformName, architecture: this.archName, extension
       });
+      return {
+        status: "upToDate",
+        source: "personai",
+        sourceId: sourceConfig?.id,
+        sourceName: sourceConfig?.name,
+        ...(includeCurrentVersion ? { latestVersion: version, releaseDate } : {})
+      };
+    }
 
-      if (response.status === 404) {
-        this.update = null;
-        return this.setStatus({ type: "upToDate" });
-      }
+    const versionId = String(latest?.id || "").trim();
+    if (!versionId) throw new Error("version service returned no version id");
 
-      const latest = await readJsonResponse(response, "checking for updates");
-      const version = normalizeVersion(latest?.version_number ?? latest?.versionNumber);
-      if (!version) throw new Error("version service returned no valid version number");
-
-      if (compareVersions(version, this.getVersion()) <= 0) {
-        this.update = null;
-        return this.setStatus({ type: "upToDate" });
-      }
-
-      const osType = currentOsType(this.platformName, this.archName);
-      const packages = Array.isArray(latest?.packages) ? latest.packages : [];
-      const extension = this.platformName === "linux"
-        ? await installedLinuxPackageExtension(this.execPath, this.env)
-        : "";
-      const packageInfo = this.platformName === "linux" && !extension
-        ? null
-        : selectPackage(packages, osType, extension);
-      if (!packageInfo) {
-        this.update = null;
-        this.onLog("INFO", extension
-          ? "No update package matches the current Linux installation format"
-          : "No update package published for the current platform", {
-          operation: "desktop.update.check", version, platform: this.platformName, architecture: this.archName, extension
-        });
-        return this.setStatus({ type: "upToDate" });
-      }
-
-      const versionId = String(latest?.id || "").trim();
-      if (!versionId) throw new Error("version service returned no version id");
-
-      this.update = {
+    return {
+      status: "available",
+      candidate: {
+        source: "personai",
+        sourceId: sourceConfig?.id || "builtin-personai",
+        sourceName: sourceConfig?.name || "PersonAI",
+        serverUrl,
         version,
         versionId,
         packageId: packageId(packageInfo),
         packageInfo,
+        releaseDate,
         fileName: resolveInstallerFileName(packageInfo, version, this.platformName)
+      }
+    };
+  }
+
+  async checkGithubSource(sourceConfig, extension, { includeCurrentVersion = false } = {}) {
+    const repo = normalizeGithubRepo(sourceConfig?.githubRepo || this.getGithubRepo());
+    const apiBaseUrl = sourceConfig?.githubApiBaseUrl || this.githubApiBaseUrl;
+    const webBaseUrl = sourceConfig?.githubWebBaseUrl || this.githubWebBaseUrl;
+    const fetchImpl = this.requireFetch();
+    const signal = AbortSignal.timeout(this.checkTimeoutMs);
+    const releases = await listGithubReleases({
+      repo,
+      fetchImpl,
+      apiBaseUrl,
+      webBaseUrl,
+      signal
+    });
+
+    const latestVersion = releases[0]?.version || "";
+    const latestReleaseDate = releases[0]?.releaseDate || "";
+
+    if (this.platformName === "linux" && !extension) {
+      return {
+        status: "upToDate",
+        source: "github",
+        sourceId: sourceConfig?.id,
+        sourceName: sourceConfig?.name,
+        ...(includeCurrentVersion ? { latestVersion, releaseDate: latestReleaseDate } : {})
       };
-      return this.setStatus({
-        type: "updateAvailable",
-        version,
-        versionId,
-        releaseDate: String(latest?.release_date ?? latest?.releaseDate ?? ""),
-        fileName: this.update.fileName
+    }
+
+    const newerReleases = releases.filter((release) => compareVersions(release.version, this.getVersion()) > 0);
+    if (newerReleases.length === 0) {
+      return {
+        status: "upToDate",
+        source: "github",
+        sourceId: sourceConfig?.id,
+        sourceName: sourceConfig?.name,
+        ...(includeCurrentVersion ? { latestVersion, releaseDate: latestReleaseDate } : {})
+      };
+    }
+
+    for (const release of newerReleases) {
+      const populated = await ensureReleaseAssets(release, {
+        repo,
+        fetchImpl,
+        webBaseUrl,
+        signal
       });
+      const asset = selectGithubDesktopAsset(populated.assets, {
+        platformName: this.platformName,
+        archName: this.archName,
+        linuxExtension: extension
+      });
+      if (!asset) continue;
+
+      return {
+        status: "available",
+        candidate: {
+          source: "github",
+          sourceId: sourceConfig?.id || "builtin-github",
+          sourceName: sourceConfig?.name || "GitHub Release",
+          version: populated.version,
+          versionId: populated.tagName,
+          release: populated,
+          asset,
+          releaseDate: populated.releaseDate,
+          fileName: sanitizeFileName(asset.name) || resolveInstallerFileName({}, populated.version, this.platformName)
+        }
+      };
+    }
+
+    this.onLog("INFO", extension
+      ? "No GitHub Release update asset matches the current Linux installation format"
+      : "No GitHub Release update asset published for the current platform", {
+      operation: "desktop.update.check",
+      source: "github",
+      sourceId: sourceConfig?.id,
+      version: newerReleases[0].version,
+      platform: this.platformName,
+      architecture: this.archName,
+      extension
+    });
+    return {
+      status: "upToDate",
+      source: "github",
+      sourceId: sourceConfig?.id,
+      sourceName: sourceConfig?.name,
+      ...(includeCurrentVersion ? { latestVersion, releaseDate: latestReleaseDate } : {})
+    };
+  }
+
+  async testSource(sourceConfig, accessToken) {
+    const token = String(accessToken || "").trim();
+    const extension = this.platformName === "linux"
+      ? await installedLinuxPackageExtension(this.execPath, this.env)
+      : "";
+    try {
+      const result = sourceConfig?.type === "github"
+        ? await this.checkGithubSource(sourceConfig, extension, { includeCurrentVersion: true })
+        : await this.checkPersonAiSource(sourceConfig, token, extension, { includeCurrentVersion: true });
+      if (result.status === "available" && result.candidate) {
+        return {
+          ok: true,
+          hasUpdate: true,
+          latestVersion: result.candidate.version,
+          fileName: result.candidate.fileName,
+          releaseDate: result.candidate.releaseDate
+        };
+      }
+      return {
+        ok: true,
+        hasUpdate: false,
+        latestVersion: result.latestVersion || "",
+        releaseDate: result.releaseDate || ""
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        message: describeError(error)
+      };
+    }
+  }
+
+  async check(accessToken) {
+    if (this.downloadPromise || ["checking", "downloaded", "installing"].includes(this.status.type)) return this.getStatus();
+    const token = String(accessToken || "").trim();
+    this.setStatus({ type: "checking" });
+
+    try {
+      const configuredSources = this.resolveCheckSources();
+      if (configuredSources.length === 0) {
+        throw new Error("no update sources are enabled");
+      }
+
+      const extension = this.platformName === "linux"
+        ? await installedLinuxPackageExtension(this.execPath, this.env)
+        : "";
+      const sourceSpecs = configuredSources.map((sourceConfig, index) => ({
+        sourceConfig,
+        order: index,
+        run: () => (sourceConfig.type === "github"
+          ? this.checkGithubSource(sourceConfig, extension)
+          : this.checkPersonAiSource(sourceConfig, token, extension))
+      }));
+      const settled = await Promise.allSettled(sourceSpecs.map((spec) => spec.run()));
+
+      const availableCandidates = [];
+      const errors = [];
+      let anySucceeded = false;
+
+      settled.forEach((result, index) => {
+        const { sourceConfig, order } = sourceSpecs[index];
+        if (result.status === "rejected") {
+          const message = describeError(result.reason);
+          errors.push({ source: sourceConfig.name || sourceConfig.type, message, error: result.reason });
+          this.onLog("WARN", `Update source check failed (${sourceConfig.name || sourceConfig.type}): ${message}`, {
+            operation: "desktop.update.check",
+            source: sourceConfig.type,
+            sourceId: sourceConfig.id,
+            platform: this.platformName,
+            architecture: this.archName
+          });
+          return;
+        }
+        anySucceeded = true;
+        if (result.value?.status === "available" && result.value.candidate) {
+          availableCandidates.push({ ...result.value.candidate, _order: order });
+        }
+      });
+
+      if (availableCandidates.length > 0) {
+        let highestVersion = availableCandidates[0].version;
+        for (const candidate of availableCandidates.slice(1)) {
+          if (compareVersions(candidate.version, highestVersion) > 0) {
+            highestVersion = candidate.version;
+          }
+        }
+        const highestCandidates = availableCandidates.filter((candidate) => compareVersions(candidate.version, highestVersion) === 0);
+        if (typeof this.getUpdateSources === "function") {
+          highestCandidates.sort((left, right) => left._order - right._order);
+        } else {
+          const preferredOrder = token ? ["personai", "github"] : ["github", "personai"];
+          highestCandidates.sort((left, right) => preferredOrder.indexOf(left.source) - preferredOrder.indexOf(right.source));
+        }
+        const primary = highestCandidates[0];
+
+        this.update = {
+          version: primary.version,
+          versionId: primary.versionId,
+          source: primary.source,
+          sourceId: primary.sourceId,
+          sourceName: primary.sourceName,
+          releaseDate: primary.releaseDate,
+          fileName: primary.fileName,
+          candidates: highestCandidates
+        };
+        return this.setStatus({
+          type: "updateAvailable",
+          source: primary.source,
+          sourceId: primary.sourceId,
+          sourceName: primary.sourceName,
+          version: primary.version,
+          versionId: primary.versionId,
+          releaseDate: primary.releaseDate,
+          fileName: primary.fileName
+        });
+      }
+
+      if (anySucceeded) {
+        this.update = null;
+        return this.setStatus({ type: "upToDate" });
+      }
+
+      const combinedMessage = errors.map((entry) => `${entry.source}: ${entry.message}`).join("; ");
+      throw new Error(combinedMessage || "all update sources failed");
     } catch (error) {
       this.update = null;
       this.setStatus({ type: "error", message: describeError(error) });
@@ -913,7 +1158,7 @@ class Updater {
       throw new Error("no downloadable update is available");
     }
 
-    const token = this.requireToken(accessToken);
+    const token = String(accessToken || "").trim();
     this.downloadPromise = this.download(token).then(() => this.apply()).finally(() => {
       this.downloadPromise = null;
     });
@@ -921,24 +1166,64 @@ class Updater {
     return true;
   }
 
-  async download(token) {
-    const update = this.update;
-    this.setStatus({ type: "downloading", version: update.version, progress: 0 });
+  async resolveCandidateDownload(candidate, token) {
+    if (candidate.source === "github") {
+      const downloadUrl = validateDownloadUrl(candidate.asset?.downloadUrl);
+      const expectedSha256 = await resolveGithubAssetSha256({
+        release: candidate.release,
+        asset: candidate.asset,
+        fetchImpl: this.requireFetch(),
+        signal: AbortSignal.timeout(this.checkTimeoutMs)
+      });
+      return {
+        downloadUrl,
+        expectedSha256,
+        headers: {
+          Accept: "application/octet-stream",
+          "User-Agent": GITHUB_USER_AGENT
+        }
+      };
+    }
 
-    const updatesDir = path.join(this.dataDir, "updates");
-    const finalPath = path.join(updatesDir, update.fileName);
+    const downloadPayload = await this.requestJson(
+      `/versions/${encodeURIComponent(candidate.versionId)}/download?package_id=${encodeURIComponent(candidate.packageId)}`,
+      token,
+      "requesting update download",
+      candidate.serverUrl
+    );
+    const downloadUrl = String(downloadPayload?.download_url ?? downloadPayload?.downloadUrl ?? "").trim();
+    if (!downloadUrl) throw new Error("version service returned no download URL");
+    const parsedUrl = new URL(downloadUrl);
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      throw new Error("version service returned an unsupported download URL");
+    }
+    return {
+      downloadUrl: parsedUrl.href,
+      expectedSha256: "",
+      headers: { Accept: "application/octet-stream" }
+    };
+  }
+
+  async downloadCandidate(candidate, token, updatesDir) {
+    const fileName = candidate.fileName || this.update.fileName;
+    const finalPath = path.join(updatesDir, fileName);
     const partialPath = `${finalPath}.part`;
 
-    try {
-      const downloadPayload = await this.requestJson(
-        `/versions/${encodeURIComponent(update.versionId)}/download?package_id=${encodeURIComponent(update.packageId)}`,
-        token,
-        "requesting update download"
-      );
-      const downloadUrl = String(downloadPayload?.download_url ?? downloadPayload?.downloadUrl ?? "").trim();
-      if (!downloadUrl) throw new Error("version service returned no download URL");
+    this.setStatus({
+      type: "downloading",
+      version: candidate.version,
+      source: candidate.source,
+      sourceId: candidate.sourceId,
+      sourceName: candidate.sourceName,
+      progress: 0
+    });
 
-      const downloadResponse = await this.requireFetch()(downloadUrl, { headers: { Accept: "application/octet-stream" } });
+    try {
+      const { downloadUrl, expectedSha256, headers } = await this.resolveCandidateDownload(candidate, token);
+      const downloadResponse = await this.requireFetch()(downloadUrl, {
+        headers,
+        signal: AbortSignal.timeout(this.downloadTimeoutMs)
+      });
       if (!downloadResponse.ok) {
         throw readResponseError(downloadResponse, null, "downloading update");
       }
@@ -954,7 +1239,8 @@ class Updater {
         writerError = error;
       });
       const reader = downloadResponse.body.getReader();
-      const total = Number(downloadResponse.headers?.get?.("content-length") || 0);
+      const total = Number(downloadResponse.headers?.get?.("content-length") || candidate.asset?.size || 0);
+      const digest = expectedSha256 ? crypto.createHash("sha256") : null;
       let downloaded = 0;
 
       try {
@@ -962,12 +1248,17 @@ class Updater {
           const { done, value } = await reader.read();
           if (done) break;
           if (!value || value.length === 0) continue;
-          downloaded += value.length;
-          if (!writer.write(Buffer.from(value))) await waitForWriterDrain(writer);
+          const chunk = Buffer.from(value);
+          downloaded += chunk.length;
+          digest?.update(chunk);
+          if (!writer.write(chunk)) await waitForWriterDrain(writer);
           if (total > 0) {
             this.setStatus({
               type: "downloading",
-              version: update.version,
+              version: candidate.version,
+              source: candidate.source,
+              sourceId: candidate.sourceId,
+              sourceName: candidate.sourceName,
               progress: Math.min(100, (downloaded / total) * 100)
             });
           }
@@ -976,8 +1267,14 @@ class Updater {
         const completed = finished(writer, { cleanup: true });
         writer.end();
         await completed;
-        if (!downloaded || (total > 0 && downloaded !== total)) throw new Error("update download is incomplete; retry the download");
+        if (!downloaded || (total > 0 && downloaded !== total)) {
+          throw new Error("update download is incomplete; retry the download");
+        }
+        if (digest && digest.digest("hex") !== expectedSha256) {
+          throw new Error("update checksum mismatch; retry the download");
+        }
       } catch (error) {
+        await reader.cancel().catch(() => {});
         await new Promise((resolve) => {
           if (writer.closed) {
             resolve();
@@ -994,22 +1291,55 @@ class Updater {
       await fsp.rename(partialPath, finalPath);
       this.setStatus({
         type: "downloaded",
-        version: update.version,
+        version: candidate.version,
+        source: candidate.source,
+        sourceId: candidate.sourceId,
+        sourceName: candidate.sourceName,
         filePath: finalPath,
-        fileName: update.fileName
+        fileName
       });
       return this.getStatus();
     } catch (error) {
       await fsp.rm(partialPath, { force: true }).catch(() => {});
-      this.setStatus({ type: "error", message: describeError(error) });
       throw error;
     }
+  }
+
+  async download(token) {
+    const update = this.update;
+    const candidates = Array.isArray(update.candidates) && update.candidates.length > 0 ? update.candidates : [update];
+    const updatesDir = path.join(this.dataDir, "updates");
+
+    let lastError = null;
+    for (let index = 0; index < candidates.length; index += 1) {
+      const candidate = candidates[index];
+      try {
+        return await this.downloadCandidate(candidate, token, updatesDir);
+      } catch (error) {
+        lastError = error;
+        if (index < candidates.length - 1) {
+          this.onLog("WARN", `Update download from ${candidate.source} failed; falling back to ${candidates[index + 1].source}: ${describeError(error)}`, {
+            operation: "desktop.update.download",
+            source: candidate.source,
+            fallbackSource: candidates[index + 1].source,
+            version: update.version
+          });
+        }
+      }
+    }
+
+    const failedSource = candidates.at(-1)?.source;
+    this.setStatus({ type: "error", source: failedSource, message: describeError(lastError) });
+    throw lastError;
   }
 
   async apply() {
     if (this.status.type === "installing") return true;
     if (this.status.type !== "downloaded") throw new Error("no downloaded update is available");
     const version = this.status.version;
+    const source = this.status.source;
+    const sourceId = this.status.sourceId;
+    const sourceName = this.status.sourceName;
     try {
       const filePath = String(this.status.filePath || "");
       if (!filePath || !fs.existsSync(filePath)) throw new Error("downloaded update file is missing");
@@ -1021,7 +1351,7 @@ class Updater {
         if (this.platformName === "darwin") {
           // The DMG is user-driven, but the running copy must exit before its
           // replacement can be copied into Applications.
-          this.setStatus({ type: "installing", version });
+          this.setStatus({ type: "installing", version, source, sourceId, sourceName });
           setTimeout(() => this.exit(0), 600).unref?.();
         }
         return true;
@@ -1054,7 +1384,7 @@ class Updater {
         });
         await fsp.writeFile(stagedPs1Path, `\uFEFF${script.replace(/\r?\n/g, "\r\n")}`, "utf8");
 
-        this.setStatus({ type: "installing", version });
+        this.setStatus({ type: "installing", version, source, sourceId, sourceName });
 
         const launchHelper = async (helperKind, executable, args) => {
           this.onLog("INFO", "Starting Windows update helper", {
