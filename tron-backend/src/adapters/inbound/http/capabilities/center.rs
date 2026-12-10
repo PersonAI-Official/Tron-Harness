@@ -101,8 +101,10 @@ async fn categories(
         .model_providers
         .capability_center_categories(&auth.user().user_code)
         .await
-        .map_err(|e| PersonAiApiError(e, auth.locale))?;
-    for builtin in crate::application::agent::framework_runtime::capability_catalog::builtin_pack_categories(auth.locale) {
+        .map_err(|e| PersonAiApiError(e, auth.locale.clone()))?;
+    for builtin in
+        crate::application::agent::framework_runtime::builtin_pack_categories(&auth.locale)
+    {
         if !categories.contains(&builtin) {
             categories.push(builtin);
         }

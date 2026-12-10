@@ -42,7 +42,8 @@ impl From<crate::domain::agent::AgentError> for NativeResumeError {
 
 mod host_remote_access;
 pub use capability_catalog::{
-    CapabilityPackInfo, ExtensionImplementationInfo, capability_pack_catalog,
+    CapabilityPackInfo, ExtensionImplementationInfo, builtin_pack_categories,
+    capability_pack_catalog,
     capability_pack_catalog_with_state, extension_implementation_catalog,
     extension_implementation_catalog_with_state, install_capability_pack,
     installed_capability_packs, installed_extension_implementations,
