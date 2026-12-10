@@ -222,8 +222,6 @@ pub fn query_installed_capability_packs(
             kind: "capability".into(),
             category: None,
         });
-            kind: "capability".into(),
-        });
     }
     Ok(packs)
 }
