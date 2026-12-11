@@ -125,7 +125,7 @@ impl ChatService {
         message: impl Into<String>,
     ) {
         let message = message.into();
-        tracing::error!("session title generation failed for {session_code}: {code}");
+        tracing::error!("session title generation failed for {session_code}: {code}: {message}");
         let _ = self.event_bus.publish(
             crate::shared::event_bus::BusEventDraft::agui(
                 "agent.session_title_generation_failed",
@@ -161,10 +161,10 @@ async fn generate_title(
         // Keep the no-reasoning preference local to this title-generation call.
         // Providers that require reasoning may apply their own default; title parsing
         // removes any returned reasoning before persisting the result.
-        config.thinking_enabled = false;
-        config.reasoning_effort = (config.protocol
-            == crate::domain::model::ModelProtocol::Responses)
-            .then_some(crate::domain::reasoning::ReasoningEffort::None);
+        config.disable_reasoning();
+        let model_code = config.model_code.clone();
+        let model_name = config.model_name.clone();
+        let protocol = format!("{:?}", config.protocol);
         match tokio::time::timeout(
             TITLE_GENERATION_TIMEOUT,
             runtime.text_generation_call_with_config(config, prompt.into()),
@@ -181,6 +181,12 @@ async fn generate_title(
                 );
             }
             Ok(Err(error)) => {
+                tracing::error!(
+                    model_code = %model_code,
+                    model_name = %model_name,
+                    protocol = %protocol,
+                    "session title model call failed: {error}"
+                );
                 failure = (
                     title_generation_error_code(&error),
                     t!(
@@ -191,6 +197,12 @@ async fn generate_title(
                 )
             }
             Err(_) => {
+                tracing::error!(
+                    model_code = %model_code,
+                    model_name = %model_name,
+                    protocol = %protocol,
+                    "session title model call timed out"
+                );
                 failure = (
                     "LLM_UPSTREAM_TIMEOUT",
                     t!("agent_runtime.chat.title.upstream_timeout", locale = locale).into_owned(),

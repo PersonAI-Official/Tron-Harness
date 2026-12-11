@@ -25,19 +25,85 @@ impl LlmRuntimeModelResolver for ModelService {
             .map(Some)
     }
 
+    fn embedding_batch_input_limit(
+        &self,
+        _workspace: &str,
+        model: &str,
+    ) -> Result<Option<usize>, ModelError> {
+        self.providers().embedding_batch_input_limit(model)
+    }
+
+    fn embedding_accepts_images(&self, _: &str, model: &str) -> Result<bool, ModelError> {
+        Ok(self.automatic_route_catalog()?.into_iter().any(|record| {
+            (record.model_code == model || record.binding_id == model)
+                && record
+                    .input_modalities
+                    .contains(&eliteforge_agent_core::Modality::Image)
+        }))
+    }
+
+    fn auto_vision_runtime_model_config<'a>(
+        &'a self,
+        workspace: &'a str,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<Option<RuntimeModelConfig>, ModelError>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            self.providers()
+                .auto_vision_runtime_model_config(workspace)
+                .await
+        })
+    }
+
+    fn vision_cache_identity(&self) -> Result<Option<String>, ModelError> {
+        self.providers().vision_cache_identity()
+    }
+
+    fn vision_runtime_model_config(
+        &self,
+        workspace: &str,
+        model: &str,
+    ) -> Result<Option<RuntimeModelConfig>, ModelError> {
+        self.providers().vision_runtime_model_config(workspace, model)
+    }
+
     fn embedding_runtime_model_config(
         &self,
         workspace: &str,
         code: Option<&str>,
     ) -> Result<Option<RuntimeModelConfig>, ModelError> {
-        ModelService::embedding_runtime_model_config(self, workspace, code)
+        self.route_auxiliary_model(
+            workspace,
+            crate::domain::model::AutoRouterKind::Embedding,
+            &eliteforge_agent_core::ModelChoice {
+                model_code: code.map(str::to_owned),
+                required_modalities: vec![eliteforge_agent_core::Modality::Text],
+                ..Default::default()
+            },
+            None,
+        )
+        .map(Some)
     }
     fn rerank_runtime_model_config(
         &self,
         workspace: &str,
         code: Option<&str>,
     ) -> Result<Option<RuntimeModelConfig>, ModelError> {
-        ModelService::rerank_runtime_model_config(self, workspace, code)
+        self.route_auxiliary_model(
+            workspace,
+            crate::domain::model::AutoRouterKind::Rerank,
+            &eliteforge_agent_core::ModelChoice {
+                model_code: code.map(str::to_owned),
+                required_modalities: vec![eliteforge_agent_core::Modality::Text],
+                ..Default::default()
+            },
+            None,
+        )
+        .map(Some)
     }
 }
 

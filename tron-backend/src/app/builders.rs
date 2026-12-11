@@ -107,14 +107,8 @@ fn build_skill_registry_service(database_url: &str, registry_root: &str) -> Skil
     SkillRegistryService::new(repository, registry_root)
 }
 
-fn build_model_service(
-    database_url: &str,
-    variables: VariableService,
-    providers: ModelProviderService,
-) -> ModelService {
-    let repository = SqliteModelRepository::connect(database_url)
-        .expect("model SQLite repository should initialize");
-    ModelService::new(repository, variables.cipher(), providers)
+fn build_model_service(providers: ModelProviderService) -> ModelService {
+    ModelService::new(providers)
 }
 
 fn build_model_provider_service(

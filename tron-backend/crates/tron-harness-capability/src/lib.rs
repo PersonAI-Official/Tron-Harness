@@ -251,8 +251,8 @@ pub use artifact_delivery::{
 };
 pub use tool_policy::{
     ToolPermission, ToolPermissionSetting, ToolPermissionSource, TronPlanMode,
-    TronToolAutoApproval, TronToolPolicy, TronToolPolicyLocale, permission_denied_message,
-    plan_mode_denied_message, run_locale,
+    TronToolAutoApproval, TronToolExecutionMode, TronToolExecutionModeState, TronToolPolicy,
+    TronToolPolicyLocale, permission_denied_message, plan_mode_denied_message, run_locale,
 };
 pub use tool_risk::{
     CommandRiskReason, RiskReason, ToolRisk, ToolRiskAssessment, assess_tool_risk,

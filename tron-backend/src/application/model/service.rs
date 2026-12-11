@@ -1,13 +1,9 @@
-use crate::domain::reasoning::ReasoningEffort;
-use crate::{
-    application::variable::VariableCipher,
-    domain::model::{
-        ConfiguredModelProvider, ConfiguredProviderError, ModelError, ModelProtocol, ModelType,
-    },
+use crate::domain::{
+    model::{ModelError, ModelProtocol, ModelType},
+    reasoning::ReasoningEffort,
 };
-use std::sync::{Arc, Mutex};
-mod configured_providers;
-pub use configured_providers::*;
+use std::sync::Arc;
+pub use crate::application::model_provider::ApplicationErrorDescriptor;
 mod automatic_routing;
 mod provider_models;
 mod speech;
@@ -37,6 +33,23 @@ pub struct RuntimeModelConfig {
     pub max_retries: Option<u32>,
 }
 
+impl RuntimeModelConfig {
+    /// Disable reasoning/thinking across this config and any attached route candidates.
+    pub fn disable_reasoning(&mut self) {
+        let disable = |config: &mut RuntimeModelConfig| {
+            config.thinking_enabled = false;
+            config.reasoning_effort = (config.protocol == ModelProtocol::Responses)
+                .then_some(ReasoningEffort::None);
+        };
+        disable(self);
+        if let Some(route) = self.route.as_mut() {
+            for candidate in &mut route.candidates {
+                disable(&mut candidate.config);
+            }
+        }
+    }
+}
+
 /// One immutable, authorized logical-model pool for an auxiliary operation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuntimeModelRoute {
@@ -54,48 +67,20 @@ pub struct RuntimeModelEndpoint {
     pub config: RuntimeModelConfig,
 }
 
-pub trait ModelRepository: Send {
-    fn list_configured_providers(
-        &mut self,
-    ) -> Result<Vec<ConfiguredModelProvider>, ConfiguredProviderError>;
-    fn save_configured_provider(
-        &mut self,
-        provider: &ConfiguredModelProvider,
-        expected_updated_at: Option<i64>,
-    ) -> Result<(), ConfiguredProviderError>;
-    fn delete_configured_provider(
-        &mut self,
-        provider_id: &str,
-    ) -> Result<(), ConfiguredProviderError>;
-}
-
 #[derive(Clone)]
 pub struct ModelService {
-    repository: Arc<Mutex<Box<dyn ModelRepository>>>,
-    cipher: Arc<dyn VariableCipher>,
     providers: crate::application::model_provider::ModelProviderService,
     speech_sessions: speech_sessions::SpeechSessions,
 }
 impl ModelService {
-    pub fn new(
-        repository: impl ModelRepository + 'static,
-        cipher: Arc<dyn VariableCipher>,
-        providers: crate::application::model_provider::ModelProviderService,
-    ) -> Self {
+    pub fn new(providers: crate::application::model_provider::ModelProviderService) -> Self {
         Self {
-            repository: Arc::new(Mutex::new(Box::new(repository))),
-            cipher,
             providers,
             speech_sessions: speech_sessions::SpeechSessions::default(),
         }
     }
-    fn reveal_api_key(&self, value: &str) -> Result<String, ModelError> {
-        let Some(payload) = value.strip_prefix("enc:v1:") else {
-            return Ok(value.to_owned());
-        };
-        let encrypted = serde_json::from_str(payload).map_err(|_| ModelError::StorageFailure)?;
-        self.cipher
-            .decrypt(&encrypted, b"model.apiKeyRef")
-            .map_err(|_| ModelError::StorageFailure)
+
+    pub(crate) fn providers(&self) -> &crate::application::model_provider::ModelProviderService {
+        &self.providers
     }
 }

@@ -566,16 +566,24 @@ impl ChatService {
         if session.status != ChatSessionStatus::Active {
             return Err(ChatError::SessionArchived);
         }
-        self.ensure_session_writable(session_code)?;
         let title = command.title.map(|title| {
             normalized_required(Some(title)).ok_or(ChatError::SessionTitleRequired)
         }).transpose()?;
         if title.is_none() && command.execution_mode.is_none() {
             return Err(ChatError::SessionTitleRequired);
         }
+        let mode_only_update = title.is_none() && command.execution_mode.is_some();
+        if !mode_only_update {
+            self.ensure_session_writable(session_code)?;
+        }
         let updated_at = current_timestamp();
         self.repository()
             .update_session_settings(session_code, title.as_deref(), command.execution_mode, &updated_at)?;
+        if let Some(mode) = command.execution_mode {
+            self.active_runs
+                .update_execution_mode(session_code, mode)
+                .map_err(|_| ChatError::StorageFailure)?;
+        }
         self.repository().get_session(session_code)
     }
 

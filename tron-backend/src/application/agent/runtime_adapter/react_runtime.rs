@@ -71,6 +71,9 @@ impl ReactRuntime {
                         .control(session_code, &context.run_code)
                         .ok()
                 });
+            if let Some(control) = steer_control.as_ref() {
+                control.set_execution_mode(context.tool_execution_mode);
+            }
             let agent = ReactAgentBuilder::new(
                 self.model_client.clone(),
                 self.tool_registry.clone(),

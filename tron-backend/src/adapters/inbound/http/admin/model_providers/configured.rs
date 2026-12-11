@@ -1,6 +1,6 @@
 use crate::{
     app::AppState,
-    application::model::ConfiguredProviderCommand,
+    application::model_provider::ConfiguredProviderCommand,
     domain::{
         model::{
             ConfiguredModelProvider, ConfiguredProviderError, ConfiguredProviderModel,
@@ -261,7 +261,7 @@ impl From<ConfiguredModelProvider> for UpdateConfiguredProviderResponse {
     }
 }
 pub(super) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    match state.models.list_configured_providers() {
+    match state.model_providers.list_configured_providers() {
         Ok(providers) => Json(ApiResponse::protocol_success(
             providers
                 .into_iter()
@@ -277,7 +277,7 @@ pub(super) async fn get(
     Path(provider_id): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    match state.models.get_configured_provider(&provider_id) {
+    match state.model_providers.get_configured_provider(&provider_id) {
         Ok(provider) => Json(ApiResponse::protocol_success(
             GetConfiguredProviderResponse::from(provider),
         ))
@@ -293,7 +293,7 @@ pub(super) async fn create(
     let Ok(Json(request)) = request else {
         return error_response(ConfiguredProviderError::InvalidModels, &headers);
     };
-    match state.models.create_configured_provider(request.command()) {
+    match state.model_providers.create_configured_provider(request.command()) {
         Ok(provider) => Json(ApiResponse::protocol_success(
             CreateConfiguredProviderResponse::from(provider),
         ))
@@ -311,7 +311,7 @@ pub(super) async fn update(
         return error_response(ConfiguredProviderError::InvalidModels, &headers);
     };
     match state
-        .models
+        .model_providers
         .update_configured_provider(&provider_id, request.command())
     {
         Ok(provider) => Json(ApiResponse::protocol_success(
@@ -326,7 +326,7 @@ pub(super) async fn delete(
     Path(provider_id): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    match state.models.delete_configured_provider(&provider_id) {
+    match state.model_providers.delete_configured_provider(&provider_id) {
         Ok(()) => Json(ApiResponse::protocol_success(EmptyData {})).into_response(),
         Err(error) => error_response(error, &headers),
     }

@@ -101,6 +101,7 @@ struct ActiveRunEntry {
     supports_steer: bool,
     cancellation_sender: watch::Sender<bool>,
     pending_input: tokio::sync::Notify,
+    execution_mode: Arc<tron_harness_capability::TronToolExecutionModeState>,
     state: Mutex<ActiveRunMutableState>,
 }
 
@@ -315,6 +316,7 @@ impl ActiveRunRegistry {
             supports_steer,
             cancellation_sender,
             pending_input: tokio::sync::Notify::new(),
+            execution_mode: Arc::new(Default::default()),
             state: Mutex::new(ActiveRunMutableState {
                 starting,
                 context_compaction,
@@ -386,6 +388,25 @@ impl ActiveRunRegistry {
         let entry = self.entry(session_code)?;
         validate_expected_run(&entry, expected_run_code)?;
         Ok(ActiveRunControl { entry })
+    }
+
+    pub fn update_execution_mode(
+        &self,
+        session_code: &str,
+        mode: crate::domain::agent::ToolExecutionMode,
+    ) -> Result<bool, ActiveRunError> {
+        let Some(entry) = self
+            .inner
+            .entries
+            .lock()
+            .map_err(|_| ActiveRunError::RegistryUnavailable)?
+            .get(session_code)
+            .cloned()
+        else {
+            return Ok(false);
+        };
+        ActiveRunControl { entry }.set_execution_mode(mode);
+        Ok(true)
     }
 
     pub fn accept_steer<T, E, F>(
@@ -598,6 +619,26 @@ impl ActiveRunEntry {
 }
 
 impl ActiveRunControl {
+    pub(crate) fn set_execution_mode(&self, mode: crate::domain::agent::ToolExecutionMode) {
+        self.entry.execution_mode.store(match mode {
+            crate::domain::agent::ToolExecutionMode::Controlled => {
+                tron_harness_capability::TronToolExecutionMode::Controlled
+            }
+            crate::domain::agent::ToolExecutionMode::AutoApprove => {
+                tron_harness_capability::TronToolExecutionMode::AutoApprove
+            }
+            crate::domain::agent::ToolExecutionMode::Plan => {
+                tron_harness_capability::TronToolExecutionMode::Plan
+            }
+        });
+    }
+
+    pub(crate) fn execution_mode_state(
+        &self,
+    ) -> Arc<tron_harness_capability::TronToolExecutionModeState> {
+        self.entry.execution_mode.clone()
+    }
+
     pub(super) async fn wait_for_pending(&self) -> Result<Vec<AgentSteerInput>, ActiveRunError> {
         loop {
             let notified = self.entry.pending_input.notified();

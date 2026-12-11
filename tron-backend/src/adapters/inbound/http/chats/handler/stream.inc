@@ -161,13 +161,22 @@ struct StartedChatRun {
     stream_locale: SupportedLocale,
 }
 
+pub(crate) async fn start_goal_chat_run(
+    state: &AppState, auth: RequestAuthContext, session_code: String,
+    request: SendChatMessageCommand, goal_resume: (String, u64),
+) -> Result<String, Response> {
+    let started = start_chat_run(state, auth, session_code, request, false, Some(goal_resume)).await?;
+    // The background send owns presentation recording; dropping its handle detaches.
+    Ok(started.run_code)
+}
+
 pub(crate) async fn start_task_chat_run(
     state: &AppState,
     auth: RequestAuthContext,
     session_code: String,
     request: SendChatMessageCommand,
 ) -> Result<(), Response> {
-    start_chat_run(state, auth, session_code, request, true).await?;
+    start_chat_run(state, auth, session_code, request, true, None).await?;
     Ok(())
 }
 
@@ -177,7 +186,10 @@ async fn start_chat_run(
     session_code: String,
     mut request: SendChatMessageCommand,
     task_execution: bool,
+    goal_resume: Option<(String, u64)>,
 ) -> Result<StartedChatRun, Response> {
+    let is_goal_resume = goal_resume.is_some();
+    let background = task_execution || is_goal_resume;
     let stream_locale = SupportedLocale::from_raw(&auth.locale);
     let Ok(session) = state.chats.get_session(&session_code) else {
         return Err(chat_error_response(ChatError::SessionNotFound));
@@ -296,9 +308,9 @@ async fn start_chat_run(
     let assistants = state.assistants.clone();
     let (admitted, admission) = tokio::sync::oneshot::channel();
     let run_task = AuthHolder::spawn(async move {
-        let result = if task_execution {
+        let result = if background {
             chats
-                .send_background_message(
+                .send_background_goal_message(
                     &session_code_for_task,
                     request,
                     resolved_model,
@@ -307,6 +319,7 @@ async fn start_chat_run(
                     agent_service,
                     &agui_stream,
                     Some(admitted),
+                    goal_resume,
                 )
                 .await
         } else {
@@ -378,9 +391,16 @@ async fn start_chat_run(
         let _ = completion_sender.send(done_payload).await;
     });
 
-    if task_execution && admission.await.is_err() {
-        // The run failed before admission. Wait for its history record to be finalized.
-        let _ = completion_receiver.recv().await;
+    if background && admission.await.is_err() {
+        let completion = completion_receiver.recv().await;
+        if is_goal_resume {
+            let data = completion.map(|payload| payload.data).unwrap_or_default();
+            return Err((StatusCode::CONFLICT, Json(ApiResponse::<EmptyData>::error(
+                "CHAT_GOAL_RESUME_REJECTED",
+                data["message"].as_str().map(str::to_owned).unwrap_or_else(||
+                    super::error_messages::message("101031004", "", stream_locale)),
+            ))).into_response());
+        }
     }
     Ok(StartedChatRun {
         run_code,
@@ -405,7 +425,7 @@ pub(crate) async fn stream_message_command(
         run_task,
         mut completion_receiver,
         stream_locale,
-    } = match start_chat_run(&state, auth, session_code.clone(), request, false).await {
+    } = match start_chat_run(&state, auth, session_code.clone(), request, false, None).await {
         Ok(run) => run,
         Err(response) => return response,
     };

@@ -1,5 +1,5 @@
 use crate::{
-    application::{model::RuntimeModelConfig, model_provider::ModelProviderService},
+    application::model::{ModelService, RuntimeModelConfig},
     domain::{
         agent::AgentModelProtocol,
         model::ModelProtocol,
@@ -18,24 +18,12 @@ pub trait TextModelRouter: Send + Sync {
 
 #[derive(Clone)]
 pub struct LlmModelRouter {
-    providers: ModelProviderService,
-    models: Option<crate::application::model::ModelService>,
+    models: ModelService,
 }
 
 impl LlmModelRouter {
-    pub fn new(providers: ModelProviderService) -> Self {
-        Self {
-            providers,
-            models: None,
-        }
-    }
-
-    pub fn with_configured_providers(
-        mut self,
-        models: crate::application::model::ModelService,
-    ) -> Self {
-        self.models = Some(models);
-        self
+    pub fn new(models: ModelService) -> Self {
+        Self { models }
     }
 
     pub fn route_text(
@@ -44,55 +32,44 @@ impl LlmModelRouter {
         model_code: Option<&str>,
     ) -> Result<RuntimeModelConfig, String> {
         let requested = model_code.map(str::trim).filter(|value| !value.is_empty());
-        if let Some(models) = &self.models {
-            if requested == Some("AUTO:Chat") {
-                return models
-                    .route_automatic_model(
-                        workspace_code,
-                        crate::domain::model::AutoRouterKind::Chat,
-                    )
-                    .map_err(|e| e.to_string());
-            }
-            if requested.is_none()
-                || matches!(
-                    requested,
-                    Some("AUTO:TextGeneration" | "PERSON_AI:ROUTE:TextGenerationAuto")
+        if requested == Some("AUTO:Chat") {
+            return self
+                .models
+                .route_automatic_model(workspace_code, crate::domain::model::AutoRouterKind::Chat)
+                .map_err(|e| e.to_string());
+        }
+        if requested.is_none()
+            || matches!(
+                requested,
+                Some("AUTO:TextGeneration" | "PERSON_AI:ROUTE:TextGenerationAuto")
+            )
+        {
+            return self
+                .models
+                .route_automatic_model(
+                    workspace_code,
+                    crate::domain::model::AutoRouterKind::TextGeneration,
                 )
-            {
-                return models
-                    .route_automatic_model(
-                        workspace_code,
-                        crate::domain::model::AutoRouterKind::TextGeneration,
-                    )
-                    .map_err(|e| e.to_string());
-            }
-            if let Some(code) = requested.filter(|code| !code.starts_with("PERSON_AI:")) {
-                return models
+                .map_err(|e| e.to_string());
+        }
+        if let Some(code) = requested {
+            if !code.starts_with("PERSON_AI:") {
+                return self
+                    .models
                     .text_agent_model_config(workspace_code, Some(code))
                     .map_err(|e| e.to_string())?
                     .map(runtime_from_agent)
                     .ok_or_else(|| "selected model is unavailable".into());
             }
-        }
-        if let Some(model_code) = model_code.map(str::trim).filter(|value| !value.is_empty()) {
-            if model_code == "PERSON_AI:ROUTE:TextGenerationAuto" {
-                return self
-                    .providers
-                    .text_generation_auto_config(workspace_code)
-                    .map_err(|error| error.to_string());
-            }
-            if model_code == "PERSON_AI:ROUTE:ChatAuto" {
+            if code == "PERSON_AI:ROUTE:ChatAuto" {
                 return self.route_selection(
                     workspace_code,
                     &ModelSelection::person_ai_route(ProviderRouteCode::ChatAuto),
                 );
             }
-            return self.route_person_ai(workspace_code, model_code);
+            return self.route_person_ai(workspace_code, code);
         }
-
-        self.providers
-            .text_generation_auto_config(workspace_code)
-            .map_err(|error| error.to_string())
+        unreachable!("empty requested handled above")
     }
 
     fn route_person_ai(
@@ -108,12 +85,11 @@ impl LlmModelRouter {
                     .map(|(quality, code)| (ProviderModelQuality::from_storage(quality), code))
             })
             .unwrap_or((None, model_code));
-        let candidates = self
-            .providers
+        let providers = self.models.providers();
+        let candidates = providers
             .text_generation_candidates(workspace_code)
             .map_err(|error| error.to_string())?;
-        let matches = self
-            .providers
+        let matches = providers
             .list_temporary_text_select_options(workspace_code)
             .map_err(|error| error.to_string())?
             .into_iter()
@@ -144,7 +120,8 @@ impl LlmModelRouter {
         selection: &ModelSelection,
     ) -> Result<RuntimeModelConfig, String> {
         let config = self
-            .providers
+            .models
+            .providers()
             .resolve_temporary_text_selection(workspace_code, selection)
             .map_err(|error| error.to_string())?
             .ok_or_else(|| "LLM Text model is unavailable".to_string())?;

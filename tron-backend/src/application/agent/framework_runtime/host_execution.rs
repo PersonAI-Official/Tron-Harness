@@ -183,6 +183,11 @@ impl FrameworkHost {
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
         let mut request = fw::RunRequest::new(&session, input);
+        if let Some(control) = steering.as_ref() {
+            request
+                .extensions
+                .insert(control.execution_mode_state());
+        }
         if compact {
             request.extensions.insert(fw::ContextCompactionRequest);
         }

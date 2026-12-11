@@ -58,54 +58,6 @@ impl ModelProviderService {
         Ok(eliteforge_agent_capability_personai::personai_text_generation_candidates(&available))
     }
 
-    pub(crate) fn text_generation_auto_config(
-        &self,
-        workspace: &str,
-    ) -> Result<RuntimeModelConfig, ModelProviderError> {
-        let available = self.text_generation_candidates(workspace)?;
-        if available.is_empty() {
-            return Err(ModelProviderError::InvalidSelection(
-                tron_i18n::Message::new("tron.model_provider.text_generation_no_candidates"),
-            ));
-        }
-        let context = fw::AutoRouteContext {
-            operation: fw::ModelOperation::Chat,
-            stage: "text-generation",
-            affinity: workspace,
-            call_key: "text-generation",
-            previous: None,
-            transient_failures: 0,
-        };
-        let model = self
-            .auto_routers
-            .select_text_generation(&context, &available)
-            .map_err(|_| {
-                ModelProviderError::InvalidSelection(tron_i18n::Message::new(
-                    "tron.model_provider.invalid_selection",
-                ))
-            })?;
-        let encoded = model
-            .model
-            .strip_prefix("PERSON_AI:FIXED:")
-            .and_then(|value| value.split_once(':'))
-            .ok_or_else(|| {
-                ModelProviderError::InvalidSelection(tron_i18n::Message::new(
-                    "tron.model_provider.invalid_selection",
-                ))
-            })?;
-        let quality = ProviderModelQuality::from_storage(encoded.0).ok_or_else(|| {
-            ModelProviderError::InvalidSelection(tron_i18n::Message::new(
-                "tron.model_provider.invalid_selection",
-            ))
-        })?;
-        self.resolve_temporary_text_selection(
-            workspace,
-            &ModelSelection::person_ai_fixed(encoded.1, quality),
-        )?
-        .map(runtime_config_from_agent)
-        .ok_or_else(|| ModelProviderError::CatalogModelUnavailable(model.model))
-    }
-
     pub fn with_auto_routers(mut self, routers: fw::AutoRouters) -> Self {
         self.auto_routers = routers;
         self

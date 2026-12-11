@@ -260,25 +260,6 @@ pub async fn pause_goal(
     }
 }
 
-pub async fn resume_goal(
-    State(state): State<AppState>,
-    auth: RequestAuthContext,
-    command: Result<Json<GoalSessionCommand>, JsonRejection>,
-) -> Response {
-    let locale = SupportedLocale::from_raw(&auth.locale);
-    let command = match parse_json_command(command, locale) {
-        Ok(command) => command,
-        Err(response) => return response,
-    };
-    if let Err(error) = state.chats.ensure_session_writable(&command.session_code) {
-        return chat_error_response(error);
-    }
-    match state.short_term_memory.resume_goal(command) {
-        Ok(goal) => Json(ApiResponse::success(goal)).into_response(),
-        Err(error) => short_term_memory_error_response(error, locale),
-    }
-}
-
 pub async fn cancel_goal(
     State(state): State<AppState>,
     auth: RequestAuthContext,
@@ -357,7 +338,7 @@ fn parse_session_code_query(
     Ok(session_code.to_string())
 }
 
-fn parse_json_command<T>(
+pub(super) fn parse_json_command<T>(
     command: Result<Json<T>, JsonRejection>,
     locale: SupportedLocale,
 ) -> Result<T, Response> {
@@ -381,7 +362,7 @@ fn invalid_request_response(message: impl Into<String>) -> Response {
         .into_response()
 }
 
-fn short_term_memory_error_response(
+pub(super) fn short_term_memory_error_response(
     error: ShortTermMemoryError,
     locale: SupportedLocale,
 ) -> Response {

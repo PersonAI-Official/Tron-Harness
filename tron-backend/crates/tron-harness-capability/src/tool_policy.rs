@@ -7,7 +7,10 @@ use super::tool_risk::{RiskReason, ToolRisk, assess_tool_risk, command_assessmen
 use async_trait::async_trait;
 use eliteforge_agent_core as fw;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU8, Ordering},
+};
 use tron_i18n::{Locale, t};
 
 /// Locale supplied by the trusted host for this run, never by tool arguments.
@@ -164,6 +167,48 @@ fn uncertain_assessment(locale: Locale) -> CommandRiskAssessment {
 
 pub struct TronToolPolicy(pub Arc<dyn ToolPermissionSource>);
 
+/// Live authorization mode shared by the session API and the active run.
+/// This is trusted host state and is never populated from model input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TronToolExecutionMode {
+    Controlled,
+    AutoApprove,
+    Plan,
+}
+
+#[derive(Debug)]
+pub struct TronToolExecutionModeState(AtomicU8);
+
+impl Default for TronToolExecutionModeState {
+    fn default() -> Self {
+        Self::new(TronToolExecutionMode::Controlled)
+    }
+}
+
+impl TronToolExecutionModeState {
+    pub fn new(mode: TronToolExecutionMode) -> Self {
+        Self(AtomicU8::new(mode as u8))
+    }
+
+    pub fn load(&self) -> TronToolExecutionMode {
+        match self.0.load(Ordering::Acquire) {
+            1 => TronToolExecutionMode::AutoApprove,
+            2 => TronToolExecutionMode::Plan,
+            _ => TronToolExecutionMode::Controlled,
+        }
+    }
+
+    pub fn store(&self, mode: TronToolExecutionMode) {
+        self.0.store(mode as u8, Ordering::Release);
+    }
+}
+
+impl Clone for TronToolExecutionModeState {
+    fn clone(&self) -> Self {
+        Self::new(self.load())
+    }
+}
+
 /// Trusted run-local approval preference. Denied tools remain denied.
 #[derive(Debug, Clone, Copy)]
 pub struct TronToolAutoApproval;
@@ -173,6 +218,22 @@ pub struct TronToolAutoApproval;
 /// and present a plan.
 #[derive(Debug, Clone, Copy)]
 pub struct TronPlanMode;
+
+fn execution_mode(run: &fw::RunContext) -> TronToolExecutionMode {
+    if let Some(state) = run.extensions.get::<Arc<TronToolExecutionModeState>>() {
+        return state.load();
+    }
+    if let Some(state) = run.extensions.get::<TronToolExecutionModeState>() {
+        return state.load();
+    }
+    if run.extensions.get::<TronPlanMode>().is_some() {
+        TronToolExecutionMode::Plan
+    } else if run.extensions.get::<TronToolAutoApproval>().is_some() {
+        TronToolExecutionMode::AutoApprove
+    } else {
+        TronToolExecutionMode::Controlled
+    }
+}
 
 async fn assess_command(
     invocation: &fw::ToolInvocationContext<'_>,
@@ -252,7 +313,7 @@ impl fw::ToolPolicy for TronToolPolicy {
         // state-changing tools are refused instead of requesting approval.
         // Asking the user and safe read-only commands stay available for researching
         // and clarifying the plan.
-        if invocation.run.extensions.get::<TronPlanMode>().is_some()
+        if execution_mode(invocation.run) == TronToolExecutionMode::Plan
             && !is_interaction_tool(&invocation.descriptor.call_name)
             && self.0.operation(invocation.descriptor) == Some(true)
         {
@@ -274,11 +335,7 @@ impl fw::ToolPolicy for TronToolPolicy {
             ToolPermission::No => unreachable!("handled above"),
             ToolPermission::Run => fw::ToolPolicyDecision::Allow,
             ToolPermission::Ask
-                if invocation
-                    .run
-                    .extensions
-                    .get::<TronToolAutoApproval>()
-                    .is_some() =>
+                if execution_mode(invocation.run) == TronToolExecutionMode::AutoApprove =>
             {
                 fw::ToolPolicyDecision::Allow
             }

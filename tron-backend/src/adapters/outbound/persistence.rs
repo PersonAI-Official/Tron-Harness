@@ -8,7 +8,6 @@ pub use sqlite::SqliteChatRepository;
 pub use sqlite::SqliteConnectionRepository;
 pub use sqlite::SqliteDirectoryRepository;
 pub use sqlite::SqliteMcpRepository;
-pub use sqlite::SqliteModelRepository;
 pub use sqlite::SqliteNavigationRepository;
 pub use sqlite::SqliteProjectRepository;
 pub use sqlite::SqlitePromptRepository;

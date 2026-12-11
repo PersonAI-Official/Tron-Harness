@@ -243,10 +243,18 @@ export function ChatSessionOverviewPanel({
 
   const canCreateGoal = Boolean(sessionCode && onCreateGoal && (!goal || canStartNewGoalFromStatus(goal.goal.status)));
   const canEditGoal = Boolean(goal && onUpdateGoal && isEditableGoalStatus(goal.goal.status));
-  const goalStatusLabel = goal ? t(`chat.shortTermMemory.goalStatuses.${goal.goal.status}`) : "";
+  const goalExecutionState = goal?.goal.executionState && goal.goal.executionState !== "IDLE"
+    ? goal.goal.executionState : runActive ? "RUNNING" : "IDLE";
+  const goalStatusLabel = goal ? t(goal.goal.status === "ACTIVE"
+    ? `chat.shortTermMemory.executionStates.${goalExecutionState}`
+    : `chat.shortTermMemory.goalStatuses.${goal.goal.status}`) : "";
   const goalVerdictText = goal ? goalVerdictLabel(goal.goal.lastVerdict, t) : null;
   const showGoalVerdict = Boolean(goalVerdictText && goalVerdictText !== goalStatusLabel);
-  const goalIsRunning = Boolean(goal?.goal.status === "ACTIVE" && runActive);
+  const goalIsRunning = Boolean(goal?.goal.status === "ACTIVE" && goalExecutionState === "RUNNING");
+  const pausedReason = goal?.goal.status === "PAUSED" ? t(
+    `chat.shortTermMemory.pauseReasons.${goal.goal.lastReason || "user_paused"}`,
+    { defaultValue: goal.goal.lastReason ?? "" },
+  ) : null;
 
   async function handleSaveNewGoal() {
     if (!sessionCode || !onCreateGoal) return;
@@ -416,7 +424,7 @@ export function ChatSessionOverviewPanel({
                       <Pause className="size-3.5" aria-hidden="true" />
                     </Button>
                   ) : null}
-                  {(goal.goal.status === "PAUSED" || goal.goal.status === "BLOCKED") && onResumeGoal ? (
+                  {(goal.goal.status === "PAUSED" || goal.goal.status === "BLOCKED" || (goal.goal.status === "ACTIVE" && goalExecutionState === "IDLE" && !runActive)) && onResumeGoal ? (
                     <Button type="button" variant="ghost" size="icon-sm" className="size-6 text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]" disabled={goalBusy} aria-label={t("chat.shortTermMemory.resumeGoal")} title={t("chat.shortTermMemory.resumeGoal")} onClick={() => void onResumeGoal({ sessionCode: goal.goal.sessionCode, goalCode: goal.goal.goalCode })}>
                       <Play className="size-3.5" aria-hidden="true" />
                     </Button>
@@ -442,6 +450,12 @@ export function ChatSessionOverviewPanel({
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--color-on-surface-variant)]">
                   <span>{goalVerdictText}</span>
                 </div>
+              ) : null}
+              {pausedReason ? (
+                <p className="text-[11px] text-[var(--color-on-surface-variant)]">{pausedReason}</p>
+              ) : null}
+              {goal.goal.status === "PAUSED" && runActive ? (
+                <p className="text-[11px] text-[var(--color-on-surface-variant)]">{t("chat.shortTermMemory.currentRunFinishing")}</p>
               ) : null}
               {goal.goal.status === "BLOCKED" && goal.goal.blockedReason ? (
                 <div className="border-l-2 border-[var(--color-warning)] pl-2 text-[11px] text-[var(--color-on-surface)]">

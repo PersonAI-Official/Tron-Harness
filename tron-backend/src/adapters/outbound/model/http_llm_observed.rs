@@ -17,30 +17,64 @@ impl HttpLlmRuntimeClient {
         if config.model_type != ModelType::Text {
             return failure("text generation requires TEXT model");
         }
-        let request = ModelRequest {
-            messages: vec![AgentMessage::user(prompt)],
-            tools: vec![],
-            prepared_tool_schema: None,
-            system_agent_session_id: None,
-            response_input_items: None,
-            previous_response_id: None,
+        let candidates: Vec<&RuntimeModelConfig> = match &config.route {
+            Some(route) if !route.candidates.is_empty() => {
+                route.candidates.iter().map(|c| &c.config).collect()
+            }
+            _ => vec![config],
         };
-        let observed = self
-            .models
-            .generate_observed(&runtime_to_agent_model_config(config), &request)
-            .await;
-        ObservedModelResult {
-            result: observed.result.and_then(|response| {
-                if response.finish == ModelFinish::Final {
-                    Ok(response.output_text())
-                } else {
-                    Err(fw::AgentError::Model(fw::ModelError::Fatal(
-                        "text generation unexpectedly requested tool calls".into(),
-                    )))
+        let total = candidates.len();
+        let mut last_failure: Option<ObservedModelResult<String>> = None;
+        for (index, candidate) in candidates.into_iter().enumerate() {
+            let request = ModelRequest {
+                messages: vec![AgentMessage::user(prompt)],
+                tools: vec![],
+                prepared_tool_schema: None,
+                system_agent_session_id: None,
+                response_input_items: None,
+                previous_response_id: None,
+            };
+            let observed = self
+                .models
+                .generate_observed(&runtime_to_agent_model_config(candidate), &request)
+                .await;
+            let mapped = ObservedModelResult {
+                result: observed.result.and_then(|response| {
+                    if response.finish == ModelFinish::Final {
+                        let text = response.output_text();
+                        if text.trim().is_empty() {
+                            Err(fw::AgentError::Model(fw::ModelError::Fatal(
+                                "text generation response was empty".into(),
+                            )))
+                        } else {
+                            Ok(text)
+                        }
+                    } else {
+                        Err(fw::AgentError::Model(fw::ModelError::Fatal(
+                            "text generation unexpectedly requested tool calls".into(),
+                        )))
+                    }
+                }),
+                report: observed.report,
+            };
+            match &mapped.result {
+                Ok(_) => return mapped,
+                Err(err) => {
+                    if index + 1 < total {
+                        tracing::warn!(
+                            attempt = index + 1,
+                            total_candidates = total,
+                            model_code = %candidate.model_code,
+                            model_name = %candidate.model_name,
+                            protocol = ?candidate.protocol,
+                            "text generation candidate failed, trying next candidate: {err}"
+                        );
+                    }
+                    last_failure = Some(mapped);
                 }
-            }),
-            report: observed.report,
+            }
         }
+        last_failure.unwrap_or_else(|| failure("no text generation candidate available"))
     }
     pub(super) async fn observed_embed(
         &self,

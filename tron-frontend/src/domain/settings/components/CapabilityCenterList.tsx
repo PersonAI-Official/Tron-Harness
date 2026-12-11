@@ -1,5 +1,5 @@
 import { Package } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ export function CapabilityCenterList({
   onRemove,
 }: Props) {
   const { t } = useTranslation("pages");
+  const location = useLocation();
   const text = (key: string) => t(`capabilityCenter.${key}`);
   return (
     <ul
@@ -54,9 +55,12 @@ export function CapabilityCenterList({
               render={
                 pack.installedVersion ? (
                   <Link
-                    to={`/settings/capability-packs/${encodeURIComponent(
-                      pack.packId
-                    )}`}
+                    to={{
+                      pathname: `/settings/capability-packs/${encodeURIComponent(
+                        pack.packId
+                      )}`,
+                      search: location.search,
+                    }}
                   />
                 ) : undefined
               }

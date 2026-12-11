@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/components/ui/toast";
@@ -12,12 +13,43 @@ import {
   installCenterRelease,
   isCenterReleaseUnavailable,
   type CenterQuery,
+  type CenterStatus,
 } from "../api/capabilityCenterApi";
 import { importCapabilityPack } from "../api/capabilityApi";
 
 export type CenterAction =
   | { kind: "install"; releaseId: string; installedVersion: string | null }
   | { kind: "import"; file: File };
+
+const VALID_STATUSES = new Set<CenterStatus>([
+  "all",
+  "installed",
+  "updatable",
+  "enabled",
+  "disabled",
+]);
+
+function parsePositiveInt(value: string | null, fallback: number): number {
+  if (!value) return fallback;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function parseQuery(searchParams: URLSearchParams): CenterQuery {
+  const rawStatus = searchParams.get("status");
+  const status: CenterStatus =
+    rawStatus && VALID_STATUSES.has(rawStatus as CenterStatus)
+      ? (rawStatus as CenterStatus)
+      : "all";
+  return {
+    current: parsePositiveInt(searchParams.get("current"), 1),
+    size: parsePositiveInt(searchParams.get("size"), 20),
+    keyword: searchParams.get("keyword") ?? "",
+    category: searchParams.get("category") ?? "",
+    source: searchParams.get("source") ?? "",
+    status,
+  };
+}
 
 export function useCapabilityCenter() {
   const { t, i18n } = useTranslation("pages");
@@ -33,18 +65,54 @@ export function useCapabilityCenter() {
     return () =>
       window.removeEventListener(CAPABILITY_RESOURCES_CHANGED, changed);
   }, [client]);
-  const [query, setQuery] = useState<CenterQuery>({
-    current: 1,
-    size: 20,
-    keyword: "",
-    category: "",
-    source: "",
-    status: "all",
-  });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const query = useMemo(() => parseQuery(searchParams), [searchParams]);
   const filters = useCallback(
-    (patch: Partial<CenterQuery>) =>
-      setQuery((q) => ({ ...q, ...patch, current: patch.current ?? 1 })),
-    []
+    (patch: Partial<CenterQuery>) => {
+      setSearchParams(
+        (prev) => {
+          const nextQuery: CenterQuery = {
+            ...parseQuery(prev),
+            ...patch,
+            current: patch.current ?? 1,
+          };
+          const next = new URLSearchParams(prev);
+          if (nextQuery.status && nextQuery.status !== "all") {
+            next.set("status", nextQuery.status);
+          } else {
+            next.delete("status");
+          }
+          if (nextQuery.keyword) {
+            next.set("keyword", nextQuery.keyword);
+          } else {
+            next.delete("keyword");
+          }
+          if (nextQuery.category) {
+            next.set("category", nextQuery.category);
+          } else {
+            next.delete("category");
+          }
+          if (nextQuery.source) {
+            next.set("source", nextQuery.source);
+          } else {
+            next.delete("source");
+          }
+          if (nextQuery.current > 1) {
+            next.set("current", String(nextQuery.current));
+          } else {
+            next.delete("current");
+          }
+          if (nextQuery.size !== 20) {
+            next.set("size", String(nextQuery.size));
+          } else {
+            next.delete("size");
+          }
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
   );
   const search = useCallback(
     (keyword: string) => filters({ keyword }),

@@ -57,7 +57,7 @@ pub async fn list_provider_connections(
         Ok(records) => records,
         Err(error) => return model_provider_error_response(error),
     };
-    let configured = match state.models.list_configured_providers() {
+    let configured = match state.model_providers.list_configured_providers() {
         Ok(records) => records,
         Err(error) => return super::configured::error_response(error, &headers),
     };

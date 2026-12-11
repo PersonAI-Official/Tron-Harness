@@ -33,7 +33,7 @@ use crate::{
                 SqliteAgentEventReplayStore, SqliteAgentManagementRepository,
                 SqliteAgentRunRepository, SqliteAutomationRepository,
                 SqliteChatRepository, SqliteConnectionRepository, SqliteDirectoryRepository,
-                SqliteMcpRepository, SqliteModelRepository,
+                SqliteMcpRepository,
                 SqliteNavigationRepository, SqliteProjectRepository, SqlitePromptRepository,
                 SqliteResourceRepository, SqliteSkillRegistryRepository,
                 SqliteTaskRepository, SqliteTopicRepository, SqliteVariableRepository,
@@ -54,7 +54,7 @@ use crate::{
     application::llm::LlmRuntimeService,
     application::mcp::McpService,
     application::model::ModelService,
-    application::model_provider::{ModelProviderService, ProviderAwareLlmRuntimeResolver},
+    application::model_provider::ModelProviderService,
     application::model_router::LlmModelRouter,
     application::navigation::NavigationService,
     application::profile::ProfileRegistryService,
@@ -372,11 +372,7 @@ impl AppState {
         let automations =
             build_automation_service(&config.database_url, workspaces.clone(), event_bus.clone());
         let model_providers = build_model_provider_service(&config.database_url, variables.clone());
-        let models = build_model_service(
-            &config.database_url,
-            variables.clone(),
-            model_providers.clone(),
-        );
+        let models = build_model_service(model_providers.clone());
         let agent_model_client = Arc::new(
             HttpModelClient::new(Arc::new(PersonAiModelProviderClient::new(
                 HttpModelProviderClient::new(model_inference_client.clone()),
@@ -388,18 +384,14 @@ impl AppState {
         let prompts =
             build_prompt_service(&config.database_url, variables.clone(), id_provider.clone());
         let llm_runtime = LlmRuntimeService::new(
-            Arc::new(
-                ProviderAwareLlmRuntimeResolver::new(model_providers.clone())
-                    .with_configured_providers(models.clone()),
-            ),
+            Arc::new(models.clone()),
             Arc::new(
                 HttpLlmRuntimeClient::with_model_client(agent_model_client.clone())
                     .with_prompt_service(prompts.clone()),
             ),
         );
         let prompts = prompts.with_llm_runtime(llm_runtime.clone());
-        let llm_router =
-            LlmModelRouter::new(model_providers.clone()).with_configured_providers(models.clone());
+        let llm_router = LlmModelRouter::new(models.clone());
         let prompts = prompts.with_llm_router(llm_router.clone());
         cleanup_legacy_graph_storage(&config.graph_storage_path);
         let agent_framework = crate::application::agent::FrameworkHost::for_database(

@@ -1,13 +1,16 @@
 use super::*;
 use crate::domain::{
     agent::{AgentModelConfig, AgentModelProtocol},
-    model::{ConfiguredProviderModel, ModelSelectOption, ModelViewSourceKind},
+    model::{
+        ConfiguredModelProvider, ConfiguredProviderModel, ModelSelectOption, ModelViewSourceKind,
+    },
     model_provider::{ModelSelection, ProviderModelQuality, ProviderRouteCode},
 };
 
 impl ModelService {
     pub fn list_select_options(&self) -> Result<Vec<ModelSelectOption>, ModelError> {
         let providers = self
+            .providers
             .list_configured_providers()
             .map_err(|_| ModelError::StorageFailure)?;
         let mut options = Vec::new();
@@ -62,6 +65,7 @@ impl ModelService {
     ) -> Result<Vec<AgentModelConfig>, ModelError> {
         let mut candidates = Vec::new();
         for provider in self
+            .providers
             .list_configured_providers()
             .map_err(|_| ModelError::StorageFailure)?
         {
@@ -126,6 +130,7 @@ impl ModelService {
                 .map_err(|error| ModelError::RuntimeResolutionFailed(error.to_string()));
         }
         for provider in self
+            .providers
             .list_configured_providers()
             .map_err(|_| ModelError::StorageFailure)?
         {
@@ -177,7 +182,7 @@ impl ModelService {
             protocol,
             base_url: provider.base_url.clone(),
             api_path: None,
-            api_key: self.reveal_api_key(&provider.encrypted_api_key)?,
+            api_key: self.providers.reveal_configured_api_key(&provider.encrypted_api_key)?,
             request_headers: provider.request_headers.clone(),
             model_name: model.model_id.clone(),
             thinking_enabled: model.reasoning,
@@ -237,6 +242,7 @@ impl ModelService {
     ) -> Result<Option<RuntimeModelConfig>, ModelError> {
         let requested = code.map(str::trim).filter(|code| !code.is_empty());
         for provider in self
+            .providers
             .list_configured_providers()
             .map_err(|_| ModelError::StorageFailure)?
         {
@@ -260,7 +266,7 @@ impl ModelService {
                     model_type: kind,
                     base_url: provider.base_url.clone(),
                     api_path: None,
-                    api_key: self.reveal_api_key(&provider.encrypted_api_key)?,
+                    api_key: self.providers.reveal_configured_api_key(&provider.encrypted_api_key)?,
                     request_headers: provider.request_headers.clone(),
                     model_name: model.model_id.clone(),
                     thinking_enabled: false,

@@ -1,4 +1,5 @@
 use super::*;
+mod goal_control;
 use crate::adapters::outbound::persistence::sqlite::framework_storage::blocking;
 use crate::{
     application::agent::{FrameworkHost, framework_runtime::NativeCollaborationScope},
@@ -341,6 +342,7 @@ impl ShortTermMemoryService {
         let workspace = self.ensure_session_async(&goal.session_id).await?;
         let created = timestamp_from_millis(goal.created_at_ms as i64);
         let updated = timestamp_from_millis(goal.updated_at_ms as i64);
+        let execution_state = self.goal_execution_state(&goal).await?;
         let status = match goal.status {
             fw::GoalStatus::Active => "ACTIVE",
             fw::GoalStatus::Paused => "PAUSED",
@@ -378,6 +380,7 @@ impl ShortTermMemoryService {
                 objective_markdown: goal.objective,
                 status: status.into(),
                 revision: goal.revision as i64,
+                execution_state,
                 runs_used: goal.runs_used,
                 max_runs: goal.max_runs,
                 last_run_code: goal.last_run_id.map(|r| r.to_string()),

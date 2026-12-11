@@ -19,6 +19,7 @@ impl ChatService {
             agent,
             None,
             None,
+            None,
         )
         .await
     }
@@ -44,11 +45,23 @@ impl ChatService {
             agent,
             Some(sink),
             None,
+            None,
         )
         .await
     }
 
     pub(crate) async fn send_background_message(
+        &self, session_code: &str, command: SendChatMessageCommand,
+        resolved_model: AgentModelConfig, user_code: Option<String>, locale: String,
+        agent: AgentInvocationService,
+        presentation: &crate::application::agent::AgentAguiStreamService,
+        admission_signal: Option<tokio::sync::oneshot::Sender<()>>,
+    ) -> Result<ChatSendResult, ChatSendError> {
+        self.send_background_goal_message(session_code, command, resolved_model, user_code,
+            locale, agent, presentation, admission_signal, None).await
+    }
+
+    pub(crate) async fn send_background_goal_message(
         &self,
         session_code: &str,
         command: SendChatMessageCommand,
@@ -58,6 +71,7 @@ impl ChatService {
         agent: AgentInvocationService,
         presentation: &crate::application::agent::AgentAguiStreamService,
         admission_signal: Option<tokio::sync::oneshot::Sender<()>>,
+        goal_resume: Option<(String, u64)>,
     ) -> Result<ChatSendResult, ChatSendError> {
         let _watch = presentation.watch(session_code);
         self.send_message_inner(
@@ -70,6 +84,7 @@ impl ChatService {
             agent,
             Some(std::sync::Arc::new(|_| {})),
             admission_signal,
+            goal_resume,
         )
         .await
     }
@@ -85,6 +100,7 @@ impl ChatService {
         agent: AgentInvocationService,
         sink: Option<ModelStreamSink>,
         admission_signal: Option<tokio::sync::oneshot::Sender<()>>,
+        goal_resume: Option<(String, u64)>,
     ) -> Result<ChatSendResult, ChatSendError> {
 
         let artifact_actions = command
@@ -262,10 +278,18 @@ impl ChatService {
             transcript_input_kind: None,
             transcript_input_metadata: Some(json!({"annotations": annotations, "requestedSkills": requested_skills, "resume": command.resume, "a2uiClientCapabilities":command.client_capabilities.and_then(|c|c.a2ui),"a2uiMetadata":command.a2ui_metadata,"contextCompaction": context_compaction})),
         };
+        let resumed_goal = if let Some((goal_code, revision)) = goal_resume {
+            self.ensure_goal_agent(&effective_agent_code).map_err(ChatSendError::Chat)?;
+            let memory = self.execution_memory.as_ref().ok_or(ChatSendError::Chat(ChatError::GoalCommandUnavailable))?;
+            let view = memory.resume_goal_at_revision(crate::application::short_term_memory::GoalSessionCommand {
+                session_code: session_code.into(), goal_code: Some(goal_code.clone()),
+            }, revision).map_err(super::composer_input::goal_error).map_err(ChatSendError::Chat)?;
+            Some((goal_code, view.goal.revision as u64))
+        } else { None };
         if let Some(signal) = admission_signal {
             let _ = signal.send(());
         }
-        let mut run = if let Some(sink) = sink {
+        let invocation_result = if let Some(sink) = sink {
             agent
                 .invoke_stream_reserved(
                     invocation,
@@ -284,8 +308,21 @@ impl ChatService {
                     active_run_reservation,
                 )
                 .await
-        }
-        .map_err(ChatSendError::Agent)?;
+        };
+        let mut run = match invocation_result {
+            Ok(run) => run,
+            Err(error) => {
+                if let Some((goal_code, revision)) = resumed_goal {
+                    if let Some(memory) = &self.execution_memory {
+                        // CAS prevents an old failure from undoing a later user decision.
+                        if let Err(pause_error) = memory.fail_goal_resume(session_code, &goal_code, revision) {
+                            tracing::warn!(session_code, ?pause_error, "could not pause failed goal resume");
+                        }
+                    }
+                }
+                return Err(ChatSendError::Agent(error));
+            }
+        };
         let awaiting_user_input = run.status == "AWAITING_USER_INPUT";
         let (assistant_content, user_input_request) = if awaiting_user_input {
             paused_run_presentation(&run)?

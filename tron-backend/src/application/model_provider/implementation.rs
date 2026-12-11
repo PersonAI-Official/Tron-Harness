@@ -25,6 +25,11 @@ use url::Url;
 
 mod capability_center;
 mod chat_auto_routes;
+mod configured_providers;
+pub use configured_providers::{
+    ApplicationErrorDescriptor, ConfiguredProviderCommand,
+    configured_provider_preset_not_found_descriptor,
+};
 mod person_ai_services;
 mod person_ai_tools;
 mod route_sources;
@@ -32,8 +37,7 @@ mod sdk_models;
 
 use crate::{
     application::{
-        llm::LlmRuntimeModelResolver,
-        model::{ModelService, RuntimeModelConfig},
+        model::RuntimeModelConfig,
         variable::VariableCipher,
     },
     domain::{
@@ -135,7 +139,7 @@ mod schema;
 use schema::*;
 
 mod runtime;
-pub use runtime::*;
+use runtime::*;
 
 mod storage_read;
 use storage_read::*;

@@ -67,6 +67,7 @@ impl ModelService {
     pub fn automatic_route_catalog(&self) -> Result<Vec<AutomaticRouteModel>, ModelError> {
         let mut result = Vec::new();
         for provider in self
+            .providers
             .list_configured_providers()
             .map_err(|_| ModelError::StorageFailure)?
         {
@@ -313,6 +314,7 @@ impl ModelService {
             .automatic_route_catalog()
             .map_err(|_| AutomaticRoutingSettingsError::Storage)?;
         let providers = self
+            .providers
             .list_configured_providers()
             .map_err(|_| AutomaticRoutingSettingsError::Storage)?;
         if sources
@@ -374,10 +376,10 @@ impl ModelService {
         if matches!(kind, AutoRouterKind::Embedding | AutoRouterKind::Rerank) {
             return self.route_auxiliary_model(workspace, kind, &fw::ModelChoice::default(), None);
         }
-        let available = self
-            .automatic_route_models(kind)?
-            .into_iter()
-            .map(|m| m.candidate())
+        let models = self.automatic_route_models(kind)?;
+        let available = models
+            .iter()
+            .map(AutomaticRouteModel::candidate)
             .collect::<Vec<_>>();
         let policy = Arc::new(eliteforge_agent_capability_auto_routing::StableAutoRouter);
         let routers = fw::AutoRouters {
@@ -407,57 +409,66 @@ impl ModelService {
             _ => routers.select(&context, &available),
         }
         .map_err(|e| ModelError::RuntimeResolutionFailed(e.to_string()))?;
-        let code = &selected.model;
-        let config = match kind {
-            AutoRouterKind::Chat | AutoRouterKind::TextGeneration => {
-                let agent = if let Some(encoded) = code.strip_prefix("PERSON_AI:FIXED:") {
-                    let (quality, code) = encoded
-                        .split_once(':')
-                        .ok_or(ModelError::InvalidProtocolModelType)?;
-                    let quality = ProviderModelQuality::from_storage(quality)
-                        .ok_or(ModelError::InvalidProtocolModelType)?;
-                    if quality == ProviderModelQuality::High {
-                        self.text_agent_model_config(workspace, Some(&selected.model))?
-                    } else {
-                        self.providers
-                            .resolve_temporary_text_selection(
-                                workspace,
-                                &ModelSelection::person_ai_fixed(code, quality),
-                            )
-                            .map_err(provider_error)?
-                    }
-                } else {
-                    self.text_agent_model_config(workspace, Some(code))?
-                };
-                agent.map(crate::application::model_router::runtime_from_agent)
-            }
-            AutoRouterKind::Embedding => {
-                if code.starts_with("PERSON_AI:") {
-                    self.providers
-                        .embedding_runtime_model_config(workspace, Some(code))
-                        .map_err(provider_error)?
-                } else {
-                    self.auxiliary_runtime_model(Some(code), kind.model_type())?
-                }
-            }
-            _ => {
-                if code.starts_with("PERSON_AI:") {
-                    self.providers
-                        .rerank_runtime_model_config(workspace, Some(code))
-                        .map_err(provider_error)?
-                } else {
-                    self.auxiliary_runtime_model(Some(code), kind.model_type())?
-                }
-            }
+        let mut ordered = Vec::with_capacity(models.len());
+        if let Some(primary) = models.iter().find(|m| m.binding_id == selected.model) {
+            ordered.push(primary);
+        }
+        ordered.extend(models.iter().filter(|m| m.binding_id != selected.model));
+        let mut endpoints = Vec::new();
+        for model in ordered {
+            let Ok(Some(mut config)) = self.resolve_text_route_candidate(workspace, &model.binding_id)
+            else {
+                continue;
+            };
+            config.model_type = kind.model_type();
+            endpoints.push(RuntimeModelEndpoint {
+                provider_id: model.provider_id.clone(),
+                model_code: model.binding_id.clone(),
+                input_modalities: model.input_modalities.clone(),
+                dimension: model.dimension,
+                config,
+            });
+        }
+        let Some(first) = endpoints.first() else {
+            return Err(ModelError::RuntimeResolutionFailed(
+                "automatic route model is unavailable".into(),
+            ));
         };
-        config
-            .map(|mut config| {
-                config.model_type = kind.model_type();
-                config
-            })
-            .ok_or_else(|| {
-                ModelError::RuntimeResolutionFailed("automatic route model is unavailable".into())
-            })
+        let mut config = first.config.clone();
+        config.route = Some(Box::new(RuntimeModelRoute {
+            model_code: kind.code().into(),
+            shared_identity: false,
+            required_modalities: vec![fw::Modality::Text],
+            candidates: endpoints,
+        }));
+        Ok(config)
+    }
+
+    fn resolve_text_route_candidate(
+        &self,
+        workspace: &str,
+        code: &str,
+    ) -> Result<Option<RuntimeModelConfig>, ModelError> {
+        let agent = if let Some(encoded) = code.strip_prefix("PERSON_AI:FIXED:") {
+            let (quality, short_code) = encoded
+                .split_once(':')
+                .ok_or(ModelError::InvalidProtocolModelType)?;
+            let quality = ProviderModelQuality::from_storage(quality)
+                .ok_or(ModelError::InvalidProtocolModelType)?;
+            if quality == ProviderModelQuality::High {
+                self.text_agent_model_config(workspace, Some(code))?
+            } else {
+                self.providers
+                    .resolve_temporary_text_selection(
+                        workspace,
+                        &ModelSelection::person_ai_fixed(short_code, quality),
+                    )
+                    .map_err(provider_error)?
+            }
+        } else {
+            self.text_agent_model_config(workspace, Some(code))?
+        };
+        Ok(agent.map(crate::application::model_router::runtime_from_agent))
     }
 }
 impl ModelService {

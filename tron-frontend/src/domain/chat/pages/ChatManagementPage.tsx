@@ -2008,6 +2008,8 @@ export function ChatManagementPage() {
   const [activeChatDataRefreshKey, setActiveChatDataRefreshKey] = useState(0);
   const [activeChatReplayRefreshKey, setActiveChatReplayRefreshKey] = useState(0);
   const [shortTermMemoryRefreshKey, setShortTermMemoryRefreshKey] = useState(0);
+  const [goalResumeReloads, setGoalResumeReloads] = useState<Record<string, number>>({});
+  const goalActionInFlight = useRef(false);
   const [goalPollKey, setGoalPollKey] = useState(0);
   const groups = useChatSessionGroupList(activeWorkspaceCode, activeChatDataRefreshKey);
   const [sessionGroups, setSessionGroups] = useState<ChatSessionGroup[]>(() => orderSessionGroups(groups));
@@ -3138,7 +3140,8 @@ export function ChatManagementPage() {
   }
 
   async function runGoalAction(action: () => Promise<unknown>, successMessage: string) {
-    if (!activeSession || goalActionSessionCode) return false;
+    if (!activeSession || goalActionInFlight.current) return false;
+    goalActionInFlight.current = true;
     const sessionCode = activeSession.sessionCode;
     setGoalActionSessionCode(sessionCode);
     try {
@@ -3154,6 +3157,7 @@ export function ChatManagementPage() {
       });
       return false;
     } finally {
+      goalActionInFlight.current = false;
       setGoalActionSessionCode("");
     }
   }
@@ -3190,19 +3194,36 @@ export function ChatManagementPage() {
   }
 
   async function handleResumeGoal(input: ChatSessionGoalCommand) {
-    if (sending) return false;
+    if (!activeSession || goalActionInFlight.current) return false;
     if (!selectedModel) {
       toast.warning(t("chat.management.toasts.selectModelFirst"), { title: t("chat.management.toasts.modelRequiredTitle") });
       return false;
     }
-    const resumed = await runGoalAction(
-      () => resumeChatSessionGoal(input),
-      t("chat.shortTermMemory.messages.goalResumed"),
-    );
-    if (resumed) {
-      await submitterRef.current?.submit({ content: t("chat.shortTermMemory.goalResumePrompt") });
+    goalActionInFlight.current = true;
+    setGoalActionSessionCode(input.sessionCode);
+    try {
+      const result = await resumeChatSessionGoal({
+        ...input,
+        expectedRevision: activeGoal?.goal.revision,
+        agentCode: effectiveAgentCode,
+        modelSelection: selectedModel.source === "system-agent" ? undefined : selectedModel.modelSelection,
+        systemModelId: selectedModel.source === "system-agent" ? selectedModel.modelName : undefined,
+        reasoningEffort: selectedReasoningEffort,
+      });
+      setShortTermMemoryRefreshKey((current) => current + 1);
+      if (!sending) {
+        // Reload durable history and attach to the backend-owned run/interaction.
+        setGoalResumeReloads((current) => ({ ...current, [input.sessionCode]: (current[input.sessionCode] ?? 0) + 1 }));
+      }
+      toast.info(t(`chat.shortTermMemory.resumeResults.${result.disposition}`));
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("chat.shortTermMemory.messages.goalFailed"));
+      return false;
+    } finally {
+      goalActionInFlight.current = false;
+      setGoalActionSessionCode("");
     }
-    return resumed;
   }
 
   async function handleCancelGoal(input: ChatSessionGoalCommand) {
@@ -3225,6 +3246,7 @@ export function ChatManagementPage() {
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {activeSession || isDraft ? (
           <AgentChatWindow
+            key={`${activeSession?.sessionCode ?? requestedDraftCode}:${goalResumeReloads[activeSession?.sessionCode ?? ""] ?? 0}`}
               className="tron-session-detail-chat"
             speechScope={requestedSessionCode || requestedDraftCode || activeSession?.sessionCode}
             agentIdentity={selectedAgent?.kind === "system"

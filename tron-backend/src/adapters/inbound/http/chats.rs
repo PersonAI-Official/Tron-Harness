@@ -23,3 +23,4 @@ mod a2ui;
 mod commands;
 
 mod composer;
+mod goal_control;

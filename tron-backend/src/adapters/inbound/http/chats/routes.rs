@@ -1,3 +1,4 @@
+use super::goal_control::resume_goal;
 use axum::{
     Router,
     routing::{get, patch, post},
@@ -14,7 +15,7 @@ use super::handler::{
 use super::run_control::{get_active_run, stop_run};
 use super::short_term_memory::{
     cancel_goal, clear_goal, create_compaction, get_context_detail, get_goal,
-    get_latest_compaction, get_latest_goal, get_todos, pause_goal, resume_goal, set_goal,
+    get_latest_compaction, get_latest_goal, get_todos, pause_goal, set_goal,
     update_goal,
 };
 

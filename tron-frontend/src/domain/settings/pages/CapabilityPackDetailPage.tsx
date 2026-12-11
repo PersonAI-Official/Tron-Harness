@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Package } from "lucide-react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +19,11 @@ const NAVIGATION_KINDS = new Set(["NavigationDomain", "NavigationMenu", "Navigat
 
 export function CapabilityPackDetailPage() {
   const { packId } = useParams<{ packId: string }>();
+  const [searchParams] = useSearchParams();
+  const backSearch = searchParams.toString();
+  const backHref = backSearch
+    ? `/settings/capability-packs?${backSearch}`
+    : "/settings/capability-packs";
   const { t, i18n } = useTranslation(["shell", "pages"]);
   const [record, setRecord] = useState<CapabilityPackRecord>();
   const [loading, setLoading] = useState(true);
@@ -55,7 +60,7 @@ export function CapabilityPackDetailPage() {
 
   return <div data-theme-part="capability-pack-detail-page" className="space-y-4">
     <PageHeader className="mb-0" title={record?.name ?? pageT("details")} breadcrumbs={[
-      { label: t("shell:settings.items.capabilityPacks"), href: "/settings/capability-packs" },
+      { label: t("shell:settings.items.capabilityPacks"), href: backHref },
       { label: record?.name ?? pageT("details") },
     ]} />
     {loading ? <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">{pageT("loading")}</p> : error ? <SurfaceCard role="alert" className="text-sm text-[var(--color-error)]">{pageT("loadFailed")}: {error}</SurfaceCard> : !record ? <SurfaceCard>{pageT("notFound")}</SurfaceCard> : <div className="flex min-w-0 flex-col gap-4">

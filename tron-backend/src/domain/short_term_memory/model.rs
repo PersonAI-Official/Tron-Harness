@@ -86,6 +86,16 @@ pub struct ShortTermMemoryTodo {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GoalExecutionState {
+    #[default]
+    Idle,
+    Running,
+    WaitingInput,
+    WaitingApproval,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShortTermMemoryGoal {
@@ -99,6 +109,8 @@ pub struct ShortTermMemoryGoal {
     pub objective_markdown: String,
     pub status: String,
     pub revision: i64,
+    #[serde(default)]
+    pub execution_state: GoalExecutionState,
     pub runs_used: u32,
     pub max_runs: u32,
     pub last_run_code: Option<String>,

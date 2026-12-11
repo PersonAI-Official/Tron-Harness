@@ -571,3 +571,7 @@ tron.chat.notification.input_required_title:
 tron.chat.notification.awaiting_input_default_body:
   en: "Review and complete the pending interaction to continue."
   zh-CN: "请查看并完成当前交互以继续执行。"
+
+tron.chat.goal_resume_prompt:
+  en: "Continue working on the current goal."
+  zh-CN: "继续执行当前目标。"

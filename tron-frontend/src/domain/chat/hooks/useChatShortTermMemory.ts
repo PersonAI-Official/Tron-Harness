@@ -19,6 +19,7 @@ import type {
   UpdateChatSessionGoalInput,
 } from "@/domain/chat/model";
 import { requestApi } from "@/shared/api/httpClient";
+import type { SendChatMessageInput } from "@tron/chat-core";
 import {
   getServiceDataSource,
   useServiceQuery,
@@ -174,12 +175,14 @@ export async function pauseChatSessionGoal(
 }
 
 export async function resumeChatSessionGoal(
-  input: ChatSessionGoalCommand,
-): Promise<ChatSessionGoalView> {
+  input: ChatSessionGoalCommand & Partial<Pick<SendChatMessageInput,
+    "agentCode" | "modelSelection" | "modelCode" | "systemModelId" | "reasoningEffort">>,
+): Promise<{ disposition: "ACCEPTED" | "RUNNING" | "WAITING_INPUT" | "WAITING_APPROVAL"; runCode?: string }> {
   if (getServiceDataSource("chat") === "mock") {
-    return transitionMockChatSessionGoal(input, "ACTIVE");
+    transitionMockChatSessionGoal(input, "ACTIVE");
+    return { disposition: "ACCEPTED" };
   }
-  return requestApi<ChatSessionGoalView>(chatApiEndpoints.resumeChatSessionGoal, {
+  return requestApi(chatApiEndpoints.resumeChatSessionGoal, {
     body: input,
   });
 }

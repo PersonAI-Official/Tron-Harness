@@ -297,6 +297,8 @@ export interface ChatSessionGoal {
   activeFamilyCode?: string | null;
   objectiveMarkdown: string;
   status: ChatSessionGoalStatus;
+  revision?: number;
+  executionState?: "IDLE" | "RUNNING" | "WAITING_INPUT" | "WAITING_APPROVAL";
   runsUsed: number;
   maxRuns: number;
   lastRunCode?: string | null;
@@ -337,6 +339,7 @@ export interface UpdateChatSessionGoalInput {
 export interface ChatSessionGoalCommand {
   sessionCode: string;
   goalCode?: string | null;
+  expectedRevision?: number;
 }
 
 export interface ChatAguiEvent {
