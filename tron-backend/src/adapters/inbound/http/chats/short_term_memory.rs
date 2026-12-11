@@ -236,7 +236,14 @@ pub async fn set_goal(
         .short_term_memory
         .set_goal_with_operator(command, Some(auth.user().user_code.clone()))
     {
-        Ok(goal) => Json(ApiResponse::success(goal)).into_response(),
+        Ok(goal) => {
+            if state.active_runs.update_execution_mode(
+                &goal.goal.session_code, crate::domain::agent::ToolExecutionMode::AutoApprove,
+            ).is_err() {
+                return chat_error_response(crate::domain::chat::ChatError::StorageFailure);
+            }
+            Json(ApiResponse::success(goal)).into_response()
+        },
         Err(error) => short_term_memory_error_response(error, locale),
     }
 }

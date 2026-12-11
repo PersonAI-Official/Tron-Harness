@@ -22,6 +22,7 @@ pub(crate) struct ContextLayoutContributorInfo {
 mod assistant_context;
 
 mod tools;
+pub(crate) mod goal_autonomy;
 pub(crate) use tools::COMMAND_ASYNC_AFTER_MS;
 
 mod capability_catalog;
@@ -66,6 +67,7 @@ mod question;
 
 mod auxiliary_models;
 pub(crate) use auxiliary_models::attach_auxiliary_model;
+pub(crate) use auxiliary_models::attach_external_goal_model;
 
 pub(crate) mod summary_loop;
 

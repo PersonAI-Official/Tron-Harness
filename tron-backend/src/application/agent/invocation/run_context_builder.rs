@@ -501,6 +501,17 @@ impl AgentRunContextBuilder {
             mut effective_tools,
             ..
         } = tool_access;
+        let autonomous_goal = match (self.short_term_memory.as_ref(), requested_conversation_code.as_deref()) {
+            (Some(memory), Some(session)) => memory.get_active_goal(session)
+                .map_err(|e| AgentInvocationError::RuntimeFailed(e.to_string()))?.is_some(),
+            _ => false,
+        };
+        let supports_user_input_requests = supports_user_input_requests && !autonomous_goal;
+        if autonomous_goal {
+            for catalog in [&mut tools, &mut effective_tools] {
+                catalog.retain(|tool| !super::super::framework_runtime::goal_autonomy::interaction_call(&tool.tool_name));
+            }
+        }
 
         // Standalone registries create a default host with tools enabled.
         let gateway_enabled = matches!(resolved_agent.runtime_type, AgentRuntimeType::React)
@@ -630,7 +641,9 @@ impl AgentRunContextBuilder {
         let requested_system_agent_session_id =
             normalize_optional(requested_system_agent_session_id);
         let mut context = AgentRunContext {
-            tool_execution_mode: self.tool_execution_mode,
+            tool_execution_mode: if autonomous_goal {
+                crate::domain::agent::ToolExecutionMode::AutoApprove
+            } else { self.tool_execution_mode },
             system_agent_fast_mode: resolved_agent.system_fast_mode,
             collaboration_owner: self.collaboration_owner.clone(),
             agent_code: Some(resolved_agent.agent_code.clone()),

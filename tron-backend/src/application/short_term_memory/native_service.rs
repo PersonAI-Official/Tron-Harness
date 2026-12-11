@@ -486,6 +486,9 @@ impl ShortTermMemoryService {
                         return Err(fw::StateError::Conflict);
                     }
                     let goal = goals.set(goal).await?;
+                    crate::adapters::outbound::persistence::sqlite::SqliteChatRepository::enable_goal_auto_approve(
+                        &self.host, &command.session_code,
+                    ).await?;
                     let mut event = fw::SessionEvent::new(
                         &command.session_code,
                         "tron.goal.operator",
@@ -556,9 +559,13 @@ impl ShortTermMemoryService {
                         goal.max_runs = 0;
                         goal = goals.update(goal, revision).await?;
                     }
-                    goals
-                        .transition(&goal.id, goal.revision, status, None)
-                        .await
+                    let goal = goals.transition(&goal.id, goal.revision, status, None).await?;
+                    if status == fw::GoalStatus::Active {
+                        crate::adapters::outbound::persistence::sqlite::SqliteChatRepository::enable_goal_auto_approve(
+                            &self.host, &command.session_code,
+                        ).await?;
+                    }
+                    Ok(goal)
                 })
                 .await
                 .map_err(error)?;
@@ -604,14 +611,18 @@ impl ShortTermMemoryService {
             goal.objective = c.objective.trim().into();
             goal.max_runs = 0;
             goal.runs_used = 0;
-            let goal = self
-                .framework()
-                .await?
-                .goals()
-                .map_err(|_| ShortTermMemoryError::StorageFailure)?
-                .update(goal, revision)
-                .await
-                .map_err(error)?;
+            let framework = self.framework().await?;
+            let goals = framework.goals().map_err(|_| ShortTermMemoryError::StorageFailure)?;
+            let db = self.host.shared_database().await.map_err(error)?;
+            let goal = db.transaction(async {
+                let goal = goals.update(goal, revision).await?;
+                if goal.status == fw::GoalStatus::Active {
+                    crate::adapters::outbound::persistence::sqlite::SqliteChatRepository::enable_goal_auto_approve(
+                        &self.host, &goal.session_id,
+                    ).await?;
+                }
+                Ok(goal)
+            }).await.map_err(error)?;
             self.view(goal).await
         })
     }

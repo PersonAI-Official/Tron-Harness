@@ -11,11 +11,11 @@ publish = false
 
 [dependencies]
 async-trait = "0.1"
-eliteforge-agent-core = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.10" }
-eliteforge-agent-official-plugin-tools-local = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.10" }
+eliteforge-agent-core = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
+eliteforge-agent-official-plugin-tools-local = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 tron-i18n = { path = "../i18n" }
 
 [build-dependencies]
-eliteforge-agent-core = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.10" }
+eliteforge-agent-core = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }

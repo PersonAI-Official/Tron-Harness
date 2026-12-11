@@ -105,6 +105,15 @@ pub async fn resume_goal(
             GoalExecutionState::WaitingApproval => ResumeDisposition::WaitingApproval,
             _ => ResumeDisposition::Running,
         };
+        if let Err(error) = state.chats.update_session(
+            &request.session_code,
+            crate::application::chat::UpdateChatSessionCommand {
+                title: None,
+                execution_mode: Some(crate::domain::agent::ToolExecutionMode::AutoApprove),
+            },
+        ) {
+            return chat_error_response(error);
+        }
         return Json(ApiResponse::success(ResumeGoalResponse {
             disposition,
             run_code: active_run.map(|run| run.run_code),

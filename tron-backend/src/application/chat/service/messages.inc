@@ -128,7 +128,12 @@ impl ChatService {
         self.repository().validate_annotation_sources(session_code, &annotations).map_err(ChatSendError::Chat)?;
         // Platform-special sessions (__assistant:*, __knowledge:*) stay bound to their persisted agent.
         let assistant_code = session.source_code.as_deref().and_then(|source| source.strip_prefix("__assistant:"));
-        let execution_mode = if assistant_code == Some("memory-assistant") {
+        let goal = super::composer_input::goal_objective(&content).map_err(ChatSendError::Chat)?;
+        let autonomous_goal = goal.is_some() || goal_resume.is_some()
+            || self.execution_memory.as_ref().map(|memory| memory.get_active_goal(session_code))
+                .transpose().map_err(super::composer_input::goal_error).map_err(ChatSendError::Chat)?
+                .flatten().is_some();
+        let execution_mode = if autonomous_goal || assistant_code == Some("memory-assistant") {
             // Memory maintenance runs unattended; auto-approve Ask tools while
             // the platform policy continues to deny tools configured as No.
             crate::domain::agent::ToolExecutionMode::AutoApprove
@@ -172,7 +177,6 @@ impl ChatService {
         .unwrap_or_else(|| MAIN_AGENT_CODE.to_string());
         let requested_skills = self.authorize_requested_skills(&effective_agent_code, &command.requested_skills)
             .map_err(ChatSendError::Chat)?;
-        let goal = super::composer_input::goal_objective(&content).map_err(ChatSendError::Chat)?;
         if goal.is_some() { self.ensure_goal_agent(&effective_agent_code).map_err(ChatSendError::Chat)?; }
         let runtime_type = agent.runtime_type_for_admission(&workspace_code, &effective_agent_code).map_err(ChatSendError::Agent)?;
         let reservation = self.reserve_run(

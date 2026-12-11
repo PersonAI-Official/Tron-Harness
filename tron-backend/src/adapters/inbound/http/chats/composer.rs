@@ -84,7 +84,7 @@ pub async fn suggestions(
             if codes.contains(&agent) {
                 vec!["goal".into(), "plan".into(), "compact".into()]
             } else {
-                vec![]
+                vec!["goal".into()]
             }
         }
         Err(_) => {

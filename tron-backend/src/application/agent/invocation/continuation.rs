@@ -12,6 +12,37 @@ impl Drop for CallerCancellation {
     }
 }
 impl AgentInvocationService {
+    pub(crate) async fn attach_external_goal_judge(
+        &self,
+        request: &mut fw::RunRequest,
+        command: AgentInvocationCommand,
+        user: Option<String>,
+        locale: Option<String>,
+    ) -> Result<(), AgentInvocationError> {
+        let mut prepared = self
+            .run_context_builder()
+            .prepare(command, user, locale)
+            .await?;
+        if let Some(host) = &self.framework_host {
+            host.prepare_working_directory(&mut prepared.context)
+                .map_err(AgentInvocationError::RuntimeNotStarted)?;
+        }
+        let registry = AgentRuntimeRegistry::new(
+            self.model_client.clone(),
+            self.tool_registry.clone(),
+            self.event_bus.clone(),
+            self.runtime_http_client.clone(),
+        )
+        .with_framework_host(self.framework_host.clone());
+        let transport = registry.resolve_transport(prepared.runtime_selection);
+        super::super::framework_runtime::attach_external_goal_model(
+            request,
+            transport,
+            prepared.context,
+        )
+        .map_err(map_continuation_error)
+    }
+
     pub(crate) fn ensure_continuation_active(
         &self,
         session: &str,
@@ -44,12 +75,14 @@ impl AgentInvocationService {
             .continuation_agent()
             .await
             .map_err(AgentInvocationError::RuntimeFailed)?;
-        super::super::framework_runtime::attach_auxiliary_model(
-            &mut request,
-            model,
-            self.model_client.clone(),
-        )
-        .map_err(map_continuation_error)?;
+        if request.model.is_none() {
+            super::super::framework_runtime::attach_auxiliary_model(
+                &mut request,
+                model,
+                self.model_client.clone(),
+            )
+            .map_err(map_continuation_error)?;
+        }
         group.attach(&mut request.extensions);
         request
             .extensions

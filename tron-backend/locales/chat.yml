@@ -459,6 +459,10 @@ tron.chat.goal_command_unavailable:
   en: "This Agent cannot use /goal"
   zh-CN: "当前 Agent 无法使用 /goal"
 
+tron.chat.goal_autonomous_decision:
+  en: "The Agent will decide independently and continue the goal"
+  zh-CN: "Agent 将自主决策并继续推进目标"
+
 tron.archives.invalid_query:
   en: "Invalid archive type or pagination"
   zh-CN: "归档类型或分页参数无效"

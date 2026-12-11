@@ -53,6 +53,18 @@ impl fw::ExternalAgent for HostExternalAgent {
             .get::<ExternalExecution>()
             .ok_or_else(|| fw::AgentError::Run("external execution is missing".into()))?;
         let mut context = execution.context.clone();
+        if request.extensions.get::<fw::NonInteractive>().is_some() {
+            context.tool_execution_mode = crate::domain::agent::ToolExecutionMode::AutoApprove;
+            if let Some(message) = Arc::make_mut(&mut context.messages)
+                .iter_mut().rfind(|message| message.role == "user")
+            {
+                message.parts.insert(0, crate::domain::agent::AgentMessagePart::Context {
+                    kind: "goal_autonomy".into(),
+                    text: super::goal_autonomy::guidance(&context.locale)?.into(),
+                    metadata: None,
+                });
+            }
+        }
         if let Some(value) = fw::annotation_model_context(&request.annotations)
             && let Some(message) = std::sync::Arc::make_mut(&mut context.messages)
                 .iter_mut()
