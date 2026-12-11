@@ -1272,8 +1272,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-macros"
-version = "1.0.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.0.0#c8bb00da4fbde2a30cebe8b81a8699846180c03f"
+version = "1.0.12"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.12#b1a293aa14acdb59dd49cb09060055c79ed6c9d3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1283,8 +1283,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-capability-runtime"
-version = "1.0.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.0.0#c8bb00da4fbde2a30cebe8b81a8699846180c03f"
+version = "1.0.12"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.12#b1a293aa14acdb59dd49cb09060055c79ed6c9d3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1311,8 +1311,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-context-contracts"
-version = "1.0.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.0.0#c8bb00da4fbde2a30cebe8b81a8699846180c03f"
+version = "1.0.12"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.12#b1a293aa14acdb59dd49cb09060055c79ed6c9d3"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1325,8 +1325,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-core"
-version = "1.0.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.0.0#c8bb00da4fbde2a30cebe8b81a8699846180c03f"
+version = "1.0.12"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.12#b1a293aa14acdb59dd49cb09060055c79ed6c9d3"
 dependencies = [
  "async-trait",
  "eliteforge-agent-capability-macros",
@@ -1344,8 +1344,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-mcp"
-version = "1.0.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.0.0#c8bb00da4fbde2a30cebe8b81a8699846180c03f"
+version = "1.0.12"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.12#b1a293aa14acdb59dd49cb09060055c79ed6c9d3"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -1363,8 +1363,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-plugin-core"
-version = "1.0.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.0.0#c8bb00da4fbde2a30cebe8b81a8699846180c03f"
+version = "1.0.12"
+source = "git+https://github.com/Penglai-Link/eliteforge-agent-framework.git?tag=1.0.12#b1a293aa14acdb59dd49cb09060055c79ed6c9d3"
 dependencies = [
  "async-trait",
  "futures",
@@ -2116,7 +2116,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.58.0",
+ "windows-core 0.59.0",
 ]
 
 [[package]]
@@ -3151,7 +3151,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -5506,7 +5506,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
