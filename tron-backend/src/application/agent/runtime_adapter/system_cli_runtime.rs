@@ -129,6 +129,10 @@ impl SystemCliRuntime {
             }
         }))
         .with_fast_mode(context.system_agent_fast_mode)
+        .with_auto_approve(context.tool_execution_mode == crate::domain::agent::ToolExecutionMode::AutoApprove)
+        .with_non_interactive(context.messages.iter().any(|message| message.parts.iter().any(|part|
+            matches!(part, crate::domain::agent::AgentMessagePart::Context { kind, .. } if kind == "goal_autonomy")
+        )))
         .invoke(request, sink)
         .await
         .map_err(|error| match error {

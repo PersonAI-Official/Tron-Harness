@@ -214,6 +214,11 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         binding: &fw::ToolBinding,
         run: &fw::RunContext,
     ) -> Result<fw::ToolBindingAdmission, fw::AgentError> {
+        if run.extensions.get::<fw::NonInteractive>().is_some()
+            && super::super::goal_autonomy::interaction_tool(&binding.descriptor)
+        {
+            return Ok(fw::ToolBindingAdmission::Exclude);
+        }
         if !self
             .tools_enabled
             .load(std::sync::atomic::Ordering::Acquire)
@@ -525,6 +530,14 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         &self,
         invocation: &fw::ToolInvocationContext<'_>,
     ) -> Result<fw::ToolPolicyDecision, fw::AgentError> {
+        if invocation.run.extensions.get::<fw::NonInteractive>().is_some()
+            && super::super::goal_autonomy::interaction_tool(invocation.descriptor)
+        {
+            return Ok(fw::ToolPolicyDecision::Deny(t!(
+                "agent_runtime.goal.interaction_disabled",
+                locale = tron_harness_capability::run_locale(invocation.run)
+            ).into_owned()));
+        }
         if !self
             .tools_enabled
             .load(std::sync::atomic::Ordering::Acquire)

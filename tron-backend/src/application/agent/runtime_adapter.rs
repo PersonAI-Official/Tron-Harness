@@ -339,8 +339,8 @@ impl AgentRuntimeRegistry {
         self.active_runs.clone()
     }
 
-    pub fn resolve(&self, selection: RuntimeAdapterSelection) -> Arc<dyn AgentRuntime> {
-        let runtime: Arc<dyn AgentRuntime> = match selection {
+    pub(crate) fn resolve_transport(&self, selection: RuntimeAdapterSelection) -> Arc<dyn AgentRuntime> {
+        match selection {
             RuntimeAdapterSelection::React => Arc::new(ReactRuntime::new(
                 RuntimeAdapterKey::React,
                 RuntimeCapabilities::react(),
@@ -427,7 +427,11 @@ impl AgentRuntimeRegistry {
                 working_directory,
                 self.runtime_http_client.clone(),
             )),
-        };
+        }
+    }
+
+    pub fn resolve(&self, selection: RuntimeAdapterSelection) -> Arc<dyn AgentRuntime> {
+        let runtime = self.resolve_transport(selection);
         if runtime.key() == RuntimeAdapterKey::React {
             return runtime;
         }

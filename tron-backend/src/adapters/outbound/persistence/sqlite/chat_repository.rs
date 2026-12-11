@@ -146,6 +146,25 @@ impl Link {
     }
 }
 impl SqliteChatRepository {
+    /// Called within the goal transaction, so activation and its authorization
+    /// mode commit together. Preserve all unrelated product link properties.
+    pub(crate) async fn enable_goal_auto_approve(
+        host: &FrameworkHost,
+        session: &str,
+    ) -> Result<(), fw::StateError> {
+        let db = host.shared_database().await?;
+        let session = session.to_owned();
+        let mode = serde_json::to_value(crate::domain::agent::ToolExecutionMode::AutoApprove)
+            .map_err(|error| fw::StateError::Backend(error.to_string()))?;
+        db.call(move |connection| {
+            connection.execute(
+                "UPDATE workspace_session_links SET business_json=json_set(business_json, '$.execution_mode', ?2) WHERE session_id=?1",
+                params![session, mode.as_str().expect("execution mode is a string")],
+            )
+        }).await.map_err(|error| fw::StateError::Backend(error.to_string()))?;
+        Ok(())
+    }
+
     pub fn connect(database_url: &str) -> Result<Self, ChatError> {
         let host = if database_url == ":memory:" {
             FrameworkHost::temporary(None)
@@ -865,7 +884,13 @@ impl ChatRepository for SqliteChatRepository {
                 let mut link = self.link(id).await
                     .map_err(|error| fw::StateError::Backend(error.to_string()))?;
                 if let Some(mode) = execution_mode {
-                    link.execution_mode = mode;
+                    let goal = self.framework().await
+                        .map_err(|error| fw::StateError::Backend(error.to_string()))?
+                        .goals().map_err(|error| fw::StateError::Backend(error.to_string()))?
+                        .active(id).await?;
+                    link.execution_mode = if goal.is_some_and(|goal| goal.status == fw::GoalStatus::Active) {
+                        crate::domain::agent::ToolExecutionMode::AutoApprove
+                    } else { mode };
                     let value = serde_json::to_string(&link)
                         .map_err(|error| fw::StateError::Backend(error.to_string()))?;
                     let code = id.to_owned();

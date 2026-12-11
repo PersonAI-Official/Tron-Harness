@@ -810,3 +810,7 @@ capabilities.queue.install_failed_body:
 agents.system_agent.model_refresh_failed:
   en: "Failed to refresh models for %{name}: %{detail}"
   zh-CN: "刷新 %{name} 模型列表失败：%{detail}"
+
+agent_runtime.goal.interaction_disabled:
+  en: "User interaction is disabled while a goal is active. Make a reasonable decision from the available evidence and continue within existing permissions."
+  zh-CN: "目标执行期间不允许用户交互。请根据已有证据自主决策，并在现有权限内继续执行。"

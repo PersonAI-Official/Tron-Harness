@@ -579,12 +579,13 @@ impl ChatService {
         let updated_at = current_timestamp();
         self.repository()
             .update_session_settings(session_code, title.as_deref(), command.execution_mode, &updated_at)?;
-        if let Some(mode) = command.execution_mode {
+        let updated = self.repository().get_session(session_code)?;
+        if command.execution_mode.is_some() {
             self.active_runs
-                .update_execution_mode(session_code, mode)
+                .update_execution_mode(session_code, updated.execution_mode)
                 .map_err(|_| ChatError::StorageFailure)?;
         }
-        self.repository().get_session(session_code)
+        Ok(updated)
     }
 
     /// Move a manual chat to a topic or quick chats without changing its cwd.
@@ -806,7 +807,13 @@ impl ChatService {
                     input,
                 ))
             }) {
-            Ok(Ok(result)) => Ok(result),
+            Ok(Ok(result)) => {
+                if goal.is_some() {
+                    self.active_runs.update_execution_mode(&session_code, crate::domain::agent::ToolExecutionMode::AutoApprove)
+                        .map_err(|_| ChatSteerError::RegistryUnavailable)?;
+                }
+                Ok(result)
+            },
             Ok(Err(ChatSendError::Chat(error))) => Err(ChatSteerError::Chat(error)),
             Ok(Err(ChatSendError::Agent(_) | ChatSendError::RunAlreadyActive { .. })) => {
                 Err(ChatSteerError::RegistryUnavailable)

@@ -108,6 +108,31 @@ impl ChatService {
         let max_rounds = 0;
         let mut request = fw::RunRequest::new(session_code, "");
         request.goal_id = active.map(|view| view.goal.goal_code);
+        if adapter != "REACT" {
+            agent.attach_external_goal_judge(
+                &mut request,
+                AgentInvocationCommand {
+                    run_code: None,
+                    prompt: Some("Evaluate goal progress".into()),
+                    workspace_code: Some(session.workspace_code.clone()),
+                    conversation_code: Some(session_code.into()),
+                    agent_code: Some(effective_agent_code.into()),
+                    system_agent_session_id: None,
+                    execution_scope_override: self.invocation_execution_scope(&session, None, true)
+                        .map_err(ChatSendError::Chat)?,
+                    task_code: policy.task_code.clone(),
+                    model: Some(policy.resolved_model.clone()),
+                    system_model_id: policy.system_model_id.clone(),
+                    limits: None, tools: vec![], attachments: vec![], page_context: None,
+                    supports_user_input_requests: false,
+                    transcript_input_kind: None, transcript_input_metadata: None,
+                },
+                policy.user_code.clone(), policy.locale.clone(),
+            ).await.map_err(ChatSendError::Agent)?;
+        }
+        crate::application::agent::framework_runtime::goal_autonomy::attach_judge(
+            &mut request, policy.locale.as_deref().unwrap_or("zh-CN"),
+        ).map_err(memory_error)?;
         // Each admitted user run gets its own journal. Reusing the session-wide
         // scope would replay a completed driver when a goal is updated/resumed.
         request.execution_scope = Some(format!("goal-driver/{previous_run}"));
@@ -266,7 +291,25 @@ impl GoalHarness {
             let judgement =
                 fw::GoalPolicy::evaluate(&fw::ModelGoalPolicy::default(), &evidence, parent).await;
             let decision = match judgement {
-                Ok(decision) => decision,
+                Ok(mut decision) => {
+                    // Older/custom judge output must never reopen a human-input gate.
+                    if decision.verdict == fw::GoalVerdict::NeedsUserInput {
+                        let pending = decision.required_input.take()
+                            .unwrap_or_else(|| decision.reason.clone());
+                        let locale = self.locale.as_deref().unwrap_or("zh-CN");
+                        decision.verdict = fw::GoalVerdict::Continue;
+                        decision.next_input = Some(format!("{}\n\n{}\n\n{pending}",
+                            crate::application::agent::framework_runtime::goal_autonomy::guidance(locale)
+                                .map_err(memory_error)?,
+                            goal.objective,
+                        ));
+                        decision.reason = tron_i18n::t!(
+                            "tron.chat.goal_autonomous_decision", locale = locale,
+                        ).into_owned();
+                    }
+                    decision.required_input = None;
+                    decision
+                },
                 Err(error) if matches!(error.primary(), fw::AgentError::Cancelled) => {
                     return Err(ChatSendError::Agent(AgentInvocationError::RunStopped));
                 }

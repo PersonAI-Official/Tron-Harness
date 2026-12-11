@@ -79,9 +79,13 @@ impl ShortTermMemoryService {
                         goal.max_runs = 0;
                         goal = goals.update(goal, revision).await?;
                     }
-                    goals
+                    let goal = goals
                         .transition(&goal.id, goal.revision, fw::GoalStatus::Active, None)
-                        .await
+                        .await?;
+                    crate::adapters::outbound::persistence::sqlite::SqliteChatRepository::enable_goal_auto_approve(
+                        &self.host, &command.session_code,
+                    ).await?;
+                    Ok(goal)
                 })
                 .await
                 .map_err(error)?;

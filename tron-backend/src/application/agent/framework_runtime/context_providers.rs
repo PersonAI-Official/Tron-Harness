@@ -87,6 +87,9 @@ pub(super) async fn assemble(
             instructions.push(instruction.clone());
         }
     }
+    if input.run.extensions.get::<fw::NonInteractive>().is_some() {
+        instructions.push(fw::Message::system(super::goal_autonomy::guidance(&context.locale)?));
+    }
     // Plan mode is a run-local host decision, so its guidance joins the seed
     // instructions instead of the editable developer prompt catalog.
     if input

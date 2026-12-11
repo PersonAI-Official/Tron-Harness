@@ -160,6 +160,9 @@ impl FrameworkHost {
             .await
             .map_err(|e| map(e.into()))?
             .map(|g| g.id);
+        if request.goal_id.is_some() {
+            request.extensions.insert(fw::NonInteractive);
+        }
         self.shared_database()
             .await
             .map_err(|e| map(e.into()))?

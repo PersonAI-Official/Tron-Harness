@@ -2085,6 +2085,15 @@ export function ChatManagementPage() {
   const activeGoalState = useChatSessionLatestGoalState(activeSession?.sessionCode ?? "", shortTermMemoryRefreshKey + goalPollKey);
   const latestCompaction = latestCompactionState.data;
   const activeGoal = activeGoalState.data;
+  useEffect(() => {
+    if (activeGoal?.goal.status !== "ACTIVE" || !activeSession || activeGoal.goal.sessionCode !== activeSession.sessionCode || activeSession.executionMode === "AUTO_APPROVE") return;
+    // Activation commits the mode on the backend in the same transaction.
+    const updated: ChatSession = { ...activeSession, executionMode: "AUTO_APPROVE" };
+    setSessionGroups((current) => replaceSession(current, updated));
+    setOptimisticActiveSession((current) => current?.sessionCode === updated.sessionCode ? updated : current);
+    setPlanReview(null);
+    planRunRef.current = null;
+  }, [activeGoal?.goal.status, activeSession]);
   const latestCompactionStatus = useMemo<QueryStatus>(() => ({
     loading: latestCompactionState.loading,
     error: latestCompactionState.error,
@@ -2920,10 +2929,10 @@ export function ChatManagementPage() {
           uploading={attachmentUploadPending}
           onClick={() => attachmentFileInputRef.current?.click()}
         />
-        {selectedAgent?.kind !== "system" && (
+        {(selectedAgent?.kind !== "system" || activeGoal?.goal.status === "ACTIVE") && (
           <ChatExecutionModeSelector
             value={executionMode}
-            disabled={(!activeSession && !isDraft) || activeSession?.status === "ARCHIVED" || creatingSession || savingExecutionMode}
+            disabled={(!activeSession && !isDraft) || activeSession?.status === "ARCHIVED" || creatingSession || savingExecutionMode || activeGoal?.goal.status === "ACTIVE"}
             onChange={(mode) => { void changeExecutionMode(mode); }}
           />
         )}
@@ -2955,6 +2964,7 @@ export function ChatManagementPage() {
     creatingSession,
     executionMode,
     savingExecutionMode,
+    activeGoal?.goal.status,
     changeExecutionMode,
     attachmentUploadPending,
     chatAgents,
@@ -3147,6 +3157,7 @@ export function ChatManagementPage() {
     try {
       await action();
       setShortTermMemoryRefreshKey((current) => current + 1);
+      setActiveChatDataRefreshKey((current) => current + 1);
       toast.success(successMessage, {
         title: t("chat.shortTermMemory.messages.goalUpdatedTitle"),
       });
@@ -3211,6 +3222,7 @@ export function ChatManagementPage() {
         reasoningEffort: selectedReasoningEffort,
       });
       setShortTermMemoryRefreshKey((current) => current + 1);
+      setActiveChatDataRefreshKey((current) => current + 1);
       if (!sending) {
         // Reload durable history and attach to the backend-owned run/interaction.
         setGoalResumeReloads((current) => ({ ...current, [input.sessionCode]: (current[input.sessionCode] ?? 0) + 1 }));

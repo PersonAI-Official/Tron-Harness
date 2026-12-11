@@ -49,18 +49,10 @@ impl ChatService {
         Ok(names)
     }
 
-    pub(super) fn ensure_goal_agent(&self, agent: &str) -> Result<(), ChatError> {
-        let skills = self
-            .skills
-            .as_ref()
-            .ok_or(ChatError::GoalCommandUnavailable)?;
-        if self.execution_memory.is_none()
-            || !skills
-                .internal_agent_codes()
-                .map_err(|_| ChatError::StorageFailure)?
-                .iter()
-                .any(|code| code == agent)
-        {
+    pub(super) fn ensure_goal_agent(&self, _agent: &str) -> Result<(), ChatError> {
+        // Runtime admission validates the selected Agent. Goals are shared by
+        // native Agents and external CLI runtimes.
+        if self.execution_memory.is_none() {
             return Err(ChatError::GoalCommandUnavailable);
         }
         Ok(())
