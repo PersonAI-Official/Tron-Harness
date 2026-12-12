@@ -193,6 +193,18 @@ export RUST_CACHE_DIR ?= $(_BUILD_CACHE_HOME)/rust-cache
 export SCCACHE_DIR ?= $(RUST_CACHE_DIR)/sccache
 export CCACHE_DIR ?= $(RUST_CACHE_DIR)/ccache
 
+# sccache 只用于本地 Makefile 构建；缺少时直接使用 rustc，CI 不依赖它。
+ifndef RUSTC_WRAPPER
+ifeq ($(OS),Windows_NT)
+_SCCACHE := $(strip $(shell where sccache 2>NUL))
+else
+_SCCACHE := $(strip $(shell command -v sccache 2>/dev/null))
+endif
+ifneq ($(_SCCACHE),)
+export RUSTC_WRAPPER := sccache
+endif
+endif
+
 .PHONY: help
 help:
 	@echo "Common commands:"

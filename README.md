@@ -201,6 +201,8 @@ Start with [AGENTS.md](AGENTS.md) and read the development conventions in the di
 
 By default, the Makefile keeps user-level build caches in `~/rust-cache/sccache` and `~/rust-cache/ccache`, or `%USERPROFILE%/rust-cache/` on Windows. Override the root with `RUST_CACHE_DIR`, or set `SCCACHE_DIR` and `CCACHE_DIR` separately.
 
+When `sccache` is installed, Makefile builds enable it automatically. Direct Cargo commands remain controlled by the caller: export `RUSTC_WRAPPER=sccache` and `SCCACHE_DIR` when they should use the same cache.
+
 Cargo artifacts live in `tron-backend/target`; frontend workspace packages are cached by Turbo. `make be-clean-package` cleans only backend crate build artifacts; `make fe-clean`, `make web-clean`, and `make desktop-clean` clean their respective outputs. `make clean` cleans everything and also removes Tron temporary files and desktop dependencies; these commands keep user-level build caches as well as the frontend `.turbo` directory and workspace package `dist` outputs.
 
 </details>

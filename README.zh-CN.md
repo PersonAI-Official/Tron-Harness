@@ -201,6 +201,8 @@ Tron/
 
 Makefile 默认将用户级编译缓存放在 `~/rust-cache/sccache` 和 `~/rust-cache/ccache`，Windows 对应 `%USERPROFILE%/rust-cache/`。可用 `RUST_CACHE_DIR` 覆盖根目录，或分别设置 `SCCACHE_DIR`、`CCACHE_DIR`。
 
+安装了 `sccache` 时，Makefile 构建会自动启用它。直接执行 Cargo 时由调用方控制；如果也要使用同一缓存，请设置 `RUSTC_WRAPPER=sccache` 和 `SCCACHE_DIR`。
+
 Cargo 产物位于 `tron-backend/target`；前端工作区包由 Turbo 缓存。`make be-clean-package` 仅清理后端 crate 构建产物；`make fe-clean`、`make web-clean`、`make desktop-clean` 分别清理对应产物。`make clean` 执行全部清理，并会清理 Tron 临时文件、桌面依赖；这些命令保留用户级编译缓存以及前端 `.turbo` 和工作区包 `dist`。
 
 </details>

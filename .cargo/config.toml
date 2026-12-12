@@ -1,7 +1,7 @@
-# make supplies cache paths from the current user's home directory.
-# Direct Cargo commands use sccache's defaults or the caller's environment.
+# Make supplies cache paths from the current user's environment. Direct Cargo
+# commands use the caller's environment; set RUSTC_WRAPPER=sccache and
+# SCCACHE_DIR when a direct Cargo invocation should use the shared cache.
 [build]
-rustc-wrapper = "sccache"
 incremental = false
 
 [env]
