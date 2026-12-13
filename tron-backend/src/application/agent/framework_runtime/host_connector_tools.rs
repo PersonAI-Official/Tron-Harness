@@ -54,6 +54,36 @@ impl fw::ToolProvider for HostConnectorTools {
         } else {
             fw::ToolLease::new(vec![])
         };
+        // Connector IDs belong to the platform integration catalog, not MCP.
+        // Only project identifiers into a lease, never endpoints or credentials.
+        if !lease.tools.is_empty() {
+            let execution = HostExecution::from_extensions(&run.extensions)?;
+            let user = execution.state.lock().await.context.user_code.clone();
+            let connections = host
+                .integrations
+                .get()
+                .zip(user.as_deref())
+                .and_then(|(service, user)| match service.list("PLATFORM", user) {
+                    Ok(connections) => Some(connections),
+                    Err(error) => {
+                        tracing::warn!(?error, "connector inventory unavailable");
+                        None
+                    }
+                })
+                .unwrap_or_default();
+            let ids: Vec<_> = connections
+                .into_iter()
+                .map(|item| item.connection_code)
+                .collect();
+            if ids.is_empty() {
+                lease.tools.clear();
+            } else {
+                for binding in &mut lease.tools {
+                    binding.descriptor.input_schema["properties"]["connectionId"]["enum"] =
+                        serde_json::json!(ids);
+                }
+            }
+        }
         for binding in &mut lease.tools {
             binding.category = Some(crate::application::agent::tool_catalog::builtin_category(
                 "tron.connector.tools.platform",

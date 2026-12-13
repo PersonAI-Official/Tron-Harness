@@ -55,7 +55,6 @@ import { fetchNavigationDomains, fetchNavigationMenuTree } from "@/domain/naviga
 import { useAuthSession } from "@/domain/auth";
 import { NotificationLauncher } from "@/domain/notification/components/NotificationLauncher";
 import { RemoteAccessDialog } from "@/domain/settings/components/RemoteAccessDialog";
-import { MainAgentChatWindow } from "@/domain/agent/components/MainAgentChatWindow";
 import { captureAssistantPageContext, AssistantPageContext } from "./assistantPageContext";
 import { isUnauthorizedApiError } from "@/shared/api/httpClient";
 import { getServiceDataSource } from "@/shared/api/serviceConfig";
@@ -102,6 +101,7 @@ import { ShortcutHint } from "@/shared/shortcuts/ShortcutHints";
 import type { ShellShortcutAction } from "@/shared/lib/keyboardShortcuts";
 
 const ChatContextInspector = lazy(() => import("@/domain/chat/components/ChatContextInspector").then((module) => ({ default: module.ChatContextInspector })));
+const MainAgentChatWindow = lazy(() => import("@/domain/agent/components/MainAgentChatWindow").then((module) => ({ default: module.MainAgentChatWindow })));
 
 function ToolbarControl({ label, children, shortcutAction }: { label: string; children: ReactElement<{ children?: ReactNode }>; shortcutAction?: ShellShortcutAction }) {
   return (
@@ -1491,13 +1491,15 @@ export function TronShell({
           </ChatNavigationProvider>
 
           {agentOpen ? (
-            <MainAgentChatWindow
-              currentUserDisplayName={authSession?.user.displayName || authSession?.user.username || ""}
-              getPageContext={getMainAgentPageContext}
-              workspaceCode={activeWorkspaceCode}
-              windowState={{ ...mainAgentWindowState, open: true }}
-              onWindowStateChange={handleMainAgentWindowStateChange}
-            />
+            <Suspense fallback={null}>
+              <MainAgentChatWindow
+                currentUserDisplayName={authSession?.user.displayName || authSession?.user.username || ""}
+                getPageContext={getMainAgentPageContext}
+                workspaceCode={activeWorkspaceCode}
+                windowState={{ ...mainAgentWindowState, open: true }}
+                onWindowStateChange={handleMainAgentWindowStateChange}
+              />
+            </Suspense>
           ) : null}
 
           {rightDrawerOpen && isRightDrawerViewport ? (

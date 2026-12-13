@@ -108,9 +108,7 @@ impl ResourceService {
         if record.byte_size == 0 || record.byte_size > maximum {
             return Err(ResourceError::MissingBinaryObject);
         }
-        let copied = self
-            .storage
-            .get_writer(&record.storage_locator, target)?;
+        let copied = self.storage.get_writer(&record.storage_locator, target)?;
         if copied != record.byte_size {
             return Err(ResourceError::StorageFailure);
         }

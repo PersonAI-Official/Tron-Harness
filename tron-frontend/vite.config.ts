@@ -84,15 +84,20 @@ export default defineConfig(({ mode }) => {
       // future Vite default change cannot expose readable source by accident.
       sourcemap: false,
       minify: "esbuild",
-      rollupOptions: {
+      // The lazy ELK layout engine ships as a single ~1.51 MB module.
+      chunkSizeWarningLimit: 1550,
+      rolldownOptions: {
         output: {
-          // Force lucide-react to be fully bundled for Electron compatibility
-          inlineDynamicImports: false,
-          manualChunks: (id) => {
-            // Bundle lucide-react into a single chunk to avoid module resolution issues
-            if (id.includes('node_modules/lucide-react')) {
-              return 'lucide-react';
-            }
+          codeSplitting: {
+            groups: [
+              // Split out independent translations, but keep startup code in
+              // execution order. Size-based cuts can cycle back into main.tsx
+              // before DesktopBridge has initialized.
+              { name: "locales", test: /src\/i18n\/locales\//, priority: 20 },
+              { name: "initial", tags: ["$initial"], priority: 10 },
+              // Keep the remaining dynamic icon catalog together for Electron.
+              { name: "lucide-react", test: /node_modules\/lucide-react\// },
+            ],
           },
         },
       },

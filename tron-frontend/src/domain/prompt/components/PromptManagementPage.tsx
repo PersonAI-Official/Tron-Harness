@@ -26,11 +26,6 @@ function pageBounds(current: number, size: number, total: number, visible: numbe
   return { endItem: startItem + visible - 1, startItem };
 }
 
-function localizedPromptName(record: PromptRecord, locale: string) {
-  const translation = record.translations?.find((item) => item.locale === locale);
-  return translation?.displayName.trim() || record.displayName;
-}
-
 interface PromptManagementReturnState {
   current: number;
   size: number;
@@ -52,7 +47,7 @@ export function PromptManagementPage() {
   const location = useLocation();
   const pt = usePromptTranslation();
   const toast = useToast();
-  const { currentLocale, formatDateTime } = useLocaleFormatters();
+  const { formatDateTime } = useLocaleFormatters();
   const dataSource = getServiceDataSource("prompt");
   const routeState = location.state as PromptManagementLocationState | null;
   const returnId = routeState?.promptManagementReturnId;
@@ -202,12 +197,12 @@ export function PromptManagementPage() {
           onRowClick={(record) => navigate(detailHref(record), { state: getReturnLocationState() })}
           pagination={<TablePagination {...bounds} itemLabel={pt("pagination.itemLabel", "prompts")} page={page.current} pageCount={pageCount} pageSize={page.size} totalItems={page.total} onPageChange={setCurrent} onPageSizeChange={(nextSize) => { setSize(nextSize); setCurrent(1); }} />}
           columns={[
-            { id: "name", header: pt("fields.name", "Name"), render: (record) => <div className="text-left font-medium text-[var(--color-primary)]">{localizedPromptName(record, currentLocale)}<span className="mt-1 block font-mono text-[11px] font-normal text-[var(--color-on-surface-variant)]">{record.promptCode}</span></div> },
+            { id: "name", header: pt("fields.name", "Name"), render: (record) => <div className="text-left font-medium text-[var(--color-primary)]">{record.displayName}<span className="mt-1 block font-mono text-[11px] font-normal text-[var(--color-on-surface-variant)]">{record.promptCode}</span></div> },
             { id: "category", header: pt("fields.category", "Category"), render: (record) => <Badge>{pt(`categories.${record.category}`, promptCategoryLabel(record.category))}</Badge> },
             { id: "variables", header: pt("fields.variables", "Variables"), render: (record) => <Badge variant="info">{record.variables.length}</Badge> },
             { id: "status", header: pt("fields.status", "Status"), render: (record) => <Badge variant={record.enabled ? "success" : "outline"}>{record.enabled ? pt("status.enabled", "Enabled") : pt("status.disabled", "Disabled")}</Badge> },
             { id: "updated", header: pt("fields.updated", "Updated"), render: (record) => formatDateTime(record.updatedAt, { dateStyle: "medium", timeStyle: "short" }) },
-            { id: "actions", header: pt("fields.actions", "Actions"), align: "right", render: (record) => actionTypes(record).length === 1 ? <Button size="icon" variant="ghost" aria-label={pt("aria.editPrompt", "Edit {{name}}", { name: localizedPromptName(record, currentLocale) })} title={pt("actions.edit", "Edit")} disabled={busyCode === record.promptCode} onClick={(event) => { event.stopPropagation(); navigate(editHref(record), { state: getReturnLocationState() }); }} onKeyDown={(event) => event.stopPropagation()}><Pencil size={16} aria-hidden="true" /></Button> : <DropdownMenu><DropdownMenuTrigger render={<Button size="icon" variant="ghost" aria-label={pt("aria.actionsFor", "Actions for {{name}}", { name: localizedPromptName(record, currentLocale) })} disabled={busyCode === record.promptCode} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}><MoreHorizontal size={16} aria-hidden="true" /></Button>} /><DropdownMenuContent align="end">{actionItems(record)}</DropdownMenuContent></DropdownMenu> },
+            { id: "actions", header: pt("fields.actions", "Actions"), align: "right", render: (record) => actionTypes(record).length === 1 ? <Button size="icon" variant="ghost" aria-label={pt("aria.editPrompt", "Edit {{name}}", { name: record.displayName })} title={pt("actions.edit", "Edit")} disabled={busyCode === record.promptCode} onClick={(event) => { event.stopPropagation(); navigate(editHref(record), { state: getReturnLocationState() }); }} onKeyDown={(event) => event.stopPropagation()}><Pencil size={16} aria-hidden="true" /></Button> : <DropdownMenu><DropdownMenuTrigger render={<Button size="icon" variant="ghost" aria-label={pt("aria.actionsFor", "Actions for {{name}}", { name: record.displayName })} disabled={busyCode === record.promptCode} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}><MoreHorizontal size={16} aria-hidden="true" /></Button>} /><DropdownMenuContent align="end">{actionItems(record)}</DropdownMenuContent></DropdownMenu> },
           ]}
         />
       </SurfaceCard>
@@ -215,7 +210,7 @@ export function PromptManagementPage() {
         open={confirmTarget !== null}
         pending={Boolean(confirmTarget && busyCode === confirmTarget.promptCode)}
         title={pt("confirm.deleteTitle", "Delete prompt?")}
-        description={confirmTarget ? localizedPromptName(confirmTarget, currentLocale) : undefined}
+        description={confirmTarget ? confirmTarget.displayName : undefined}
         confirmText={pt("actions.delete", "Delete")}
         onCancel={() => setConfirmTarget(null)}
         onConfirm={() => void deleteSelectedPrompt()}

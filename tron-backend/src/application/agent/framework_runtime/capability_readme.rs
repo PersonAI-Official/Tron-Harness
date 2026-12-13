@@ -27,8 +27,8 @@ pub(super) fn installed_readme(path: &Path) -> Result<Option<String>, String> {
     let Some(name) = names.first() else {
         return Ok(None);
     };
-    let file = crate::shared::path::canonicalize(package.join(name))
-        .map_err(|error| error.to_string())?;
+    let file =
+        crate::shared::path::canonicalize(package.join(name)).map_err(|error| error.to_string())?;
     if !file.starts_with(&package) {
         return Err("capability README escapes its package".into());
     }

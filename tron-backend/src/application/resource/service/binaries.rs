@@ -445,7 +445,9 @@ impl ResourceService {
             .map_err(|_| ResourceError::PathDenied)?;
         let local_root = agent_local_directory
             .filter(|path| !path.trim().is_empty())
-            .map(|path| crate::shared::path::canonicalize(path).map_err(|_| ResourceError::PathDenied))
+            .map(|path| {
+                crate::shared::path::canonicalize(path).map_err(|_| ResourceError::PathDenied)
+            })
             .transpose()?;
         let base = local_root.clone().unwrap_or_else(|| temp_root.clone());
         let candidate = if input.is_absolute() {
@@ -461,12 +463,11 @@ impl ResourceService {
             {
                 return Err(ResourceError::PathDenied);
             }
-            crate::shared::path::canonicalize(&candidate)
-                .map_err(|_| ResourceError::PathDenied)?
+            crate::shared::path::canonicalize(&candidate).map_err(|_| ResourceError::PathDenied)?
         } else {
             let parent = candidate.parent().ok_or(ResourceError::PathDenied)?;
-            let parent = crate::shared::path::canonicalize(parent)
-                .map_err(|_| ResourceError::PathDenied)?;
+            let parent =
+                crate::shared::path::canonicalize(parent).map_err(|_| ResourceError::PathDenied)?;
             let file_name = candidate.file_name().ok_or(ResourceError::PathDenied)?;
             parent.join(file_name)
         };

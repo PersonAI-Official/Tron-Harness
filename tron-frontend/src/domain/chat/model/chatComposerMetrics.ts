@@ -28,15 +28,19 @@ export function contextMetricsFromSnapshot(snapshot: ContextAssemblySnapshot | n
   };
 }
 
-function sessionCacheHitPercent(events: ChatAguiEvent[]): number | null {
+interface ModelResponse {
+  event: ChatAguiEvent;
+  timestamp: number;
+  audit: Record<string, unknown> | null;
+}
+
+function sessionCacheHitPercent(responses: ModelResponse[]): number | null {
   const seen = new Set<string>();
   let inputTokens = 0;
   let cachedInputTokens = 0;
   let hasCacheUsage = false;
 
-  for (const event of events) {
-    if (event.eventName !== "agent.model.responded") continue;
-    const audit = auditPayload(event);
+  for (const { event, audit } of responses) {
     if (audit?.usageSource !== "provider" || audit.usageConfidence !== "actual") continue;
     const provider = record(audit.providerUsage);
     const input = tokenCount(provider?.inputTokens);
@@ -61,14 +65,12 @@ function sessionCacheHitPercent(events: ChatAguiEvent[]): number | null {
 }
 
 /** Match dsh: sum paired provider output usage and decode time across the session. */
-function sessionTokensPerSecond(events: ChatAguiEvent[]): number | null {
+function sessionTokensPerSecond(responses: ModelResponse[]): number | null {
   const seen = new Set<string>();
   let outputTokens = 0;
   let decodeMs = 0;
 
-  for (const event of events) {
-    if (event.eventName !== "agent.model.responded") continue;
-    const audit = auditPayload(event);
+  for (const { event, audit } of responses) {
     if (audit?.usageSource !== "provider" || audit.usageConfidence !== "actual") continue;
     const output = tokenCount(record(audit.providerUsage)?.outputTokens);
     if (output === null) continue;
@@ -120,13 +122,18 @@ export function latestChatComposerMetrics(
   events: ChatAguiEvent[],
   contextSnapshot: ContextAssemblySnapshot | null = null,
 ): ChatComposerMetrics | null {
-  const tokensPerSecond = sessionTokensPerSecond(events);
-  const responses = events
-    .filter((event) => event.eventName === "agent.model.responded")
-    .sort((left, right) => Date.parse(right.occurredAt) - Date.parse(left.occurredAt));
+  const responses: ModelResponse[] = [];
+  for (const event of events) {
+    if (event.eventName !== "agent.model.responded") continue;
+    responses.push({ event, timestamp: Date.parse(event.occurredAt), audit: auditPayload(event) });
+  }
+  // Deduplicate in delivery order before sorting for the latest usable estimate.
+  const tokensPerSecond = sessionTokensPerSecond(responses);
+  const sessionCacheHit = sessionCacheHitPercent(responses);
+  const snapshotMetrics = contextMetricsFromSnapshot(contextSnapshot);
+  responses.sort((left, right) => right.timestamp - left.timestamp);
 
-  for (const response of responses) {
-    const audit = auditPayload(response);
+  for (const { audit } of responses) {
     if (!audit) continue;
     const estimate = record(audit.requestEstimate);
     const provider = audit.usageSource === "provider" && audit.usageConfidence === "actual"
@@ -138,14 +145,13 @@ export function latestChatComposerMetrics(
     const estimatedInputTokens = tokenCount(estimate?.estimatedInputTokens);
     // The context inspector reports the assembled local estimate. Prefer its
     // persisted snapshot so the composer and inspector show the same number.
-    const snapshotMetrics = contextMetricsFromSnapshot(contextSnapshot);
     const contextUsedTokens = snapshotMetrics?.contextUsedTokens ?? estimatedInputTokens ?? inputTokens;
     const contextWindow = snapshotMetrics?.contextWindowTokens ?? contextWindowTokens;
     const contextPercent = contextWindow && contextUsedTokens !== null
       ? Math.min(100, contextUsedTokens / contextWindow * 100) : null;
     const latestCacheHitPercent = inputTokens && cachedInputTokens !== null
       ? Math.min(100, Math.round(cachedInputTokens / inputTokens * 100)) : null;
-    const cacheHitPercent = sessionCacheHitPercent(events) ?? latestCacheHitPercent;
+    const cacheHitPercent = sessionCacheHit ?? latestCacheHitPercent;
 
     if (tokensPerSecond !== null || cacheHitPercent !== null || contextPercent !== null) {
       return {
@@ -158,5 +164,5 @@ export function latestChatComposerMetrics(
       };
     }
   }
-  return contextMetricsFromSnapshot(contextSnapshot);
+  return snapshotMetrics;
 }

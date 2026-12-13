@@ -362,7 +362,8 @@ pub(super) fn migrate_providers_to_v4(
     let mut upgraded_data_blocks = defaults.data_blocks.clone();
     for (id, cfg) in &providers.data_blocks {
         let normalized = normalized_block_id(id);
-        if !is_legacy_removed_block(&normalized) && !upgraded_data_blocks.contains_key(&normalized) {
+        if !is_legacy_removed_block(&normalized) && !upgraded_data_blocks.contains_key(&normalized)
+        {
             upgraded_data_blocks.insert(normalized, cfg.clone());
         }
     }

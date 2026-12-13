@@ -238,6 +238,7 @@ async fn run_automation_with_main_agent(
         .create_session(
             CreateChatSessionCommand {
                 execution_mode: Default::default(),
+                plan_mode: false,
                 workspace_code: Some(automation.workspace_code.clone()),
                 project_code: None,
                 directory_code: None,

@@ -25,16 +25,16 @@ pub(crate) fn native_request_for_model(
     let mut pending_tool_media: Vec<(Option<String>, String, String)> = Vec::new();
     for message in &admitted.messages {
         if message.role != fw::Role::Tool
-            && let Some(followup) =
-                crate::domain::agent::AgentMessage::tool_media_followup(
-                    &pending_tool_media,
-                    supports_image,
-                )
+            && let Some(followup) = crate::domain::agent::AgentMessage::tool_media_followup(
+                &pending_tool_media,
+                supports_image,
+            )
         {
             pending_tool_media.clear();
             messages.push(followup);
         }
-        messages.push(crate::application::agent::framework_runtime::decode_native_message(message)?);
+        messages
+            .push(crate::application::agent::framework_runtime::decode_native_message(message)?);
         if message.role == fw::Role::Tool {
             for block in &message.content.0 {
                 if let fw::ContentBlock::Media { media } = block {
@@ -42,11 +42,7 @@ pub(crate) fn native_request_for_model(
                         fw::MediaSource::Base64(data) => data.clone(),
                         fw::MediaSource::Url(url) => url.clone(),
                     };
-                    pending_tool_media.push((
-                        media.name.clone(),
-                        media.mime_type.clone(),
-                        data,
-                    ));
+                    pending_tool_media.push((media.name.clone(), media.mime_type.clone(), data));
                 }
             }
         }

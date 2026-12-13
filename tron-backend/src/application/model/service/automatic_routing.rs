@@ -1,7 +1,9 @@
 //! Product-owned catalogue and source policy. Framework owns selection; provider
 //! adapters retain credentials and execute the concrete model chosen here.
 use super::*;
-use crate::domain::model::{AutoRouteSources, AutoRouterKind, ModelInputCapability};
+use crate::domain::model::{
+    AutoRouteSources, AutoRouterKind, DEFAULT_EMBEDDING_DIMENSION, ModelInputCapability,
+};
 use crate::domain::model_provider::{
     ModelProviderCode, ModelSelection, ProviderCatalogModelStatus, ProviderCatalogModelType,
     ProviderConnectionStatus, ProviderModelQuality,
@@ -238,7 +240,10 @@ impl ModelService {
         result.sort_by(|a, b| {
             (&a.provider_id, &a.model_code, a.model_type)
                 .cmp(&(&b.provider_id, &b.model_code, b.model_type))
-                .then_with(|| (b.dimension == Some(1024)).cmp(&(a.dimension == Some(1024))))
+                .then_with(|| {
+                    (b.dimension == Some(DEFAULT_EMBEDDING_DIMENSION))
+                        .cmp(&(a.dimension == Some(DEFAULT_EMBEDDING_DIMENSION)))
+                })
         });
         result.dedup_by(|a, b| {
             a.provider_id == b.provider_id

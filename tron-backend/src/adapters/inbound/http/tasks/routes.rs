@@ -7,9 +7,9 @@ use crate::app::AppState;
 
 use super::handler::{
     archive_task, create_task, create_task_flow, delete_task, delete_task_flow, execute_task,
-    get_task, get_task_flow, get_workspace_task_flow, kanban, list_task_flows, list_tasks, options,
-    list_task_executions, patch_status, patch_task, restore_task, switch_workspace_task_flow,
-    update_task_flow,
+    get_task, get_task_flow, get_workspace_task_flow, kanban, list_task_executions,
+    list_task_flows, list_tasks, options, patch_status, patch_task, restore_task,
+    switch_workspace_task_flow, update_task_flow,
 };
 
 pub fn routes() -> Router<AppState> {

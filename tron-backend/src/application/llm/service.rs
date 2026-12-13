@@ -498,7 +498,7 @@ impl LlmRuntimeService {
             None,
             vec![eliteforge_agent_core::Modality::Text],
             &[],
-            Some(crate::shared::sqlite_extensions::TRON_VECTOR_INDEX_DIMENSION),
+            Some(crate::domain::model::DEFAULT_EMBEDDING_DIMENSION),
         )?;
         Ok(config)
     }

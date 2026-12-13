@@ -94,8 +94,8 @@ pub(super) async fn execute(
     match name {
         "worktree_list" => Ok(json!({"worktrees":worktrees(&directory, control, locale).await?})),
         "worktree_select" => {
-            let selected = crate::shared::path::canonicalize(text(input, "path", locale)?)
-                .map_err(error)?;
+            let selected =
+                crate::shared::path::canonicalize(text(input, "path", locale)?).map_err(error)?;
             let items = worktrees(&directory, control, locale).await?;
             let registered = items.as_array().is_some_and(|items| {
                 items.iter().any(|item| {
@@ -178,17 +178,15 @@ pub(super) async fn execute(
                         )
                     })?,
             );
-            let parent = crate::shared::path::canonicalize(
-                root.parent().ok_or_else(|| {
-                    error(
-                        t!(
-                            "agent_runtime.tool.worktree.repository_parent_missing",
-                            locale = locale
-                        )
-                        .into_owned(),
+            let parent = crate::shared::path::canonicalize(root.parent().ok_or_else(|| {
+                error(
+                    t!(
+                        "agent_runtime.tool.worktree.repository_parent_missing",
+                        locale = locale
                     )
-                })?,
-            )
+                    .into_owned(),
+                )
+            })?)
             .map_err(error)?;
             let base = parent.join(".tron-worktrees");
             if base.exists() && crate::shared::path::canonicalize(&base).map_err(error)? != base {

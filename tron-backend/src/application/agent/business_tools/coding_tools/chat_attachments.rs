@@ -619,9 +619,8 @@ fn prepare_save_target(
 ) -> Result<(PathBuf, bool, bool), ToolError> {
     let trimmed_output = raw_output_path.trim();
     let mut target_path = resolve_path(context, trimmed_output)?;
-    let treats_as_directory = trimmed_output.ends_with('/')
-        || trimmed_output.ends_with('\\')
-        || target_path.is_dir();
+    let treats_as_directory =
+        trimmed_output.ends_with('/') || trimmed_output.ends_with('\\') || target_path.is_dir();
     if treats_as_directory {
         let (record, _, _) = super::super::file_access::read_session_attachment_range(
             resources,

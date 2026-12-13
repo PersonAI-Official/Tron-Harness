@@ -13,6 +13,42 @@ approval.plan_mode_denied:
   en: "Plan mode allows read-only operations only. Present the plan first; exit plan mode before making changes"
   zh-CN: "计划模式只允许只读操作：先给出计划，用户确认并退出计划模式后再执行改动"
 
+approval.powershell_session:
+  en: "Starts PowerShell, hides the startup banner (-NoLogo) and skips profile scripts (-NoProfile). The arguments specify no script. What runs next depends on input to the session."
+  zh-CN: "启动 PowerShell，隐藏启动横幅（-NoLogo），跳过个人配置脚本（-NoProfile）。启动参数没有指定脚本，接下来执行什么取决于会话收到的输入。"
+
+approval.powershell:
+  en: "Starts PowerShell, which can execute commands or scripts supplied through arguments or standard input."
+  zh-CN: "启动 PowerShell，可执行通过参数或标准输入传入的命令和脚本。"
+
+approval.shell:
+  en: "Starts a command shell that can execute scripts or accept further commands."
+  zh-CN: "启动命令行解释器，可运行脚本或接收后续命令。"
+
+approval.git_status:
+  en: "Checks the Git working tree for staged, unstaged and untracked files."
+  zh-CN: "查看 Git 工作区中已暂存、未暂存和未跟踪的文件。"
+
+approval.git_diff:
+  en: "Compares Git file versions to show changes."
+  zh-CN: "用 Git 比较文件版本，查看内容差异。"
+
+approval.npm_install:
+  en: "Installs project dependencies and may download packages and run installation scripts."
+  zh-CN: "安装项目依赖，可能下载软件包并运行安装脚本。"
+
+approval.npm_script:
+  en: "Invokes the project’s npm script runner. The script definition determines the actual commands."
+  zh-CN: "调用项目的 npm 脚本工具，实际执行的命令取决于项目中的脚本定义。"
+
+approval.cargo_build:
+  en: "Compiles a Rust project and its dependencies, potentially running build scripts and writing build artifacts."
+  zh-CN: "编译 Rust 项目及其依赖，可能运行构建脚本并写入构建产物。"
+
+approval.program:
+  en: "Launches the specified program with the supplied arguments. Its internal operations are unknown."
+  zh-CN: "按给定参数启动指定程序，无法从参数判断程序内部会执行哪些操作。"
+
 approval.command_uncertain:
   en: "The command's effects could not be assessed; manual approval is required"
   zh-CN: "无法确定该命令的执行风险，需要人工确认"

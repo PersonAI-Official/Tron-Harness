@@ -21,7 +21,6 @@ interface Window {
     targetPreloadUrl?: string;
     invoke?: (command: string, payload?: Record<string, unknown>) => Promise<unknown>;
     onCloseTabOrWindow?: (listener: () => void) => () => void;
-    onWindowChromeChange?: (listener: (state: { fullscreen: boolean; maximized: boolean }) => void) => () => void;
   };
   __TAURI__?: {
     core?: {

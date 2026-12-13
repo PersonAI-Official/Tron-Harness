@@ -8,8 +8,8 @@ use serde::{Deserialize, de::DeserializeOwned};
 
 use crate::{
     application::prompt::{
-        CreatePromptCommand, PromptPageQuery, PromptSpecCommand, PromptTranslationSpecCommand,
-        PromptVariableSpecCommand, UpdatePromptCommand,
+        CreatePromptCommand, PromptPageQuery, PromptSpecCommand, PromptVariableSpecCommand,
+        UpdatePromptCommand,
     },
     domain::prompt::{
         PromptCategory, PromptRuntimeProvider, PromptVariableSourceKind, PromptVariableType,
@@ -52,17 +52,6 @@ pub struct AnalyzeTemplateRequest {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TranslateDraftRequest {
-    pub prompt_code: Option<String>,
-    pub source_locale: String,
-    pub target_locale: String,
-    pub display_name: String,
-    pub prompt_body: String,
-    pub description: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PromptVariableRequest {
     pub name: String,
     #[serde(rename = "type")]
@@ -75,21 +64,6 @@ pub struct PromptVariableRequest {
     pub runtime_provider: Option<PromptRuntimeProvider>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PromptTranslationRequest {
-    pub locale: String,
-    pub display_name: String,
-    pub prompt_body: String,
-    pub description: Option<String>,
-    #[serde(default = "default_translation_status")]
-    pub status: crate::domain::prompt::PromptTranslationStatus,
-}
-
-fn default_translation_status() -> crate::domain::prompt::PromptTranslationStatus {
-    crate::domain::prompt::PromptTranslationStatus::Published
-}
-
 fn variable_commands(variables: Vec<PromptVariableRequest>) -> Vec<PromptVariableSpecCommand> {
     variables
         .into_iter()
@@ -100,21 +74,6 @@ fn variable_commands(variables: Vec<PromptVariableRequest>) -> Vec<PromptVariabl
             source_kind: variable.source_kind,
             managed_variable_key: variable.managed_variable_key,
             runtime_provider: variable.runtime_provider,
-        })
-        .collect()
-}
-
-fn translation_commands(
-    translations: Vec<PromptTranslationRequest>,
-) -> Vec<PromptTranslationSpecCommand> {
-    translations
-        .into_iter()
-        .map(|translation| PromptTranslationSpecCommand {
-            locale: translation.locale,
-            display_name: translation.display_name,
-            prompt_body: translation.prompt_body,
-            description: translation.description,
-            status: translation.status,
         })
         .collect()
 }
@@ -156,8 +115,6 @@ pub struct PlatformCreateRequest {
     pub description: Option<String>,
     pub enabled: bool,
     pub variables: Vec<PromptVariableRequest>,
-    #[serde(default)]
-    pub translations: Vec<PromptTranslationRequest>,
 }
 
 impl From<PlatformCreateRequest> for CreatePromptCommand {
@@ -170,7 +127,6 @@ impl From<PlatformCreateRequest> for CreatePromptCommand {
                 description: request.description,
                 enabled: request.enabled,
                 variables: variable_commands(request.variables),
-                translations: translation_commands(request.translations),
             },
         }
     }
@@ -186,8 +142,6 @@ pub struct PlatformUpdateRequest {
     pub description: Option<String>,
     pub enabled: bool,
     pub variables: Vec<PromptVariableRequest>,
-    #[serde(default)]
-    pub translations: Vec<PromptTranslationRequest>,
 }
 
 impl From<PlatformUpdateRequest> for UpdatePromptCommand {
@@ -201,7 +155,6 @@ impl From<PlatformUpdateRequest> for UpdatePromptCommand {
                 description: request.description,
                 enabled: request.enabled,
                 variables: variable_commands(request.variables),
-                translations: translation_commands(request.translations),
             },
         }
     }

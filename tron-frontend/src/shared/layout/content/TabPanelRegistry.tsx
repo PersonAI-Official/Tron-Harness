@@ -16,6 +16,7 @@ import type { EditableTab } from "@/components/editable-tabs";
 
 export interface TabPanelConfig {
   contentClassName?: string;
+  onRightPanelTabClose?: (key: string) => void;
   onPageInspectionConfirm?: (
     result: import("@/components/page-view").TargetPageFrameInspectionResult
   ) => void;
@@ -397,6 +398,7 @@ export function useTabPanelConfig(config: TabPanelConfig) {
     }
   }, [
     config.contentClassName,
+    config.onRightPanelTabClose,
     config.onPageInspectionConfirm,
     config.rightPanel,
     config.rightPanelLabel,

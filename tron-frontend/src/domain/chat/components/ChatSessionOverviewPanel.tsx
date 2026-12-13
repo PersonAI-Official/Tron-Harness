@@ -145,7 +145,7 @@ export function ChatSessionOverviewPanel({
   agentCode,
   workspaceCode,
   runActive,
-  goal,
+  goal: goalProp,
   goalBusy,
   goalStatus,
   runtimeProcesses,
@@ -185,6 +185,8 @@ export function ChatSessionOverviewPanel({
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState("");
   const syncedGoalSourceRef = useRef<string | null>(null);
+  // Cleared goals remain in history, but are no longer a current goal for the overview.
+  const goal = goalProp?.goal.status === "CLEARED" ? null : goalProp;
   const goalDraftSource = useMemo(() => JSON.stringify({
     goalCode: goal?.goal.goalCode ?? "",
     objective: goal?.goal.objectiveMarkdown ?? "",
@@ -297,7 +299,11 @@ export function ChatSessionOverviewPanel({
   if (!open) return null;
 
   const { commands, terminals, totalRunningCount } = runtimeProcesses;
-  const sortedTerminals = [...terminals].sort((a, b) => Number(b.running) - Number(a.running));
+  const sortedTerminals = terminals.filter((item) => item.running);
+  const backgroundTasks = [
+    ...commands.map((item) => ({ key: `command:${item.taskId}`, label: singleLineCommand(item.command), stopping: Boolean(runtimeProcesses.stoppingCommandIds[item.taskId]), stop: () => runtimeProcesses.stopCommand(item.taskId), open: () => runtimeProcesses.openCommand(item.taskId) })),
+    ...sortedTerminals.map((item) => ({ key: `terminal:${item.terminalId}`, label: singleLineCommand([item.command, ...item.args].join(" ")), stopping: Boolean(runtimeProcesses.stoppingTerminalIds[item.terminalId]), stop: () => runtimeProcesses.stopTerminal(item.terminalId), open: () => runtimeProcesses.openTerminal(item.terminalId) })),
+  ];
 
   const directories = directoryContextQuery.data.directories ?? [];
   const standaloneDirInfo = directoryContextQuery.data.workingDirectoryInfo ?? null;
@@ -619,8 +625,8 @@ export function ChatSessionOverviewPanel({
         ) : null}
 
         {/* 3. 后台命令与终端（默认折叠） */}
-        {commands.length > 0 || sortedTerminals.length > 0 ? <OverviewSection
-          title={t("chat.overview.backgroundCommandsAndTerminals")}
+        {backgroundTasks.length > 0 ? <OverviewSection
+          title={t("chat.overview.backgroundTasks")}
           defaultOpen={false}
           icon={<Terminal className="size-3.5" />}
           badge={totalRunningCount > 0 ? (
@@ -630,106 +636,18 @@ export function ChatSessionOverviewPanel({
             </Badge>
           ) : null}
         >
-          {commands.length === 0 && sortedTerminals.length === 0 ? (
-            <p className="text-[11px] text-[var(--color-on-surface-variant)]">{t("chat.overview.noBackgroundRuntime")}</p>
-          ) : (
-            <div className="space-y-2">
-              {commands.length > 0 ? (
-                <div className="space-y-1">
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--color-on-surface-variant)]">
-                    {t("chat.overview.asyncCommands")} ({commands.length})
-                  </div>
-                  {commands.map((item) => {
-                    const stopping = Boolean(runtimeProcesses.stoppingCommandIds[item.taskId]);
-                    const cmdText = singleLineCommand(item.command);
-                    return (
-                      <div
-                        key={item.taskId}
-                        className="group flex items-center gap-2 rounded-md bg-[var(--color-surface-container)]/45 px-2 py-1.5"
-                      >
-                        <span className="size-1.5 shrink-0 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
-                        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--color-on-surface)]" title={item.command}>
-                          {cmdText}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={stopping}
-                          onClick={() => void runtimeProcesses.stopCommand(item.taskId)}
-                          className={cn(
-                            "inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[10px] font-medium text-destructive transition hover:bg-destructive/10 disabled:opacity-50",
-                            !stopping && HOVER_REVEAL_CLASS,
-                          )}
-                        >
-                          <Square className="size-2.5 fill-current" aria-hidden="true" />
-                          <span>{stopping ? t("chat.management.backgroundCommands.stopping") : t("chat.management.backgroundCommands.stop")}</span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : null}
-
-              {sortedTerminals.length > 0 ? (
-                <div className="space-y-1">
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--color-on-surface-variant)]">
-                    {t("chat.overview.agentTerminals")} ({sortedTerminals.length})
-                  </div>
-                  {sortedTerminals.map((item) => {
-                    const stopping = Boolean(runtimeProcesses.stoppingTerminalIds[item.terminalId]);
-                    const cmdDisplay = [item.command, ...item.args].join(" ");
-                    return (
-                      <div
-                        key={item.terminalId}
-                        className="group flex items-center gap-2 rounded-md bg-[var(--color-surface-container)]/45 px-2 py-1.5"
-                      >
-                        <span
-                          className={cn(
-                            "size-1.5 shrink-0 rounded-full",
-                            item.running ? "bg-emerald-500 animate-pulse" : "bg-[var(--color-outline)]",
-                          )}
-                          aria-hidden="true"
-                        />
-                        <button
-                          type="button"
-                          className="min-w-0 flex-1 text-left transition hover:opacity-80"
-                          title={t("chat.overview.clickToViewTerminal")}
-                          onClick={() => runtimeProcesses.openTerminal(item.terminalId)}
-                        >
-                          <div className="truncate font-mono text-[11px] font-medium text-[var(--color-on-surface)]" title={cmdDisplay}>
-                            {cmdDisplay}
-                          </div>
-                          <div className="truncate text-[10px] text-[var(--color-on-surface-variant)]">
-                            {t(item.running ? "agentTerminal.running" : "agentTerminal.exited")}
-                            {item.exitCode != null ? ` (${item.exitCode})` : ""} · {compactPath(item.cwd)}
-                          </div>
-                        </button>
-                        <div className={cn("flex shrink-0 items-center gap-1", !stopping && HOVER_REVEAL_CLASS)}>
-                          <button
-                            type="button"
-                            onClick={() => runtimeProcesses.openTerminal(item.terminalId)}
-                            className="inline-flex h-6 items-center rounded px-1.5 text-[10px] font-medium text-[var(--color-on-surface)] transition hover:bg-[var(--color-hover-surface)]"
-                          >
-                            {t("chat.overview.view")}
-                          </button>
-                          {item.running ? (
-                            <button
-                              type="button"
-                              disabled={stopping}
-                              onClick={() => void runtimeProcesses.stopTerminal(item.terminalId)}
-                              className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10px] font-medium text-destructive transition hover:bg-destructive/10 disabled:opacity-50"
-                            >
-                              <Square className="size-2.5 fill-current" aria-hidden="true" />
-                              <span>{t("agentTerminal.stop")}</span>
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </div>
-          )}
+          <div className="space-y-1">
+            {backgroundTasks.map((item) => (
+              <div key={item.key} className="group flex items-center gap-2 rounded-md bg-[var(--color-surface-container)]/45 px-2 py-1.5">
+                <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" />
+                <button type="button" onClick={item.open} className="min-w-0 flex-1 truncate text-left font-mono text-[11px] text-[var(--color-on-surface)]" title={item.label}>{item.label}</button>
+                <button type="button" disabled={item.stopping} onClick={() => void item.stop()} className={cn("inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[10px] font-medium text-destructive transition hover:bg-destructive/10 disabled:opacity-50", !item.stopping && HOVER_REVEAL_CLASS)}>
+                  <Square className="size-2.5 fill-current" aria-hidden="true" />
+                  <span>{t("chat.management.backgroundCommands.stop")}</span>
+                </button>
+              </div>
+            ))}
+          </div>
         </OverviewSection> : null}
 
         {subagents.items.length > 0 || subagents.error ? (

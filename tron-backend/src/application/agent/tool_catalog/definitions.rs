@@ -245,10 +245,11 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
                     .or_insert_with(|| json!({"type":"string", "minLength":1}));
             }
         }
-        if tool
-            .input_schema
-            .pointer("/properties/workspaceCode")
-            .is_some()
+        if tool.tool_name != "variable_page"
+            && tool
+                .input_schema
+                .pointer("/properties/workspaceCode")
+                .is_some()
         {
             let object = tool
                 .input_schema

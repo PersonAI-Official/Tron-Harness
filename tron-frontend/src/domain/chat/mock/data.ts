@@ -485,6 +485,7 @@ export function createMockChatSession(input: CreateChatSessionInput): ChatSessio
   const id = Date.now();
   const session: ChatSession = {
     executionMode: input.executionMode ?? "CONTROLLED",
+    planMode: input.planMode ?? false,
     id,
     sessionCode: `SESSION-${id}`,
     workspaceCode: input.workspaceCode,
@@ -617,6 +618,7 @@ export function updateMockChatSession(sessionCode: string, input: UpdateChatSess
   }
 
   if (title !== undefined) session.title = title;
+  if (input.planMode !== undefined) session.planMode = input.planMode;
   if (input.executionMode !== undefined) session.executionMode = input.executionMode;
   session.updatedAt = new Date().toISOString();
   return { ...session };

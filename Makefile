@@ -28,6 +28,7 @@ SKILL_VALIDATOR ?= $(subst \,/,$(USERPROFILE))/.codex/skills/.system/skill-creat
 # GitHub release downloads frequently time out from mainland China.  The
 # variable remains overridable (including with an empty value) for other
 # networks.
+export ELECTRON_BUILDER_BINARIES_MIRROR ?= https://npmmirror.com/mirrors/electron-builder-binaries/
 ELECTRON_MIRROR ?= https://registry.npmmirror.com/-/binary/electron/
 # Keep local development pointed at the same persistent graph store as the
 # backend runtime defaults.  Pass an explicit GRAPH_STORAGE_PATH to isolate a
@@ -134,7 +135,7 @@ FE_API_ENV = VITE_TRON_API_BASE_URL= $(FRONTEND_API_DATA_SOURCE_ENV) TRON_FRONTE
 APP_FRONTEND_ENV = VITE_TRON_API_BASE_URL= $(FRONTEND_API_DATA_SOURCE_ENV) TRON_FRONTEND_OUT_DIR=$(FRONTEND_INTEGRATED_OUT_DIR)
 BE_RUN_ENV = $(if $(strip $(PORT)),TRON_BACKEND_PORT=$(PORT)) $(if $(strip $(GRAPH_STORAGE_PATH)),TRON_BACKEND_GRAPH_STORAGE_PATH=$(GRAPH_STORAGE_PATH))
 ELECTRON_INSTALL_ENV = $(if $(strip $(ELECTRON_MIRROR)),ELECTRON_MIRROR=$(ELECTRON_MIRROR))
-ELECTRON_DEV_ENV = TRON_ELECTRON_DEVTOOLS=1
+ELECTRON_DEV_ENV = TRON_ELECTRON_DEVTOOLS=1 MallocStackLogging=1
 COMMAND_SEPARATOR := ;
 RUN_WITH_ENV = $(strip $(1)) $(2)
 
@@ -485,6 +486,10 @@ endif
 
 .PHONY: desktop-check
 desktop-check:
+	$(NODE) --check "$(ELECTRON_DIR)/main/desktop-constants.cjs"
+	$(NODE) --check "$(ELECTRON_DIR)/main/startup-scene.cjs"
+	$(NODE) --check "$(ELECTRON_DIR)/preload/startup-animation.cjs"
+	$(NODE) --check "$(ELECTRON_DIR)/main/entry-art.mjs"
 	$(NODE) --check "$(ELECTRON_DIR)/main/github-release.cjs"
 	$(NODE) --check "$(ELECTRON_DIR)/main/update-sources.cjs"
 	$(NODE) --check "$(ELECTRON_DIR)/main/updater.cjs"
@@ -581,7 +586,7 @@ desktop-dev: install
 	$(call COPY_FILE,$(BACKEND_DEBUG_PATH),$(DESKTOP_SIDECAR_PATH))
 	$(call RUN_IN_DIR,$(ELECTRON_DIR),$(call RUN_WITH_ENV,$(ELECTRON_INSTALL_ENV),$(ELECTRON_NPM) install))
 	$(call RUN_IN_DIR,$(ELECTRON_DIR),$(call RUN_WITH_ENV,$(ELECTRON_INSTALL_ENV),$(ELECTRON_NPM) run -s ensure-electron))
-	$(call RUN_IN_DIR,$(ELECTRON_DIR),$(call RUN_WITH_ENV,$(ELECTRON_DEV_ENV) MallocStackLogging=1,$(NPM) run -s dev))
+	$(call RUN_IN_DIR,$(ELECTRON_DIR),$(call RUN_WITH_ENV,$(ELECTRON_DEV_ENV),$(NPM) run -s dev))
 
 .PHONY: desktop-clean
 desktop-clean:

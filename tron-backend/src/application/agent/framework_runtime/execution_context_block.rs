@@ -47,7 +47,11 @@ impl fw::ContextContributor for ProjectInstructionsContributor {
             trust: fw::ContextTrust::Data,
             source_version: None,
         };
-        let Some(text) = self.instructions.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        let Some(text) = self
+            .instructions
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
         else {
             return Ok(block);
         };
@@ -201,7 +205,10 @@ impl ExecutionContextContributor {
             })?;
             let assistant_code = self.context.agent_code.as_deref().unwrap_or("");
             let work = service
-                .work_execution_context(assistant_code, self.context.user_code.as_deref().unwrap_or(""))
+                .work_execution_context(
+                    assistant_code,
+                    self.context.user_code.as_deref().unwrap_or(""),
+                )
                 .map_err(|error| fw::AgentError::Run(error.to_string()))?;
             let event = trigger_event(self.runtime_input_metadata.as_ref());
             (event, work)
@@ -237,10 +244,7 @@ impl ExecutionContextContributor {
 fn build_scope_value(context: &AgentRunContext) -> Option<Value> {
     let scope = &context.execution_scope;
     let owns_assistant = context.is_owning_assistant();
-    if !owns_assistant
-        && scope.local_directory.is_none()
-        && scope.workspace_code.is_none()
-    {
+    if !owns_assistant && scope.local_directory.is_none() && scope.workspace_code.is_none() {
         return None;
     }
     // `<page-context>` carries the live UI snapshot directly after this tag;
@@ -315,9 +319,7 @@ fn render_execution_context(payload: &ExecutionContextPayload) -> Option<String>
             data.insert("relatedWorkTruncated".into(), json!(true));
         }
         if let Ok(json) = serde_json::to_string(&Value::Object(data)) {
-            sections.push(format!(
-                "<assistant-wakeup>\n{json}\n</assistant-wakeup>"
-            ));
+            sections.push(format!("<assistant-wakeup>\n{json}\n</assistant-wakeup>"));
         }
     }
     if let Some(goal) = render_active_goal(payload.goal.as_ref()) {

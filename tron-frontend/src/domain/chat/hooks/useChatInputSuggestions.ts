@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { ChatClientConfig } from "@tron/chat-core";
+import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import { requestApi } from "@/shared/api/httpClient";
 import { CAPABILITY_RESOURCES_CHANGED } from "@/domain/skill/api/skillApi";
 import { useChatFeedback } from "./useChatFeedback";
@@ -17,7 +18,9 @@ export function useChatEffectiveSkillsQuery(agentCode?: string, sessionCode?: st
   const { i18n } = useTranslation("pages");
   const query = useQuery({
     queryKey: ["chat-input-suggestions", agentCode, sessionCode, assistantCode, workspaceCode, i18n.resolvedLanguage],
-    queryFn: ({ signal }) => requestApi<InputSuggestionsResponse>("GET /api/v1/chats/input-suggestions", {
+    queryFn: ({ signal }) => getServiceDataSource("chat") === "mock"
+      ? Promise.resolve({ agentCode: agentCode ?? "", skills: [], commands: ["plan"] })
+      : requestApi<InputSuggestionsResponse>("GET /api/v1/chats/input-suggestions", {
       queryParams: { agentCode, sessionCode, workspaceCode: workspaceCode ?? undefined },
       headers: assistantCode ? { "X-Assistant-Code": assistantCode } : undefined, signal,
     }),

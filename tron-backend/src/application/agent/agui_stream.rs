@@ -310,50 +310,51 @@ impl AgentAguiStreamService {
         let buffer_weak = Arc::downgrade(&self.protocol_buffer);
         let replay_store = self.replay_store.clone();
         let transient_protocol = self.transient_protocol;
-        self.sink.set_listener(Arc::new(move |stream_key, bus_event| {
-            let translated = translate_protocol_events(stream_key, bus_event);
-            if translated.is_empty() {
-                return;
-            }
-            let Some(buffer) = buffer_weak.upgrade() else {
-                return;
-            };
-            if transient_protocol {
-                let mut notify_target = None;
-                let mut oversized = false;
-                {
-                    let mut guard = buffer.lock().unwrap_or_else(|e| e.into_inner());
-                    for event in translated {
-                        let (dropped_oversized, notify) =
-                            guard.push_event(stream_key.to_owned(), event);
-                        oversized |= dropped_oversized;
-                        if notify.is_some() {
-                            notify_target = notify;
+        self.sink
+            .set_listener(Arc::new(move |stream_key, bus_event| {
+                let translated = translate_protocol_events(stream_key, bus_event);
+                if translated.is_empty() {
+                    return;
+                }
+                let Some(buffer) = buffer_weak.upgrade() else {
+                    return;
+                };
+                if transient_protocol {
+                    let mut notify_target = None;
+                    let mut oversized = false;
+                    {
+                        let mut guard = buffer.lock().unwrap_or_else(|e| e.into_inner());
+                        for event in translated {
+                            let (dropped_oversized, notify) =
+                                guard.push_event(stream_key.to_owned(), event);
+                            oversized |= dropped_oversized;
+                            if notify.is_some() {
+                                notify_target = notify;
+                            }
                         }
                     }
+                    if oversized && let Some(store) = &replay_store {
+                        store.record_delivery_failure(
+                            stream_key,
+                            "protocol frame exceeds replay buffer capacity",
+                        );
+                    }
+                    if let Some(notify) = notify_target {
+                        notify.notify_waiters();
+                    }
+                } else {
+                    let notify_target = {
+                        let guard = buffer.lock().unwrap_or_else(|e| e.into_inner());
+                        guard
+                            .sessions
+                            .get(stream_key)
+                            .map(|session| session.notify.clone())
+                    };
+                    if let Some(notify) = notify_target {
+                        notify.notify_waiters();
+                    }
                 }
-                if oversized && let Some(store) = &replay_store {
-                    store.record_delivery_failure(
-                        stream_key,
-                        "protocol frame exceeds replay buffer capacity",
-                    );
-                }
-                if let Some(notify) = notify_target {
-                    notify.notify_waiters();
-                }
-            } else {
-                let notify_target = {
-                    let guard = buffer.lock().unwrap_or_else(|e| e.into_inner());
-                    guard
-                        .sessions
-                        .get(stream_key)
-                        .map(|session| session.notify.clone())
-                };
-                if let Some(notify) = notify_target {
-                    notify.notify_waiters();
-                }
-            }
-        }));
+            }));
     }
 
     pub(crate) fn session_notify(
@@ -379,7 +380,11 @@ impl AgentAguiStreamService {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let session = buffer.sessions.get(&stream_key)?;
-        let last_frame = session.frames.back().map(|frame| frame.sequence).unwrap_or(0);
+        let last_frame = session
+            .frames
+            .back()
+            .map(|frame| frame.sequence)
+            .unwrap_or(0);
         let last_drop = session
             .oversized_drops
             .back()
@@ -531,12 +536,10 @@ impl AgentAguiStreamService {
             Some(c) => c < session.evicted_through_seq,
             None => session.evicted_through_seq > 0,
         };
-        let start = session.frames.partition_point(|frame| frame.sequence <= after);
-        let frames = session
+        let start = session
             .frames
-            .range(start..)
-            .cloned()
-            .collect::<Vec<_>>();
+            .partition_point(|frame| frame.sequence <= after);
+        let frames = session.frames.range(start..).cloned().collect::<Vec<_>>();
         let oversized_drops = session
             .oversized_drops
             .iter()
@@ -551,11 +554,7 @@ impl AgentAguiStreamService {
             latest = Some(latest.map_or(last_drop.sequence, |v| v.max(last_drop.sequence)));
         }
         if evicted_gap {
-            latest = Some(
-                latest
-                    .unwrap_or(0)
-                    .max(session.evicted_through_seq),
-            );
+            latest = Some(latest.unwrap_or(0).max(session.evicted_through_seq));
         }
         Ok(ProtocolFrameReadBatch {
             frames,
@@ -603,10 +602,7 @@ impl AgentAguiStreamService {
                 buffer.push_event(stream_key.clone(), event)
             };
             if oversized {
-                self.mark_incomplete(
-                    &stream_key,
-                    "protocol frame exceeds replay buffer capacity",
-                );
+                self.mark_incomplete(&stream_key, "protocol frame exceeds replay buffer capacity");
             }
             if let Some(notify) = notify {
                 notify.notify_waiters();
@@ -734,10 +730,7 @@ pub(crate) fn extract_frame_meta(sse_event: &str, data: &Value) -> ProtocolFrame
             .pointer("/metadata/tron/eventId")
             .and_then(Value::as_str)
             .map(str::to_owned),
-        run_id: data
-            .get("runId")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+        run_id: data.get("runId").and_then(Value::as_str).map(str::to_owned),
         parent_product_run_code: data
             .pointer("/metadata/tron/parentProductRunCode")
             .and_then(Value::as_str)

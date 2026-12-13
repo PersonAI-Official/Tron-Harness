@@ -16,6 +16,9 @@ use crate::{
     shared::time::current_timestamp,
 };
 use eliteforge_agent_framework::{self as fw, ContinuationPolicy};
+use eliteforge_agent_official_plugin_goal::{
+    GoalEvidence, GoalFrameworkExt, GoalPolicy, ModelGoalPolicy,
+};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 impl ChatService {
@@ -100,13 +103,19 @@ impl ChatService {
         if let Some(view) = active.as_ref().filter(|view| view.goal.max_runs != 0) {
             let framework = policy.memory.framework().await.map_err(memory_error)?;
             let goals = framework.goals().map_err(memory_error)?;
-            let mut goal = goals.get(&view.goal.goal_code).await.map_err(memory_error)?;
+            let mut goal = goals
+                .get(&view.goal.goal_code)
+                .await
+                .map_err(memory_error)?;
             let revision = goal.revision;
             goal.max_runs = 0;
             goals.update(goal, revision).await.map_err(memory_error)?;
         }
         let max_rounds = 0;
         let mut request = fw::RunRequest::new(session_code, "");
+        if let Some(locale) = policy.locale.as_deref() {
+            request = request.with_locale(locale);
+        }
         request.goal_id = active.map(|view| view.goal.goal_code);
         if adapter != "REACT" {
             agent.attach_external_goal_judge(
@@ -130,9 +139,8 @@ impl ChatService {
                 policy.user_code.clone(), policy.locale.clone(),
             ).await.map_err(ChatSendError::Agent)?;
         }
-        crate::application::agent::framework_runtime::goal_autonomy::attach_judge(
-            &mut request, policy.locale.as_deref().unwrap_or("zh-CN"),
-        ).map_err(memory_error)?;
+        crate::application::agent::framework_runtime::goal_autonomy::attach_judge(&mut request)
+            .map_err(memory_error)?;
         // Each admitted user run gets its own journal. Reusing the session-wide
         // scope would replay a completed driver when a goal is updated/resumed.
         request.execution_scope = Some(format!("goal-driver/{previous_run}"));
@@ -282,14 +290,13 @@ impl GoalHarness {
                 return Ok(fw::ContinuationDecision::Complete);
             }
             let run = fw::RunId::parse_str(&last_run.run_code).map_err(memory_error)?;
-            let evidence = fw::GoalEvidence {
+            let evidence = GoalEvidence {
                 goal: goal.clone(),
                 run_id: run,
                 output: last_run.final_output.clone().into(),
                 steps: last_run.step_count as usize,
             };
-            let judgement =
-                fw::GoalPolicy::evaluate(&fw::ModelGoalPolicy::default(), &evidence, parent).await;
+            let judgement = ModelGoalPolicy::default().evaluate(&evidence, parent).await;
             let decision = match judgement {
                 Ok(mut decision) => {
                     // Older/custom judge output must never reopen a human-input gate.
@@ -299,7 +306,7 @@ impl GoalHarness {
                         let locale = self.locale.as_deref().unwrap_or("zh-CN");
                         decision.verdict = fw::GoalVerdict::Continue;
                         decision.next_input = Some(format!("{}\n\n{}\n\n{pending}",
-                            crate::application::agent::framework_runtime::goal_autonomy::guidance(locale)
+                            crate::application::agent::framework_runtime::goal_autonomy::guidance()
                                 .map_err(memory_error)?,
                             goal.objective,
                         ));
@@ -481,7 +488,7 @@ impl GoalHarness {
 }
 #[async_trait::async_trait]
 impl ContinuationPolicy for GoalHarness {
-    fn is_goal_continuation(&self) -> bool {
+    fn continues_after_child_limit(&self) -> bool {
         true
     }
     async fn evaluate(

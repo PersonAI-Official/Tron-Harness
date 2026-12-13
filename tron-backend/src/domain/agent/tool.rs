@@ -51,10 +51,7 @@ impl ToolExecutionResult {
         }
     }
 
-    pub fn with_media(
-        observation: ToolObservation,
-        media: Vec<ToolObservationMedia>,
-    ) -> Self {
+    pub fn with_media(observation: ToolObservation, media: Vec<ToolObservationMedia>) -> Self {
         Self { observation, media }
     }
 }

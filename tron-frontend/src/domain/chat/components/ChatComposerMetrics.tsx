@@ -1,12 +1,59 @@
+import { useQuery } from "@tanstack/react-query";
+import type { ChatAdapter } from "@tron/chat-core";
 import { CircleGauge, Database, Gauge } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ChatComposerMetrics as Metrics } from "../model/chatComposerMetrics";
+import { requestApi } from "@/shared/api/httpClient";
+import { useAuthStore } from "@/store/authStore";
+import { latestChatComposerMetrics } from "../model/chatComposerMetrics";
+import type { ContextAssemblySnapshot } from "../model/contextAssemblyReport";
 import "./ChatComposerMetrics.css";
 
-export function ChatComposerMetrics({ metrics, onOpen }: { metrics: Metrics | null; onOpen: () => void }) {
+export const composerMetricsKey = (sessionCode: string | null) => ["chat-composer-metrics", sessionCode] as const;
+
+interface ChatComposerMetricsProps {
+  adapter: ChatAdapter;
+  assistantCode?: string | null;
+  workspaceCode?: string | null;
+  sessionCode: string | null;
+  visible: boolean;
+  running: boolean;
+  onOpen: () => void;
+}
+
+export function ChatComposerMetrics({
+  adapter, assistantCode, workspaceCode, sessionCode, visible, running, onOpen,
+}: ChatComposerMetricsProps) {
+  const userCode = useAuthStore((state) => state.session?.user.userCode);
   const metricsRef = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState(false);
+  const enabled = visible && !hidden && Boolean(sessionCode);
+  // Poll inside the indicator so unchanged metrics never re-render the chat.
+  // Keep only the aggregate in the cache, not the full session event history.
+  const { data: metrics } = useQuery({
+    queryKey: [...composerMetricsKey(sessionCode), userCode, workspaceCode, assistantCode],
+    enabled,
+    refetchInterval: running && enabled ? 2_000 : false,
+    refetchOnWindowFocus: true,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (!sessionCode) return null;
+      const [events, context] = await Promise.allSettled([
+        adapter.loadAguiEvents(sessionCode),
+        requestApi<{ snapshot: ContextAssemblySnapshot | null }>("GET /api/v1/chats/sessions/get-context-assembly", {
+          queryParams: { sessionCode },
+          headers: assistantCode ? { "X-Assistant-Code": assistantCode } : undefined,
+          signal,
+        }),
+      ]);
+      signal.throwIfAborted();
+      return latestChatComposerMetrics(
+        events.status === "fulfilled" ? events.value : [],
+        context.status === "fulfilled" ? context.value.snapshot : null,
+      );
+    },
+  });
   useLayoutEffect(() => {
     const element = metricsRef.current;
     const addon = element?.parentElement;
@@ -31,10 +78,10 @@ export function ChatComposerMetrics({ metrics, onOpen }: { metrics: Metrics | nu
     return () => observer.disconnect();
   }, []);
   const { t, i18n } = useTranslation("pages");
-  const number = new Intl.NumberFormat(i18n.language);
-  const contextNumber = new Intl.NumberFormat(i18n.language, {
-    maximumFractionDigits: metrics?.contextPercent != null && metrics.contextPercent < 10 ? 1 : 0,
-  });
+  const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
+  const maximumFractionDigits = metrics?.contextPercent != null && metrics.contextPercent < 10 ? 1 : 0;
+  const contextNumber = useMemo(() => new Intl.NumberFormat(i18n.language, { maximumFractionDigits }),
+    [i18n.language, maximumFractionDigits]);
   const unavailable = t("chat.composerMetrics.unavailable");
   return <div ref={metricsRef} className="tron-chat-composer-metrics" data-hidden={hidden || undefined} aria-hidden={hidden || undefined} inert={hidden} role="group" aria-label={t("chat.composerMetrics.ariaLabel")}>
     <button className="tron-chat-composer-metrics__item" title={t("chat.composerMetrics.throughputTitle")} type="button" onClick={onOpen}>

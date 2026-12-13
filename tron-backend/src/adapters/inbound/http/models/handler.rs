@@ -227,10 +227,10 @@ pub async fn list_select_options(
 /// Localized label for a PersonAI automatic route option.
 fn provider_route_label(route: ProviderRouteCode, locale: &str) -> String {
     let key = match route {
-        ProviderRouteCode::ChatAuto => "models.route.chat_auto",
-        ProviderRouteCode::EmbeddingAuto => "models.route.embedding_auto",
-        ProviderRouteCode::MultimodalEmbeddingAuto => "models.route.multimodal_embedding_auto",
-        ProviderRouteCode::RerankAuto => "models.route.rerank_auto",
+        ProviderRouteCode::ChatAuto => "framework.auto_route.chat",
+        ProviderRouteCode::EmbeddingAuto => "framework.auto_route.text_embedding",
+        ProviderRouteCode::MultimodalEmbeddingAuto => "framework.auto_route.multimodal_embedding",
+        ProviderRouteCode::RerankAuto => "framework.auto_route.rerank",
     };
-    tron_i18n::t!(key, locale = locale).into_owned()
+    tron_i18n::translate(locale, key).into_owned()
 }

@@ -1,10 +1,14 @@
 import { PlatformWorkspaceScope } from "@/domain/settings/components/PlatformWorkspaceScope";
+import { TabVisibilityProvider } from "@/components/editable-tabs";
 import { AuthUserMenuPanel } from "@/domain/auth";
+import { UpdateNotification } from "@/domain/update/UpdateNotification";
+import { ReleaseNotesDialog } from "@/domain/update/ReleaseNotesDialog";
 import { SessionImportOnboardingPrompt } from "@/domain/session-import/components/SessionImportOnboardingPrompt";
 import { settingsNavigation } from "@/domain/settings/constants/settingsNavigation";
 import { SettingsShell } from "@/shared/layout/SettingsShell";
 import { TronShell } from "@/shared/layout/Shell";
 import { useChatSessionLifecycle } from "@/shared/layout/chat/hooks/useChatSessionLifecycle";
+import { useSessionActivityEvents } from "@/shared/layout/chat/hooks/useSessionActivity";
 import { TabPanelRegistryProvider } from "@/shared/layout/content/TabPanelRegistry";
 import { useTabStore } from "@/store/tabStore";
 import { useAppShellStore } from "@/store/appShellStore";
@@ -109,6 +113,16 @@ function CachedRouteLocationProvider({
 }
 
 export default function AppRoutePage() {
+  return (
+    <>
+      <WorkspaceRoutes />
+      <UpdateNotification />
+      <ReleaseNotesDialog />
+    </>
+  );
+}
+
+function WorkspaceRoutes() {
   useEffect(() => {
     void useAppShellStore.getState().loadShortcutDefaults().catch((error: unknown) => {
       console.warn("Unable to load shortcut defaults; using bundled defaults", error);
@@ -116,6 +130,7 @@ export default function AppRoutePage() {
   }, []);
 
   useChatSessionLifecycle();
+  useSessionActivityEvents();
   const { pathname, search, key: locationKey } = useLocation();
   const navigate = useNavigate();
 
@@ -223,18 +238,17 @@ export default function AppRoutePage() {
           replayKey={isCurrentTab ? "active" : "cached"}
           className="h-full"
         >
-          <WorkspaceTabScope workspaceCode={cachedTab.workspaceCode}>
-            <TabPanelRegistryProvider
-              key={cachedTab.tabId}
-              tabId={cachedTab.tabId}
-            >
-              <CachedRouteLocationProvider path={`${cachedPathname}${searchParam}`}>
-                <Routes>
-                  <Route path={new URL(cachedRoute.route, "https://tron.local").pathname} element={<SuspendedRoute><Component /></SuspendedRoute>} />
-                </Routes>
-              </CachedRouteLocationProvider>
-            </TabPanelRegistryProvider>
-          </WorkspaceTabScope>
+          <TabVisibilityProvider visible={isCurrentTab}>
+            <WorkspaceTabScope workspaceCode={cachedTab.workspaceCode}>
+              <TabPanelRegistryProvider tabId={cachedTab.tabId}>
+                <CachedRouteLocationProvider path={`${cachedPathname}${searchParam}`}>
+                  <Routes>
+                    <Route path={new URL(cachedRoute.route, "https://tron.local").pathname} element={<SuspendedRoute><Component /></SuspendedRoute>} />
+                  </Routes>
+                </CachedRouteLocationProvider>
+              </TabPanelRegistryProvider>
+            </WorkspaceTabScope>
+          </TabVisibilityProvider>
         </MotionReveal>
       );
     });

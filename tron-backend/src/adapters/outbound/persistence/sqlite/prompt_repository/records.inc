@@ -82,39 +82,6 @@ fn replace_variables(
     Ok(())
 }
 
-fn replace_translations(
-    transaction: &crate::adapters::outbound::persistence::sqlite::framework_storage::BusinessTransaction<'_>,
-    prompt: &Prompt,
-) -> Result<(), PromptError> {
-    transaction
-        .execute(
-            "DELETE FROM prompt_translations WHERE prompt_code = ?1",
-            params![prompt.prompt_code],
-        )
-        .map_err(storage_error)?;
-    for translation in &prompt.translations {
-        transaction
-            .execute(
-                "INSERT INTO prompt_translations (
-                    prompt_code, locale, display_name, prompt_body, description,
-                    translation_status, source_version, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    prompt.prompt_code,
-                    translation.locale,
-                    translation.display_name,
-                    translation.prompt_body,
-                    translation.description,
-                    translation_status_to_storage(translation.status),
-                    translation.source_version,
-                    timestamp_to_millis(&translation.updated_at),
-                ],
-            )
-            .map_err(storage_error)?;
-    }
-    Ok(())
-}
-
 fn load_variables(
     connection: &Connection,
 ) -> Result<std::collections::BTreeMap<String, Vec<PromptVariable>>, PromptError> {
@@ -152,41 +119,6 @@ fn load_variables(
     Ok(grouped)
 }
 
-fn load_translations(
-    connection: &Connection,
-) -> Result<std::collections::BTreeMap<String, Vec<PromptTranslation>>, PromptError> {
-    let mut statement = connection
-        .prepare(
-            "SELECT locale, display_name, prompt_body, description,
-                    translation_status, source_version, updated_at, prompt_code
-             FROM prompt_translations ORDER BY prompt_code, locale",
-        )
-        .map_err(storage_error)?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(7)?,
-                PromptTranslation {
-                    locale: row.get(0)?,
-                    display_name: row.get(1)?,
-                    prompt_body: row.get(2)?,
-                    description: row.get(3)?,
-                    status: translation_status_from_storage(&row.get::<_, String>(4)?)?,
-                    source_version: row.get(5)?,
-                    updated_at: timestamp_from_millis(row.get(6)?),
-                },
-            ))
-        })
-        .map_err(storage_error)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(storage_error)?;
-    let mut grouped = std::collections::BTreeMap::<String, Vec<PromptTranslation>>::new();
-    for (code, record) in rows {
-        grouped.entry(code).or_default().push(record);
-    }
-    Ok(grouped)
-}
-
 fn decode_prompt(row: &rusqlite::Row<'_>) -> rusqlite::Result<Prompt> {
     Ok(Prompt {
         id: SnowflakeId::new(row.get(0)?),
@@ -198,7 +130,6 @@ fn decode_prompt(row: &rusqlite::Row<'_>) -> rusqlite::Result<Prompt> {
         enabled: row.get::<_, i64>(6)? != 0,
         version: row.get(7)?,
         variables: Vec::new(),
-        translations: Vec::new(),
         built_in: row.get::<_, i64>(10)? != 0,
         runtime_required: row.get::<_, i64>(11)? != 0,
         catalog_key: row.get(12)?,

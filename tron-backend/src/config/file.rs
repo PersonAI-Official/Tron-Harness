@@ -427,7 +427,6 @@ struct AppConfigFile {
     http_clients: Option<HttpClientProfilesFileConfig>,
     mineru: Option<MineruFileConfig>,
     model_invocation: Option<super::model_invocation::ModelInvocationFileConfig>,
-    rag_retrieval: Option<serde_json::Value>,
     short_term_memory: Option<ShortTermMemoryFileConfig>,
     event_bus: Option<EventBusFileConfig>,
     navigation: Option<NavigationFileConfig>,

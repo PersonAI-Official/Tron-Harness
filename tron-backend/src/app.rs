@@ -303,19 +303,14 @@ impl AppState {
         let navigation =
             build_navigation_service(&config.database_url, config.navigation.max_depth)
                 .with_runtime_config(runtime_config.clone());
-        let projects =
-            build_project_service(&config.database_url, workspaces.clone());
+        let projects = build_project_service(&config.database_url, workspaces.clone());
         let directories = DirectoryService::new(
             SqliteDirectoryRepository::connect(&config.database_url)
                 .expect("directory SQLite repository should initialize"),
             workspaces.clone(),
             crate::adapters::outbound::native_directory_picker::NativeDirectoryPicker::default(),
         );
-        let tasks = build_task_service(
-            &config.database_url,
-            workspaces.clone(),
-            event_bus.clone(),
-        );
+        let tasks = build_task_service(&config.database_url, workspaces.clone(), event_bus.clone());
         let terminal = TerminalService::new(
             workspaces.clone(),
             config.terminal_working_directory.clone(),
@@ -390,9 +385,7 @@ impl AppState {
                     .with_prompt_service(prompts.clone()),
             ),
         );
-        let prompts = prompts.with_llm_runtime(llm_runtime.clone());
         let llm_router = LlmModelRouter::new(models.clone());
-        let prompts = prompts.with_llm_router(llm_router.clone());
         cleanup_legacy_graph_storage(&config.graph_storage_path);
         let agent_framework = crate::application::agent::FrameworkHost::for_database(
             &config.database_url,
@@ -502,6 +495,8 @@ impl AppState {
             short_term_memory.clone(),
         )
         .expect("default agent tools should register");
+
+        let terminal = terminal.with_framework_host(agent_framework.clone());
 
         let agent_runs = AgentRunHistoryService::new(
             SqliteAgentRunRepository::with_host(agent_framework.clone())

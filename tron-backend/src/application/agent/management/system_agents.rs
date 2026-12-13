@@ -62,10 +62,13 @@ impl AgentManagementService {
             .collect())
     }
 
-    pub(super) fn bootstrap_system_agents(&self) -> Result<SystemAgentSyncResult, AgentManagementError> {
+    pub(super) fn bootstrap_system_agents(
+        &self,
+    ) -> Result<SystemAgentSyncResult, AgentManagementError> {
         let (available_count, unavailable_count) = self.sync_system_agent_availability(false)?;
         for supported in &self.supported_agents {
-            let _ = self.resolve_cached_model_catalog(&supported.agent_code, &supported.command_name);
+            let _ =
+                self.resolve_cached_model_catalog(&supported.agent_code, &supported.command_name);
         }
         let records = self.list_platform_system_agents()?;
         Ok(SystemAgentSyncResult {
@@ -76,7 +79,9 @@ impl AgentManagementService {
         })
     }
 
-    pub async fn rescan_system_agents(&self) -> Result<SystemAgentSyncResult, AgentManagementError> {
+    pub async fn rescan_system_agents(
+        &self,
+    ) -> Result<SystemAgentSyncResult, AgentManagementError> {
         let (available_count, unavailable_count) = self.sync_system_agent_availability(true)?;
         let available_agents = self
             .repository()
@@ -85,13 +90,11 @@ impl AgentManagementService {
             .filter(|entry| entry.base_agent_code.is_none() && entry.available)
             .collect::<Vec<_>>();
 
-        let refreshes = available_agents
-            .into_iter()
-            .map(|entry| async move {
-                let _ = self
-                    .refresh_base_agent_models(&entry.agent_code, &entry.command_name, true)
-                    .await;
-            });
+        let refreshes = available_agents.into_iter().map(|entry| async move {
+            let _ = self
+                .refresh_base_agent_models(&entry.agent_code, &entry.command_name, true)
+                .await;
+        });
         futures_util::future::join_all(refreshes).await;
 
         let records = self.list_platform_system_agents()?;
@@ -202,9 +205,8 @@ impl AgentManagementService {
             let last_error = if clear_previous_error {
                 availability_error
             } else {
-                availability_error.or_else(|| {
-                    existing_entry.and_then(|entry| entry.last_error.clone())
-                })
+                availability_error
+                    .or_else(|| existing_entry.and_then(|entry| entry.last_error.clone()))
             };
             let entry = SystemAgentRegistryEntry {
                 fast_mode: existing_entry.is_some_and(|entry| entry.fast_mode),
@@ -431,7 +433,10 @@ impl AgentManagementService {
         self.resolve_cached_model_catalog(base_code, &command_name)
     }
 
-    pub(super) fn system_agent_models_for_base(&self, base_code: &str) -> Vec<SystemAgentModelRecord> {
+    pub(super) fn system_agent_models_for_base(
+        &self,
+        base_code: &str,
+    ) -> Vec<SystemAgentModelRecord> {
         let command_name = self.command_name_for_base(base_code, base_code);
         self.resolve_cached_model_catalog(base_code, &command_name)
             .models
@@ -488,14 +493,11 @@ impl AgentManagementService {
     ) -> CachedModelCatalogEntry {
         let (recorded_cli_version, db_cache) = {
             let mut repo = self.repository();
-            let cli_version = identity_info
-                .binary_signature
-                .as_deref()
-                .and_then(|sig| {
-                    repo.find_system_agent_cli_version_by_signature("codex", sig)
-                        .ok()
-                        .flatten()
-                });
+            let cli_version = identity_info.binary_signature.as_deref().and_then(|sig| {
+                repo.find_system_agent_cli_version_by_signature("codex", sig)
+                    .ok()
+                    .flatten()
+            });
             let db_cache = repo
                 .get_system_agent_model_cache("codex", &identity_info.config_identity)
                 .ok()

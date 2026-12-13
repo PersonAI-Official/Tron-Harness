@@ -409,6 +409,7 @@ impl Runtime {
         let mut prepared = self
             .builder
             .clone()
+            .with_fresh_collaboration(matches!(session_preparation, SessionPreparation::New))
             .with_execution_identity(
                 base.workspace_code.is_empty(),
                 Some(collaboration_owner.clone()),
@@ -450,13 +451,13 @@ impl Runtime {
             };
             let text = if let Some(prompts) = host.0.prompt_service.get() {
                 prompts
-                    .runtime_prompt_text(key, &context.locale, &std::collections::HashMap::new())
+                    .runtime_prompt_text(key, &std::collections::HashMap::new())
                     .map_err(|error| failure(format!("managed developer prompt `{key}`: {error}")))?
                     .ok_or_else(|| {
                         failure(format!("managed developer prompt `{key}` is disabled"))
                     })?
             } else {
-                crate::domain::prompt::builtin_prompt_text(key, &context.locale)
+                crate::domain::prompt::builtin_prompt_text(key)
                     .ok_or_else(|| failure(format!("bundled developer prompt `{key}` is missing")))?
                     .to_owned()
             };
@@ -473,16 +474,12 @@ impl Runtime {
             prompts
                 .runtime_prompt_text(
                     "agent.collaboration-caller",
-                    &context.locale,
                     &std::collections::HashMap::new(),
                 )
                 .map_err(|error| failure(format!("managed caller prompt: {error}")))?
                 .ok_or_else(|| failure("managed caller prompt is disabled"))?
         } else {
-            crate::domain::prompt::builtin_prompt_text(
-                "agent.collaboration-caller",
-                &context.locale,
-            )
+            crate::domain::prompt::builtin_prompt_text("agent.collaboration-caller")
             .ok_or_else(|| failure("bundled caller prompt is missing"))?
             .to_owned()
         };
@@ -706,9 +703,9 @@ impl Runtime {
             agent_code: context.agent_code.clone(),
         }
         .attach(&mut request)?;
-        request.extensions.insert(
-            eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session),
-        );
+        let command_completions = eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session);
+        host.register_command_completions(&session, command_completions.clone());
+        request.extensions.insert(command_completions);
         request
             .extensions
             .insert(fw::LiveInputSourceService(Arc::new(HostSteering {

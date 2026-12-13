@@ -226,7 +226,10 @@ fn decode_base64_prefix(payload: &str, max_decoded_bytes: usize) -> Option<Vec<u
     base64::engine::general_purpose::STANDARD
         .decode(&clean)
         .or_else(|_| {
-            let stripped = clean.strip_suffix(b"==").or_else(|| clean.strip_suffix(b"=")).unwrap_or(&clean);
+            let stripped = clean
+                .strip_suffix(b"==")
+                .or_else(|| clean.strip_suffix(b"="))
+                .unwrap_or(&clean);
             base64::engine::general_purpose::STANDARD_NO_PAD.decode(stripped)
         })
         .ok()
@@ -249,12 +252,14 @@ pub fn parse_image_dimensions_from_bytes(bytes: &[u8]) -> Option<(u32, u32)> {
     if bytes.len() >= 30 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
         match &bytes[12..16] {
             b"VP8X" => {
-                let width = 1 + (u32::from(bytes[24])
-                    | (u32::from(bytes[25]) << 8)
-                    | (u32::from(bytes[26]) << 16));
-                let height = 1 + (u32::from(bytes[27])
-                    | (u32::from(bytes[28]) << 8)
-                    | (u32::from(bytes[29]) << 16));
+                let width = 1
+                    + (u32::from(bytes[24])
+                        | (u32::from(bytes[25]) << 8)
+                        | (u32::from(bytes[26]) << 16));
+                let height = 1
+                    + (u32::from(bytes[27])
+                        | (u32::from(bytes[28]) << 8)
+                        | (u32::from(bytes[29]) << 16));
                 return (width > 0 && height > 0).then_some((width, height));
             }
             b"VP8L" if bytes[20] == 0x2F => {
@@ -274,7 +279,8 @@ pub fn parse_image_dimensions_from_bytes(bytes: &[u8]) -> Option<(u32, u32)> {
     // BMP: BM + DIB header width at 18..22, height at 22..26 (LE i32).
     if bytes.len() >= 26 && bytes.starts_with(b"BM") {
         let width = i32::from_le_bytes([bytes[18], bytes[19], bytes[20], bytes[21]]).unsigned_abs();
-        let height = i32::from_le_bytes([bytes[22], bytes[23], bytes[24], bytes[25]]).unsigned_abs();
+        let height =
+            i32::from_le_bytes([bytes[22], bytes[23], bytes[24], bytes[25]]).unsigned_abs();
         return (width > 0 && height > 0).then_some((width, height));
     }
     // JPEG: SOI (FF D8), walk markers until SOF.
@@ -335,9 +341,8 @@ pub fn estimate_agent_message_tokens(
                 tokens = tokens.saturating_add(estimate_text_tokens(text));
             }
             AgentMessagePart::Image { mime_type, data } => {
-                tokens = tokens.saturating_add(estimate_base64_image_tokens(
-                    mime_type, data, family,
-                ));
+                tokens =
+                    tokens.saturating_add(estimate_base64_image_tokens(mime_type, data, family));
             }
             AgentMessagePart::ToolCall {
                 call_id,
@@ -468,10 +473,12 @@ impl TokenCalibration {
                 u64::from(MAX_CALIBRATION_FACTOR_BPS),
             ) as u32;
             let next = pack_calibration_state(samples.saturating_add(1), next_factor);
-            match self
-                .state
-                .compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire)
-            {
+            match self.state.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
                 Ok(_) => break,
                 Err(actual) => current = actual,
             }

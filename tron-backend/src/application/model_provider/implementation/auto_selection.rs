@@ -138,7 +138,9 @@ impl ModelProviderService {
                 });
             }
             Ok(eliteforge_agent_capability_personai::personai_embedding_candidates(models,
-                if multimodal { eliteforge_agent_capability_personai::PersonAiEmbeddingKind::Multimodal } else { eliteforge_agent_capability_personai::PersonAiEmbeddingKind::Text }, Some(1024)))
+                if multimodal { eliteforge_agent_capability_personai::PersonAiEmbeddingKind::Multimodal } else { eliteforge_agent_capability_personai::PersonAiEmbeddingKind::Text },
+                Some(crate::domain::model::DEFAULT_EMBEDDING_DIMENSION),
+            ))
         }, || ModelProviderError::Storage)?;
         if candidates.is_empty() {
             let message_key = if multimodal {

@@ -6,27 +6,29 @@ edition = "2024"
 publish = false
 
 [dependencies]
-eliteforge-agent-connector = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-connector-github = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-connector-gitlab = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-connector-gitee = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-capability-auto-routing = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-capability-personai = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-tools-web = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-tools-media = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-tools-discovery = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
+eliteforge-agent-connector = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-connector" }
+eliteforge-agent-official-plugin-connector-github = { path = "../../eliteforge-agent-framework/crates/plugin/connector/eliteforge-agent-official-plugin-connector-github" }
+eliteforge-agent-official-plugin-connector-gitlab = { path = "../../eliteforge-agent-framework/crates/plugin/connector/eliteforge-agent-official-plugin-connector-gitlab" }
+eliteforge-agent-official-plugin-connector-gitee = { path = "../../eliteforge-agent-framework/crates/plugin/connector/eliteforge-agent-official-plugin-connector-gitee" }
+eliteforge-agent-capability-auto-routing = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-auto-routing" }
+eliteforge-agent-capability-personai = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-personai" }
+eliteforge-agent-official-plugin-tools-web = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-web" }
+eliteforge-agent-official-plugin-tools-media = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-media" }
+eliteforge-agent-official-plugin-tools-discovery = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-discovery" }
+eliteforge-agent-official-plugin-goal = { path = "../../eliteforge-agent-framework/crates/plugin/loop/eliteforge-agent-official-plugin-goal" }
+eliteforge-agent-official-plugin-react = { path = "../../eliteforge-agent-framework/crates/plugin/loop/eliteforge-agent-official-plugin-react" }
 
-eliteforge-agent-official-plugin-otel = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12", features = ["runtime"] }
-eliteforge-agent-official-plugin-otel-collector = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
+eliteforge-agent-official-plugin-otel = { path = "../../eliteforge-agent-framework/crates/plugin/observe/eliteforge-agent-official-plugin-otel", features = ["runtime"] }
+eliteforge-agent-official-plugin-otel-collector = { path = "../../eliteforge-agent-framework/crates/plugin/observe/eliteforge-agent-official-plugin-otel-collector" }
 opentelemetry = { version = "=0.32.0", default-features = false, features = ["trace", "metrics"] }
-eliteforge-agent-official-plugin-a2ui = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-skills = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-plugin-core = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-agui = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-memory = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-model-http = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-tools-human = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-capability-external = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
+eliteforge-agent-official-plugin-a2ui = { path = "../../eliteforge-agent-framework/crates/plugin/protocol/eliteforge-agent-official-plugin-a2ui" }
+eliteforge-agent-official-plugin-skills = { path = "../../eliteforge-agent-framework/crates/plugin/skill/eliteforge-agent-official-plugin-skills" }
+eliteforge-agent-plugin-core = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-plugin-core" }
+eliteforge-agent-official-plugin-agui = { path = "../../eliteforge-agent-framework/crates/plugin/protocol/eliteforge-agent-official-plugin-agui" }
+eliteforge-agent-memory = { path = "../../eliteforge-agent-framework/crates/plugin/memory/eliteforge-agent-memory" }
+eliteforge-agent-official-plugin-model-http = { path = "../../eliteforge-agent-framework/crates/plugin/model/eliteforge-agent-official-plugin-model-http" }
+eliteforge-agent-official-plugin-tools-human = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-human" }
+eliteforge-agent-capability-external = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-external" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 tracing-appender = "0.2.5"
@@ -35,22 +37,22 @@ sysinfo = { version = "0.37.2", default-features = false, features = ["system"] 
 async-trait = "0.1"
 tokio-util = "0.7"
 futures-util = "0.3"
-eliteforge-agent-official-plugin-tools-mcp = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-capability-tools = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-tools-agents = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
+eliteforge-agent-official-plugin-tools-mcp = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-mcp" }
+eliteforge-agent-capability-tools = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-tools" }
+eliteforge-agent-official-plugin-tools-agents = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-agents" }
 tron-harness-capability = { path = "crates/tron-harness-capability" }
 tron-i18n = { path = "crates/i18n" }
 tron-remote-pack = { path = "crates/tron-remote-pack" }
-eliteforge-agent-remote-protocol = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-remote-rpc = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-remote-server = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-capability-remote-access = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-capability-development = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-core = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-framework = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12", default-features = false }
-eliteforge-agent-capability-runtime = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-tools-local = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12" }
-eliteforge-agent-official-plugin-storage-local = { git = "https://github.com/Penglai-Link/eliteforge-agent-framework.git", tag = "1.0.12", features = ["bundled-native"] }
+eliteforge-agent-remote-protocol = { path = "../../eliteforge-agent-framework/crates/remote/eliteforge-agent-remote-protocol" }
+eliteforge-agent-remote-rpc = { path = "../../eliteforge-agent-framework/crates/remote/eliteforge-agent-remote-rpc" }
+eliteforge-agent-remote-server = { path = "../../eliteforge-agent-framework/crates/remote/eliteforge-agent-remote-server" }
+eliteforge-agent-capability-remote-access = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-remote-access" }
+eliteforge-agent-capability-development = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-development" }
+eliteforge-agent-core = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-core" }
+eliteforge-agent-framework = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-framework", default-features = false }
+eliteforge-agent-capability-runtime = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-capability-runtime" }
+eliteforge-agent-official-plugin-tools-local = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-local" }
+eliteforge-agent-official-plugin-storage-local = { path = "../../eliteforge-agent-framework/crates/plugin/storage/eliteforge-agent-official-plugin-storage-local" }
 aes-gcm-siv = "0.11"
 axum = { version = "0.8", features = ["multipart"] }
 async-stream = "0.3"
@@ -70,7 +72,7 @@ opendal = { version = "=0.57.0", default-features = false, features = ["blocking
 rand = "0.9.4"
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rusqlite = { version = "0.37", features = ["bundled", "load_extension", "functions"] }
+rusqlite = { version = "0.37", features = ["bundled", "functions"] }
 fs2 = "0.4"
 tokio-rusqlite = { version = "0.7.0", features = ["bundled"] }
 serde = { version = "1", features = ["derive", "rc"] }

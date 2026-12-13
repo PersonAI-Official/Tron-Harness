@@ -28,12 +28,6 @@ export const shell = {
     closeWorkspaceSelector: "Close workspace selector",
     primaryNavigation: "Tron primary navigation",
     tronMainConsole: "Tron main console",
-    windowControls: "Window controls",
-    windowMinimize: "Minimize window",
-    windowMaximize: "Maximize window",
-    windowRestore: "Restore window",
-    windowExitFullscreen: "Exit full screen",
-    windowClose: "Close window",
   },
   assistant: {
     body: "Contextual assistant entry is open. Step 3 pages can bind route-specific prompts here.",

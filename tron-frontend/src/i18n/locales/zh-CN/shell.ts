@@ -28,12 +28,6 @@ export const shell = {
     closeWorkspaceSelector: "关闭工作区选择器",
     primaryNavigation: "Tron 主导航",
     tronMainConsole: "Tron 主控制台",
-    windowControls: "窗口控制",
-    windowMinimize: "最小化窗口",
-    windowMaximize: "最大化窗口",
-    windowRestore: "还原窗口",
-    windowExitFullscreen: "退出全屏",
-    windowClose: "关闭窗口",
   },
   assistant: {
     body: "上下文助理入口当前已打开。后续 Step 3 页面可以在这里绑定路由级提示。",

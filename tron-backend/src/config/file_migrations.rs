@@ -165,14 +165,20 @@ fn migrate_v0_to_v1(root: &mut Mapping) -> bool {
             .get(&ratio_key)
             .is_some_and(is_legacy_ninety_percent)
         {
-            compaction.insert(ratio_key, Value::String(CURRENT_COMPACTION_TRIGGER_STR.into()));
+            compaction.insert(
+                ratio_key,
+                Value::String(CURRENT_COMPACTION_TRIGGER_STR.into()),
+            );
             changed = true;
         } else if compaction
             .get(&legacy_bps_key)
             .is_some_and(is_legacy_ninety_percent)
         {
             compaction.remove(&legacy_bps_key);
-            compaction.insert(ratio_key, Value::String(CURRENT_COMPACTION_TRIGGER_STR.into()));
+            compaction.insert(
+                ratio_key,
+                Value::String(CURRENT_COMPACTION_TRIGGER_STR.into()),
+            );
             changed = true;
         }
     }

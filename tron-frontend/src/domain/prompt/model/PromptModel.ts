@@ -12,7 +12,6 @@ export type PromptRuntimeProvider =
   | "RAG_TREE_TITLE"
   | "RAG_TREE_SOURCE_TEXT"
   | "RAG_TREE_CHILD_SUMMARIES";
-export type PromptTranslationStatus = "PUBLISHED" | "DRAFT" | "UPDATE_AVAILABLE";
 
 export interface PromptVariable {
   name: string;
@@ -24,24 +23,6 @@ export interface PromptVariable {
 }
 
 export type PromptParameter = PromptVariable;
-
-export interface PromptTranslation {
-  locale: "en-US" | "zh-CN";
-  displayName: string;
-  promptBody: string;
-  description: string | null;
-  status: PromptTranslationStatus;
-  sourceVersion: number;
-  updatedAt: string;
-}
-
-export interface PromptTranslationPayload {
-  locale: "en-US" | "zh-CN";
-  displayName: string;
-  promptBody: string;
-  description: string | null;
-  status: PromptTranslationStatus;
-}
 
 export interface PromptAnalyzedVariable {
   name: string;
@@ -56,7 +37,6 @@ export interface PromptRecord {
   description: string | null;
   enabled: boolean;
   variables: PromptVariable[];
-  translations?: PromptTranslation[];
   builtIn?: boolean;
   runtimeRequired?: boolean;
   catalogKey?: string | null;
@@ -87,7 +67,6 @@ export interface PromptCreatePayload {
   description: string;
   enabled: boolean;
   variables: PromptVariable[];
-  translations?: PromptTranslationPayload[];
 }
 
 export interface PromptUpdatePayload {
@@ -98,7 +77,6 @@ export interface PromptUpdatePayload {
   description: string;
   enabled: boolean;
   variables: PromptVariable[];
-  translations?: PromptTranslationPayload[];
 }
 
 export interface PromptDetailPayload {
@@ -112,13 +90,4 @@ export interface PromptDuplicatePayload extends PromptDetailPayload {
 export interface PromptAnalyzeResult {
   variables: PromptAnalyzedVariable[];
   invalidVariables: string[];
-}
-
-export interface PromptTranslationDraftPayload {
-  promptCode?: string;
-  sourceLocale: "en-US" | "zh-CN";
-  targetLocale: "en-US" | "zh-CN";
-  displayName: string;
-  promptBody: string;
-  description?: string | null;
 }

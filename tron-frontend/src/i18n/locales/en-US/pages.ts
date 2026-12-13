@@ -2096,6 +2096,7 @@ export const pages = {
         autoApprove: "Auto-approve",
         autoApproveHint: "Automatically approve tools that require approval. Denied tools stay blocked.",
         planMode: "Plan mode",
+        exitPlanMode: "Plan mode · Click to exit",
         planModeHint: "Research read-only and present a plan; nothing changes before you approve it.",
         planModeEntered: "Plan mode on",
         planModeExited: "Plan mode off",
@@ -2109,7 +2110,6 @@ export const pages = {
         description: "Confirm to leave plan mode and start carrying out this plan.",
         approve: "Approve and run",
         approving: "Approving…",
-        keepPlanning: "Keep planning",
         followUp: "The plan is approved. Start carrying it out.",
         approved: "Plan approved. Starting implementation.",
         approveFailed: "Could not approve the plan. Please try again.",
@@ -2223,7 +2223,8 @@ export const pages = {
       close: "Collapse overview",
       workspaceAndBranch: "Working Directory",
       openDirectoryTerminal: "Open terminal in directory",
-      backgroundCommandsAndTerminals: "Background Commands & Terminals",
+      backgroundCommandsAndTerminals: "Background Tasks",
+      backgroundTasks: "Background Tasks",
       asyncCommands: "Async Commands",
       agentTerminals: "Agent Terminals",
       runningCount: "{{count}} running",
@@ -4086,8 +4087,6 @@ export const pages = {
       refresh: "Refresh",
       save: "Save",
       saving: "Saving...",
-      translate: "Translate & sync",
-      translating: "Translating...",
     },
     aria: {
       actionsFor: "Actions for {{name}}",
@@ -4130,15 +4129,11 @@ export const pages = {
       load: "Prompts could not be loaded",
       save: "Prompt could not be saved",
       statusUpdate: "Status update failed",
-      translation: "Translation failed",
-      translationEdited:
-        "The target language has manual edits. Review or clear them before translating again.",
     },
     fields: {
       actions: "Actions",
       category: "Category",
       description: "Description",
-      language: "Language",
       lastUpdated: "Last Updated",
       name: "Name",
       promptBody: "Prompt body",
@@ -4149,7 +4144,6 @@ export const pages = {
       variableBinding: "Value source",
       variable: "Variable",
       variables: "Variables",
-      translations: "Translations",
     },
     filters: {
       allCategories: "All categories",
@@ -4163,8 +4157,6 @@ export const pages = {
       enabled: "Prompt enabled",
       saved: "Prompt saved",
       duplicated: "Prompt duplicated",
-      translationDraftCreated:
-        "Other languages translated and synchronized from the current language",
     },
     pagination: {
       itemLabel: "prompts",
@@ -4220,10 +4212,6 @@ export const pages = {
       promptBodyPreview: "Preview the rendered Markdown prompt body.",
       promptBodyVariables:
         "Type {{ to search and select an available variable management entry or system runtime variable. Sensitive variables cannot be inserted into prompts.",
-      translationReview:
-        "Edit one language at a time. Translation uses the current language to overwrite and synchronize the other languages.",
-      translationSync:
-        "Uses the current language to translate and overwrite the other languages.",
       variableOptionSearch: "Search variables",
     },
     status: {
@@ -4232,7 +4220,6 @@ export const pages = {
       loading: "Loading...",
       managedVariable: "Variable management",
       runtimeVariable: "System runtime variable",
-      translationUpdateAvailable: "Needs sync",
       variableOptionsLoading: "Loading variables...",
     },
     titles: {
@@ -5669,6 +5656,8 @@ export const pages = {
 
     fontSizeError: "Font size must be an integer between {{min}} and {{max}}.",
     fontSize: "UI Font Size",
+    followFontSize: "Use UI size ({{size}} px)",
+    sessionTitleSize: "Sidebar session title size",
     fontSizeTips: "Adjust the base font size used in the interface",
     typingEffect: "Typing effect",
     typingEffectOff: "Off",

@@ -200,7 +200,10 @@ impl AgentManagementService {
         for code in declared_tool_codes {
             if !records.iter().any(|r| {
                 &r.tool_code == code
-                    && r.source.pack_id.as_deref().is_some_and(|other| other != pack_id)
+                    && r.source
+                        .pack_id
+                        .as_deref()
+                        .is_some_and(|other| other != pack_id)
             }) {
                 permission_codes.insert(code.clone());
             }
@@ -279,12 +282,7 @@ mod tests {
                     None,
                 ),
                 stub_record("pack.removed", "pack_removed", None, Some("pack.demo")),
-                stub_record(
-                    "mcp.github.issues",
-                    "mcp_issues",
-                    Some("mcp:github"),
-                    None,
-                ),
+                stub_record("mcp.github.issues", "mcp_issues", Some("mcp:github"), None),
             ])
             .expect("seed discovered tools");
 

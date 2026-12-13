@@ -18,20 +18,43 @@ export class RenderErrorBoundary extends Component<{
   children: ReactNode;
   resetKey?: string;
   fullScreen?: boolean;
+  recoverChat?: boolean;
 }, { failed: boolean }> {
   state = { failed: false };
+  private recoveredKey?: string;
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo) {
+  componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error("[Tron] Render failed", error, info.componentStack);
+    if (!this.props.recoverChat) return;
+
+    // Keep only stack frames across reloads. Error messages can contain chat content.
+    try {
+      const frames = (stack?: string | null) => stack?.split("\n")
+        .filter((line) => /^\s+at /.test(line))
+        .slice(0, 20)
+        .map((line) => line.replace(/[?#][^\s)]*/g, "").slice(0, 300));
+      sessionStorage.setItem("tron.chat.lastRenderFailure", JSON.stringify({
+        timestamp: new Date().toISOString(),
+        stack: error instanceof Error ? frames(error.stack) : undefined,
+        components: frames(info.componentStack),
+      }));
+    } catch { /* Recovery also works without browser storage. */ }
+
+    // Remount from saved history once. A repeat failure must leave the fallback usable.
+    if (this.recoveredKey !== this.props.resetKey) {
+      this.recoveredKey = this.props.resetKey;
+      this.setState({ failed: false });
+    }
   }
 
   componentDidUpdate(previous: Readonly<typeof this.props>) {
-    if (this.state.failed && previous.resetKey !== this.props.resetKey) {
-      this.setState({ failed: false });
+    if (previous.resetKey !== this.props.resetKey) {
+      this.recoveredKey = undefined;
+      if (this.state.failed) this.setState({ failed: false });
     }
   }
 

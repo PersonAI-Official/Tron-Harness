@@ -53,7 +53,6 @@ impl HttpLlmRuntimeClient {
                     Some(prompts) => prompts
                         .runtime_prompt_text(
                             "model.chat-rerank",
-                            "en-US",
                             &std::collections::HashMap::new(),
                         )
                         .map_err(|error| fw::AgentError::InvalidConfiguration(error.to_string()))?,

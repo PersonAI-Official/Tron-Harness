@@ -68,8 +68,12 @@ impl ObservabilitySettings {
 
     pub fn to_retention(&self) -> eliteforge_agent_core::TelemetryRetention {
         eliteforge_agent_core::TelemetryRetention {
-            trace_max_age: std::time::Duration::from_secs(u64::from(self.trace_retention_days) * 86_400),
-            metric_max_age: std::time::Duration::from_secs(u64::from(self.metric_retention_days) * 86_400),
+            trace_max_age: std::time::Duration::from_secs(
+                u64::from(self.trace_retention_days) * 86_400,
+            ),
+            metric_max_age: std::time::Duration::from_secs(
+                u64::from(self.metric_retention_days) * 86_400,
+            ),
             max_completed_traces: Some(self.max_trace_records),
             max_bytes: Some(self.max_disk_mb.saturating_mul(1024 * 1024)),
         }

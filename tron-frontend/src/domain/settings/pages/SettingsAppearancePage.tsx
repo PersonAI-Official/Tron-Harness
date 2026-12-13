@@ -30,6 +30,8 @@ export function SettingsAppearancePage() {
   const {
     fontSize,
     setFontSize,
+    sessionTitleSize,
+    setSessionTitleSize,
     typingEffect,
     setTypingEffect,
     agentReplyEffect,
@@ -92,6 +94,23 @@ export function SettingsAppearancePage() {
               onChange={(event) => { if (/^\d*$/.test(event.target.value)) handleFontSizeChange(event.target.value); }}
             />
             <ItemDescription className="flex-shrink-0">px</ItemDescription>
+          </ItemActions>
+        </AppearanceRow>
+        <AppearanceRow>
+          <ItemContent><ItemTitle>{pageT("settingsAppearance.sessionTitleSize")}</ItemTitle></ItemContent>
+          <ItemActions>
+            <OptionSelect
+              ariaLabel={pageT("settingsAppearance.sessionTitleSize")}
+              options={[
+                { value: "auto", label: pageT("settingsAppearance.followFontSize", { size: fontSize }) },
+                ...Array.from({ length: maximumSystemFontSize - minimumSystemFontSize + 1 }, (_, index) => {
+                  const size = minimumSystemFontSize + index;
+                  return { value: String(size), label: `${size} px` };
+                }),
+              ]}
+              value={String(sessionTitleSize ?? "auto")}
+              onChange={(value) => setSessionTitleSize(value === "auto" ? undefined : Number(value))}
+            />
           </ItemActions>
         </AppearanceRow>
       </AppearanceSection>

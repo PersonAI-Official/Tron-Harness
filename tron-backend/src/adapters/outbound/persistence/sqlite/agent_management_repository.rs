@@ -786,8 +786,8 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
         &mut self,
         record: &SystemAgentModelCacheRecord,
     ) -> Result<(), AgentManagementError> {
-        let models_json =
-            serde_json::to_string(&record.models).map_err(|_| AgentManagementError::StorageFailure)?;
+        let models_json = serde_json::to_string(&record.models)
+            .map_err(|_| AgentManagementError::StorageFailure)?;
         self.connection
             .execute(
                 "INSERT INTO system_agent_model_caches (
@@ -1417,7 +1417,8 @@ impl AgentManagementRepository for SqliteAgentManagementRepository {
         let tool_codes = tool_codes.to_vec();
         self.connection.call(
             move |connection| {
-                SqliteAgentManagementRepositorySql { connection }.forget_discovered_tools(&tool_codes)
+                SqliteAgentManagementRepositorySql { connection }
+                    .forget_discovered_tools(&tool_codes)
             },
             || storage_error(rusqlite::Error::InvalidQuery),
         )
@@ -1429,7 +1430,8 @@ impl AgentManagementRepository for SqliteAgentManagementRepository {
         let tool_codes = tool_codes.to_vec();
         self.connection.call(
             move |connection| {
-                SqliteAgentManagementRepositorySql { connection }.forget_tool_permissions(&tool_codes)
+                SqliteAgentManagementRepositorySql { connection }
+                    .forget_tool_permissions(&tool_codes)
             },
             || storage_error(rusqlite::Error::InvalidQuery),
         )

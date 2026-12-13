@@ -15,7 +15,6 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { SelectItem } from "@/components/ui/select";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Field, SelectInput, TextArea, TextInput } from "@/components/forms";
 import { InfoTooltip } from "@/components/info-tooltip";
 import { MarkdownContent } from "@/components/markdown-content";
@@ -31,7 +30,6 @@ import {
   createPrompt,
   fetchPromptDetail,
   updatePrompt,
-  translatePromptDraft,
 } from "@/domain/prompt/api";
 import {
   PromptVariablePicker,
@@ -49,7 +47,6 @@ import {
   createPlatformPromptMock,
   getPlatformPromptMock,
   updatePlatformPromptMock,
-  translatePromptDraftMock,
 } from "@/domain/prompt/mock";
 import {
   fetchPlatformPromptVariableOptions,
@@ -67,9 +64,6 @@ import {
   type PromptAnalyzeResult,
   type PromptCategory,
   type PromptRecord,
-  type PromptTranslation,
-  type PromptTranslationPayload,
-  type PromptTranslationStatus,
   type PromptVariable,
   type PromptVariableType,
 } from "@/domain/prompt/model";
@@ -90,32 +84,12 @@ interface PromptFormState {
   enabled: boolean;
   promptBody: string;
   variables: PromptVariable[];
-  translations: PromptTranslation[];
 }
 
 interface PromptFormErrors {
   displayName?: string;
   promptBody?: string;
   variables?: string;
-}
-
-type PromptLocale = "en-US" | "zh-CN";
-
-const promptLocales: Array<{ value: PromptLocale; label: string }> = [
-  { value: "zh-CN", label: "简体中文 (zh-CN)" },
-  { value: "en-US", label: "English (en-US)" },
-];
-
-function emptyTranslation(locale: PromptLocale): PromptTranslation {
-  return {
-    locale,
-    displayName: "",
-    promptBody: "",
-    description: null,
-    status: "DRAFT",
-    sourceVersion: 1,
-    updatedAt: new Date(0).toISOString(),
-  };
 }
 
 function emptyForm(): PromptFormState {
@@ -126,36 +100,17 @@ function emptyForm(): PromptFormState {
     enabled: true,
     promptBody: "",
     variables: [],
-    translations: promptLocales.map(({ value }) => emptyTranslation(value)),
   };
 }
 
 function formFromRecord(record: PromptRecord): PromptFormState {
-  const translations = record.translations?.length
-    ? record.translations
-    : promptLocales.map(({ value }) => ({
-      ...emptyTranslation(value),
-      displayName: record.displayName,
-      promptBody: record.promptBody,
-      description: record.description,
-      status: "PUBLISHED" as const,
-      sourceVersion: record.version,
-      updatedAt: record.updatedAt,
-    }));
-  const defaultTranslation = translations.find((item) => item.locale === "zh-CN")
-    ?? translations.find((item) => item.locale === "en-US")
-    ?? translations[0];
   return {
     category: record.category,
-    description: defaultTranslation?.description ?? record.description ?? "",
-    displayName: defaultTranslation?.displayName ?? record.displayName,
+    description: record.description ?? "",
+    displayName: record.displayName,
     enabled: record.enabled,
-    promptBody: defaultTranslation?.promptBody ?? record.promptBody,
-    variables: reconcilePromptVariables(
-      defaultTranslation?.promptBody ?? record.promptBody,
-      record.variables,
-    ),
-    translations,
+    promptBody: record.promptBody,
+    variables: reconcilePromptVariables(record.promptBody, record.variables),
   };
 }
 
@@ -185,19 +140,16 @@ export function PromptEditorPage({
   const promptCode = mode === "detail" ? searchParams.get("promptCode")?.trim() ?? "" : "";
   const isReadOnlyDetail = mode === "detail" && !editable;
   const [form, setForm] = useState<PromptFormState>(() => emptyForm());
-  const [activeLocale, setActiveLocale] = useState<PromptLocale>("zh-CN");
   const [record, setRecord] = useState<PromptRecord | null>(null);
   const [loading, setLoading] = useState(mode === "detail");
   const [submitting, setSubmitting] = useState(false);
-  const [translating, setTranslating] = useState(false);
-  const [dirtyLocales, setDirtyLocales] = useState<PromptLocale[]>([]);
   const [promptBodyFullscreenOpen, setPromptBodyFullscreenOpen] = useState(false);
   const [formErrors, setFormErrors] = useState<PromptFormErrors>({});
   const promptBodyInputRef = useRef<HTMLTextAreaElement>(null);
   const promptBodyFullscreenInputRef = useRef<HTMLTextAreaElement>(null);
   const promptVariablePickerRequestId = useRef(0);
   const [promptVariablePickerTrigger, setPromptVariablePickerTrigger] = useState<PromptVariablePickerTrigger | null>(null);
-  const editorLocked = isReadOnlyDetail || loading || submitting || translating;
+  const editorLocked = isReadOnlyDetail || loading || submitting;
   const [backendAnalysis, setBackendAnalysis] = useState<PromptAnalyzeResult | null>(null);
   const localAnalysis = useMemo(() => analyzePromptTemplate(form.promptBody), [form.promptBody]);
   const analysis = backendAnalysis ?? {
@@ -220,9 +172,6 @@ export function PromptEditorPage({
     setRecord(null);
     setBackendAnalysis(null);
     setForm(emptyForm());
-    setActiveLocale("zh-CN");
-    setDirtyLocales([]);
-    setTranslating(false);
     setFormErrors({});
     setPromptVariablePickerTrigger(null);
 
@@ -246,7 +195,6 @@ export function PromptEditorPage({
         if (controller.signal.aborted) return;
         setRecord(nextRecord);
         setForm(formFromRecord(nextRecord));
-        setActiveLocale("zh-CN");
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) toast.error(reason instanceof Error ? reason.message : pt("errors.detailLoad", "Prompt could not be loaded"));
@@ -284,26 +232,7 @@ export function PromptEditorPage({
     if (key === "displayName") {
       setFormErrors((current) => ({ ...current, displayName: undefined }));
     }
-    if (key === "displayName" || key === "promptBody" || key === "description") {
-      setDirtyLocales((current) => current.includes(activeLocale) ? current : [...current, activeLocale]);
-    }
-    setForm((current) => {
-      const next = { ...current, [key]: value };
-      if (key === "displayName" || key === "promptBody" || key === "description") {
-        next.translations = current.translations.map((translation) => (
-          translation.locale === activeLocale
-            ? {
-              ...translation,
-              ...(key === "displayName" ? { displayName: value as string } : {}),
-              ...(key === "promptBody" ? { promptBody: value as string } : {}),
-              ...(key === "description" ? { description: (value as string) || null } : {}),
-              status: "DRAFT" as PromptTranslationStatus,
-            }
-            : { ...translation, status: "UPDATE_AVAILABLE" as PromptTranslationStatus }
-        ));
-      }
-      return next;
-    });
+    setForm((current) => ({ ...current, [key]: value }));
   }
 
   function updatePromptBody(
@@ -323,73 +252,11 @@ export function PromptEditorPage({
     } else {
       setPromptVariablePickerTrigger(null);
     }
-    setDirtyLocales((current) => current.includes(activeLocale) ? current : [...current, activeLocale]);
     setForm((current) => ({
       ...current,
       promptBody,
-      translations: current.translations.map((translation) => (
-        translation.locale === activeLocale
-          ? { ...translation, promptBody, status: "DRAFT" as PromptTranslationStatus }
-          : { ...translation, status: "UPDATE_AVAILABLE" as PromptTranslationStatus }
-      )),
       variables: reconcilePromptVariables(promptBody, current.variables),
     }));
-  }
-
-  function selectLocale(locale: PromptLocale) {
-    if (loading || submitting || translating) return;
-    const translation = form.translations.find((item) => item.locale === locale) ?? emptyTranslation(locale);
-    setActiveLocale(locale);
-    setFormErrors({});
-    setPromptVariablePickerTrigger(null);
-    setForm((current) => ({
-      ...current,
-      displayName: translation.displayName,
-      promptBody: translation.promptBody,
-      description: translation.description ?? "",
-      variables: reconcilePromptVariables(translation.promptBody, current.variables),
-    }));
-  }
-
-  async function translateAndSyncOtherLocales() {
-    if (editorLocked) return;
-    const sourceLocale = activeLocale;
-    const targetLocales = promptLocales
-      .map(({ value }) => value)
-      .filter((locale) => locale !== sourceLocale);
-    setTranslating(true);
-    try {
-      const drafts = await Promise.all(targetLocales.map(async (targetLocale) => {
-        const draft = promptDataSource === "api"
-          ? await translatePromptDraft({
-            promptCode: promptCode || undefined,
-            sourceLocale,
-            targetLocale,
-            displayName: form.displayName,
-            promptBody: form.promptBody,
-            description: form.description || null,
-          })
-          : translatePromptDraftMock({
-            sourceLocale,
-            targetLocale,
-            displayName: form.displayName,
-            promptBody: form.promptBody,
-            description: form.description || null,
-          });
-        return [targetLocale, draft] as const;
-      }));
-      const draftsByLocale = new Map(drafts);
-      setForm((current) => ({
-        ...current,
-        translations: current.translations.map((item) => draftsByLocale.get(item.locale) ?? item),
-      }));
-      setDirtyLocales((current) => Array.from(new Set([...current, ...targetLocales])));
-      toast.success(pt("messages.translationDraftCreated", "Other languages translated and synchronized from the current language"));
-    } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : pt("errors.translation", "Translation failed"));
-    } finally {
-      setTranslating(false);
-    }
   }
 
   function updateVariable(name: string, patch: Partial<Pick<PromptVariable, "description" | "type">>) {
@@ -415,15 +282,9 @@ export function PromptEditorPage({
     const nextCaret = trigger.start + replacement.length;
 
     setFormErrors((current) => ({ ...current, promptBody: undefined, variables: undefined }));
-    setDirtyLocales((current) => current.includes(activeLocale) ? current : [...current, activeLocale]);
     setForm((current) => ({
       ...current,
       promptBody,
-      translations: current.translations.map((translation) => (
-        translation.locale === activeLocale
-          ? { ...translation, promptBody, status: "DRAFT" as PromptTranslationStatus }
-          : { ...translation, status: "UPDATE_AVAILABLE" as PromptTranslationStatus }
-      )),
       variables: reconcilePromptVariables(promptBody, current.variables).map((variable) => (
         variable.name === variableName
           ? {
@@ -504,35 +365,12 @@ export function PromptEditorPage({
       }
       const variables = normalizePromptVariables(form.promptBody, form.variables);
       await validateManagedVariableBindings(variables);
-      const fallbackTranslation = {
-        locale: "en-US" as const,
-        displayName: form.displayName.trim(),
-        promptBody: form.promptBody,
-        description: form.description.trim() || null,
-        status: "DRAFT" as const,
-        sourceVersion: record?.version ?? 1,
-        updatedAt: new Date().toISOString(),
-      };
-      const translations: PromptTranslationPayload[] = promptLocales.map(({ value }) => {
-        const existing = form.translations.find((translation) => translation.locale === value);
-        const translation = existing?.displayName.trim() && existing.promptBody.trim()
-          ? existing
-          : { ...fallbackTranslation, locale: value, status: "DRAFT" as const };
-        return {
-          locale: translation.locale,
-          displayName: translation.displayName,
-          promptBody: translation.promptBody,
-          description: translation.description,
-          status: translation.status,
-        };
-      });
       const commonFields = {
         description: form.description.trim(),
         displayName: form.displayName.trim(),
         enabled: form.enabled,
         promptBody: form.promptBody,
         variables,
-        translations,
       };
 
       let saved: PromptRecord;
@@ -616,24 +454,6 @@ export function PromptEditorPage({
             </>
           ) : (
             <>
-              <Tooltip>
-                <TooltipTrigger
-                  render={(
-                    <Button
-                      type="button"
-                      size="lg"
-                      variant="outline"
-                      onClick={() => void translateAndSyncOtherLocales()}
-                      disabled={editorLocked || !form.displayName.trim() || !form.promptBody.trim()}
-                      aria-busy={translating}
-                    >
-
-                      {translating ? pt("actions.translating", "Translating...") : pt("actions.translate", "Translate and sync")}
-                    </Button>
-                  )}
-                />
-                <TooltipContent>{pt("hints.translationSync", "Uses the current language to translate and overwrite the other languages.")}</TooltipContent>
-              </Tooltip>
               <Button size="lg" variant="outline" disabled={editorLocked} onClick={() => navigate(cancelHref, { state: location.state })}>{pt("actions.cancel", "Cancel")}</Button>
               <Button
                 size="lg"
@@ -651,32 +471,11 @@ export function PromptEditorPage({
       <div className="w-full">
           <SurfaceCard className="space-y-5">
             <div className="grid gap-4 md:grid-cols-2 md:items-end">
-              <Field label={mode === "detail" ? pt("fields.language", "Language") : requiredLabel(pt("fields.language", "Language"))} hint={mode === "detail" ? undefined : pt("hints.translationReview", "Edit one language at a time. Translation uses the current language to overwrite and synchronize the other languages.")}>
-                <SelectInput
-                  aria-label={pt("fields.language", "Language")}
-                  disabled={loading || submitting || translating}
-                  value={activeLocale}
-                  onValueChange={(value) => selectLocale(value as PromptLocale)}
-                >
-                  {promptLocales.map((locale) => {
-                    const translation = form.translations.find((item) => item.locale === locale.value);
-                    const statusHint = translation?.status === "UPDATE_AVAILABLE"
-                      ? ` · ${pt("status.translationUpdateAvailable", "Needs translation")}`
-                      : "";
-                    return (
-                      <SelectItem key={locale.value} value={locale.value}>
-                        {locale.label}{dirtyLocales.includes(locale.value) ? " *" : ""}{statusHint}
-                      </SelectItem>
-                    );
-                  })}
-                </SelectInput>
-              </Field>
-
               {mode === "detail" ? (
                 <Field label={pt("fields.promptCode", "Prompt code")}>
                   <div className="relative w-full min-w-0">
                     <ReadOnlyValue className="pr-12 font-mono">{record?.promptCode ?? promptCode}</ReadOnlyValue>
-                    <Button className="absolute right-1 top-1/2 -translate-y-1/2" size="icon" variant="ghost" disabled={loading || submitting || translating} aria-label={pt("aria.copyPromptCode", "Copy prompt code")} onClick={() => { void navigator.clipboard?.writeText(record?.promptCode ?? promptCode); toast.success(pt("messages.codeCopied", "Prompt code copied")); }}><Clipboard size={15} aria-hidden="true" /></Button>
+                    <Button className="absolute right-1 top-1/2 -translate-y-1/2" size="icon" variant="ghost" disabled={loading || submitting} aria-label={pt("aria.copyPromptCode", "Copy prompt code")} onClick={() => { void navigator.clipboard?.writeText(record?.promptCode ?? promptCode); toast.success(pt("messages.codeCopied", "Prompt code copied")); }}><Clipboard size={15} aria-hidden="true" /></Button>
                   </div>
                 </Field>
               ) : categoryField}

@@ -133,7 +133,9 @@ impl ChatService {
             || self.execution_memory.as_ref().map(|memory| memory.get_active_goal(session_code))
                 .transpose().map_err(super::composer_input::goal_error).map_err(ChatSendError::Chat)?
                 .flatten().is_some();
-        let execution_mode = if autonomous_goal || assistant_code == Some("memory-assistant") {
+        let execution_mode = if session.plan_mode {
+            crate::domain::agent::ToolExecutionMode::Plan
+        } else if autonomous_goal || assistant_code == Some("memory-assistant") {
             // Memory maintenance runs unattended; auto-approve Ask tools while
             // the platform policy continues to deny tools configured as No.
             crate::domain::agent::ToolExecutionMode::AutoApprove

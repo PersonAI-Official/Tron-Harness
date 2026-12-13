@@ -10,7 +10,7 @@ use crate::{
     application::{
         llm::LlmRuntimeError,
         terminal::{
-            IssueTerminalSocketTicketCommand, normalize_terminal_command,
+            IssueTerminalSocketTicketCommand, TerminalError, normalize_terminal_command,
             terminal_command_runtime_values,
         },
     },
@@ -48,7 +48,7 @@ pub async fn generate_command(
     let prompt =
         match state
             .prompts
-            .runtime_prompt_text("terminal.command-exact", "en-US", &runtime_values)
+            .runtime_prompt_text("terminal.command-exact", &runtime_values)
         {
             Ok(Some(prompt)) => prompt,
             Ok(None) | Err(_) => return prompt_render_error_response(),
@@ -89,9 +89,30 @@ pub async fn issue_socket_ticket(
             );
         }
     };
+    let session_code = request
+        .session_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|code| !code.is_empty())
+        .map(str::to_owned);
+    if let Some(session_code) = session_code.as_deref() {
+        let session = match state.chats.get_session(session_code) {
+            Ok(session) => session,
+            Err(crate::domain::chat::ChatError::SessionNotFound) => {
+                return terminal_error_response(TerminalError::SessionNotFound);
+            }
+            Err(_) => return terminal_error_response(TerminalError::StorageFailure),
+        };
+        if session.workspace_code != request.workspace_code
+            || session.user_code.as_deref() != Some(auth.user().user_code.as_str())
+        {
+            return terminal_error_response(TerminalError::SessionForbidden);
+        }
+    }
     match state
         .terminal
         .issue_socket_ticket(IssueTerminalSocketTicketCommand {
+            session_code,
             workspace_code: request.workspace_code,
             working_directory: request.working_directory,
             user_code: auth.user().user_code.clone(),

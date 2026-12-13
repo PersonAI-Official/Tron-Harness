@@ -121,7 +121,11 @@ impl DirectoryRepository for SqliteDirectoryRepository {
         }, || DirectoryError::StorageFailure)
     }
 
-    fn reorder(&self, workspace_code: &str, directory_codes: &[String]) -> Result<(), DirectoryError> {
+    fn reorder(
+        &self,
+        workspace_code: &str,
+        directory_codes: &[String],
+    ) -> Result<(), DirectoryError> {
         let workspace_code = workspace_code.to_owned();
         let directory_codes = directory_codes.to_vec();
         self.connection.call(move |connection| {

@@ -959,7 +959,9 @@ tx.commit().map_err(storage)})
                     state.assistant_code,
                     state.check_id,
                     state.last_checked_at,
-                    state.last_outcome.map(HeartbeatCheckOutcome::as_storage_str),
+                    state
+                        .last_outcome
+                        .map(HeartbeatCheckOutcome::as_storage_str),
                     state.last_duration_ms,
                     state.last_summary,
                     state.last_error,

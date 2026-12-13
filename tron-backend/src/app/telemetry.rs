@@ -6,9 +6,7 @@ use eliteforge_agent_official_plugin_otel::{
     OtelRuntimeConfig, OtelRuntimePlugin, OtelRuntimeService, TelemetryConfig, TelemetryPlugin,
     TraceParent,
 };
-use eliteforge_agent_official_plugin_otel_collector::{
-    CollectorConfig, CollectorPlugin, CollectorService,
-};
+use eliteforge_agent_official_plugin_otel_collector::{CollectorConfig, CollectorPlugin};
 use eliteforge_agent_official_plugin_storage_local::TelemetryStoragePlugin;
 use eliteforge_agent_plugin_core::PluginContainer;
 use opentelemetry::{
@@ -117,7 +115,7 @@ impl LocalTelemetry {
             .get::<OtelRuntimeService>()
             .ok_or(ObservabilityError::Storage)?;
         let collector = services
-            .get::<CollectorService>()
+            .get::<eliteforge_agent_core::TelemetryCollectorEndpoint>()
             .ok_or(ObservabilityError::Storage)?;
         let store = services
             .get::<TelemetryStoreService>()

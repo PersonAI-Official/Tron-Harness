@@ -279,26 +279,20 @@ impl FrameworkHost {
             }
             return Ok(PreparedInstall::Ready { bytes, manifest });
         }
-        let release_id = item
-            .release_id
-            .as_deref()
-            .ok_or_else(|| {
-                tron_i18n::t!(
-                    "capabilities.center.invalid_request",
-                    locale = item.locale.as_str()
-                )
-                .into_owned()
-            })?;
-        let user_code = item
-            .user_code
-            .as_deref()
-            .ok_or_else(|| {
-                tron_i18n::t!(
-                    "capabilities.center.invalid_request",
-                    locale = item.locale.as_str()
-                )
-                .into_owned()
-            })?;
+        let release_id = item.release_id.as_deref().ok_or_else(|| {
+            tron_i18n::t!(
+                "capabilities.center.invalid_request",
+                locale = item.locale.as_str()
+            )
+            .into_owned()
+        })?;
+        let user_code = item.user_code.as_deref().ok_or_else(|| {
+            tron_i18n::t!(
+                "capabilities.center.invalid_request",
+                locale = item.locale.as_str()
+            )
+            .into_owned()
+        })?;
         let providers = self.personai_providers().ok_or_else(|| {
             tron_i18n::t!(
                 "capabilities.queue.unavailable",
@@ -313,12 +307,12 @@ impl FrameworkHost {
         let local = crate::application::capability::center::installed(self, &item.locale)
             .await
             .map_err(|e| e.localized_message(&item.locale))?;
-        if let Err(block) = crate::application::capability::center::validate_release(&detail, &local)
+        if let Err(block) =
+            crate::application::capability::center::validate_release(&detail, &local)
         {
-            return Err(crate::application::capability::center::install_block_message(
-                block,
-                &item.locale,
-            ));
+            return Err(
+                crate::application::capability::center::install_block_message(block, &item.locale),
+            );
         }
         if local
             .iter()

@@ -56,8 +56,10 @@ impl Tool for TodoUpdateTool {
                 "todo_update requires an active workspace execution scope".into(),
             ));
         }
-        let command: ReplaceTodosCommand = serde_json::from_value(request.input)
-            .map_err(|err| ToolError::ExecutionFailed(format!("todo_update input is invalid: {err}")))?;
+        let command: ReplaceTodosCommand =
+            serde_json::from_value(request.input).map_err(|err| {
+                ToolError::ExecutionFailed(format!("todo_update input is invalid: {err}"))
+            })?;
         let todos = self
             .short_term_memory
             .replace_todos(context, command.todos)

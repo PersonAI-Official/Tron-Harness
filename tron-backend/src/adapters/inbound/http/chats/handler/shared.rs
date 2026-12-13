@@ -339,6 +339,7 @@ mod tests {
     ) -> ChatSession {
         ChatSession {
             execution_mode: ToolExecutionMode::Controlled,
+            plan_mode: false,
             id: 1,
             session_code: "sess-1".into(),
             workspace_code: "ws-1".into(),

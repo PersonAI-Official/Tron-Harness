@@ -1,21 +1,20 @@
-import { UpdateNotification } from "@/domain/update/UpdateNotification";
-import { ReleaseNotesDialog } from "@/domain/update/ReleaseNotesDialog";
-import { useEffect } from "react";
+import { lazy, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBootstrapAuthSession } from "@/domain/auth";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
 import EntryRoutePage from "./route-page/EntryRoutePage";
 import ProtectedRoute from "./route-page/ProtectedRoute";
-import AppRoutePage from "./route-page/AppRoutePage";
+import SuspendedRoute from "./route-page/SuspendedRoute";
 import { TabPanelRegistryProvider } from "@/shared/layout/content/TabPanelRegistry";
 import { FilePanelHostProvider } from "@/shared/layout/content/FilePanelHostProvider";
-import { DesktopWindowControls } from "@/shared/layout/DesktopWindowControls";
 import { ProfileSelectionPage } from "@/domain/profile/pages/ProfileSelectionPage";
 import { buildApiUrl } from "@/shared/api/httpClient";
 import { subscribeSharedEvent } from "@/shared/api/sharedEventStream";
 import { useAuthStore } from "@/store/authStore";
 import { setBrowserTracingEnabled } from "@tron/chat-core";
 import { useObservabilitySettings } from "@/domain/observability/hooks/useObservability";
+
+const AppRoutePage = lazy(() => import("./route-page/AppRoutePage"));
 
 function ObservabilityTracingSync() {
   const authenticated = useAuthStore((state) => state.status === "authenticated");
@@ -82,14 +81,13 @@ export default function RoutedApp() {
               path="*"
               element={
                 <ProtectedRoute>
-                  <AppRoutePage />
-                  <UpdateNotification />
-                  <ReleaseNotesDialog />
+                  <SuspendedRoute fullScreen>
+                    <AppRoutePage />
+                  </SuspendedRoute>
                 </ProtectedRoute>
               }
             />
           </Routes>
-        <DesktopWindowControls />
       </TabPanelRegistryProvider>
     </FilePanelHostProvider>
   );

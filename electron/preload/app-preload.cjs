@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-const windowChromePlatform = { darwin: "macos", win32: "windows", linux: "linux" }[process.platform];
+const windowChromePlatform = { darwin: "macos" }[process.platform];
 if (windowChromePlatform) {
   let fullscreen = false;
   let maximized = false;
@@ -45,14 +45,6 @@ contextBridge.exposeInMainWorld("tronDesktop", {
     const handler = () => listener();
     ipcRenderer.on("tron-desktop:close-tab-or-window", handler);
     return () => ipcRenderer.removeListener("tron-desktop:close-tab-or-window", handler);
-  },
-  onWindowChromeChange(listener) {
-    const handler = (_event, state) => listener({
-      fullscreen: state?.fullscreen === true,
-      maximized: state?.maximized === true
-    });
-    ipcRenderer.on("tron-desktop:window-chrome", handler);
-    return () => ipcRenderer.removeListener("tron-desktop:window-chrome", handler);
   }
 });
 

@@ -1,6 +1,6 @@
 import type { A2uiActionInput, A2uiActionMetadata, A2uiState, ChatAnnotation, ChatHistoryLabels, HistoryQuery, MessageProvenance, SessionHistory, ToolActionSummary } from "./transportTypes";
 export type ChatSessionStatus = "ACTIVE" | "ARCHIVED";
-export type ToolExecutionMode = "CONTROLLED" | "AUTO_APPROVE" | "PLAN";
+export type ToolExecutionMode = "CONTROLLED" | "AUTO_APPROVE";
 export type ChatSessionSourceType = "MANUAL" | "TASK" | "AUTOMATION" | "TERMINAL";
 export type ChatMessageRole = "USER" | "ASSISTANT";
 export type ChatMessageChannel = "MAIN_AGENT" | "TASK_AGENT";
@@ -26,6 +26,7 @@ export interface ChatModelSelection {
 
 export interface ChatSession {
   executionMode?: ToolExecutionMode;
+  planMode?: boolean;
   sourceCode?: string | null;
   id: number | string;
   sessionCode: string;
@@ -55,6 +56,7 @@ export interface ChatSessionGroup {
 
 export interface CreateChatSessionInput {
   executionMode?: ToolExecutionMode;
+  planMode?: boolean;
   workspaceCode: string | null;
   title?: string | null;
   taskCode?: string | null;
@@ -65,6 +67,7 @@ export interface CreateChatSessionInput {
 export interface UpdateChatSessionInput {
   title?: string;
   executionMode?: ToolExecutionMode;
+  planMode?: boolean;
 }
 
 export interface ChatMessage {

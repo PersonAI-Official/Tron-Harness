@@ -1,8 +1,8 @@
 use super::types::{
     DiscoveredExternalSession, DiscoveredExternalWorkspace, ImportSourceKind, ImportedTranscript,
     ImportedTurn, ProviderDiscoveryResult, SourceProbeSummary, default_title_from_text,
-    normalize_epoch_ms, open_sqlite_readonly, parse_iso_timestamp_ms,
-    path_is_existing_dir, table_columns, table_exists, truncate_message_text, user_home_dir,
+    normalize_epoch_ms, open_sqlite_readonly, parse_iso_timestamp_ms, path_is_existing_dir,
+    table_columns, table_exists, truncate_message_text, user_home_dir,
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
@@ -374,8 +374,7 @@ pub fn load_transcript(
             "codex session {external_session_id} is managed by Tron"
         ));
     }
-    let root = default_root()
-        .ok_or_else(|| "cannot resolve Codex home directory".to_owned())?;
+    let root = default_root().ok_or_else(|| "cannot resolve Codex home directory".to_owned())?;
 
     if let Some(db_path) = find_latest_state_sqlite(&root) {
         let conn = open_sqlite_readonly(&db_path)?;

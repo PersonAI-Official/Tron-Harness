@@ -12,10 +12,14 @@ export default function SuspendedRoute({
 }) {
   const { pathname, search } = useLocation();
   return (
-    <RenderErrorBoundary resetKey={`${pathname}${search}`} fullScreen={fullScreen}>
-    <Suspense fallback={<RouteLoadingFallback fullScreen={fullScreen} />}>
-      {children}
-    </Suspense>
+    <RenderErrorBoundary
+      resetKey={`${pathname}${search}`}
+      fullScreen={fullScreen}
+      recoverChat={pathname === "/chats" && Boolean(new URLSearchParams(search).get("sessionCode"))}
+    >
+      <Suspense fallback={<RouteLoadingFallback fullScreen={fullScreen} />}>
+        {children}
+      </Suspense>
     </RenderErrorBoundary>
   );
 }

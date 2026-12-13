@@ -153,6 +153,7 @@ impl AgentRuntime for ReactRuntime {
     }
 }
 
+#[allow(unreachable_patterns)] // Keeps the adapter forward-compatible with new Framework error variants.
 fn map_agent_error(error: AgentError) -> AgentInvocationError {
     match error {
         AgentError::SessionBusy(session) => AgentInvocationError::SessionBusy(session),
@@ -170,5 +171,6 @@ fn map_agent_error(error: AgentError) -> AgentInvocationError {
         AgentError::AwaitingUserInput => AgentInvocationError::RuntimeFailed(
             "agent unexpectedly returned an awaiting-user-input error".into(),
         ),
+        _ => AgentInvocationError::RuntimeFailed(error.to_string()),
     }
 }

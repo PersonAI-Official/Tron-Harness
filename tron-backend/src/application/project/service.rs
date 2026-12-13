@@ -4,9 +4,7 @@ use super::ApplicationDirectoryInspector;
 
 use crate::{
     application::workspace::WorkspaceService,
-    domain::project::{
-        Project, ProjectError, ProjectStatus, ProjectView, validate_project_code,
-    },
+    domain::project::{Project, ProjectError, ProjectStatus, ProjectView, validate_project_code},
     shared::{
         id::{IdGenerator, SnowflakedSnowflakeIdProvider},
         time::current_timestamp,
@@ -69,10 +67,7 @@ pub struct ProjectService {
 }
 
 impl ProjectService {
-    pub fn new(
-        repository: impl ProjectRepository + 'static,
-        workspaces: WorkspaceService,
-    ) -> Self {
+    pub fn new(repository: impl ProjectRepository + 'static, workspaces: WorkspaceService) -> Self {
         let reader = repository.reader();
         Self {
             reader,

@@ -146,7 +146,9 @@ impl Tool for WorkspaceTaskExecuteTool {
                 .as_deref()
                 .filter(|u| !u.trim().is_empty())
                 .ok_or_else(|| {
-                    ToolError::ExecutionFailed("Workspace task execution requires a bound user".into())
+                    ToolError::ExecutionFailed(
+                        "Workspace task execution requires a bound user".into(),
+                    )
                 })?
                 .to_owned();
             let locale = context.locale.clone();

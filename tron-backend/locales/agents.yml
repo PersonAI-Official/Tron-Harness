@@ -737,6 +737,171 @@ models.route.rerank_auto:
   en: "Rerank Auto"
   zh-CN: "重排自动路由"
 
+# --- Framework automatic route labels and errors ---
+framework.auto_route.chat:
+  en: "Chat Auto"
+  zh-CN: "对话自动路由"
+framework.auto_route.text_generation:
+  en: "Text Generation Auto"
+  zh-CN: "文本生成自动路由"
+framework.auto_route.text_embedding:
+  en: "Text Embedding Auto"
+  zh-CN: "文本向量自动路由"
+framework.auto_route.multimodal_embedding:
+  en: "Multimodal Embedding Auto"
+  zh-CN: "多模态向量自动路由"
+framework.auto_route.rerank:
+  en: "Text Rerank Auto"
+  zh-CN: "文本重排自动路由"
+framework.auto_route.multimodal_rerank:
+  en: "Multimodal Rerank Auto"
+  zh-CN: "多模态重排自动路由"
+framework.auto_route.error.fallback_limit_exceeded:
+  en: "The automatic route retry limit was exceeded."
+  zh-CN: "自动路由已超过重试上限。"
+framework.auto_route.error.no_compatible_candidates:
+  en: "No compatible automatic route candidates remain."
+  zh-CN: "没有剩余的兼容自动路由候选项。"
+framework.auto_route.error.no_remaining_candidates:
+  en: "No automatic route candidates remain."
+  zh-CN: "没有剩余的自动路由候选项。"
+framework.auto_route.error.text_generation_requires_chat:
+  en: "Text generation routing requires a chat operation."
+  zh-CN: "文本生成路由需要对话操作。"
+framework.auto_route.error.multimodal_embedding_requires_embedding:
+  en: "Multimodal embedding routing requires an embedding operation."
+  zh-CN: "多模态向量路由需要向量操作。"
+framework.auto_route.error.multimodal_rerank_requires_rerank:
+  en: "Multimodal rerank routing requires a rerank operation."
+  zh-CN: "多模态重排路由需要重排操作。"
+framework.auto_route.error.source_returned_unavailable_model:
+  en: "The route data source returned a model outside the available candidates."
+  zh-CN: "路由数据源返回了可用候选范围之外的模型。"
+framework.auto_route.error.text_generation_router_missing:
+  en: "The text generation router is not installed."
+  zh-CN: "未安装文本生成路由器。"
+framework.auto_route.error.chat_router_missing:
+  en: "The chat router is not installed."
+  zh-CN: "未安装对话路由器。"
+framework.auto_route.error.embedding_router_missing:
+  en: "The embedding router is not installed."
+  zh-CN: "未安装向量路由器。"
+framework.auto_route.error.rerank_router_missing:
+  en: "The rerank router is not installed."
+  zh-CN: "未安装重排路由器。"
+framework.auto_route.error.operation_not_supported:
+  en: "This operation does not support automatic routing."
+  zh-CN: "此操作不支持自动路由。"
+framework.auto_route.error.router_selected_unavailable_model:
+  en: "The router selected a model outside its candidate list."
+  zh-CN: "路由器选择了候选列表之外的模型。"
+
+# --- Framework and plugin context metadata ---
+framework.context.fixed.description:
+  en: "Provided by the host and fixed for one run."
+  zh-CN: "由宿主提供，在单次运行期间保持不变。"
+framework.context.history.name:
+  en: "Conversation history"
+  zh-CN: "对话历史"
+framework.context.history.description:
+  en: "New messages extend the history; budget projection may compress older turns."
+  zh-CN: "新消息追加到对话历史；预算投影可能压缩较早的轮次。"
+framework.context.instructions.name:
+  en: "System instructions"
+  zh-CN: "系统指令"
+framework.context.instructions.description:
+  en: "Seed instructions and enabled instruction sources for this request."
+  zh-CN: "本次请求的基础指令和已启用的指令来源。"
+framework.context.remote_snapshot.description:
+  en: "Complete context snapshot returned by the remote provider for this request."
+  zh-CN: "远程提供方为本次请求返回的完整上下文快照。"
+framework.context.compression.keep.name:
+  en: "Keep unchanged"
+  zh-CN: "原样保留"
+framework.context.compression.keep.description:
+  en: "Preserve the complete block without model compression; exceeding its budget reports an error."
+  zh-CN: "完整保留内容，不调用模型压缩；超出预算时报告错误。"
+framework.context.compression.bound.name:
+  en: "Bound to budget"
+  zh-CN: "按预算裁剪"
+framework.context.compression.bound.description:
+  en: "Trim or select content to fit the budget without calling a model."
+  zh-CN: "通过裁剪或筛选内容满足预算，不调用模型。"
+framework.context.compression.semantic.name:
+  en: "Semantic summary"
+  zh-CN: "语义摘要"
+framework.context.compression.semantic.description:
+  en: "Summarize reference data within the budget while retaining relevant information."
+  zh-CN: "调用模型将参考数据概括到预算范围内，并保留相关信息。"
+framework.context.compression.history.name:
+  en: "History summary"
+  zh-CN: "历史摘要"
+framework.context.compression.history.description:
+  en: "Summarize earlier turns while retaining recent complete turns and tool-call boundaries, subject to configured triggers and budget limits."
+  zh-CN: "概括较早对话，同时保留近期完整轮次和工具调用边界，并遵循配置的触发条件与预算限制。"
+framework.context.compression.coordinated_summary.name:
+  en: "Updated with history"
+  zh-CN: "随历史摘要更新"
+framework.context.compression.coordinated_summary.description:
+  en: "The history compressor updates this summary within its own budget; it is not independently truncated."
+  zh-CN: "历史压缩流程在本块预算内更新此摘要，不再单独裁剪。"
+framework.context.compression.recent_turns.name:
+  en: "Recent turns"
+  zh-CN: "保留近期轮次"
+framework.context.compression.recent_turns.description:
+  en: "Retain recent complete conversation turns within the budget without calling a model."
+  zh-CN: "按预算保留近期完整对话轮次，不调用模型。"
+framework.context.compression.select_entries.name:
+  en: "Select entries"
+  zh-CN: "筛选完整条目"
+framework.context.compression.select_entries.description:
+  en: "Select complete entries that fit the budget without calling a model."
+  zh-CN: "筛选预算内可容纳的完整条目，不调用模型。"
+plugin.memory.context.latest_snapshot.description:
+  en: "Latest prepared snapshot of this scoped memory source."
+  zh-CN: "当前记忆范围内已准备好的最新快照。"
+plugin.memory.context.retrieval.name:
+  en: "Retrieved memories"
+  zh-CN: "检索记忆"
+plugin.memory.context.retrieval.description:
+  en: "Authorized long-term memories retrieved for this request."
+  zh-CN: "根据本次请求检索得到的、当前已授权的长期记忆。"
+plugin.a2ui.context.guidance.name:
+  en: "A2UI instructions"
+  zh-CN: "A2UI 指令"
+plugin.a2ui.context.guidance.description:
+  en: "Rules for publishing interactive interfaces and collecting structured input with negotiated A2UI components."
+  zh-CN: "使用已协商的 A2UI 组件发布交互界面并收集结构化输入的规则。"
+plugin.skills.context.instructions.name:
+  en: "Skill instructions"
+  zh-CN: "技能使用指令"
+plugin.skills.context.instructions.description:
+  en: "Rules for discovering, loading, and using enabled skills and their resources."
+  zh-CN: "发现、加载和使用已授权技能及其资源的规则。"
+plugin.skills.context.catalog.name:
+  en: "Skill catalog"
+  zh-CN: "技能目录"
+plugin.skills.context.catalog.description:
+  en: "Names and summaries of enabled skills, plus selected skill instructions; other resources load on demand."
+  zh-CN: "已授权技能的名称和摘要，以及本轮选中技能的指令正文；其他资源按需加载。"
+framework.remote_access.pairing.instructions:
+  en: "View the pairing QR code or token in the desktop settings. The Agent must not display, repeat, or forward the token."
+  zh-CN: "请在桌面端设置页查看配对二维码或令牌；Agent 不会显示、复述或转发令牌。"
+framework.remote_access.error.invalid_arguments:
+  en: "Invalid remote_access arguments: %{error}. The action must be status, pairing, rotate, enable, or disable."
+  zh-CN: "remote_access 参数无效：%{error}。action 必须是 status、pairing、rotate、enable 或 disable。"
+framework.remote_access.error.confirmation_required:
+  en: "%{action} changes remote-access state or the pairing token. Obtain the user's explicit consent and set confirm: true first."
+  zh-CN: "%{action} 会改变远程访问状态或配对令牌，必须先获得用户明确同意并传 confirm: true。"
+framework.external_agent.provider_auth:
+  en: "Authentication failed for provider %{provider_id}: %{error}. Declared environment variables: %{env_names}."
+  zh-CN: "提供方 %{provider_id} 认证失败：%{error}。该提供方声明的环境变量：%{env_names}。"
+framework.external_agent.model_unavailable:
+  en: "The model is unavailable: %{error}"
+  zh-CN: "模型不可用：%{error}"
+framework.external_agent.opencode_version_required:
+  en: "OpenCode 2.0 or later is required; the detected version is %{version}."
+  zh-CN: "需要 OpenCode 2.0 或更高版本；检测到的版本为 %{version}。"
 # --- Agent message page-context label ---
 agent.page_context.snapshot_label:
   en: "UI page at this message's submission (location data only)"

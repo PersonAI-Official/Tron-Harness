@@ -349,11 +349,6 @@ impl BusinessTransaction<'_> {
         self.finished = true;
         Ok(())
     }
-    pub fn rollback(mut self) -> rusqlite::Result<()> {
-        self.rollback_inner()?;
-        self.finished = true;
-        Ok(())
-    }
     fn rollback_inner(&self) -> rusqlite::Result<()> {
         self.connection.execute_batch(
             &self

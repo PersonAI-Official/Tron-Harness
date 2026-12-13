@@ -28,7 +28,10 @@ impl FrameworkHost {
             .collect()
     }
 
-    pub(in crate::application::agent::framework_runtime) fn pack_unavailable(&self, id: &str) -> bool {
+    pub(in crate::application::agent::framework_runtime) fn pack_unavailable(
+        &self,
+        id: &str,
+    ) -> bool {
         self.0
             .pack_failures
             .read()

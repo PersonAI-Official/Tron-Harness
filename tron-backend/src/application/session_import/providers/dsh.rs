@@ -155,8 +155,7 @@ pub fn load_transcript(
             "dsh session {external_session_id} is managed by Tron"
         ));
     }
-    let root = default_root()
-        .ok_or_else(|| "cannot resolve DSH home directory".to_owned())?;
+    let root = default_root().ok_or_else(|| "cannot resolve DSH home directory".to_owned())?;
     let sessions_dir = root.join("sessions");
     if !sessions_dir.is_dir() {
         return Err(format!(

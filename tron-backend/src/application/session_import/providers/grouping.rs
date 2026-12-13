@@ -85,11 +85,7 @@ fn lexical_clean_path(raw: &str) -> String {
         out.push('/');
     }
     out.push_str(&parts.join("/"));
-    if out.is_empty() {
-        ".".to_owned()
-    } else {
-        out
-    }
+    if out.is_empty() { ".".to_owned() } else { out }
 }
 
 /// Determine whether a canonical path / workspace hint should be routed to the single `Defaults` bucket.
@@ -182,7 +178,11 @@ pub fn group_discovered_sessions(
                 .or_else(|| {
                     canonical_path
                         .as_deref()
-                        .and_then(|p| PathBuf::from(p).file_name().map(|n| n.to_string_lossy().into_owned()))
+                        .and_then(|p| {
+                            PathBuf::from(p)
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                        })
                         .filter(|n| !n.is_empty())
                 })
         };
@@ -190,7 +190,11 @@ pub fn group_discovered_sessions(
         let entry = groups.entry(group_key.clone()).or_insert_with(|| GroupAcc {
             group_key,
             display_name: None,
-            canonical_path: if is_default { None } else { canonical_path.clone() },
+            canonical_path: if is_default {
+                None
+            } else {
+                canonical_path.clone()
+            },
             is_default_bucket: is_default,
             providers: BTreeSet::new(),
             sessions: Vec::new(),
@@ -206,8 +210,11 @@ pub fn group_discovered_sessions(
     let mut result: Vec<MergedWorkspaceGroup> = groups
         .into_values()
         .map(|mut acc| {
-            acc.sessions
-                .sort_by(|a, b| b.updated_at_ms.cmp(&a.updated_at_ms).then_with(|| a.external_session_id.cmp(&b.external_session_id)));
+            acc.sessions.sort_by(|a, b| {
+                b.updated_at_ms
+                    .cmp(&a.updated_at_ms)
+                    .then_with(|| a.external_session_id.cmp(&b.external_session_id))
+            });
             let display_name = acc.display_name.unwrap_or_else(|| {
                 if acc.is_default_bucket {
                     "Defaults".to_owned()
@@ -236,7 +243,11 @@ pub fn group_discovered_sessions(
                 let b_latest = b.sessions.first().map(|s| s.updated_at_ms).unwrap_or(0);
                 b_latest.cmp(&a_latest)
             })
-            .then_with(|| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()))
+            .then_with(|| {
+                a.display_name
+                    .to_lowercase()
+                    .cmp(&b.display_name.to_lowercase())
+            })
     });
 
     result

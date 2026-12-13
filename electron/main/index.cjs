@@ -79,7 +79,6 @@ const {
 const { handleFsCommand } = require("./fs-gateway.cjs");
 
 const MAIN_WINDOW_LABEL = "tron-main";
-const MIN_STARTUP_SCREEN_MS = 1200;
 const ALLOWED_INJECTION_EVENTS = new Set([
   "tron:frame-ready",
   "tron:dom-event",
@@ -261,8 +260,8 @@ function createMainWindow() {
     backgroundColor: palette.background,
     title: "Tron",
     width: 1440,
-    // macOS uses hover traffic lights; Windows and Linux use hidden native bars with hover-revealed web controls.
-    titleBarStyle: process.platform === "darwin" ? "customButtonsOnHover" : "hidden",
+    // macOS uses hover traffic lights; Windows and Linux use the native system title bar.
+    ...(process.platform === "darwin" ? { titleBarStyle: "customButtonsOnHover" } : {}),
     ...(["win32", "linux"].includes(process.platform) ? { icon: ICON_PATH } : {}),
     webPreferences: {
       webviewTag: true,
@@ -432,13 +431,6 @@ async function showStartupMessage(message, { failed = false } = {}) {
   }
   const html = startupPageHtml(message, { failed });
   await startupScene.show(html);
-}
-
-async function keepStartupScreenVisible(startedAt) {
-  const remainingMs = MIN_STARTUP_SCREEN_MS - (Date.now() - startedAt);
-  if (remainingMs > 0) {
-    await new Promise((resolve) => setTimeout(resolve, remainingMs));
-  }
 }
 
 function startupPageHtml(message, { failed = false } = {}) {
@@ -670,7 +662,6 @@ async function bootstrapRuntime() {
   if (!residentDesktop?.isResident() || !app.isPackaged || !process.argv.includes(STARTUP_ARG) || mainWindowRequested) {
     mainWindow.show();
   }
-  const startupScreenStartedAt = Date.now();
 
   try {
     if (state.environment.mode === "wsl") {
@@ -715,7 +706,7 @@ async function bootstrapRuntime() {
     return;
   }
 
-  await keepStartupScreenVisible(startupScreenStartedAt);
+  // The startup overlay stays visible until the renderer signals readiness.
   await mainWindow.loadURL(state.backendUrl);
   startupScene.dismissIfNotReadyAfter();
   if (shouldOpenMainDevTools()) {
@@ -1367,33 +1358,6 @@ function registerIpcHandlers() {
 
     if (command === "getAppVersion") {
       return app.getVersion();
-    }
-
-    if (command === "window:getChromeState") {
-      const browserWindow = BrowserWindow.fromWebContents(_event.sender);
-      return {
-        fullscreen: browserWindow?.isFullScreen() ?? false,
-        maximized: browserWindow?.isMaximized() ?? false
-      };
-    }
-    if (command === "window:minimize") {
-      BrowserWindow.fromWebContents(_event.sender)?.minimize();
-      return true;
-    }
-    if (command === "window:toggleMaximize") {
-      const browserWindow = BrowserWindow.fromWebContents(_event.sender);
-      if (!browserWindow) return false;
-      if (browserWindow.isFullScreen()) {
-        browserWindow.setFullScreen(false);
-        return false;
-      }
-      if (browserWindow.isMaximized()) browserWindow.unmaximize();
-      else browserWindow.maximize();
-      return browserWindow.isMaximized();
-    }
-    if (command === "window:close") {
-      BrowserWindow.fromWebContents(_event.sender)?.close();
-      return true;
     }
 
     if (command === "showSystemNotification") {

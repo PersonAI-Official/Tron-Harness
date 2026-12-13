@@ -1,7 +1,7 @@
 use crate::{
     application::prompt::{
         CreatePromptCommand, PromptDeleteResult, PromptPage, PromptPageQuery, PromptSpecCommand,
-        PromptTranslationSpecCommand, PromptVariableSpecCommand, UpdatePromptCommand,
+        PromptVariableSpecCommand, UpdatePromptCommand,
     },
     domain::prompt::{Prompt, PromptCategory, PromptError, PromptView},
     shared::{id::SnowflakeId, time::current_timestamp},
@@ -9,9 +9,7 @@ use crate::{
 
 use super::{
     PromptService,
-    validation::{
-        ensure_version, normalize_spec, synchronize_translation_statuses, translation_models,
-    },
+    validation::{ensure_version, normalize_spec},
 };
 
 impl PromptService {
@@ -55,14 +53,13 @@ impl PromptService {
     ) -> Result<PromptView, PromptError> {
         let mut prompt = self.platform_prompt(&command.prompt_code)?;
         ensure_version(prompt.version, Some(command.expected_version))?;
-        let (mut spec, variables) = normalize_spec(command.spec)?;
+        let (spec, variables) = normalize_spec(command.spec)?;
         self.validate_platform_managed_variables(&variables)?;
         ensure_platform_display_name_unique(
             &self.platform_prompts()?,
             &spec.display_name,
             Some(&prompt.prompt_code),
         )?;
-        synchronize_translation_statuses(&prompt.translations, &mut spec);
         let expected = prompt.version;
         apply_platform_spec(&mut prompt, spec, variables);
         prompt.version += 1;
@@ -94,17 +91,6 @@ impl PromptService {
                 prompt_body: source.prompt_body,
                 description: source.description,
                 enabled: source.enabled,
-                translations: source
-                    .translations
-                    .into_iter()
-                    .map(|translation| PromptTranslationSpecCommand {
-                        locale: translation.locale,
-                        display_name: translation.display_name,
-                        prompt_body: translation.prompt_body,
-                        description: translation.description,
-                        status: translation.status,
-                    })
-                    .collect(),
                 variables: source
                     .variables
                     .into_iter()
@@ -190,7 +176,6 @@ fn new_platform_prompt(
     variables: Vec<crate::domain::prompt::PromptVariable>,
 ) -> Prompt {
     let now = current_timestamp();
-    let translations = translation_models(&spec, &now, 1);
     Prompt {
         id: SnowflakeId::new(id),
         prompt_code: format!("PROMPT-{id}"),
@@ -201,7 +186,6 @@ fn new_platform_prompt(
         enabled: spec.enabled,
         version: 1,
         variables,
-        translations,
         built_in: false,
         runtime_required: false,
         catalog_key: None,
@@ -220,7 +204,6 @@ fn platform_view(prompt: Prompt) -> PromptView {
         enabled: prompt.enabled,
         version: prompt.version,
         variables: prompt.variables,
-        translations: prompt.translations,
         built_in: prompt.built_in,
         runtime_required: prompt.runtime_required,
         catalog_key: prompt.catalog_key,
@@ -235,13 +218,11 @@ fn apply_platform_spec(
     variables: Vec<crate::domain::prompt::PromptVariable>,
 ) {
     let updated_at = current_timestamp();
-    let translations = translation_models(&spec, &updated_at, prompt.version + 1);
     prompt.display_name = spec.display_name;
     prompt.prompt_body = spec.prompt_body;
     prompt.description = spec.description;
     prompt.enabled = spec.enabled;
     prompt.variables = variables;
-    prompt.translations = translations;
     prompt.updated_at = updated_at;
 }
 
@@ -277,13 +258,6 @@ fn filter_platform_records(records: &mut Vec<PromptView>, query: &PromptPageQuer
                         .description
                         .as_ref()
                         .is_some_and(|text| text.to_lowercase().contains(value))
-                    || record.translations.iter().any(|translation| {
-                        translation.display_name.to_lowercase().contains(value)
-                            || translation
-                                .description
-                                .as_ref()
-                                .is_some_and(|text| text.to_lowercase().contains(value))
-                    })
             })
     });
 }

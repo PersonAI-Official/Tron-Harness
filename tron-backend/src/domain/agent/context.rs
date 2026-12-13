@@ -14,6 +14,16 @@ pub enum ToolExecutionMode {
     Plan,
 }
 
+impl ToolExecutionMode {
+    /// Legacy sessions encoded the read-only flag in the approval policy.
+    pub fn split_plan(self, plan: bool) -> (Self, bool) {
+        match self {
+            Self::Plan => (Self::Controlled, true),
+            policy => (policy, plan),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EffectiveVariable {

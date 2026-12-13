@@ -4,8 +4,7 @@ use rusqlite::{Connection, params};
 use crate::{
     application::prompt::PromptRepository,
     domain::prompt::{
-        Prompt, PromptCategory, PromptError, PromptRuntimeProvider,
-        PromptTranslation, PromptTranslationStatus, PromptVariable,
+        Prompt, PromptCategory, PromptError, PromptRuntimeProvider, PromptVariable,
         PromptVariableSourceKind, PromptVariableType,
     },
     shared::{
@@ -54,10 +53,8 @@ impl PromptRepository for SqlitePromptRepositorySql<'_> {
                 .map_err(storage_error)?
         };
         let mut variables = load_variables(&snapshot)?;
-        let mut translations = load_translations(&snapshot)?;
         for prompt in &mut prompts {
             prompt.variables = variables.remove(&prompt.prompt_code).unwrap_or_default();
-            prompt.translations = translations.remove(&prompt.prompt_code).unwrap_or_default();
         }
         snapshot.commit().map_err(storage_error)?;
         Ok(prompts)
@@ -67,7 +64,6 @@ impl PromptRepository for SqlitePromptRepositorySql<'_> {
         let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         insert_prompt(&transaction, prompt)?;
         replace_variables(&transaction, prompt)?;
-        replace_translations(&transaction, prompt)?;
         transaction.commit().map_err(storage_error)
     }
 
@@ -96,7 +92,6 @@ impl PromptRepository for SqlitePromptRepositorySql<'_> {
             return Err(PromptError::VersionConflict);
         }
         replace_variables(&transaction, prompt)?;
-        replace_translations(&transaction, prompt)?;
         transaction.commit().map_err(storage_error)
     }
 

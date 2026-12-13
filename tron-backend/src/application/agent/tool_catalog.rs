@@ -308,7 +308,7 @@ fn official_remote_records(locale: SupportedLocale) -> Vec<ToolCatalogRecord> {
                 "topic"
             } else if tool.call_name.starts_with("connector_") {
                 "connectors"
-            } else if ["web_search", "web_read"].contains(&tool.call_name.as_str()) {
+            } else if tool.call_name == "web_read" {
                 "web_search"
             } else {
                 "media"

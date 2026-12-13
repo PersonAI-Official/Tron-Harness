@@ -268,7 +268,8 @@ fn reserve_destination(value: &str) -> Result<PathBuf, CheckoutError> {
     }
     let parent = requested.parent().ok_or(CheckoutError::InvalidPath)?;
     std::fs::create_dir_all(parent).map_err(|_| CheckoutError::InvalidPath)?;
-    let parent = crate::shared::path::canonicalize(parent).map_err(|_| CheckoutError::InvalidPath)?;
+    let parent =
+        crate::shared::path::canonicalize(parent).map_err(|_| CheckoutError::InvalidPath)?;
     let destination = parent.join(requested.file_name().ok_or(CheckoutError::InvalidPath)?);
     // Reserving the destination atomically prevents overwriting an existing path.
     std::fs::create_dir(&destination).map_err(|_| CheckoutError::InvalidPath)?;

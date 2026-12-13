@@ -272,7 +272,9 @@ impl AutomationService {
                 .map_err(|error| {
                     tracing::warn!(%error, automation_code, "Automation session cleanup failed");
                     match error {
-                        crate::domain::chat::ChatError::SessionRunActive => AutomationError::SessionRunActive,
+                        crate::domain::chat::ChatError::SessionRunActive => {
+                            AutomationError::SessionRunActive
+                        }
                         _ => AutomationError::StorageFailure,
                     }
                 })?;

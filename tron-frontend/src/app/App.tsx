@@ -1,5 +1,5 @@
 import { BrowserRouter } from "react-router";
-import { ThemeProvider } from "@/shared";
+import { ThemeProvider } from "@/shared/theme/ThemeProvider";
 import { TronMotionProvider } from "@/shared/motion";
 import { ShortcutHintsProvider } from "@/shared/shortcuts/ShortcutHints";
 

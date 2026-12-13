@@ -110,6 +110,7 @@ pub async fn resume_goal(
             crate::application::chat::UpdateChatSessionCommand {
                 title: None,
                 execution_mode: Some(crate::domain::agent::ToolExecutionMode::AutoApprove),
+                plan_mode: Some(false),
             },
         ) {
             return chat_error_response(error);

@@ -40,8 +40,7 @@ impl TaskService {
         self.get_task_record(task_code)?;
         let current = current.max(1);
         let size = size.clamp(1, 100);
-        self.reader
-            .page_task_executions(task_code, current, size)
+        self.reader.page_task_executions(task_code, current, size)
     }
 
     pub fn kanban(&self, query: TaskListQuery) -> Result<Vec<TaskKanbanColumn>, TaskError> {

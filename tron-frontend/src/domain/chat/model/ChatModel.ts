@@ -20,6 +20,7 @@ export type ChatMessageChannel = "MAIN_AGENT" | "TASK_AGENT";
 
 export interface ChatSession {
   executionMode?: ToolExecutionMode;
+  planMode?: boolean;
   id: number | string;
   sessionCode: string;
   workspaceCode: string | null;
@@ -53,6 +54,7 @@ export interface ChatSessionGroup {
 
 export interface CreateChatSessionInput {
   executionMode?: ToolExecutionMode;
+  planMode?: boolean;
   workspaceCode: string | null;
   projectCode?: string | null;
   directoryCode?: string | null;
@@ -65,6 +67,7 @@ export interface CreateChatSessionInput {
 export interface UpdateChatSessionInput {
   title?: string;
   executionMode?: ToolExecutionMode;
+  planMode?: boolean;
 }
 
 export interface ChatMessage {

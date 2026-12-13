@@ -27,6 +27,8 @@ pub struct ChatSessionQuery {
 pub struct CreateChatSessionCommand {
     #[serde(default)]
     pub execution_mode: crate::domain::agent::ToolExecutionMode,
+    #[serde(default)]
+    pub plan_mode: bool,
     pub workspace_code: Option<String>,
     pub project_code: Option<String>,
     pub directory_code: Option<String>,
@@ -43,6 +45,7 @@ pub struct CreateChatSessionCommand {
 pub struct UpdateChatSessionCommand {
     pub title: Option<String>,
     pub execution_mode: Option<crate::domain::agent::ToolExecutionMode>,
+    pub plan_mode: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]

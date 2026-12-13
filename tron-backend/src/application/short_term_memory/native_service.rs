@@ -10,6 +10,7 @@ use crate::{
     shared::time::{current_timestamp, timestamp_from_millis},
 };
 use eliteforge_agent_core as fw;
+use eliteforge_agent_official_plugin_goal::GoalFrameworkExt;
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 
@@ -754,10 +755,16 @@ impl ShortTermMemoryService {
                 .sessions()
                 .map_err(|_| ShortTermMemoryError::StorageFailure)?
                 .store;
-            super::snapshot_blobs::persist_snapshot(&db, sessions.as_ref(), session, context, snapshot)
-                .await
-                .map_err(error)
-                .map(Some)
+            super::snapshot_blobs::persist_snapshot(
+                &db,
+                sessions.as_ref(),
+                session,
+                context,
+                snapshot,
+            )
+            .await
+            .map_err(error)
+            .map(Some)
         })
     }
     pub fn context_detail(
@@ -853,6 +860,7 @@ impl ShortTermMemoryService {
     pub async fn summarize(
         &self,
         session: &str,
+        locale: &str,
         model: &AgentModelConfig,
         client: std::sync::Arc<dyn crate::application::agent::ModelClient>,
         reason: Option<String>,
@@ -919,7 +927,7 @@ impl ShortTermMemoryService {
             tracing::error!("summary agent binding failed: {e}");
             ShortTermMemoryError::StorageFailure
         })?;
-        let mut request = fw::RunRequest::new(session, "");
+        let mut request = fw::RunRequest::new(session, "").with_locale(locale);
         // This snapshot-only task must not occupy the foreground chat executor.
         // SummaryLoop checks the source revision atomically before publishing.
         request.execution_scope = Some("tron.session-summary".into());

@@ -23,7 +23,6 @@ mod assistant_context;
 
 mod tools;
 pub(crate) mod goal_autonomy;
-pub(crate) use tools::COMMAND_ASYNC_AFTER_MS;
 
 mod capability_catalog;
 mod host;

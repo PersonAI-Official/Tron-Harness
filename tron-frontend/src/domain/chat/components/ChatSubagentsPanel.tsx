@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { historyMessages, type ChatWorkRailLabels, type ChatHistoryLabels, type SessionHistory } from "@personai/agent-ui-chat-core";
 import { ChatPanel } from "@personai/agent-ui-chat-react";
+import "@personai/agent-ui-chat-react/styles.css";
 import { useChatHistoryLabels } from "../hooks/useChatWorkRailLabels";
 import { Button } from "@/components/ui/button";
 import { MarkdownContent } from "@/components/markdown-content";

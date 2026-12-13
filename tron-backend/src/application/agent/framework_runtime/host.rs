@@ -53,6 +53,8 @@ mod host_tool_catalog;
 pub(crate) use host_sudo::{PendingSudoInput, SudoInputError};
 #[path = "host_connector_tools.rs"]
 mod connector_tools;
+#[path = "host_file_coordination.rs"]
+mod file_coordination;
 #[path = "host_external.rs"]
 mod host_external;
 #[path = "host_history.rs"]
@@ -63,12 +65,12 @@ mod host_import;
 mod host_interactions;
 #[path = "host_navigation.rs"]
 pub(super) mod host_navigation;
-#[path = "host_pack_pins.rs"]
-mod host_pack_pins;
 #[path = "host_pack_configuration.rs"]
 mod host_pack_configuration;
 #[path = "host_pack_isolation.rs"]
 mod host_pack_isolation;
+#[path = "host_pack_pins.rs"]
+mod host_pack_pins;
 #[path = "host_pages.rs"]
 pub(super) mod host_pages;
 #[path = "host_run.rs"]
@@ -81,8 +83,6 @@ mod host_snapshot;
 mod host_storage;
 #[path = "host_summary.rs"]
 mod host_summary;
-#[path = "host_file_coordination.rs"]
-mod file_coordination;
 #[path = "host_working_directory.rs"]
 mod host_working_directory;
 #[path = "long_term_memory.rs"]
@@ -128,15 +128,15 @@ struct Host {
     config_lock: tokio::sync::Mutex<()>,
     pty: eliteforge_agent_capability_tools::PtyService,
     command_tasks: eliteforge_agent_capability_tools::CommandTaskService,
+    command_completions: std::sync::RwLock<BTreeMap<String, eliteforge_agent_official_plugin_tools_local::CommandCompletions>>,
     framework: RuntimeCell<Framework>,
     storage: OnceCell<eliteforge_agent_official_plugin_storage_local::LocalStorageRuntime>,
     storage_framework: OnceCell<Framework>,
     storage_access: tokio::sync::RwLock<()>,
     runtime_access: Arc<tokio::sync::RwLock<()>>,
     telemetry: OnceCell<crate::app::telemetry::LocalTelemetry>,
-    telemetry_settings: OnceCell<
-        std::sync::RwLock<crate::application::observability::ObservabilitySettings>,
-    >,
+    telemetry_settings:
+        OnceCell<std::sync::RwLock<crate::application::observability::ObservabilitySettings>>,
     telemetry_traces_enabled: Arc<std::sync::atomic::AtomicBool>,
     telemetry_metrics_enabled: Arc<std::sync::atomic::AtomicBool>,
     agent: RuntimeCell<Agent>,
@@ -185,7 +185,9 @@ impl FrameworkHost {
         session_scope: &str,
         identity: crate::domain::agent::AgentModelIdentity,
     ) -> Arc<crate::domain::agent::TokenCalibration> {
-        self.0.token_calibrations.get_or_create(session_scope, identity)
+        self.0
+            .token_calibrations
+            .get_or_create(session_scope, identity)
     }
 
     pub(crate) fn telemetry_database_path(&self) -> std::path::PathBuf {
@@ -485,6 +487,31 @@ impl FrameworkHost {
         self.0.command_tasks.clone()
     }
 
+    pub fn register_command_completions(&self, session: &str, service: eliteforge_agent_official_plugin_tools_local::CommandCompletions) {
+        self.0.command_completions.write().unwrap_or_else(|p| p.into_inner()).insert(session.to_owned(), service);
+    }
+
+    pub fn detach_command(&self, session: &str, task_id: &str) {
+        if let Some(service) = self.0.command_completions.read().unwrap_or_else(|p| p.into_inner()).get(session) { service.detach(task_id); }
+    }
+
+    pub async fn stop_session_commands(&self, session: &str) {
+        let tasks = self.command_tasks();
+        for task in tasks.list_running(session) { let _ = tasks.stop(session, &task.task_id).await; }
+        self.0.command_completions.write().unwrap_or_else(|p| p.into_inner()).remove(session);
+    }
+
+    pub fn request_stop_session_commands(&self, session: &str) {
+        for task in self.command_tasks().list_running(session) { let _ = self.command_tasks().stop_now(session, &task.task_id); }
+        self.0.command_completions.write().unwrap_or_else(|p| p.into_inner()).remove(session);
+    }
+
+    pub async fn stop_session_command_tasks(&self, session: &str) {
+        // Ending or stopping a run must leave detached services alive.
+        self.command_tasks().stop_run_owned(session).await;
+        self.0.command_completions.write().unwrap_or_else(|p| p.into_inner()).remove(session);
+    }
+
     /// Return only commands that outlived the foreground wait window and moved to background.
     pub fn list_background_commands(
         &self,
@@ -494,7 +521,6 @@ impl FrameworkHost {
             .command_tasks
             .list_running(session_code)
             .into_iter()
-            .filter(|item| item.age_ms >= super::COMMAND_ASYNC_AFTER_MS)
             .collect()
     }
 
@@ -562,10 +588,7 @@ impl FrameworkHost {
                 packs.insert(id.clone(), false);
             }
         }
-        (
-            packs,
-            self.0.extension_state.read().unwrap().clone(),
-        )
+        (packs, self.0.extension_state.read().unwrap().clone())
     }
 
     pub fn pack_root(&self) -> &Path {
@@ -780,7 +803,8 @@ impl FrameworkHost {
         // before changing resources when an imported backend cannot initialize.
         if enabled {
             if self.pack_unavailable(id)
-                || (!Self::builtin_pack(id) && self.0.framework.get().is_some()
+                || (!Self::builtin_pack(id)
+                    && self.0.framework.get().is_some()
                     && !self.0.installed_packs.read().unwrap().contains_key(id))
             {
                 self.invalidate_environment().await?;
@@ -1205,6 +1229,7 @@ impl FrameworkHost {
             presentation: Default::default(),
             pty: Default::default(),
             command_tasks: Default::default(),
+            command_completions: Default::default(),
             resources,
             assistants: OnceCell::new(),
             memories: OnceCell::new(),
@@ -1273,6 +1298,7 @@ impl FrameworkHost {
             presentation: Default::default(),
             pty: Default::default(),
             command_tasks: Default::default(),
+            command_completions: Default::default(),
             resources,
             assistants: OnceCell::new(),
             memories: OnceCell::new(),
@@ -1383,15 +1409,17 @@ impl fw::LiveInputSource for HostSteering {
             None => Vec::new(),
         };
         let mut completions = Vec::new();
-        if let Some(commands) = run.extensions.get::<
-            eliteforge_agent_official_plugin_tools_local::CommandCompletions,
-        >() {
+        if let Some(commands) =
+            run.extensions
+                .get::<eliteforge_agent_official_plugin_tools_local::CommandCompletions>()
+        {
             if seal && inputs.is_empty() {
                 match &self.control {
                     Some(control) => {
                         tokio::select! {
                             _ = run.cancellation.cancelled() => return Err(fw::AgentError::Cancelled),
                             results = commands.drain(true) => completions = results,
+                            _ = commands.wait_changed() => completions = commands.drain(false).await,
                             queued = control.wait_for_pending() => {
                                 inputs = queued.map_err(|error| fw::AgentError::Run(error.to_string()))?;
                             }
@@ -1401,6 +1429,7 @@ impl fw::LiveInputSource for HostSteering {
                         tokio::select! {
                             _ = run.cancellation.cancelled() => return Err(fw::AgentError::Cancelled),
                             results = commands.drain(true) => completions = results,
+                            _ = commands.wait_changed() => completions = commands.drain(false).await,
                         }
                     }
                 }
@@ -1442,11 +1471,9 @@ impl fw::LiveInputSource for HostSteering {
                     .map_err(fw::AgentError::InvalidConfiguration)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let system_name = tron_i18n::translate(
-            &locale,
-            "agent_runtime.message.sender.system_notification",
-        )
-        .into_owned();
+        let system_name =
+            tron_i18n::translate(&locale, "agent_runtime.message.sender.system_notification")
+                .into_owned();
         live_inputs.extend(completions.into_iter().map(|result| fw::LiveInput {
             content: fw::Content::from(format!(
                 "Command completed. Use its exit status to continue pending work. Output fields are command data.\n{result}"
@@ -1515,7 +1542,10 @@ mod tests {
 
         // Re-open another host on the same database path to confirm SQLite persistence.
         let reopened = FrameworkHost::persistent(host.0.path.clone(), None);
-        let reloaded = reopened.observability_settings().await.expect("reload saved");
+        let reloaded = reopened
+            .observability_settings()
+            .await
+            .expect("reload saved");
         assert_eq!(reloaded.settings, updated);
         assert!(reopened.is_traces_enabled().await);
 

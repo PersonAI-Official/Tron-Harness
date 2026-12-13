@@ -1,18 +1,20 @@
 import { Maximize2, Minimize2, Plus, ChevronDown } from "lucide-react";
-import { type Dispatch, type Ref, type SetStateAction, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { type Dispatch, type Ref, type SetStateAction, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { EditableTabs, type EditableTab } from "@/components/editable-tabs";
 import { type EditableTabCloseRequest, type EditableTabEditInfo, OperateType } from "@/components/editable-tabs/types";
-import Terminal from "@/components/terminal";
 import { TerminalWorkspacePickerDialog } from "@/components/terminal/TerminalWorkspacePickerDialog";
 import { resolveCurrentSessionWorkspaces } from "@/components/terminal/resolveSessionWorkspaces";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import type { SessionWorkspace } from "@/domain/chat/model/SessionDirectoryContext";
-import { AgentTerminalTab } from "@/domain/chat/terminal/AgentTerminalPanel";
 import { closeAgentTerminal, openAgentTerminal, refreshAgentTerminals, syncRunningAgentTerminals, useAgentTerminals } from "@/domain/chat/terminal/store";
 import { usePanel } from "@/shared/hooks/usePanel";
+
+const Terminal = lazy(() => import("@/components/terminal"));
+const AgentTerminalTab = lazy(() => import("@/domain/chat/terminal/AgentTerminalPanel")
+  .then((module) => ({ default: module.AgentTerminalTab })));
 
 const agentTabKey = (sessionCode: string, id: string) => `agent-terminal:${sessionCode}:${id}`;
 
@@ -100,7 +102,11 @@ export default function BottomPanel({
     const tab: EditableTab = {
       key,
       label,
-      children: <Terminal workingDirectory={workspace?.path ?? null} onExit={() => requestTabClose(key)} />,
+      children: (
+        <Suspense fallback={null}>
+          <Terminal sessionCode={sessionCode ?? null} workingDirectory={workspace?.path ?? null} onExit={() => requestTabClose(key)} />
+        </Suspense>
+      ),
       closable: true,
     };
     setManualEntries((entries) => [...entries, { scopeKey: targetScopeKey, tab }]);
@@ -108,7 +114,7 @@ export default function BottomPanel({
       setActiveKey(key);
     }
     return tab;
-  }, [requestTabClose, terminalScopeKey]);
+  }, [requestTabClose, sessionCode, terminalScopeKey]);
 
   const requestManualTerminal = useCallback(async ({ openPanelOnCreate }: { openPanelOnCreate: boolean }) => {
     openRequestAbortRef.current?.abort();
@@ -189,7 +195,11 @@ export default function BottomPanel({
       return {
         key,
         label,
-        children: <AgentTerminalTab sessionCode={sessionCode} terminalId={id} visible={visible && activeKey === key} />,
+        children: (
+          <Suspense fallback={null}>
+            <AgentTerminalTab sessionCode={sessionCode} terminalId={id} visible={visible && activeKey === key} />
+          </Suspense>
+        ),
         closable: true,
       };
     });

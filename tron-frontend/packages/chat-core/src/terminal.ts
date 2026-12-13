@@ -1,4 +1,5 @@
 export interface CreateTerminalSocketTicketInput {
+  sessionCode?: string | null;
   workingDirectory?: string | null;
   workspaceCode: string;
 }

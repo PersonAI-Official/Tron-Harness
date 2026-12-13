@@ -76,9 +76,11 @@ impl ChatService {
 
     fn reactivate_prepared_sessions(&self, codes: &[String]) {
         for code in codes {
-            if self.repository().get_session(code).is_ok_and(|session| {
-                session.status == ChatSessionStatus::Active
-            }) {
+            if self
+                .repository()
+                .get_session(code)
+                .is_ok_and(|session| session.status == ChatSessionStatus::Active)
+            {
                 let _ = self.active_runs.reactivate_session(code);
             }
         }

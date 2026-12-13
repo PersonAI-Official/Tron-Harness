@@ -60,7 +60,7 @@ impl fw::ExternalAgent for HostExternalAgent {
             {
                 message.parts.insert(0, crate::domain::agent::AgentMessagePart::Context {
                     kind: "goal_autonomy".into(),
-                    text: super::goal_autonomy::guidance(&context.locale)?.into(),
+                    text: super::goal_autonomy::guidance()?.into(),
                     metadata: None,
                 });
             }

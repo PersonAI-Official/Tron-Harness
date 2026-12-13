@@ -30,9 +30,7 @@ pub use provider_config::{
 };
 pub(crate) use redaction::redact_sensitive_text;
 
-pub(crate) use assembler::{
-    estimate_messages_tokens, render_active_goal, render_active_todos,
-};
+pub(crate) use assembler::{estimate_messages_tokens, render_active_goal, render_active_todos};
 
 /// Deterministic token ceiling for the inline summary prepended to `current_session_history`.
 pub(crate) fn inline_history_summary_tokens(effective_input_budget: usize) -> usize {

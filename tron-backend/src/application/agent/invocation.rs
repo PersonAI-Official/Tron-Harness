@@ -12,9 +12,8 @@ use std::sync::Arc;
 
 use crate::{
     application::{
-        mcp::McpService, prompt::PromptService,
-        short_term_memory::ShortTermMemoryService, skill::SkillRegistryService,
-        variable::VariableService, workspace::WorkspaceService,
+        mcp::McpService, prompt::PromptService, short_term_memory::ShortTermMemoryService,
+        skill::SkillRegistryService, variable::VariableService, workspace::WorkspaceService,
     },
     domain::agent::{
         AgentModelConfig, AgentModelProtocol, AgentNativeRunStatus, AgentRunHistoryRecord,

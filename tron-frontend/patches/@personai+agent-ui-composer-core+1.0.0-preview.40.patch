@@ -1,0 +1,11 @@
+diff --git a/node_modules/@personai/agent-ui-composer-core/dist/src/types.d.ts b/node_modules/@personai/agent-ui-composer-core/dist/src/types.d.ts
+--- a/node_modules/@personai/agent-ui-composer-core/dist/src/types.d.ts
++++ b/node_modules/@personai/agent-ui-composer-core/dist/src/types.d.ts
+@@ -19,6 +19,7 @@
+     description?: string;
+     /** Optional grouping label, such as a command category. */
+     category?: string;
++    onCommandSelect?: (exactEnter: boolean) => boolean;
+ }
+ export interface ComposerSuggestionLabels {
+     commands: string;

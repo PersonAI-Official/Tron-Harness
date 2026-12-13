@@ -1,5 +1,6 @@
 const { readStartupColorMode, saveStartupColorMode, startupTheme } = require("./startup-theme.cjs");
 const { startupPalette } = require("./startup-page.cjs");
+const { STARTUP_READY_TIMEOUT_MS } = require("./desktop-constants.cjs");
 
 // Presentation only: retain the live startup scene while the main document loads.
 function createStartupScene({ app, window, WebContentsView, ipcMain, nativeTheme, onBeforeInput }) {
@@ -66,7 +67,7 @@ function createStartupScene({ app, window, WebContentsView, ipcMain, nativeTheme
         .executeJavaScript(`window.__appendTronStartupLog?.(${JSON.stringify(index)}, ${JSON.stringify(line)})`)
         .catch(() => {});
     },
-    dismissIfNotReadyAfter(delayMs = 5000) {
+    dismissIfNotReadyAfter(delayMs = STARTUP_READY_TIMEOUT_MS) {
       if (!view || fallbackTimer) return;
       fallbackTimer = setTimeout(dismiss, delayMs);
     },

@@ -11,6 +11,8 @@ pub struct GenerateTerminalCommandRequest {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IssueTerminalSocketTicketRequest {
+    #[serde(default)]
+    pub session_code: Option<String>,
     pub workspace_code: String,
     #[serde(default)]
     pub working_directory: Option<String>,

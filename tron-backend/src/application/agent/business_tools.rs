@@ -75,27 +75,7 @@ pub(crate) fn framework_local_scope(
     crate::domain::agent::ToolError,
 > {
     let cwd = coding_tools::default_cwd_for_context(context);
-    // An unlinked legacy host session explicitly had machine-wide path authority.
-    // Linked sessions retain exactly their resolved application/worktree grants.
-    let roots = if context.execution_scope.allowed_local_directories.is_empty() {
-        vec![
-            cwd.ancestors()
-                .last()
-                .ok_or_else(|| {
-                    crate::domain::agent::ToolError::ExecutionFailed(
-                        "working directory is not absolute".into(),
-                    )
-                })?
-                .to_path_buf(),
-        ]
-    } else {
-        context
-            .execution_scope
-            .allowed_local_directories
-            .iter()
-            .map(|root| coding_tools::expand_tilde(root))
-            .collect()
-    };
+    let roots = coding_tools::authorized_directories(context);
     let mut config = eliteforge_agent_official_plugin_tools_local::FileSystemToolsConfig::new(cwd)
         .with_authorized_roots(roots.clone())
         .with_authorized_symlinks(true)
@@ -103,8 +83,13 @@ pub(crate) fn framework_local_scope(
     // Local mounts use their canonical root as workspace identity. A future
     // distributed pack must replace these with deployment-stable mount IDs.
     for root in roots {
-        let canonical = crate::shared::path::canonicalize(&root).map_err(|error| crate::domain::agent::ToolError::ExecutionFailed(error.to_string()))?;
-        config = config.with_coordination_root(&canonical, "tron.local", canonical.to_string_lossy().into_owned());
+        let canonical = crate::shared::path::canonicalize(&root)
+            .map_err(|error| crate::domain::agent::ToolError::ExecutionFailed(error.to_string()))?;
+        config = config.with_coordination_root(
+            &canonical,
+            "tron.local",
+            canonical.to_string_lossy().into_owned(),
+        );
     }
     Ok(config)
 }

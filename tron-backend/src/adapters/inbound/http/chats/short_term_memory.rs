@@ -175,6 +175,7 @@ pub async fn create_compaction(
         .short_term_memory
         .summarize(
             &command.session_code,
+            locale.as_str(),
             &model,
             state.agent_model_client.clone(),
             command.reason,

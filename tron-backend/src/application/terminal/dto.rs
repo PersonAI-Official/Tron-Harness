@@ -1,5 +1,6 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssueTerminalSocketTicketCommand {
+    pub session_code: Option<String>,
     pub workspace_code: String,
     pub working_directory: Option<String>,
     pub user_code: String,

@@ -45,15 +45,9 @@ pub trait HeartbeatChecker: Send + Sync {
 
 #[derive(Debug, Clone)]
 pub enum HeartbeatGateOutcome {
-    Skip {
-        summary: String,
-    },
-    Trigger {
-        checks_payload: Value,
-    },
-    Fail {
-        reason: String,
-    },
+    Skip { summary: String },
+    Trigger { checks_payload: Value },
+    Fail { reason: String },
 }
 
 pub struct HeartbeatGatePipeline {

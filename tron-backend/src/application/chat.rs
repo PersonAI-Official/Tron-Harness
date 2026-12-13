@@ -28,8 +28,8 @@ pub use run_control::{
 };
 pub use service::management::{
     ChatSessionBatchItem, ChatSessionBatchResult, ChatSessionManagementQuery,
-    ChatSessionManagementSourceFilter,
-    ChatSessionMoveCommand, ChatSessionStopError, ManagedChatSession,
+    ChatSessionManagementSourceFilter, ChatSessionMoveCommand, ChatSessionStopError,
+    ManagedChatSession,
 };
 pub use service::{ArtifactContent, ChatSendError, ChatService};
 pub use steer::ChatSteerError;

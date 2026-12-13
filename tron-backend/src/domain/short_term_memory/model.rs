@@ -183,9 +183,7 @@ impl Display for TodoInvalidReason {
             Self::InvalidStatus => {
                 f.write_str("todo status must be one of: pending, in_progress, completed")
             }
-            Self::InvalidPriority => {
-                f.write_str("todo priority must be one of: high, medium, low")
-            }
+            Self::InvalidPriority => f.write_str("todo priority must be one of: high, medium, low"),
             Self::MultipleInProgress => {
                 f.write_str("at most one todo item may have status in_progress")
             }

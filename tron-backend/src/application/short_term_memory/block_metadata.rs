@@ -102,10 +102,12 @@ fn plugin_host_block_text_keys(id: &str) -> Option<ContextBlockTextKeys> {
 
 fn legacy_host_block_text_keys(id: &str) -> Option<ContextBlockTextKeys> {
     match id {
-        "conversation_history_summary" | "current_session_checkpoint" => Some(ContextBlockTextKeys {
-            display_name: "agent_runtime.context.block.conversation_history_summary.name",
-            description: "agent_runtime.context.block.conversation_history_summary.description",
-        }),
+        "conversation_history_summary" | "current_session_checkpoint" => {
+            Some(ContextBlockTextKeys {
+                display_name: "agent_runtime.context.block.conversation_history_summary.name",
+                description: "agent_runtime.context.block.conversation_history_summary.description",
+            })
+        }
         "current_session_working_state" => Some(ContextBlockTextKeys {
             display_name: "agent_runtime.context.block.current_session_working_state.name",
             description: "agent_runtime.context.block.current_session_working_state.description",

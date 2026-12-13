@@ -265,7 +265,7 @@ def serve(version, port, nonce, startup_timeout_seconds):
             time.sleep(0.15)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", port))
-    for name in ("logs", "control", "workspaces", "cache/sqlite-extensions"):
+    for name in ("logs", "control", "workspaces"):
         (root / name).mkdir(parents=True, exist_ok=True)
         linux_path(root / name)
     config = root / "application.yaml"
@@ -288,8 +288,6 @@ def serve(version, port, nonce, startup_timeout_seconds):
         "TRON_BACKEND_APPLICATION_CONFIG_PATH": str(config),
         "TRON_BACKEND_FRONTEND_DIST_DIR": str(release / "frontend"),
         "TRON_TERMINAL_WORKING_DIRECTORY": str(root / "workspaces"),
-        "TRON_SQLITE_EXTENSION_MODE": "required",
-        "TRON_SQLITE_EXTENSION_RUNTIME_DIR": str(root / "cache/sqlite-extensions"),
         "TRON_BACKEND_BIND_ADDRESS": "127.0.0.1",
         "TRON_BACKEND_PORT": str(port),
     })

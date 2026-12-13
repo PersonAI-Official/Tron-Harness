@@ -89,13 +89,14 @@ pub trait ChatRepository: Send {
         title: &str,
         updated_at: &str,
     ) -> Result<(), ChatError> {
-        self.update_session_settings(session_code, Some(title), None, updated_at)
+        self.update_session_settings(session_code, Some(title), None, None, updated_at)
     }
     fn update_session_settings(
         &mut self,
         session_code: &str,
         title: Option<&str>,
         execution_mode: Option<crate::domain::agent::ToolExecutionMode>,
+        plan_mode: Option<bool>,
         updated_at: &str,
     ) -> Result<(), ChatError>;
     /// Atomically change placement and execution directory, adding the

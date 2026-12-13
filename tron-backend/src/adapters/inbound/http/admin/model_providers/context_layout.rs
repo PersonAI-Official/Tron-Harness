@@ -206,10 +206,9 @@ pub(super) async fn update(
     if ordered.len() != request.order.len()
         || !request.shares.contains_key("protocol")
         || request.shares.len() != request.order.len() + 1
-        || request
-            .order
-            .iter()
-            .any(|id| id == "protocol" || !known.contains(id.as_str()) || !request.shares.contains_key(id))
+        || request.order.iter().any(|id| {
+            id == "protocol" || !known.contains(id.as_str()) || !request.shares.contains_key(id)
+        })
         || active.iter().any(|id| !ordered.contains(id))
     {
         return Err(LayoutError::invalid(&headers));

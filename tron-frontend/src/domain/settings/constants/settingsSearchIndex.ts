@@ -169,7 +169,7 @@ export const settingsSearchEntries: readonly SettingSearchEntry[] = [
     pageTitleKey: "shell:settings.items.appearance",
     titleKey: "pages:settingsAppearance.fontSize",
     descriptionKey: "pages:settingsAppearance.fontSizeTips",
-    keywords: ["font", "size", "px", "text", "scale", "字体", "字号", "大小"],
+    keywords: ["font", "size", "px", "text", "scale", "字体", "字号", "大小", "会话标题", "工作主题", "工作区", "随聊", "session title", "work topics", "projects", "chats"],
   },
   {
     id: "appearance.background",

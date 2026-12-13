@@ -20,6 +20,8 @@ flowchart TD
 
 `native/Cargo.toml` 通过 `git + rev` 引用 `https://github.com/trycua/cua.git` 中的 `cua-driver-sdk` 和 `cua-driver-core`；`native/Cargo.lock` 锁定依赖。当前固定提交为 `ebea2f86f06add31e6ccac1d7a2f25d5d52de520`，SDK 版本为 `0.47.17`。程序直接调用 `CuaDriver::create(None)`，因此原生桌面运行时属于能力包进程。
 
+Framework core 与 capability runtime 通过相对路径依赖同级 `eliteforge-agent-framework` checkout；构建此能力包前需准备该本地目录。Computer Use 的发布流程应使用固定版本依赖清单。
+
 `skills/cua-driver/` 原样来自该提交的 `libs/cua-driver/rust/Skills/cua-driver/`，包含官方 `SKILL.md` 及全部配套 Markdown 文件。`upstream.json` 记录来源、版本和逐文件 SHA-256；打包时同时核对 Git 依赖的实际提交、官方源文件与本地副本。更新上游时，须同时更新 SDK pin、锁文件和官方技能副本，不能只更换文档。
 
 Tron 通过 Framework 原生能力包 backend 协议贡献 `ToolProvider` 和 `SkillProvider`，包内直接调用 `CuaDriver`；manifest 不声明 MCP 服务，也不需要配置 MCP。包后端是 Framework 管理的独立原生进程，SDK 编译在这个进程内，未编译进 Tron 后端本身。生命周期、取消和资源释放复用 Framework 的能力包运行时。

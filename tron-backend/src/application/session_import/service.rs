@@ -216,10 +216,9 @@ impl SessionImportService {
 
         let (mut excluded, imported_map) = self.load_exclusion_sets().await?;
         excluded.extend(imported_map.into_keys());
-        let probe_results =
-            tokio::task::spawn_blocking(move || providers::quick_probe(&excluded))
-                .await
-                .map_err(|e| SessionImportError::StorageFailure(e.to_string()))?;
+        let probe_results = tokio::task::spawn_blocking(move || providers::quick_probe(&excluded))
+            .await
+            .map_err(|e| SessionImportError::StorageFailure(e.to_string()))?;
 
         let total_sessions: usize = probe_results.iter().map(|s| s.session_count).sum();
         let probe_failed = probe_results.iter().any(|source| source.error.is_some());
@@ -305,7 +304,8 @@ impl SessionImportService {
                     .find(|directory| {
                         directory.available
                             && directory.execution_host == "server"
-                            && providers::normalize_path(&directory.path).as_deref() == candidate_path
+                            && providers::normalize_path(&directory.path).as_deref()
+                                == candidate_path
                     })
                     .map(|directory| directory.directory_code.clone());
                 let suggested_mode = if matched_directory_code.is_some() {

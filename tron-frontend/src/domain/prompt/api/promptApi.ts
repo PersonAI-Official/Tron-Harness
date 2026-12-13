@@ -8,8 +8,6 @@ import type {
   PromptPage,
   PromptPageQuery,
   PromptRecord,
-  PromptTranslation,
-  PromptTranslationDraftPayload,
   PromptUpdatePayload,
 } from "@/domain/prompt/model";
 
@@ -21,7 +19,6 @@ export const promptApiEndpoints = {
   duplicate: "POST /api/v1/admin/platform/prompts/duplicate",
   page: "POST /api/v1/admin/platform/prompts/page",
   setEnabled: "POST /api/v1/admin/platform/prompts/set-enabled",
-  translateDraft: "POST /api/v1/prompts/translate-draft",
   update: "POST /api/v1/admin/platform/prompts/update",
 } as const;
 
@@ -55,8 +52,4 @@ export function setPromptEnabled(payload: PromptDetailPayload & { enabled: boole
 
 export function analyzePromptTemplateApi(promptBody: string, signal?: AbortSignal) {
   return requestApi<PromptAnalyzeResult>(promptApiEndpoints.analyzeTemplate, { body: { promptBody }, signal });
-}
-
-export function translatePromptDraft(payload: PromptTranslationDraftPayload) {
-  return requestApi<PromptTranslation>(promptApiEndpoints.translateDraft, { body: payload });
 }

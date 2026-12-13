@@ -7,20 +7,17 @@ import { useTranslation } from "react-i18next";
 import { notificationQueryKey } from "@/domain/notification/api/notificationApi";
 import { useChatWorkRailLabels, useChatHistoryLabels } from "../hooks/useChatWorkRailLabels";
 import { ChatRuntimeWindow, type ChatRuntimeWindowProps, type ChatRuntimeSubmitter } from "@personai/agent-ui-chat-react";
+import "@personai/agent-ui-chat-react/styles.css";
 import type * as Ui from "@personai/agent-ui-chat-core";
 import type { ChatAdapter, ChatClientConfig, ChatMessageAttachment, ChatRuntimeRunState, ChatSession, SendChatMessageInput } from "@tron/chat-core";
 import { createAgentUiAdapter } from "@tron/chat-agent-ui-adapter";
 import { fromUiAttachment, fromUiSession, toUiAttachment, toUiInput, toUiSession } from "@tron/chat-agent-ui-adapter";
-import { useChatContextRefreshInterval } from "../hooks/useChatContextRefreshInterval";
 import { useChatInputSuggestions } from "@/domain/chat/hooks/useChatInputSuggestions";
 import { useDeleteTurnConfirmation } from "../hooks/useDeleteTurnConfirmation";
 import { useChatFeedback } from "@/domain/chat/hooks/useChatFeedback";
 import { useAguiWorkReplayPreferences } from "@/domain/settings/model/aguiWorkReplayPreferences";
-import { latestChatComposerMetrics, type ChatComposerMetrics as ComposerMetrics } from "../model/chatComposerMetrics";
-import type { ContextAssemblySnapshot } from "../model/contextAssemblyReport";
-import { ChatComposerMetrics } from "./ChatComposerMetrics";
+import { ChatComposerMetrics, composerMetricsKey } from "./ChatComposerMetrics";
 import { OPEN_CHAT_CONTEXT_EVENT } from "@/shared/lib/shellEvents";
-import { requestApi } from "@/shared/api/httpClient";
 import { chatWorkspaceForSession } from "@/shared/api/chatWorkspaceScope";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
@@ -45,9 +42,10 @@ const ChatContextInspector = lazy(() => import("./ChatContextInspector").then(mo
 
 type MappedProps = "adapter" | "attachmentDownloader" | "submitterRef" | "config" | "initialSession" | "pendingAttachments" | "onPendingAttachmentsChange" | "onSessionChange" | "onRunStateChange" | "createSendInput";
 export interface AgentChatSubmitter {
-  submit(input: Pick<SendChatMessageInput, "content" | "attachments">): Promise<boolean>;
+  submit(input: Pick<SendChatMessageInput, "content" | "attachments">, onStreamFailure?: () => void): Promise<boolean>;
 }
 export interface AgentChatWindowProps extends Omit<ChatRuntimeWindowProps, MappedProps> {
+  composerSelectors?: React.ReactNode;
   className?: string;
   adapter: ChatAdapter;
   attachmentDownloader?: (attachment: ChatMessageAttachment) => Promise<Blob>;
@@ -67,7 +65,8 @@ export interface AgentChatWindowProps extends Omit<ChatRuntimeWindowProps, Mappe
    * mode on and reports whether the mode is ready before a described request is
    * sent.
    */
-  onPlanCommand?: (session: ChatSession, intent: "toggle" | "ensure") => Promise<boolean>;
+  onPlanSelect?: (exactEnter: boolean) => boolean;
+  onPlanCommand?: (session: ChatSession, intent: "toggle" | "ensure", input?: Parameters<AgentChatSubmitter["submit"]>[0]) => Promise<boolean>;
 }
 
 const planCommandToken = "/plan";
@@ -142,7 +141,7 @@ function ComposerControls({ children }: { children: React.ReactNode }) {
 
 /** Product context adapter only. Rendering, streaming, queues, stop and replay belong to Agent UI. */
 export function AgentChatWindow({ className, adapter, attachmentDownloader, submitterRef, config, agentIdentity, speechScope, initialSession, pendingAttachments,
-  onPendingAttachmentsChange, onSessionChange, onRunStateChange, createSendInput, onError, onInfo, onArtifactPreview, footerAddon, draft: controlledDraft, onDraftChange, composerRef: hostComposerRef, onPlanCommand, ...props }: AgentChatWindowProps) {
+  onPendingAttachmentsChange, onSessionChange, onRunStateChange, createSendInput, onError, onInfo, onArtifactPreview, composerSelectors, footerAddon, draft: controlledDraft, onDraftChange, composerRef: hostComposerRef, onPlanSelect, onPlanCommand, ...props }: AgentChatWindowProps) {
   const feedback = useChatFeedback();
   const toast = useToast();
   const tabVisible = useTabVisibility();
@@ -175,41 +174,29 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
   const initialSessionRef = useRef(initialSession);
   initialSessionRef.current = initialSession;
   const [contextOpen, setContextOpen] = useState(false);
-  const [composerSnapshot, setComposerSnapshot] = useState<{ sessionCode: string; metrics: ComposerMetrics | null } | null>(null);
-  const metricsRequestRef = useRef(0);
   const wasRunActiveRef = useRef(false);
   const [metricsRunSessionCode, setMetricsRunSessionCode] = useState<string | null>(null);
   const [externalStatus, setExternalStatus] = useState<ExternalStatusNotice | null>(null);
-  const metricsRefreshKey = useChatContextRefreshInterval(activeSessionCode ?? "", Boolean(activeSessionCode && metricsRunSessionCode === activeSessionCode));
+  const chatVisible = tabVisible && (!config.floating || !props.windowState || (props.windowState.open && !props.windowState.collapsed));
   useEffect(() => {
     setActiveSessionCode(initialSession?.sessionCode ?? null);
     setActiveSession(initialSession ?? null);
     setContextOpen(false);
     setExternalStatus(null);
   }, [initialSession?.sessionCode]);
-  const refreshComposerMetrics = useCallback(async (sessionCode: string) => {
-    const request = ++metricsRequestRef.current;
-    const [eventsResult, contextResult] = await Promise.allSettled([
-      adapter.loadAguiEvents(sessionCode),
-      requestApi<{ snapshot: ContextAssemblySnapshot | null }>("GET /api/v1/chats/sessions/get-context-assembly", {
-        queryParams: { sessionCode },
-        headers: activeSession?.ownerAssistantCode ? { "X-Assistant-Code": activeSession.ownerAssistantCode } : undefined,
-      }),
-    ]);
-    const events = eventsResult.status === "fulfilled" ? eventsResult.value : [];
-    const contextSnapshot = contextResult.status === "fulfilled" ? contextResult.value.snapshot : null;
-    const metrics = latestChatComposerMetrics(events, contextSnapshot);
-    if (request === metricsRequestRef.current) {
-      setComposerSnapshot({ sessionCode, metrics });
-    }
-  }, [adapter, activeSession?.ownerAssistantCode]);
-  useEffect(() => {
-    if (activeSessionCode) void refreshComposerMetrics(activeSessionCode);
-  }, [activeSessionCode, metricsRefreshKey, refreshComposerMetrics]);
+  const watchedSubmission = useRef<{ content: string; fail: () => void } | null>(null);
   useImperativeHandle(submitterRef, () => ({
-    submit: (input) => runtimeSubmitterRef.current?.submit({
-      content: input.content, attachments: input.attachments?.map(toUiAttachment),
-    }) ?? Promise.resolve(false),
+    submit: async (input, onStreamFailure) => {
+      const watch = onStreamFailure ? { content: input.content, fail: onStreamFailure } : null;
+      if (watch) watchedSubmission.current = watch;
+      try {
+        return await (runtimeSubmitterRef.current?.submit({
+          content: input.content, attachments: input.attachments?.map(toUiAttachment),
+        }) ?? false);
+      } finally {
+        if (watchedSubmission.current === watch) watchedSubmission.current = null;
+      }
+    },
   }), []);
   const { preferences: workPreferences } = useAguiWorkReplayPreferences();
   const suggestionAssistantCode = activeSession?.ownerAssistantCode ?? initialSession?.ownerAssistantCode
@@ -219,10 +206,12 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
   // The server lists every internal command; only hosts that expose plan mode
   // keep `/plan` in the menu, so other composers never send it as chat content.
   const composerSuggestions = useMemo(() => {
-    const commands = inputSuggestions.inputSuggestions;
-    if (onPlanCommand || !commands?.some((item) => item.kind === "command" && item.name === "plan")) return inputSuggestions;
-    return { ...inputSuggestions, inputSuggestions: commands.filter((item) => !(item.kind === "command" && item.name === "plan")) };
-  }, [inputSuggestions, onPlanCommand]);
+    const commands = inputSuggestions.inputSuggestions ?? [];
+    return { ...inputSuggestions, inputSuggestions: commands.flatMap((item) => {
+      if (item.kind !== "command" || item.name !== "plan") return [item];
+      return onPlanCommand ? [{ ...item, onCommandSelect: onPlanSelect }] : [];
+    }) };
+  }, [inputSuggestions, onPlanCommand, onPlanSelect]);
   const { t, i18n } = useTranslation("pages");
   const workRailLabels = useChatWorkRailLabels();
   const historyLabels = useChatHistoryLabels();
@@ -362,7 +351,11 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
             i.requestedSkills.map((name) => ({ name, source: "requested" })),
           );
         }
-        return baseUiAdapter.streamMessage(s, i, wrapHandlers(s.sessionId, events), signal);
+        const watch = watchedSubmission.current;
+        return baseUiAdapter.streamMessage(s, i, wrapHandlers(s.sessionId, events), signal).catch((error) => {
+          if (watch && watch.content === i.content && !signal?.aborted) watch.fail();
+          throw error;
+        });
       },
       answerUserInputRequestStream: baseUiAdapter.answerUserInputRequestStream
         ? (s, id, i, events, signal) => baseUiAdapter.answerUserInputRequestStream!(s, id, i, wrapHandlers(s.sessionId, events), signal)
@@ -429,13 +422,16 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
     setMetricsRunSessionCode(value.active ? value.sessionId ?? null : null);
     if (!value.active) setExternalStatus(null);
     if (wasRunActiveRef.current && !value.active && value.sessionId) {
-      void refreshComposerMetrics(value.sessionId);
+      // A poll started before completion may not include the final usage.
+      const queryKey = composerMetricsKey(value.sessionId);
+      void queryClient.cancelQueries({ queryKey });
+      void queryClient.invalidateQueries({ queryKey });
     }
     wasRunActiveRef.current = value.active;
     runStateCallback.current?.({
       loading: value.loading, active: value.active, runCode: value.runId, sessionCode: value.sessionId, supportsSteer: value.supportsSteer, operationKind: value.operationKind,
     });
-  }, [refreshComposerMetrics]);
+  }, [queryClient]);
   const createInput = useCallback((value: Ui.ChatSession, content: string, files: Ui.ChatMessageAttachment[]) => {
     const hostSession = fromUiSession(value);
     if (onPlanCommand) {
@@ -453,10 +449,7 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
         const restoreDraft = () => {
           if (!draftRef.current) changeDraft(content);
         };
-        void onPlanCommand(hostSession, "ensure")
-          .then((accepted) => accepted
-            ? runtimeSubmitterRef.current?.submit({ content: plan.content, attachments: files }) ?? false
-            : false)
+        void onPlanCommand(hostSession, "ensure", { content: plan.content, attachments: files.map(fromUiAttachment) })
           .then((sent) => {
             if (!sent) {
               restoreDraft();
@@ -497,15 +490,43 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
       </div>
     );
   }, [externalStatus, t]);
+  const metrics = !agentIdentity && (
+    <ChatComposerMetrics
+      adapter={adapter}
+      assistantCode={activeSession?.ownerAssistantCode}
+      workspaceCode={activeSession?.workspaceCode ?? config.workspaceCode}
+      sessionCode={activeSessionCode}
+      visible={chatVisible}
+      running={metricsRunSessionCode === activeSessionCode}
+      onOpen={openContext}
+    />
+  );
   const chatContent = <>
     <ChatRuntimeWindow {...props} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
-    composerTop={(props.composerTop || externalStatusNotice) ? <>{props.composerTop}{externalStatusNotice}</> : undefined}
+    composerTop={(props.composerTop || composerSelectors || externalStatusNotice) ? <>
+      {props.composerTop}
+      {composerSelectors && (
+        <div className="mx-1 flex min-w-0 items-center gap-1 pb-2">
+          {composerSelectors}
+          {metrics && <div className="flex min-w-0 flex-1">{metrics}</div>}
+        </div>
+      )}
+      {externalStatusNotice}
+    </> : undefined}
     onArtifactPreview={handleArtifactPreview}
     draft={draft} onDraftChange={changeDraft} composerRef={setComposerRef}
     renderAttachmentControl={props.renderAttachmentControl ?? ((control) => <ChatAttachmentButton {...control} />)}
-    footerAddon={<><ComposerControls>{footerAddon}</ComposerControls>{!agentIdentity && <ChatComposerMetrics metrics={composerSnapshot?.sessionCode === activeSessionCode ? composerSnapshot.metrics : null} onOpen={openContext} />}<ChatSpeechButton composer={composerRef}
-      active={tabVisible && !config.disabledInput && (!config.floating || !props.windowState || (props.windowState.open && !props.windowState.collapsed))}
-      scope={`${config.workspaceCode ?? ""}:${speechScope ?? initialSession?.sessionCode ?? activeSessionCode ?? "draft"}`} floating={Boolean(config.floating)} onTranscript={appendTranscript} /></>}
+    footerAddon={<>
+      <ComposerControls>{footerAddon}</ComposerControls>
+      {!composerSelectors && metrics}
+      <ChatSpeechButton
+        composer={composerRef}
+        active={chatVisible && !config.disabledInput}
+        scope={`${config.workspaceCode ?? ""}:${speechScope ?? initialSession?.sessionCode ?? activeSessionCode ?? "draft"}`}
+        floating={Boolean(config.floating)}
+        onTranscript={appendTranscript}
+      />
+    </>}
     confirmDeleteTurn={props.confirmDeleteTurn ?? turnDeletion.confirm}
     errorDisplay="external" onError={onError ?? feedback.error} onInfo={onInfo ?? feedback.info}
     config={{ ...config, ...composerSuggestions, defaultSessionId: config.defaultSessionCode,
@@ -544,7 +565,7 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
   </>;
   const wrapWithContainer = config.floating === false || Boolean(className);
   return <>{turnDeletion.dialog}
-    {activeSession && tabVisible && (!config.floating || !props.windowState || (props.windowState.open && !props.windowState.collapsed)) && <SudoPasswordDialog
+    {activeSession && chatVisible && <SudoPasswordDialog
       key={activeSession.sessionCode} sessionCode={activeSession.sessionCode}
       workspaceCode={activeSession.workspaceCode ?? config.workspaceCode ?? ""}
       assistantCode={activeSession.ownerAssistantCode ?? undefined} />}

@@ -10,8 +10,7 @@ use crate::{
             PagedTaskRecords, Task, TaskCodeLink, TaskDetail, TaskError, TaskExecutionRecord,
             TaskExecutionStatus, TaskFlow, TaskFlowDraft, TaskKanbanColumn, TaskLifecycleResult,
             TaskListItem, TaskListQuery, TaskOptions, TaskPriority, TaskSourceType, TaskSummary,
-            TaskType, TaskUserAssignment,
-            WorkspaceTaskFlow,
+            TaskType, TaskUserAssignment, WorkspaceTaskFlow,
         },
         workspace::WorkspaceError,
     },
@@ -209,10 +208,7 @@ pub struct TaskService {
 }
 
 impl TaskService {
-    pub fn new(
-        repository: impl TaskRepository + 'static,
-        workspaces: WorkspaceService,
-    ) -> Self {
+    pub fn new(repository: impl TaskRepository + 'static, workspaces: WorkspaceService) -> Self {
         Self::with_event_bus(repository, workspaces, EventBusHandle::disabled())
     }
 

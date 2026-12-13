@@ -250,7 +250,7 @@ fn manual_session_title_prompt(
         Value::String(user_message.to_string()),
     )]);
     prompt_service?
-        .runtime_prompt_text("chat.session-title", "en-US", &runtime_values)
+        .runtime_prompt_text("chat.session-title", &runtime_values)
         .ok()?
 }
 

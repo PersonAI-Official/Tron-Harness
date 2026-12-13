@@ -64,8 +64,7 @@ impl BuiltinTronPlatformChecker {
         self.collect_failed_skill_candidates(context, &mut findings)?;
 
         // 6. Incomplete workspace tasks across all active workspaces (not-started to execute; started sessions to track/recover).
-        self.collect_workspace_task_findings(&mut findings)
-            .await?;
+        self.collect_workspace_task_findings(&mut findings).await?;
 
         findings.sort_by(|left, right| {
             left.kind
@@ -201,7 +200,10 @@ impl BuiltinTronPlatformChecker {
                     findings.push(HeartbeatCheckFinding {
                         kind: "thread_awaiting_input".into(),
                         id: thread.summary.session_id,
-                        title: thread.summary.title.unwrap_or_else(|| thread.agent_code.clone()),
+                        title: thread
+                            .summary
+                            .title
+                            .unwrap_or_else(|| thread.agent_code.clone()),
                         status: status_label,
                         detail: thread
                             .task_code
@@ -220,7 +222,10 @@ impl BuiltinTronPlatformChecker {
                     findings.push(HeartbeatCheckFinding {
                         kind: "thread_unclosed".into(),
                         id: thread.summary.session_id,
-                        title: thread.summary.title.unwrap_or_else(|| thread.agent_code.clone()),
+                        title: thread
+                            .summary
+                            .title
+                            .unwrap_or_else(|| thread.agent_code.clone()),
                         status: status_label,
                         detail: thread
                             .task_code
@@ -300,14 +305,17 @@ impl BuiltinTronPlatformChecker {
             }
             let mut current = 1usize;
             loop {
-                let page = match self.state.automations.list_automations(AutomationListQuery {
-                    workspace_code: Some(workspace_code.clone()),
-                    current: Some(current),
-                    size: Some(100),
-                    search: None,
-                    status: Some(AutomationStatus::Active),
-                    include_archived: Some(false),
-                }) {
+                let page = match self
+                    .state
+                    .automations
+                    .list_automations(AutomationListQuery {
+                        workspace_code: Some(workspace_code.clone()),
+                        current: Some(current),
+                        size: Some(100),
+                        search: None,
+                        status: Some(AutomationStatus::Active),
+                        include_archived: Some(false),
+                    }) {
                     Ok(page) => page,
                     Err(crate::domain::automation::AutomationError::InvalidWorkspace) => break,
                     Err(error) => return Err(format!("automations({workspace_code}): {error:?}")),
@@ -505,19 +513,15 @@ impl BuiltinTronPlatformChecker {
                         .collect()
                 })
                 .unwrap_or_default();
-            let has_orphaned_framework_run = history
-                .as_ref()
-                .is_some_and(|h| !h.active_runs.is_empty());
+            let has_orphaned_framework_run =
+                history.as_ref().is_some_and(|h| !h.active_runs.is_empty());
 
             let (kind, diagnostic) = if !pending_interaction_ids.is_empty()
                 || last_run_status == Some("AWAITING_USER_INPUT")
             {
                 (
                     "workspace_task_awaiting_input",
-                    format!(
-                        "pendingInteractions={}",
-                        pending_interaction_ids.join(",")
-                    ),
+                    format!("pendingInteractions={}", pending_interaction_ids.join(",")),
                 )
             } else if latest_execution
                 .as_ref()
@@ -543,10 +547,7 @@ impl BuiltinTronPlatformChecker {
             } else {
                 (
                     "workspace_task_incomplete",
-                    format!(
-                        "sessionRunStatus={}",
-                        last_run_status.unwrap_or("UNKNOWN")
-                    ),
+                    format!("sessionRunStatus={}", last_run_status.unwrap_or("UNKNOWN")),
                 )
             };
 

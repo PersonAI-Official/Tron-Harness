@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use serde::Deserialize;
@@ -23,7 +22,8 @@ pub struct BuiltinPromptDefinition {
     pub parameters: Vec<BuiltinPromptParameter>,
     #[serde(default)]
     pub runtime_variables: Vec<BuiltinPromptParameter>,
-    pub translations: BTreeMap<String, BuiltinPromptTranslation>,
+    pub description: String,
+    pub prompt_body: String,
 }
 
 fn default_builtin_prompt_version() -> u64 {
@@ -38,14 +38,6 @@ pub struct BuiltinPromptParameter {
     pub variable_type: PromptVariableType,
     pub description: String,
     pub runtime_provider: PromptRuntimeProvider,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BuiltinPromptTranslation {
-    pub display_name: String,
-    pub description: String,
-    pub prompt_body: String,
 }
 
 static BUILTIN_PROMPTS: OnceLock<Vec<BuiltinPromptDefinition>> = OnceLock::new();
@@ -67,13 +59,8 @@ pub fn builtin_prompt(catalog_key: &str) -> Option<&'static BuiltinPromptDefinit
         .find(|prompt| prompt.catalog_key == catalog_key)
 }
 
-pub fn builtin_prompt_text(catalog_key: &str, locale: &str) -> Option<&'static str> {
-    let prompt = builtin_prompt(catalog_key)?;
-    prompt
-        .translations
-        .get(locale)
-        .or_else(|| prompt.translations.get("en-US"))
-        .map(|translation| translation.prompt_body.as_str())
+pub fn builtin_prompt_text(catalog_key: &str) -> Option<&'static str> {
+    builtin_prompt(catalog_key).map(|prompt| prompt.prompt_body.as_str())
 }
 
 pub fn builtin_prompt_variables(catalog_key: &str) -> Option<Vec<PromptVariable>> {

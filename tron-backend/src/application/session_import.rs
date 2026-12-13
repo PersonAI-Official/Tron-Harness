@@ -6,7 +6,7 @@ pub mod writer;
 
 pub use service::{
     CreatedWorkspaceSummary, DiscoverResult, DiscoverSessionView, DiscoverSourceView,
-    DiscoverWorkspaceGroupView, ImportJobSnapshot, ImportJobItemView, OnboardingStatusView,
+    DiscoverWorkspaceGroupView, ImportJobItemView, ImportJobSnapshot, OnboardingStatusView,
     SessionImportService, SessionSelectionParam, StartImportJobCommand, WorkspaceMappingParam,
 };
 pub use writer::{ImportSessionParams, ImportWriteOutcome, SessionImportWriter, WriterTurn};

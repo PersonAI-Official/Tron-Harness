@@ -24,8 +24,8 @@ fn collect(
     if depth > 16 {
         return Err("capability skill directory nesting exceeds 16 levels".into());
     }
-    let directory = crate::shared::path::canonicalize(directory)
-        .map_err(|error| error.to_string())?;
+    let directory =
+        crate::shared::path::canonicalize(directory).map_err(|error| error.to_string())?;
     if !directory.starts_with(package) {
         return Err("capability skill directory escapes its package".into());
     }

@@ -64,7 +64,9 @@ impl AssistantExecutor for PlatformAssistantExecutor {
         .to_owned();
         let pipeline = HeartbeatGatePipeline::new(
             self.state.assistants.clone(),
-            vec![Arc::new(BuiltinTronPlatformChecker::new(self.state.clone()))],
+            vec![Arc::new(BuiltinTronPlatformChecker::new(
+                self.state.clone(),
+            ))],
         );
         let context = HeartbeatCheckContext {
             assistant_code: assistant.assistant_code,

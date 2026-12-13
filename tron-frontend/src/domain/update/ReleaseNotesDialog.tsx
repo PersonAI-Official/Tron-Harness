@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { MarkdownContent } from "@/components/markdown-content/MarkdownContent";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,15 +14,14 @@ import { OPEN_RELEASE_NOTES_EVENT } from "./releaseNotesEvents";
 
 const VERSION = __TRON_APP_VERSION__;
 const STORAGE_KEY = `tron.release-notes.acknowledged.${VERSION}`;
+const ReleaseNotesContent = lazy(() => import("./ReleaseNotesContent"));
 
 export function ReleaseNotesDialog() {
-  const { t, i18n } = useTranslation("pages");
-  const locale = (i18n.resolvedLanguage ?? i18n.language).startsWith("zh") ? "zh-CN" : "en-US";
+  const { t } = useTranslation("pages");
   const [showHistory, setShowHistory] = useState(false);
   const title = showHistory
     ? t("update.releaseNotes.historyTitle")
     : t("update.releaseNotes.title", { version: VERSION });
-  const entries = __TRON_RELEASE_NOTES__[locale].filter((entry) => showHistory || entry.version === VERSION);
   const bridge = useMemo(() => new DesktopBridge(), []);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -92,18 +90,9 @@ export function ReleaseNotesDialog() {
           tabIndex={0}
           className="min-h-0 overflow-y-auto overscroll-contain focus:outline-none [scrollbar-gutter:stable]"
         >
-          <div className="divide-y divide-[var(--color-outline-variant)]">
-            {entries.map((entry) => (
-              <section key={entry.version} className="py-4 first:pt-0 last:pb-0">
-                {showHistory ? (
-                  <h3 className="mb-3 text-base font-semibold">
-                    {t("update.releaseNotes.title", { version: entry.version })}
-                  </h3>
-                ) : null}
-                <MarkdownContent content={entry.content} />
-              </section>
-            ))}
-          </div>
+          <Suspense fallback={<span role="status">{t("common:table.loading")}</span>}>
+            <ReleaseNotesContent showHistory={showHistory} />
+          </Suspense>
         </div>
         {saveFailed ? <p role="alert" className="text-destructive">{t("update.releaseNotes.saveFailed")}</p> : null}
         <DialogFooter className="shrink-0">

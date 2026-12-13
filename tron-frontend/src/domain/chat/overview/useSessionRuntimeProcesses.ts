@@ -48,6 +48,7 @@ export interface SessionRuntimeProcessesState {
   stopCommand: (taskId: string) => Promise<void>;
   stopTerminal: (terminalId: string) => Promise<void>;
   openTerminal: (terminalId: string) => void;
+  openCommand: (taskId: string) => void;
 }
 
 export function useSessionRuntimeProcesses({
@@ -168,7 +169,12 @@ export function useSessionRuntimeProcesses({
 
   const openTerminal = useCallback((terminalId: string) => {
     if (!sessionCode) return;
-    openAgentTerminal(sessionCode, terminalId, { revealPanel: true });
+    openAgentTerminal(sessionCode, terminalId, { revealPanel: false });
+    window.dispatchEvent(new CustomEvent("tron:open-background-command", { detail: { sessionCode, taskId: terminalId, source: "terminal" } }));
+  }, [sessionCode]);
+
+  const openCommand = useCallback((taskId: string) => {
+    window.dispatchEvent(new CustomEvent("tron:open-background-command", { detail: { sessionCode, taskId } }));
   }, [sessionCode]);
 
   return {
@@ -184,5 +190,6 @@ export function useSessionRuntimeProcesses({
     stopCommand,
     stopTerminal,
     openTerminal,
+    openCommand,
   };
 }

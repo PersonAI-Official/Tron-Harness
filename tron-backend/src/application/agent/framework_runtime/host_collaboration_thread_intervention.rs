@@ -84,7 +84,7 @@ impl FrameworkHost {
             }
             _ => {}
         }
-        let request = fw::RunRequest::new(id, message);
+        let request = fw::RunRequest::new(id, message).with_locale(locale);
         let (_, request, _) = runtime
             .prepare_owned(
                 request,

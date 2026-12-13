@@ -26,10 +26,7 @@ fn active_session_code(context: &AgentRunContext) -> Result<&str, ResourceError>
         .ok_or(ResourceError::InvalidInput)
 }
 
-fn delegation_origin_session<'a>(
-    context: &'a AgentRunContext,
-    session: &str,
-) -> Option<&'a str> {
+fn delegation_origin_session<'a>(context: &'a AgentRunContext, session: &str) -> Option<&'a str> {
     context
         .collaboration_owner
         .as_ref()

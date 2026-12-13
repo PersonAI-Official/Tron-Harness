@@ -126,9 +126,7 @@ pub(super) fn resolve_config_identity(agent_code: &str, command_name: &str) -> C
     let canonical_exe = resolved_exe
         .as_deref()
         .map(|path| crate::shared::path::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
-    let binary_signature = canonical_exe
-        .as_deref()
-        .and_then(compute_binary_signature);
+    let binary_signature = canonical_exe.as_deref().and_then(compute_binary_signature);
     let static_cli_version = if normalized_code == "codex" {
         canonical_exe
             .as_deref()
@@ -494,9 +492,7 @@ fn hash_opencode_identity(hasher: &mut Sha256) {
     let data_dir = std::env::var_os("XDG_DATA_HOME")
         .filter(|value| !value.is_empty())
         .map(|dir| PathBuf::from(dir).join("opencode"))
-        .or_else(|| {
-            user_home_dir().map(|home| home.join(".local").join("share").join("opencode"))
-        });
+        .or_else(|| user_home_dir().map(|home| home.join(".local").join("share").join("opencode")));
     if let Some(dir) = data_dir {
         update_hash_field(hasher, "opencode_data_dir", &dir.to_string_lossy());
         hash_file_if_present(hasher, "opencode_auth", &dir.join("auth.json"));

@@ -206,9 +206,9 @@ pub fn assess_tool_risk(
         "system.command.task.stop" | "framework.terminal.stop" => {
             assessment(ToolRisk::High, Reason::Command(Command::ProcessControl))
         }
-        "system.command.list"
-        | "framework.terminal.read"
-        | "framework.terminal.list" => assessment(ToolRisk::Safe, Reason::LocalFileAccess),
+        "system.command.list" | "framework.terminal.read" | "framework.terminal.list" => {
+            assessment(ToolRisk::Safe, Reason::LocalFileAccess)
+        }
         "filesystem.read_text"
         | "filesystem.list"
         | "filesystem.stat"
@@ -223,8 +223,7 @@ pub fn assess_tool_risk(
         "filesystem.apply_patch" | "filesystem.apply_unified_patch" => {
             assessment(patch_risk(args), Reason::LocalFileAccess)
         }
-        "personai.search"
-        | "personai.query_image"
+        "personai.query_image"
         | "personai.detect_text"
         | "personai.detect_image" => assessment(ToolRisk::Low, Reason::RemoteServiceCall),
         "web.fetch" => assessment(ToolRisk::Low, Reason::WebAccess),
@@ -468,7 +467,7 @@ pub fn command_assessment(input: &Value) -> ToolRiskAssessment {
 
 /// Parse only a deliberately small shell subset. Any expansion, control operator,
 /// redirect or malformed quote stays high risk, including inside double quotes.
-fn shell_words(command: &str) -> Option<Vec<String>> {
+pub(super) fn shell_words(command: &str) -> Option<Vec<String>> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut quote = None;

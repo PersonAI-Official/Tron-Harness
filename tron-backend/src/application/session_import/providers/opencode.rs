@@ -1,8 +1,8 @@
 use super::types::{
     DiscoveredExternalSession, DiscoveredExternalWorkspace, ImportSourceKind, ImportedTranscript,
     ImportedTurn, ProviderDiscoveryResult, SourceProbeSummary, default_title_from_text,
-    normalize_epoch_ms, open_sqlite_readonly, path_is_existing_dir, table_columns,
-    table_exists, truncate_message_text, user_home_dir,
+    normalize_epoch_ms, open_sqlite_readonly, path_is_existing_dir, table_columns, table_exists,
+    truncate_message_text, user_home_dir,
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
@@ -161,7 +161,6 @@ pub fn discover(
             .map(str::to_owned)
             .unwrap_or_else(|| default_title_from_text(first_user, "OpenCode Session"));
 
-
         if !ws_is_default && let Some(pid) = &row.project_id {
             active_ws_ids.insert(pid.clone());
         }
@@ -206,8 +205,7 @@ pub fn load_transcript(
             "opencode session {external_session_id} is managed by Tron"
         ));
     }
-    let root = default_root()
-        .ok_or_else(|| "cannot resolve OpenCode data directory".to_owned())?;
+    let root = default_root().ok_or_else(|| "cannot resolve OpenCode data directory".to_owned())?;
     let db_path = resolve_db_path(&root);
     if !db_path.is_file() {
         return Err(format!(

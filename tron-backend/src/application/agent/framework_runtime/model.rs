@@ -309,9 +309,8 @@ impl fw::ChatModel for TronChatModel {
                         emit_model_event(stream, event).await;
                     }
                     if overflow.load(std::sync::atomic::Ordering::Acquire) {
-                        let message =
-                            t!("agent_runtime.model.stream_overflow", locale = &locale)
-                                .into_owned();
+                        let message = t!("agent_runtime.model.stream_overflow", locale = &locale)
+                            .into_owned();
                         context.messages = base_messages;
                         *native_error = Some(
                             crate::domain::agent::AgentError::InvalidConfiguration(message.clone()),
@@ -377,18 +376,16 @@ impl fw::ChatModel for TronChatModel {
                     };
                     *native_error = Some(error);
                     if matches!(&classification, fw::ModelError::Provider(error) if error.category == fw::ProviderErrorCategory::Quota)
-                        && let Some(retry) =
-                            attempt_request
-                                .extensions
-                                .get::<Arc<retry::SessionModelRetry>>()
+                        && let Some(retry) = attempt_request
+                            .extensions
+                            .get::<Arc<retry::SessionModelRetry>>()
                     {
                         retry.exhaust(&self.reference);
                     }
                     if classification.is_transient()
-                        && let Some(retry) =
-                            attempt_request
-                                .extensions
-                                .get::<Arc<retry::SessionModelRetry>>()
+                        && let Some(retry) = attempt_request
+                            .extensions
+                            .get::<Arc<retry::SessionModelRetry>>()
                     {
                         retry.failed();
                     }

@@ -1,40 +1,47 @@
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, LoaderCircle, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card";
 
 interface ChatPlanReviewCardProps {
   approving: boolean;
   approveDisabled?: boolean;
   onApprove: () => void;
-  onKeepPlanning: () => void;
 }
 
 /** Review offered after a plan-mode turn produced a plan; approval leaves plan mode. */
-export function ChatPlanReviewCard({ approving, approveDisabled, onApprove, onKeepPlanning }: ChatPlanReviewCardProps) {
+export function ChatPlanReviewCard({ approving, approveDisabled, onApprove }: ChatPlanReviewCardProps) {
   const { t } = useTranslation("pages");
   return (
     <Card
       size="sm"
       role="region"
       aria-label={t("chat.management.planReview.title")}
-      className="mx-1 mb-2 gap-2"
+      className="mx-1 mb-2"
     >
-      <CardHeader className="gap-1">
-        <CardTitle className="flex items-center gap-2">
-          <ClipboardList aria-hidden="true" className="size-4 shrink-0 text-[var(--color-accent)]" />
-          <span>{t("chat.management.planReview.title")}</span>
-        </CardTitle>
-        <CardDescription>{t("chat.management.planReview.description")}</CardDescription>
-      </CardHeader>
-      <CardFooter className="justify-end gap-2 border-0 bg-transparent px-(--card-spacing) py-0">
-        <Button type="button" variant="ghost" size="sm" onClick={onKeepPlanning} disabled={approving}>
-          {t("chat.management.planReview.keepPlanning")}
-        </Button>
-        <Button type="button" size="sm" onClick={onApprove} disabled={approving || approveDisabled}>
+      <CardContent className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="flex min-w-0 flex-[1_1_18rem] items-center gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <ClipboardList aria-hidden="true" className="size-5" />
+          </span>
+          <div className="min-w-0 space-y-1">
+            <CardTitle>{t("chat.management.planReview.title")}</CardTitle>
+            <CardDescription>{t("chat.management.planReview.description")}</CardDescription>
+          </div>
+        </div>
+        <Button
+          type="button"
+          className="ml-auto h-9 gap-2 rounded-lg px-4 font-medium [--tron-button-radius:0.625rem]"
+          onClick={onApprove}
+          disabled={approving || approveDisabled}
+          aria-busy={approving}
+        >
+          {approving
+            ? <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />
+            : <Play aria-hidden="true" className="size-3.5 fill-current" />}
           {approving ? t("chat.management.planReview.approving") : t("chat.management.planReview.approve")}
         </Button>
-      </CardFooter>
+      </CardContent>
     </Card>
   );
 }

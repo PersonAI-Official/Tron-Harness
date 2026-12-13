@@ -210,7 +210,6 @@ pub async fn execute_task(
     };
     let prompt = match state.prompts.runtime_prompt_text(
         "task.execution",
-        &auth.locale,
         &task_execution_runtime_values(&task, &execution_status),
     ) {
         Ok(Some(prompt)) => prompt,
@@ -220,6 +219,7 @@ pub async fn execute_task(
     let session = match state.chats.create_session(
         CreateChatSessionCommand {
             execution_mode: Default::default(),
+            plan_mode: false,
             workspace_code: task.workspace_code.clone(),
             project_code: None,
             directory_code: None,

@@ -7,5 +7,4 @@ pub mod id;
 pub mod locale;
 pub mod path;
 pub mod random;
-pub mod sqlite_extensions;
 pub mod time;

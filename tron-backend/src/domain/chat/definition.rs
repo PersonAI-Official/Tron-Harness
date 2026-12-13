@@ -43,6 +43,8 @@ pub enum ChatSessionSourceType {
 pub struct ChatSession {
     #[serde(default)]
     pub execution_mode: crate::domain::agent::ToolExecutionMode,
+    #[serde(default)]
+    pub plan_mode: bool,
     pub id: i64,
     pub session_code: String,
     pub workspace_code: String,

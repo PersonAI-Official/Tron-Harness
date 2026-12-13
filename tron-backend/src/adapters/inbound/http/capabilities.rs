@@ -169,7 +169,8 @@ async fn list_capability_packs(
                     .into_iter()
                     .map(|mut pack| {
                         pack.effective = packs.get(&pack.id).copied().unwrap_or(pack.effective);
-                        pack.last_error = state.agent_framework.pack_errors().get(&pack.id).cloned();
+                        pack.last_error =
+                            state.agent_framework.pack_errors().get(&pack.id).cloned();
                         pack
                     })
                     .collect::<Vec<_>>(),

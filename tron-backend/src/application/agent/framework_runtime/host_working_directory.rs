@@ -116,6 +116,22 @@ impl FrameworkHost {
             .join(component(id))
     }
 
+    pub(crate) fn ensure_session_working_directory(
+        &self,
+        user_code: &str,
+        session_code: &str,
+    ) -> Result<String, String> {
+        if session_code.trim().is_empty() {
+            return Err("session code must not be empty".into());
+        }
+        let directory = self.managed_working_directory("sessions", Some(user_code), session_code);
+        fs::create_dir_all(&directory)
+            .map_err(|error| format!("could not prepare session working directory: {error}"))?;
+        let directory = crate::shared::path::canonicalize(&directory)
+            .map_err(|error| format!("could not resolve session working directory: {error}"))?;
+        Ok(directory.to_string_lossy().into_owned())
+    }
+
     pub(crate) async fn stage_session_working_directories(
         &self,
         sessions: Vec<(String, Option<String>)>,
@@ -219,6 +235,12 @@ impl FrameworkHost {
             if directory.trim().is_empty() {
                 return Err("configured working directory must not be empty".into());
             }
+            if context.execution_scope.allowed_local_directories.is_empty() {
+                context
+                    .execution_scope
+                    .allowed_local_directories
+                    .push(directory.clone());
+            }
             // An explicitly selected directory is authoritative, even if missing.
             // The executor must report that error instead of silently replacing it.
             return Ok(());
@@ -243,12 +265,10 @@ impl FrameworkHost {
         let directory = crate::shared::path::canonicalize(&directory)
             .map_err(|error| format!("could not resolve session working directory: {error}"))?;
         let directory = directory.to_string_lossy().into_owned();
-        if !context.execution_scope.allowed_local_directories.is_empty() {
-            context
-                .execution_scope
-                .allowed_local_directories
-                .push(directory.clone());
-        }
+        context
+            .execution_scope
+            .allowed_local_directories
+            .push(directory.clone());
         context.execution_scope.local_directory = Some(directory);
         Ok(())
     }

@@ -88,7 +88,7 @@ pub(super) async fn assemble(
         }
     }
     if input.run.extensions.get::<fw::NonInteractive>().is_some() {
-        instructions.push(fw::Message::system(super::goal_autonomy::guidance(&context.locale)?));
+        instructions.push(fw::Message::system(super::goal_autonomy::guidance()?));
     }
     // Plan mode is a run-local host decision, so its guidance joins the seed
     // instructions instead of the editable developer prompt catalog.
@@ -99,7 +99,7 @@ pub(super) async fn assemble(
         .is_some()
     {
         if let Some(guidance) =
-            crate::domain::prompt::builtin_prompt_text("agent.plan-mode-guidance", &context.locale)
+            crate::domain::prompt::builtin_prompt_text("agent.plan-mode-guidance")
         {
             let message = fw::Message::system(guidance.trim());
             if !instructions.contains(&message) {
@@ -190,7 +190,9 @@ pub(super) async fn assemble(
     // never lent to history or other blocks.
     let admissible_input: usize = quotas.values().sum();
     if admissible_input < protocol {
-        return Err(fw::ContextError::BudgetExceeded("protocol exceeds input capacity".into()).into());
+        return Err(
+            fw::ContextError::BudgetExceeded("protocol exceeds input capacity".into()).into(),
+        );
     }
     let budget = fw::ContextBudget {
         max_tokens: admissible_input,
@@ -247,7 +249,7 @@ pub(super) async fn assemble(
         .get::<super::host::collaboration::Runtime>();
     if let Some(runtime) = directory.as_ref() {
         let key = "agent.directory-guidance";
-        let fallback = crate::domain::prompt::builtin_prompt_text(key, &context.locale)
+        let fallback = crate::domain::prompt::builtin_prompt_text(key)
             .ok_or_else(|| {
                 fw::AgentError::InvalidConfiguration(format!(
                     "bundled developer prompt is missing: {key}"
@@ -265,7 +267,8 @@ pub(super) async fn assemble(
     configs.insert("seed_prompt_prefix".into(), seed);
     let tool_domains_native =
         messages::encode_history(&tool_domains).map_err(fw::AgentError::InvalidConfiguration)?;
-    let tool_domains_generation = fingerprint(&("tool_domains", &tool_domains, &context.user_code))?;
+    let tool_domains_generation =
+        fingerprint(&("tool_domains", &tool_domains, &context.user_code))?;
     let tool_domains_revision = memory::MemoryRevision {
         generation: tool_domains_generation,
         ..source.revision.clone()
@@ -285,7 +288,10 @@ pub(super) async fn assemble(
     )?));
     configs.insert(
         "tool_domains".into(),
-        fw::ContextBlockConfig::new("tool_domains", fw::BlockBudget::tokens(quota("tool_domains"))),
+        fw::ContextBlockConfig::new(
+            "tool_domains",
+            fw::BlockBudget::tokens(quota("tool_domains")),
+        ),
     );
     configs.insert(
         "topic_memo".into(),
@@ -305,10 +311,8 @@ pub(super) async fn assemble(
             fw::BlockBudget::tokens(quota("execution_context")),
         ),
     );
-    let mut history_block = fw::ContextBlockConfig::new(
-        fw::HISTORY_BLOCK,
-        fw::BlockBudget::tokens(admissible_input),
-    );
+    let mut history_block =
+        fw::ContextBlockConfig::new(fw::HISTORY_BLOCK, fw::BlockBudget::tokens(admissible_input));
     if config.context.providers.history.strategy != Strategy::Keep {
         if config.compaction.auto_enabled || force {
             history_block = compression(history_block, &config.context.providers.history)?;

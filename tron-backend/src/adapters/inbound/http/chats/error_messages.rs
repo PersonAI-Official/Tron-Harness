@@ -5,6 +5,15 @@ use tron_i18n::t;
 // and never enter the user-facing message. Display text lives in locales/chat.yml
 // under `error.chat.*`.
 pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> String {
+    if let Some(message) = crate::shared::i18n_message::MessageText::decode(detail) {
+        return message.render(locale.as_str());
+    }
+    if detail.starts_with("framework.") || detail.starts_with("plugin.") {
+        let translated = tron_i18n::translate(locale.as_str(), detail).into_owned();
+        if !translated.contains("%{") {
+            return translated;
+        }
+    }
     if let Some(message) = context_budget_message(detail, locale) {
         return message;
     }
@@ -212,7 +221,10 @@ pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> Stri
 
 fn external_agent_rejection_message(detail: &str, locale: SupportedLocale) -> Option<String> {
     let trimmed = detail.trim();
-    let trimmed = trimmed.strip_prefix("run failed: ").unwrap_or(trimmed).trim();
+    let trimmed = trimmed
+        .strip_prefix("run failed: ")
+        .unwrap_or(trimmed)
+        .trim();
     let (kind, reason) = trimmed
         .strip_prefix('[')
         .and_then(|rest| rest.split_once("] "))
@@ -272,13 +284,11 @@ pub(super) fn context_budget_message(detail: &str, locale: SupportedLocale) -> O
         let name = crate::application::short_term_memory::host_block_text_keys(id)
             .map(|keys| tron_i18n::translate(locale.as_str(), keys.display_name).into_owned())
             .unwrap_or_else(|| id.to_owned());
-        return Some(
-            t!(
-                "error.chat.context_block_budget_exceeded",
-                locale = locale,
-                block = name
-            ),
-        );
+        return Some(t!(
+            "error.chat.context_block_budget_exceeded",
+            locale = locale,
+            block = name
+        ));
     }
     detail
         .contains("context budget exceeded:")

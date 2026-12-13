@@ -169,7 +169,11 @@ impl ResourceService {
         self.authorize_resource_read(actor_user_code, &workspace_code, &command.resource_code)?;
         self.ensure_resource_create_is_available(&workspace_code, &command.resource_code)?;
         let provenance = ResourceProvenance {
-            producer_kind: Some(command.producer_kind.unwrap_or(ResourceProducerKind::Manual)),
+            producer_kind: Some(
+                command
+                    .producer_kind
+                    .unwrap_or(ResourceProducerKind::Manual),
+            ),
             user_code: trim_optional(Some(actor_user_code)),
             agent_code: trim_optional(command.producer_agent_code.as_deref()),
             agent_name: None,

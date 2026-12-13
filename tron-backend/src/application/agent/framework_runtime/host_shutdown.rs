@@ -156,6 +156,8 @@ impl FrameworkHost {
             &mut pending,
         )
         .await;
+        let command_tasks = self.command_tasks();
+        poll_owner("command tasks", spawn_close(async move { command_tasks.shutdown().await.map_err(|e| format!("command tasks: {e}"))?; Ok(ShutdownReport::default()) }), &mut report, &mut pending).await;
         if pending.is_empty() && drained && !admission_stalled {
             let host = self.clone();
             poll_owner(

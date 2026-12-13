@@ -103,6 +103,16 @@ pub fn terminal_error_response(error: TerminalError) -> Response {
             "TERMINAL_WORKSPACE_NOT_FOUND",
             "terminal workspace was not found",
         ),
+        TerminalError::SessionNotFound => (
+            StatusCode::NOT_FOUND,
+            "TERMINAL_SESSION_NOT_FOUND",
+            "terminal session was not found",
+        ),
+        TerminalError::SessionForbidden => (
+            StatusCode::FORBIDDEN,
+            "TERMINAL_SESSION_FORBIDDEN",
+            "terminal session access is forbidden",
+        ),
         TerminalError::TicketInvalid | TerminalError::TicketExpired => (
             StatusCode::UNAUTHORIZED,
             "TERMINAL_TICKET_INVALID",

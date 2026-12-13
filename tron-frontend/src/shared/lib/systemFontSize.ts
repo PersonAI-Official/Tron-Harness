@@ -4,6 +4,8 @@ export const maximumSystemFontSize = 20;
 export const systemFontSizeStorageKey = "tron.systemFontSize";
 export const systemFontSizeCssVariable = "--tron-system-font-size";
 
+export const sessionTitleSizeStorageKey = "tron.sessionTitleSize";
+
 interface StorageReader {
   getItem: (key: string) => string | null;
 }

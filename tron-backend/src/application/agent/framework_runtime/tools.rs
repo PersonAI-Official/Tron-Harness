@@ -800,10 +800,23 @@ mod tests {
 
     #[test]
     fn command_exec_read_is_not_exposed_to_models() {
-        assert!(!NATIVE_COMMAND_TOOLS.iter().any(|(_, name)| *name == "command_exec_read"));
-        assert!(!default_native_tool_ids().iter().any(|id| id == "system.command.task.read"));
+        assert!(
+            !NATIVE_COMMAND_TOOLS
+                .iter()
+                .any(|(_, name)| *name == "command_exec_read")
+        );
+        assert!(
+            !default_native_tool_ids()
+                .iter()
+                .any(|id| id == "system.command.task.read")
+        );
         let default_cfg = NativeToolConfig::default();
-        assert!(!default_cfg.schemes[0].tool_ids.iter().any(|id| id == "command_exec_read"));
+        assert!(
+            !default_cfg.schemes[0]
+                .tool_ids
+                .iter()
+                .any(|id| id == "command_exec_read")
+        );
         let catalog = BusinessToolCatalog::list_tools(None, None, "zh-CN");
         assert!(!catalog.iter().any(|t| t.tool_name == "command_exec_read"));
     }
@@ -812,11 +825,8 @@ mod tests {
     fn builtin_domain_discovery_prompt_includes_background_command_guidance() {
         let prompt = builtin_prompt("agent.domain-discovery").expect("prompt exists");
         assert_eq!(prompt.version, 11);
-        let en = &prompt.translations["en-US"].prompt_body;
+        let en = &prompt.prompt_body;
         assert!(en.contains("completionNotification=\"registered\""));
         assert!(en.contains("fs_read_text"));
-        let zh = &prompt.translations["zh-CN"].prompt_body;
-        assert!(zh.contains("completionNotification=\"registered\""));
-        assert!(zh.contains("fs_read_text"));
     }
 }

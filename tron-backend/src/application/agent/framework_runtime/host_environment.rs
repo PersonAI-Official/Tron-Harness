@@ -566,17 +566,14 @@ impl FrameworkHost {
             // the run's native whitelist and provider prompt caches survive.
             .plugin(eliteforge_agent_official_plugin_tools_discovery::ToolDiscoveryPlugin::new())
             .plugin(fw::AgentLoopPlugin::named(
-                "framework.react",
-                eliteforge_agent_framework::ReactAgentLoop,
-            ))
-            .plugin(fw::AgentLoopPlugin::named(
                 "tron.continuation-loop",
                 eliteforge_agent_framework::ContinuationLoop,
             ))
             .capability_pack(eliteforge_agent_capability_external::external_agent_pack(
                 super::super::external::HostExternalAgent,
             ))
-            .plugin(eliteforge_agent_framework::GoalPlugin)
+            .plugin(eliteforge_agent_official_plugin_goal::GoalPlugin)
+            .plugin(eliteforge_agent_official_plugin_react::ReactPlugin)
             .plugin(fw::AgentLoopPlugin::named(
                 "tron.summary-loop",
                 super::super::summary_loop::SummaryLoop,
@@ -769,7 +766,7 @@ impl FrameworkHost {
             }
         };
         Ok(AgentSelection {
-            agent_loop: Some("framework.react".into()),
+            agent_loop: Some("official.loop.react".into()),
             external_agent: Some("framework.external-agent".into()),
             model_strategy: one(registry.providers::<fw::ModelStrategyService>())?,
             context_assembler: Some(

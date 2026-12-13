@@ -32,3 +32,7 @@ UPDATE assistant_souls
 SET record_json = json_set(record_json, '$.name', '自主学习')
 WHERE assistant_code = 'memory-assistant'
   AND json_extract(record_json, '$.name') = '记忆整理';
+
+-- Prompts are English-only; per-locale translations are removed.
+DROP INDEX IF EXISTS idx_prompt_translations_locale;
+DROP TABLE IF EXISTS prompt_translations;

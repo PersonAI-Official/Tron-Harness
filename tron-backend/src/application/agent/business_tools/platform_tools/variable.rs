@@ -56,7 +56,10 @@ impl Tool for VariablePageTool {
         request: ToolRequest,
         context: &AgentRunContext,
     ) -> Result<ToolExecutionResult, ToolError> {
-        let input: VariablePageInput = parse_tool_input(request.input)?;
+        let mut input: VariablePageInput = parse_tool_input(request.input)?;
+        input
+            .workspace_code
+            .get_or_insert_with(|| context.execution_workspace_code().to_owned());
         let workspace_code = resolve_workspace_code(&input.workspace_code, context)?;
         let records = self
             .variables

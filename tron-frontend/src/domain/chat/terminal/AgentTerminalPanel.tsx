@@ -97,10 +97,12 @@ export function AgentTerminalTab({
   sessionCode,
   terminalId,
   visible,
+  compact = false,
 }: {
   sessionCode: string;
   terminalId: string;
   visible: boolean;
+  compact?: boolean;
 }) {
   const { t } = useTranslation("pages");
   const session = useAgentTerminals((state) => state.sessions[sessionCode]);
@@ -142,7 +144,7 @@ export function AgentTerminalTab({
       className="flex h-full min-h-0 flex-col"
       aria-label={t("agentTerminal.title")}
     >
-      <div className="flex shrink-0 items-center gap-3 px-3 py-1 text-xs">
+      {!compact ? <div className="flex shrink-0 items-center gap-3 px-3 py-1 text-xs">
         <span>
           {t(
             info?.running
@@ -172,7 +174,7 @@ export function AgentTerminalTab({
         >
           {t("agentTerminal.stop")}
         </button>
-      </div>
+      </div> : null}
       {error || session?.error ? (
         <p role="alert" className="px-3 text-sm text-destructive-foreground">
           {error || session?.error}

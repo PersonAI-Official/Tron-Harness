@@ -40,7 +40,7 @@ const MessageItem = ({
     siblingIds: siblingCodes,
     onReorder,
   });
-  const { running, awaitingInput } = useSessionActivity(session.sessionCode);
+  const [menuOpen, setMenuOpen] = useState(false);
   const toast = useToast();
   const { t } = useTranslation("shell");
   const [pendingAction, setPendingAction] = useState<"archive" | "delete" | null>(null);
@@ -49,6 +49,9 @@ const MessageItem = ({
   const [renaming, setRenaming] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [locationDialog, setLocationDialog] = useState<"move" | "directory" | null>(null);
+  const { rowRef, running, awaitingInput } = useSessionActivity(
+    session, menuOpen || deleteOpen || Boolean(locationDialog),
+  );
   const [locationPending, setLocationPending] = useState(false);
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationError, setLocationError] = useState("");
@@ -205,9 +208,9 @@ const MessageItem = ({
 
   return (
     <>
-      <ContextMenu>
+      <ContextMenu onOpenChange={setMenuOpen}>
         <ContextMenuTrigger className="block w-full text-left">
-          <div className={cn("relative", isDragging && "opacity-50")} {...dropContainerProps}>
+          <div ref={rowRef} className={cn("relative", isDragging && "opacity-50")} {...dropContainerProps}>
             <SidebarDropIndicator edge={dropEdge} />
             <Item
               className={cn("group/session relative flex h-auto min-h-11 min-w-0 items-center py-2 pl-3", active && "bg-sidebar-accent text-sidebar-accent-foreground")}
@@ -238,7 +241,7 @@ const MessageItem = ({
                       <TooltipContent>{t("shell:chatSidebar.session.awaitingInput")}</TooltipContent>
                     </Tooltip>
                   ) : running ? <LoaderCircle aria-label={t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" /> : null}
-                  <span className="min-w-0 line-clamp-2 break-words leading-snug">{session.title}</span>
+                  <span className="min-w-0 line-clamp-2 break-words leading-snug" style={{ fontSize: "var(--tron-session-title-size, 1rem)" }}>{session.title}</span>
                 </Link>
               }
               right={

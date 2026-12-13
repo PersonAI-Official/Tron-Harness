@@ -6,6 +6,7 @@ use crate::{
     domain::agent::{AgentRunContext, AgentRunResult},
 };
 use eliteforge_agent_core as fw;
+use eliteforge_agent_official_plugin_goal::GoalFrameworkExt;
 
 use std::{fs, sync::Arc, time::Duration};
 impl FrameworkHost {
@@ -139,7 +140,7 @@ impl FrameworkHost {
         let input = super::super::messages::encode(input)
             .map_err(AgentInvocationError::RuntimeFailed)?
             .content;
-        let mut request = fw::RunRequest::new(&session, input);
+        let mut request = fw::RunRequest::new(&session, input).with_locale(context.locale.as_str());
         request.annotations = context
             .short_term_memory
             .as_ref()
@@ -203,12 +204,15 @@ impl FrameworkHost {
             &self.0.native_bindings,
         )
         .await?;
-        if !resume && adapter_key == "DSH_HEADLESS"
+        if !resume
+            && adapter_key == "DSH_HEADLESS"
             && let Some(native) = binding.session.as_ref()
         {
             let probe_id = native.session_id.clone();
             let adoptable = tokio::task::spawn_blocking(move || {
-                crate::application::session_import::providers::dsh::is_headless_adoptable_session(&probe_id)
+                crate::application::session_import::providers::dsh::is_headless_adoptable_session(
+                    &probe_id,
+                )
             })
             .await
             .unwrap_or(true);

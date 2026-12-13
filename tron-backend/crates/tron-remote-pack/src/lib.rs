@@ -6,14 +6,14 @@
 //! the listener.
 
 use async_trait::async_trait;
+use base64::Engine;
 use eliteforge_agent_remote_rpc::{
-    EventEmitter, Message, RemotePack, RemotePrincipal, RpcError, RpcMethod,
-    RpcRegistry, SendMessageResult, SessionCreateParams, SessionHistoryParams, SessionHistoryResult,
+    EventEmitter, Message, RemotePack, RemotePrincipal, RpcError, RpcMethod, RpcRegistry,
+    SendMessageResult, SessionCreateParams, SessionHistoryParams, SessionHistoryResult,
     SessionListParams, SessionListResult, SessionRpc, SessionSendMessageParams,
     SessionStopRunParams, SessionSummary, SessionUnwatchEventsParams, SessionWatchEventsParams,
     StopRunResult, Subscription,
 };
-use base64::Engine;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -108,7 +108,10 @@ impl TronRemotePack {
         if let Some(code) = workspace.map(str::trim).filter(|value| !value.is_empty()) {
             request = request.header("X-Workspace-Code", code);
         }
-        if let Some(code) = assistant_code.map(str::trim).filter(|value| !value.is_empty()) {
+        if let Some(code) = assistant_code
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
             request = request.header("X-Assistant-Code", code);
         }
         let response = request
@@ -144,7 +147,8 @@ impl TronRemotePack {
         body: Value,
         workspace: &str,
     ) -> Result<Value, RpcError> {
-        self.post_with_scope(path, body, Some(workspace), None).await
+        self.post_with_scope(path, body, Some(workspace), None)
+            .await
     }
 
     async fn post_with_scope(
@@ -162,7 +166,10 @@ impl TronRemotePack {
         if let Some(code) = workspace.map(str::trim).filter(|value| !value.is_empty()) {
             request = request.header("X-Workspace-Code", code);
         }
-        if let Some(code) = assistant_code.map(str::trim).filter(|value| !value.is_empty()) {
+        if let Some(code) = assistant_code
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
             request = request.header("X-Assistant-Code", code);
         }
         let response = request
@@ -191,7 +198,10 @@ impl TronRemotePack {
         if let Some(code) = workspace.map(str::trim).filter(|value| !value.is_empty()) {
             request = request.header("X-Workspace-Code", code);
         }
-        if let Some(code) = assistant_code.map(str::trim).filter(|value| !value.is_empty()) {
+        if let Some(code) = assistant_code
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
             request = request.header("X-Assistant-Code", code);
         }
         let response = request
@@ -220,7 +230,10 @@ impl TronRemotePack {
         if let Some(code) = workspace.map(str::trim).filter(|value| !value.is_empty()) {
             request = request.header("X-Workspace-Code", code);
         }
-        if let Some(code) = assistant_code.map(str::trim).filter(|value| !value.is_empty()) {
+        if let Some(code) = assistant_code
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
             request = request.header("X-Assistant-Code", code);
         }
         let response = request
@@ -259,7 +272,10 @@ impl TronRemotePack {
         if let Some(code) = workspace.map(str::trim).filter(|value| !value.is_empty()) {
             request = request.header("X-Workspace-Code", code);
         }
-        if let Some(code) = assistant_code.map(str::trim).filter(|value| !value.is_empty()) {
+        if let Some(code) = assistant_code
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
             request = request.header("X-Assistant-Code", code);
         }
         let response = request
@@ -277,7 +293,8 @@ impl TronRemotePack {
         let mut buffer = String::new();
         let mut collected = Vec::new();
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|e| RpcError::internal(format!("stream read failed: {e}")))?;
+            let chunk =
+                chunk.map_err(|e| RpcError::internal(format!("stream read failed: {e}")))?;
             buffer.push_str(&String::from_utf8_lossy(&chunk));
             while let Some(index) = buffer.find("\n\n") {
                 let frame = buffer[..index].to_owned();
@@ -332,7 +349,11 @@ impl TronRemotePack {
         let list = domains.as_array().cloned().unwrap_or_default();
         let domain = list
             .iter()
-            .find(|item| item.get("isDefault").and_then(Value::as_bool).unwrap_or(false))
+            .find(|item| {
+                item.get("isDefault")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+            })
             .or_else(|| list.first())
             .and_then(|item| item.get("domainCode").and_then(Value::as_str))
             .unwrap_or("ADVANCED");
@@ -367,7 +388,12 @@ impl TronRemotePack {
         }
     }
 
-    async fn post_query(&self, path: &str, query: &[(&str, &str)], body: Value) -> Result<Value, RpcError> {
+    async fn post_query(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Value,
+    ) -> Result<Value, RpcError> {
         let response = self
             .client
             .post(format!("{}{}", self.http_base, path))
@@ -404,7 +430,10 @@ impl TronRemotePack {
     }
 
     async fn workspace_for(&self, params_workspace: Option<&str>) -> Result<String, RpcError> {
-        match params_workspace.map(str::trim).filter(|value| !value.is_empty()) {
+        match params_workspace
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
             Some(value) => Ok(value.to_owned()),
             None => self.default_workspace().await,
         }
@@ -426,10 +455,7 @@ impl TronRemotePack {
             .and_then(Value::as_str)
             .unwrap_or("ACTIVE")
             .to_owned();
-        let updated_at = item
-            .get("updatedAt")
-            .cloned()
-            .unwrap_or_else(|| json!(0));
+        let updated_at = item.get("updatedAt").cloned().unwrap_or_else(|| json!(0));
         Some(SessionSummary {
             id,
             product_code: TRON_CODE.into(),
@@ -474,7 +500,10 @@ impl TronRemotePack {
 
 fn session_key(session: &Value) -> (&str, &str) {
     (
-        session["updatedAt"].as_str().unwrap_or_default().trim_end_matches('Z'),
+        session["updatedAt"]
+            .as_str()
+            .unwrap_or_default()
+            .trim_end_matches('Z'),
         session["sessionCode"].as_str().unwrap_or_default(),
     )
 }
@@ -488,18 +517,27 @@ fn page_session_groups(
         .map(serde_json::from_str)
         .transpose()
         .map_err(|_| RpcError::invalid_params("invalid session cursor"))?;
-    let groups_array = groups.as_array_mut()
+    let groups_array = groups
+        .as_array_mut()
         .ok_or_else(|| RpcError::internal("invalid session groups"))?;
-    let mut keys = groups_array.iter()
+    let mut keys = groups_array
+        .iter()
         .filter_map(|group| group["sessions"].as_array())
         .flatten()
         .map(session_key)
-        .filter(|key| cursor.as_ref().is_none_or(|(time, code)| *key < (time.as_str(), code.as_str())))
+        .filter(|key| {
+            cursor
+                .as_ref()
+                .is_none_or(|(time, code)| *key < (time.as_str(), code.as_str()))
+        })
         .collect::<Vec<_>>();
     keys.sort_unstable_by(|a, b| b.cmp(a));
     let next = (keys.len() > limit).then(|| json!(keys[limit - 1]).to_string());
-    let selected = keys.into_iter().take(limit)
-        .map(|(_, code)| code.to_owned()).collect::<std::collections::HashSet<_>>();
+    let selected = keys
+        .into_iter()
+        .take(limit)
+        .map(|(_, code)| code.to_owned())
+        .collect::<std::collections::HashSet<_>>();
     for group in groups_array.iter_mut() {
         if let Some(sessions) = group["sessions"].as_array_mut() {
             sessions.retain(|session| selected.contains(session_key(session).1));
@@ -508,18 +546,35 @@ fn page_session_groups(
             codes.retain(|code| code.as_str().is_some_and(|code| selected.contains(code)));
         }
     }
-    groups_array.retain(|group| group["sessions"].as_array().is_some_and(|items| !items.is_empty()));
+    groups_array.retain(|group| {
+        group["sessions"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+    });
     Ok((groups, next))
 }
 
 #[async_trait]
 impl SessionRpc for TronRemotePack {
-    async fn list(&self, _ctx: &RemotePrincipal, params: SessionListParams) -> Result<SessionListResult, RpcError> {
+    async fn list(
+        &self,
+        _ctx: &RemotePrincipal,
+        params: SessionListParams,
+    ) -> Result<SessionListResult, RpcError> {
         let workspace = self
-            .workspace_for(params.filter.as_ref().and_then(|v| v.get("workspace")).and_then(Value::as_str))
+            .workspace_for(
+                params
+                    .filter
+                    .as_ref()
+                    .and_then(|v| v.get("workspace"))
+                    .and_then(Value::as_str),
+            )
             .await?;
         let data = self
-            .get("/api/v1/chats/session-groups", &[("workspaceCode", &workspace), ("sourceType", "MANUAL")])
+            .get(
+                "/api/v1/chats/session-groups",
+                &[("workspaceCode", &workspace), ("sourceType", "MANUAL")],
+            )
             .await?;
         let limit = params.limit.unwrap_or(50).clamp(1, 100) as usize;
         let (data, next_cursor) = page_session_groups(data, params.cursor.as_deref(), limit)?;
@@ -540,7 +595,11 @@ impl SessionRpc for TronRemotePack {
         })
     }
 
-    async fn history(&self, _ctx: &RemotePrincipal, params: SessionHistoryParams) -> Result<SessionHistoryResult, RpcError> {
+    async fn history(
+        &self,
+        _ctx: &RemotePrincipal,
+        params: SessionHistoryParams,
+    ) -> Result<SessionHistoryResult, RpcError> {
         let workspace = self
             .workspace_for(Self::metadata_workspace_code(&params.metadata).as_deref())
             .await?;
@@ -564,7 +623,11 @@ impl SessionRpc for TronRemotePack {
         })
     }
 
-    async fn create(&self, _ctx: &RemotePrincipal, params: SessionCreateParams) -> Result<SessionSummary, RpcError> {
+    async fn create(
+        &self,
+        _ctx: &RemotePrincipal,
+        params: SessionCreateParams,
+    ) -> Result<SessionSummary, RpcError> {
         let workspace = self.workspace_for(params.workspace.as_deref()).await?;
         let mut body = json!({ "workspaceCode": workspace });
         if let Some(title) = params.title {
@@ -652,7 +715,8 @@ impl SessionRpc for TronRemotePack {
         let mut buffer = String::new();
         let mut run_id = String::new();
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|e| RpcError::internal(format!("stream read failed: {e}")))?;
+            let chunk =
+                chunk.map_err(|e| RpcError::internal(format!("stream read failed: {e}")))?;
             buffer.push_str(&String::from_utf8_lossy(&chunk));
             while let Some(index) = buffer.find("\n\n") {
                 let frame = buffer[..index].to_owned();
@@ -687,7 +751,11 @@ impl SessionRpc for TronRemotePack {
         Ok(SendMessageResult { run_id })
     }
 
-    async fn stop_run(&self, _ctx: &RemotePrincipal, params: SessionStopRunParams) -> Result<StopRunResult, RpcError> {
+    async fn stop_run(
+        &self,
+        _ctx: &RemotePrincipal,
+        params: SessionStopRunParams,
+    ) -> Result<StopRunResult, RpcError> {
         let body = json!({
             "sessionCode": params.session_id,
             "expectedRunCode": params.run_id.unwrap_or_default(),
@@ -748,7 +816,11 @@ impl SessionRpc for TronRemotePack {
         })
     }
 
-    async fn unwatch_events(&self, _ctx: &RemotePrincipal, _params: SessionUnwatchEventsParams) -> Result<(), RpcError> {
+    async fn unwatch_events(
+        &self,
+        _ctx: &RemotePrincipal,
+        _params: SessionUnwatchEventsParams,
+    ) -> Result<(), RpcError> {
         Ok(())
     }
 }
@@ -786,7 +858,10 @@ impl RpcMethod for TronMethod {
             }
             "tron.assistants.list" => {
                 self.pack
-                    .get("/api/v1/assistants", &[("workspaceCode", workspace.as_str())])
+                    .get(
+                        "/api/v1/assistants",
+                        &[("workspaceCode", workspace.as_str())],
+                    )
                     .await
             }
             "tron.assistants.mainSession" => {
@@ -810,21 +885,30 @@ impl RpcMethod for TronMethod {
             "tron.projects.list" => self.pack.post("/api/v1/projects/list", params).await,
             "tron.directories.list" => {
                 self.pack
-                    .get("/api/v1/directories", &[("workspaceCode", workspace.as_str())])
+                    .get(
+                        "/api/v1/directories",
+                        &[("workspaceCode", workspace.as_str())],
+                    )
                     .await
             }
             "tron.session.groups" => {
-                let groups = self.pack
+                let groups = self
+                    .pack
                     .get(
                         "/api/v1/chats/session-groups",
-                        &[("workspaceCode", workspace.as_str()), ("sourceType", "MANUAL")],
+                        &[
+                            ("workspaceCode", workspace.as_str()),
+                            ("sourceType", "MANUAL"),
+                        ],
                     )
                     .await?;
                 let Some(limit) = params.get("limit").and_then(Value::as_u64) else {
                     return Ok(groups);
                 };
                 let (groups, next_cursor) = page_session_groups(
-                    groups, params.get("cursor").and_then(Value::as_str), limit.clamp(1, 100) as usize,
+                    groups,
+                    params.get("cursor").and_then(Value::as_str),
+                    limit.clamp(1, 100) as usize,
                 )?;
                 Ok(json!({"groups": groups, "nextCursor": next_cursor}))
             }
@@ -836,9 +920,7 @@ impl RpcMethod for TronMethod {
                 let data = self
                     .pack
                     .get_with_scope(
-                        &format!(
-                            "/api/v1/agents/agui/streams/{session_code}/protocol-events"
-                        ),
+                        &format!("/api/v1/agents/agui/streams/{session_code}/protocol-events"),
                         &[],
                         Some(workspace.as_str()),
                         Some(assistant_code.as_str()),
@@ -855,7 +937,10 @@ impl RpcMethod for TronMethod {
                         .filter_map(|entry| entry.get("data").cloned())
                         .filter(|event| {
                             matches!(
-                                event.get("type").and_then(Value::as_str).unwrap_or_default(),
+                                event
+                                    .get("type")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or_default(),
                                 "RUN_STARTED"
                                     | "RUN_FINISHED"
                                     | "RUN_ERROR"
@@ -869,9 +954,7 @@ impl RpcMethod for TronMethod {
                         .map(|mut event| {
                             // The final answer already lives in the transcript;
                             // replaying it again would balloon the payload.
-                            if event.get("type").and_then(Value::as_str)
-                                == Some("RUN_FINISHED")
-                            {
+                            if event.get("type").and_then(Value::as_str) == Some("RUN_FINISHED") {
                                 if let Some(object) = event.as_object_mut() {
                                     object.remove("result");
                                 }
@@ -893,9 +976,7 @@ impl RpcMethod for TronMethod {
                     .filter(|value| !value.is_empty());
                 self.pack
                     .put_with_scope(
-                        &format!(
-                            "/api/v1/chats/sessions/{session_code}/working-directory"
-                        ),
+                        &format!("/api/v1/chats/sessions/{session_code}/working-directory"),
                         json!({ "directoryCode": directory_code }),
                         Some(workspace.as_str()),
                         Some(assistant_code.as_str()),
@@ -1198,4 +1279,3 @@ pub fn product_identity() -> eliteforge_agent_remote_protocol::ProductIdentity {
         machine_name: String::new(),
     }
 }
-

@@ -100,7 +100,12 @@ impl AssistantMemorySourceCollector {
             {
                 let child_agent = (!child.agent_code.trim().is_empty()).then_some(child.agent_code);
                 links.entry(child.session_id).or_insert_with(|| {
-                    (workspace.clone(), owner.clone(), lineage.clone(), child_agent)
+                    (
+                        workspace.clone(),
+                        owner.clone(),
+                        lineage.clone(),
+                        child_agent,
+                    )
                 });
             }
         }

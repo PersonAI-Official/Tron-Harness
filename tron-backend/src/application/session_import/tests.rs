@@ -1,5 +1,3 @@
-use std::sync::Arc;
-use tempfile::TempDir;
 use crate::{
     adapters::outbound::persistence::sqlite::{
         SqliteAgentManagementRepository, SqliteDirectoryRepository, SqliteWorkspaceRepository,
@@ -16,6 +14,8 @@ use crate::{
     },
     shared::id::SnowflakedSnowflakeIdProvider,
 };
+use std::sync::Arc;
+use tempfile::TempDir;
 
 use super::SessionImportService;
 
@@ -73,10 +73,7 @@ impl TestHarness {
             id_provider,
         );
 
-        Self {
-            _dir: dir,
-            service,
-        }
+        Self { _dir: dir, service }
     }
 }
 
@@ -116,4 +113,3 @@ async fn onboarding_auto_skips_when_empty_and_dismisses_when_present() {
         .expect("dismiss");
     assert_eq!(dismissed, OnboardingStatus::Dismissed);
 }
-

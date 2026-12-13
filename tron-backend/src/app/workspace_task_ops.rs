@@ -53,9 +53,7 @@ impl PlatformWorkspaceTaskOps {
             .get_task(task_code)
             .map_err(|error| format!("Task `{task_code}` could not be loaded: {error:?}"))?;
         if task.owner_assistant_code.is_some() {
-            return Err(
-                "This is a PersonAI-owned task; use assistant_task_* tools instead".into(),
-            );
+            return Err("This is a PersonAI-owned task; use assistant_task_* tools instead".into());
         }
         let Some(workspace_code) = task.workspace_code.clone().filter(|s| !s.trim().is_empty())
         else {
@@ -64,7 +62,9 @@ impl PlatformWorkspaceTaskOps {
         let workspace = state
             .workspaces
             .get_workspace(&workspace_code)
-            .map_err(|error| format!("Workspace `{workspace_code}` could not be loaded: {error:?}"))?;
+            .map_err(|error| {
+                format!("Workspace `{workspace_code}` could not be loaded: {error:?}")
+            })?;
         if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
             return Err(format!("Workspace `{workspace_code}` is not active"));
         }
@@ -117,12 +117,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
         });
 
         let session_info = if let Some(code) = session_code.as_deref() {
-            let is_running = state
-                .active_runs
-                .snapshot(code)
-                .ok()
-                .flatten()
-                .is_some();
+            let is_running = state.active_runs.snapshot(code).ok().flatten().is_some();
             let chat_session = state.chats.get_session(code).ok();
             let history = match state.agent_framework.storage_framework().await {
                 Ok(framework) => match framework.history() {
@@ -201,10 +196,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            let active_framework_runs = history
-                .as_ref()
-                .map(|h| h.active_runs.len())
-                .unwrap_or(0);
+            let active_framework_runs = history.as_ref().map(|h| h.active_runs.len()).unwrap_or(0);
             Some(json!({
                 "sessionCode": code,
                 "isRunningInMemory": is_running,
@@ -277,7 +269,6 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
             .prompts
             .runtime_prompt_text(
                 "task.execution",
-                locale,
                 &task_execution_runtime_values(&task, &execution_status),
             )
             .map_err(|error| format!("Failed to render task execution prompt: {error:?}"))?
@@ -288,6 +279,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
             .create_session(
                 CreateChatSessionCommand {
                     execution_mode: Default::default(),
+                    plan_mode: false,
                     workspace_code: Some(workspace_code.clone()),
                     project_code: None,
                     directory_code: None,

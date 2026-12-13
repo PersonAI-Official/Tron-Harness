@@ -147,10 +147,11 @@ impl AssistantDispatcher {
                     return;
                 }
                 Err(AssistantError::ExecutionBusy) => {
-                    if let Err(error) =
-                        self.service
-                            .defer_busy(&event, chrono::Utc::now().timestamp_millis(), 5_000)
-                    {
+                    if let Err(error) = self.service.defer_busy(
+                        &event,
+                        chrono::Utc::now().timestamp_millis(),
+                        5_000,
+                    ) {
                         tracing::error!(%error, "PersonAI busy pre-check could not be deferred");
                     }
                     return;

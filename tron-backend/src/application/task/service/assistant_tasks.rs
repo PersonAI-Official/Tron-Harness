@@ -106,10 +106,7 @@ impl TaskService {
             .collect()
     }
 
-    pub fn open_assistant_tasks(
-        &self,
-        assistant_code: &str,
-    ) -> Result<Vec<TaskDetail>, TaskError> {
+    pub fn open_assistant_tasks(&self, assistant_code: &str) -> Result<Vec<TaskDetail>, TaskError> {
         let all = self.all_tasks()?;
         let hierarchy = TaskHierarchy::new(&all);
         let selected = all

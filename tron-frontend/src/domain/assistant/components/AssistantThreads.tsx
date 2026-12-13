@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useTranslation } from "react-i18next";
 import { historyMessages, historyUserInputRequests, nativeUserInputBatchAnswer, pendingApprovalRequests, type ChatUserInputAnswer, type ChatUserInputLabels, type HistoryCursor, type SessionHistory } from "@personai/agent-ui-chat-core";
 import { ChatPanel } from "@personai/agent-ui-chat-react";
+import "@personai/agent-ui-chat-react/styles.css";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useChatHistoryLabels, useChatWorkRailLabels } from "@/domain/chat";

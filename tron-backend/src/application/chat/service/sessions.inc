@@ -6,6 +6,7 @@ impl ChatService {
         let now=current_timestamp();
         let session=ChatSession {
             execution_mode: Default::default(),
+            plan_mode: false,
             id:self.id_provider.next_id().map_err(|_|ChatError::StorageFailure)?.value(),
             session_code:assistant.session_code.clone(), workspace_code:assistant.workspace_code.clone().unwrap_or_default(),
             project_code:None,directory_code:None,working_directory_code:None,user_code,task_code:(assistant.purpose == crate::domain::assistant::AssistantSessionPurpose::Task).then(|| assistant.correlation_key.clone()),source_type:ChatSessionSourceType::Manual,
@@ -73,8 +74,10 @@ impl ChatService {
         } else {
             requested_working
         };
+        let (execution_mode, plan_mode) = command.execution_mode.split_plan(command.plan_mode);
         let session = ChatSession {
-            execution_mode: command.execution_mode,
+            execution_mode,
+            plan_mode,
             id,
             session_code: eliteforge_agent_core::SessionRecord::new("").id,
             workspace_code,
@@ -106,6 +109,7 @@ impl ChatService {
                     && existing.user_code == session.user_code
                     && existing.source_type == ChatSessionSourceType::Manual
                     && existing.execution_mode == session.execution_mode
+                    && existing.plan_mode == session.plan_mode
                     && existing.status == ChatSessionStatus::Active
                     && existing.last_run_code.is_none()
             })
@@ -398,6 +402,7 @@ impl ChatService {
             .unwrap_or_default();
         // Block new runs during deletion without changing the persisted status.
         self.ensure_session_inactive(session_code)?;
+        if let Some(framework) = self.framework_host() { framework.request_stop_session_commands(session_code); }
         let deleted = if heartbeat_retention {
             self.repository().delete_expired_heartbeat_session(session_code)
         } else {
@@ -569,20 +574,22 @@ impl ChatService {
         let title = command.title.map(|title| {
             normalized_required(Some(title)).ok_or(ChatError::SessionTitleRequired)
         }).transpose()?;
-        if title.is_none() && command.execution_mode.is_none() {
+        let mode_changed = command.execution_mode.is_some() || command.plan_mode.is_some();
+        if title.is_none() && !mode_changed {
             return Err(ChatError::SessionTitleRequired);
         }
-        let mode_only_update = title.is_none() && command.execution_mode.is_some();
+        let mode_only_update = title.is_none() && mode_changed;
         if !mode_only_update {
             self.ensure_session_writable(session_code)?;
         }
         let updated_at = current_timestamp();
         self.repository()
-            .update_session_settings(session_code, title.as_deref(), command.execution_mode, &updated_at)?;
+            .update_session_settings(session_code, title.as_deref(), command.execution_mode, command.plan_mode, &updated_at)?;
         let updated = self.repository().get_session(session_code)?;
-        if command.execution_mode.is_some() {
+        if mode_changed {
+            let effective = if updated.plan_mode { crate::domain::agent::ToolExecutionMode::Plan } else { updated.execution_mode };
             self.active_runs
-                .update_execution_mode(session_code, updated.execution_mode)
+                .update_execution_mode(session_code, effective)
                 .map_err(|_| ChatError::StorageFailure)?;
         }
         Ok(updated)

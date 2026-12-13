@@ -47,23 +47,6 @@ fn runtime_provider_from_storage(value: &str) -> rusqlite::Result<PromptRuntimeP
     PromptRuntimeProvider::from_code(value).ok_or(rusqlite::Error::InvalidQuery)
 }
 
-fn translation_status_to_storage(value: PromptTranslationStatus) -> &'static str {
-    match value {
-        PromptTranslationStatus::Published => "PUBLISHED",
-        PromptTranslationStatus::Draft => "DRAFT",
-        PromptTranslationStatus::UpdateAvailable => "UPDATE_AVAILABLE",
-    }
-}
-
-fn translation_status_from_storage(value: &str) -> rusqlite::Result<PromptTranslationStatus> {
-    match value {
-        "PUBLISHED" => Ok(PromptTranslationStatus::Published),
-        "DRAFT" => Ok(PromptTranslationStatus::Draft),
-        "UPDATE_AVAILABLE" => Ok(PromptTranslationStatus::UpdateAvailable),
-        _ => Err(rusqlite::Error::InvalidQuery),
-    }
-}
-
 fn bool_to_int(value: bool) -> i64 {
     i64::from(value)
 }

@@ -169,8 +169,6 @@ fn opencode_filters_and_plain_text_extraction() {
         [json!({"text": "managed by tron"}).to_string()],
     )
     .unwrap();
-
-
 }
 
 #[test]
@@ -196,7 +194,11 @@ fn codex_filters_wrapper_stripping_and_truncated_jsonl() {
     writeln!(f, "{}", json!({"timestamp":"2026-12-04T01:00:05Z","type":"response_item","payload":{"type":"function_call","name":"bash","arguments":"{}"}})).unwrap();
     writeln!(f, "{}", json!({"timestamp":"2026-12-04T01:00:06Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Bug fixed."}]}})).unwrap();
     // Simulate Codex actively writing a truncated trailing line
-    write!(f, "{{\"timestamp\":\"2026-12-04T01:00:07Z\",\"type\":\"resp").unwrap();
+    write!(
+        f,
+        "{{\"timestamp\":\"2026-12-04T01:00:07Z\",\"type\":\"resp"
+    )
+    .unwrap();
 
     let rollout_archived = dir.path().join("archived_sessions/rollout-arch.jsonl");
     std::fs::create_dir_all(rollout_archived.parent().unwrap()).unwrap();
@@ -222,8 +224,11 @@ fn codex_filters_wrapper_stripping_and_truncated_jsonl() {
 
     conn.execute("INSERT INTO projects VALUES ('p1', 'Workspace', 0)", [])
         .unwrap();
-    conn.execute("INSERT INTO project_roots VALUES ('p1', 0, ?1)", [&work_str])
-        .unwrap();
+    conn.execute(
+        "INSERT INTO project_roots VALUES ('p1', 0, ?1)",
+        [&work_str],
+    )
+    .unwrap();
 
     conn.execute(
         "INSERT INTO threads VALUES ('cx-root', ?1, 1700000000, 1700000010, 'vscode', ?2, 'Fix bug', 0, NULL, 1700000000000, 1700000010000, 'Fix the bug', 'Fix the bug', 'p1', 1, NULL)",
@@ -253,8 +258,6 @@ fn codex_filters_wrapper_stripping_and_truncated_jsonl() {
         (rollout_valid.to_string_lossy().as_ref(), &work_str),
     )
     .unwrap();
-
-
 }
 
 #[test]
@@ -336,8 +339,6 @@ fn dsh_zstd_filters_and_anti_loopback() {
             json!({"type":"user/message","seq":1,"time":1700000001000i64,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"quick question"}]}}).to_string(),
         ],
     );
-
-
 }
 
 #[test]
@@ -406,10 +407,7 @@ fn cross_tool_same_directory_merges_into_single_group() {
 
     let groups = group_discovered_sessions(&workspaces, sessions);
     assert_eq!(groups.len(), 1);
-    assert_eq!(
-        groups[0].canonical_path,
-        normalize_path(&shared_str)
-    );
+    assert_eq!(groups[0].canonical_path, normalize_path(&shared_str));
     assert_eq!(
         groups[0].providers,
         vec![

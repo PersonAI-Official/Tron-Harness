@@ -158,10 +158,65 @@ fn is_interaction_tool(name: &str) -> bool {
 
 const REASON_CODE_MODEL_REVIEW: &str = "modelReview";
 
-fn uncertain_assessment(locale: Locale) -> CommandRiskAssessment {
+// Presentation only. Never infer permission from a recognized command.
+fn command_summary_key(tool: &str, input: &serde_json::Value) -> &'static str {
+    use super::tool_risk::CommandRiskReason;
+    if matches!(
+        tool,
+        "system.command.task.write" | "framework.terminal.write"
+    ) {
+        return CommandRiskReason::StatefulProcessInput.message_key();
+    }
+    let command = input
+        .get("command")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    let words = match input.get("args") {
+        None => super::tool_risk::shell_words(command),
+        Some(args) => args.as_array().and_then(|args| {
+            std::iter::once(Some(command.to_owned()))
+                .chain(args.iter().map(|v| v.as_str().map(str::to_owned)))
+                .collect::<Option<Vec<_>>>()
+        }),
+    };
+    if let Some((program, args)) = words.as_deref().and_then(|words| words.split_first()) {
+        let name = program.to_ascii_lowercase();
+        let name = name.strip_suffix(".exe").unwrap_or(&name);
+        if matches!(name, "powershell" | "pwsh") {
+            if args.len() == 2
+                && args.iter().any(|v| v.eq_ignore_ascii_case("-NoLogo"))
+                && args.iter().any(|v| v.eq_ignore_ascii_case("-NoProfile"))
+            {
+                return "approval.powershell_session";
+            }
+            return "approval.powershell";
+        }
+        match (name, args.first().map(String::as_str)) {
+            ("git", Some("status")) => return "approval.git_status",
+            ("git", Some("diff")) => return "approval.git_diff",
+            ("npm", Some("install" | "ci")) => return "approval.npm_install",
+            ("npm", Some("run")) => return "approval.npm_script",
+            ("cargo", Some("build")) => return "approval.cargo_build",
+            ("bash" | "sh" | "zsh" | "cmd", _) => return "approval.shell",
+            _ => {}
+        }
+    }
+    match command_assessment(input).reason {
+        RiskReason::Command(CommandRiskReason::RiskRuleMatch) => "approval.program",
+        reason => reason.message_key(),
+    }
+}
+
+fn uncertain_assessment(
+    locale: Locale,
+    tool: &str,
+    input: &serde_json::Value,
+) -> CommandRiskAssessment {
+    let summary = t!(command_summary_key(tool, input), locale = locale);
+    let warning = t!("approval.command_uncertain", locale = locale);
     CommandRiskAssessment {
         risk: None,
-        reason: t!("approval.command_uncertain", locale = locale).into_owned(),
+        reason: format!("{summary} {warning}"),
     }
 }
 
@@ -255,16 +310,28 @@ async fn assess_command(
                 Err(error) if matches!(error.primary(), fw::AgentError::Cancelled) => {
                     return Err(error);
                 }
-                Err(_) => uncertain_assessment(locale),
+                Err(_) => uncertain_assessment(
+                    locale,
+                    &invocation.descriptor.id,
+                    &invocation.call.arguments,
+                ),
             },
-            None => uncertain_assessment(locale),
+            None => uncertain_assessment(
+                locale,
+                &invocation.descriptor.id,
+                &invocation.call.arguments,
+            ),
         }
     } else {
         // Static rules may prove simple operations, but their conservative
         // high/critical fallback is not evidence of destructive effects.
         let evaluated = command_assessment(&invocation.call.arguments);
         if evaluated.risk >= ToolRisk::High {
-            uncertain_assessment(locale)
+            uncertain_assessment(
+                locale,
+                &invocation.descriptor.id,
+                &invocation.call.arguments,
+            )
         } else {
             CommandRiskAssessment {
                 risk: Some(evaluated.risk),
@@ -378,5 +445,46 @@ impl fw::ToolPolicy for TronToolPolicy {
                 }
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod command_summary_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn explains_shell_flags_without_granting_permission() {
+        for input in [
+            json!({"command":"powershell -NoLogo -NoProfile", "tty":true}),
+            json!({"command":"pwsh.exe","args":["-noprofile","-nologo"]}),
+        ] {
+            for locale in [Locale::ZhCn, Locale::EnUs] {
+                let result = uncertain_assessment(locale, "system.command.exec", &input);
+                assert!(result.risk.is_none());
+                assert!(result.reason.contains("-NoLogo") && result.reason.contains("-NoProfile"));
+                assert!(result.reason.contains(match locale {
+                    Locale::ZhCn => "需要人工确认",
+                    Locale::EnUs => "manual approval",
+                }));
+            }
+        }
+    }
+
+    #[test]
+    fn distinguishes_scripts_compound_commands_and_terminal_input() {
+        for command in [
+            "powershell -NoLogo -NoProfile -File build.ps1",
+            "powershell -NoLogo -NoProfile && echo done",
+        ] {
+            assert_ne!(
+                command_summary_key("system.command.exec", &json!({"command":command})),
+                "approval.powershell_session"
+            );
+        }
+        assert_eq!(
+            command_summary_key("framework.terminal.write", &json!({"stdin":"hello"})),
+            "tool.risk.command.stateful_input"
+        );
     }
 }

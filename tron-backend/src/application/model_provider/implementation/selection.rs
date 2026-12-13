@@ -142,7 +142,7 @@ impl ModelProviderService {
                         is_default: default_selection.as_ref() == Some(&selection),
                         selection,
                         option_code: "provider:PersonAi:route:ChatAuto".into(),
-                        display_name: eliteforge_agent_core::CHAT_AUTO_ROUTE_NAME.into(),
+                        display_name: ProviderRouteCode::ChatAuto.display_name().into(),
                         provider_code: ModelProviderCode::PersonAi,
                         access_platform: ModelProviderCode::PersonAi.display_name().into(),
                         upstream_vendor_name: None,

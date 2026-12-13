@@ -239,6 +239,7 @@ const RightPanelTabs = memo(function RightPanelTabs({
       }
 
       removeRightPanelTab(panelId, info.key);
+      panelConfig?.onRightPanelTabClose?.(info.key);
       if (info.remainingTabs?.length === 0) {
         updateRightPanelState(tab.tabId, { open: false });
       }
@@ -254,7 +255,7 @@ const RightPanelTabs = memo(function RightPanelTabs({
         }
       }
     },
-    [activeKey, closeFileTab, defaultActiveKey, removeRightPanelTab, setActiveFileTab, setRightPanelActiveKey, panelId, tab.tabId, updateRightPanelState],
+    [activeKey, closeFileTab, defaultActiveKey, removeRightPanelTab, setActiveFileTab, setRightPanelActiveKey, panelConfig?.onRightPanelTabClose, panelId, tab.tabId, updateRightPanelState],
   );
 
   if (!items.length) {

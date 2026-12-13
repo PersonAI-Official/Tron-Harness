@@ -26,7 +26,12 @@ impl<'a> SqliteProjectRepositorySql<'a> {
 }
 impl SqliteProjectRepositorySql<'_> {
     fn next_id(&mut self) -> Result<i64, ProjectError> {
-        self.connection.query_row("SELECT max(id) FROM projects", [], |row| row.get::<_, Option<i64>>(0)).map_err(|_| ProjectError::StorageFailure).map(|value| value.unwrap_or(736_000_000_000_000_000) + 1)
+        self.connection
+            .query_row("SELECT max(id) FROM projects", [], |row| {
+                row.get::<_, Option<i64>>(0)
+            })
+            .map_err(|_| ProjectError::StorageFailure)
+            .map(|value| value.unwrap_or(736_000_000_000_000_000) + 1)
     }
     fn list_projects(&mut self, workspace_code: &str) -> Result<Vec<Project>, ProjectError> {
         let mut statement = self.connection.prepare("SELECT id, project_code, workspace_code, name, status, sort_order, created_at, updated_at, archived_at FROM projects WHERE workspace_code = ?1 ORDER BY sort_order ASC, updated_at DESC, id DESC").map_err(|_| ProjectError::StorageFailure)?;
@@ -39,10 +44,7 @@ impl SqliteProjectRepositorySql<'_> {
     fn get_project(&mut self, project_code: &str) -> Result<Project, ProjectError> {
         self.connection.query_row("SELECT id, project_code, workspace_code, name, status, sort_order, created_at, updated_at, archived_at FROM projects WHERE project_code = ?1", [project_code], project_row).optional().map_err(|_| ProjectError::StorageFailure)?.ok_or(ProjectError::NotFound)
     }
-    fn save_project(
-        &mut self,
-        project: &Project,
-    ) -> Result<(), ProjectError> {
+    fn save_project(&mut self, project: &Project) -> Result<(), ProjectError> {
         let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self
             .connection, rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| ProjectError::StorageFailure)?;
@@ -188,15 +190,10 @@ impl ProjectRepository for SqliteProjectRepository {
             || storage_error(rusqlite::Error::InvalidQuery),
         )
     }
-    fn save_project(
-        &mut self,
-        project: &Project,
-    ) -> Result<(), ProjectError> {
+    fn save_project(&mut self, project: &Project) -> Result<(), ProjectError> {
         let project = project.to_owned();
         self.connection.call(
-            move |connection| {
-                SqliteProjectRepositorySql { connection }.save_project(&project)
-            },
+            move |connection| SqliteProjectRepositorySql { connection }.save_project(&project),
             || storage_error(rusqlite::Error::InvalidQuery),
         )
     }

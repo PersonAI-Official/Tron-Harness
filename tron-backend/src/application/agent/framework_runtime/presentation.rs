@@ -167,12 +167,15 @@ fn project_native_event(
         .entry("metadata")
         .or_insert_with(|| json!({}))
         .as_object_mut()?;
-    metadata.insert("tron".into(), json!({
-        "eventId": format!("native:{execution}:{sequence}:{ordinal}"), "sourceOrdinal": ordinal,
-        "runCode": context.run_code, "nativeRunId": native_run,
-        "workspaceCode": context.workspace_code, "userCode": context.user_code,
-        "taskCode": context.execution_scope.task_code,
-    }));
+    metadata.insert(
+        "tron".into(),
+        json!({
+            "eventId": format!("native:{execution}:{sequence}:{ordinal}"), "sourceOrdinal": ordinal,
+            "runCode": context.run_code, "nativeRunId": native_run,
+            "workspaceCode": context.workspace_code, "userCode": context.user_code,
+            "taskCode": context.execution_scope.task_code,
+        }),
+    );
     Some(AgentAguiProtocolEvent { sse_event, data })
 }
 

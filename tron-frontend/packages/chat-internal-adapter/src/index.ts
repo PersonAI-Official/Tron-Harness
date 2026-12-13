@@ -424,6 +424,7 @@ export function createInternalTerminalAdapter(
     async createSocketTicket(input, signal) {
       const ticket = await transport.requestJson<TerminalSocketTicket>({
         body: {
+          sessionCode: input.sessionCode ?? null,
           workingDirectory: input.workingDirectory ?? null,
           workspaceCode: input.workspaceCode,
         },

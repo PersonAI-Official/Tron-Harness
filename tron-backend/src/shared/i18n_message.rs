@@ -51,6 +51,13 @@ impl MessageText {
         }
     }
 
+    pub fn from_owned(key: impl Into<String>) -> Self {
+        Self {
+            key: Cow::Owned(key.into()),
+            args: Vec::new(),
+        }
+    }
+
     /// Add a `%{name}` placeholder value.
     pub fn arg(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.args.push((name.into(), value.into()));

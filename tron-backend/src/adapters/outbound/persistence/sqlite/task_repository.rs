@@ -5,10 +5,10 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::{
     application::task::{TaskReadRepository, TaskRelations, TaskRepository},
     domain::task::{
-        PagedTaskRecords, Task, TaskCodeLink, TaskError, TaskExecutionRecord,
-        TaskExecutionStatus, TaskFlow, TaskFlowStatus, TaskUserAssignment,
-        task_priority_from_storage, task_priority_to_storage, task_source_type_from_storage,
-        task_source_type_to_storage, task_type_from_storage, task_type_to_storage,
+        PagedTaskRecords, Task, TaskCodeLink, TaskError, TaskExecutionRecord, TaskExecutionStatus,
+        TaskFlow, TaskFlowStatus, TaskUserAssignment, task_priority_from_storage,
+        task_priority_to_storage, task_source_type_from_storage, task_source_type_to_storage,
+        task_type_from_storage, task_type_to_storage,
     },
     shared::{
         id::SnowflakeId,
@@ -810,8 +810,7 @@ impl TaskRepository for SqliteTaskRepository {
         let execution = execution.clone();
         self.connection.call(
             move |connection| {
-                SqliteTaskRepositorySql { connection }
-                    .begin_task_execution(&task, &execution)
+                SqliteTaskRepositorySql { connection }.begin_task_execution(&task, &execution)
             },
             || storage_error(rusqlite::Error::InvalidQuery),
         )

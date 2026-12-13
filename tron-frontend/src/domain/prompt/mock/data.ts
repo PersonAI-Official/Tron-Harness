@@ -7,8 +7,6 @@ import type {
   PromptPageQuery,
   PromptRecord,
   PromptRuntimeProvider,
-  PromptTranslation,
-  PromptTranslationPayload,
   PromptUpdatePayload,
   PromptVariable,
 } from "@/domain/prompt/model";
@@ -47,10 +45,6 @@ function makePrompt(
     description,
     enabled: true,
     variables: seedPromptVariables(promptBody),
-    translations: [
-      { locale: "en-US", displayName, promptBody, description, status: "PUBLISHED", sourceVersion: 1, updatedAt: seedTimestamp },
-      { locale: "zh-CN", displayName: `${displayName}（中文）`, promptBody, description: `${displayName} 的中文提示词。`, status: "PUBLISHED", sourceVersion: 1, updatedAt: seedTimestamp },
-    ],
     builtIn,
     runtimeRequired,
     catalogKey: builtIn ? promptCode : null,
@@ -109,8 +103,7 @@ function filterAndPage(records: PromptRecord[], query: PromptPageQuery): PromptP
     if (query.category && record.category !== query.category) return false;
     if (query.enabled !== undefined && record.enabled !== query.enabled) return false;
     if (!normalizedSearch) return true;
-    return [record.promptCode, record.displayName, record.description ?? "",
-      ...(record.translations ?? []).flatMap((translation) => [translation.displayName, translation.description ?? ""])]
+    return [record.promptCode, record.displayName, record.description ?? ""]
       .some((value) => value.toLowerCase().includes(normalizedSearch));
   });
   const current = Math.max(1, query.current || 1);
@@ -134,16 +127,11 @@ export function getPlatformPromptMock(payload: PromptDetailPayload) {
   return record;
 }
 
-function materializeTranslations(translations: PromptTranslationPayload[] | undefined, updatedAt: string, sourceVersion: number): PromptTranslation[] {
-  return (translations ?? []).map((translation) => ({ ...translation, sourceVersion, updatedAt }));
-}
-
 export function createPlatformPromptMock(payload: PromptCreatePayload) {
   const timestamp = now();
   const record: PromptRecord = {
     ...payload,
     promptCode: generatePromptCode(),
-    translations: materializeTranslations(payload.translations, timestamp, 1),
     variables: promptVariables(payload.promptBody, payload.variables),
     version: 1,
     createdAt: timestamp,
@@ -163,9 +151,6 @@ function updateRecord(record: PromptRecord, payload: PromptUpdatePayload): Promp
     enabled: payload.enabled,
     promptBody: payload.promptBody,
     variables: promptVariables(payload.promptBody, payload.variables),
-    translations: payload.translations?.length
-      ? materializeTranslations(payload.translations, updatedAt, record.version + 1)
-      : record.translations,
     version: record.version + 1,
     updatedAt,
   };
@@ -196,25 +181,6 @@ export function deletePlatformPromptMock(payload: PromptDetailPayload) {
   platformPrompts = platformPrompts.filter((record) => record.promptCode !== payload.promptCode);
   if (platformPrompts.length === before) throw new Error("prompt was not found");
   return { promptCode: payload.promptCode };
-}
-
-export function translatePromptDraftMock(payload: {
-  sourceLocale: "en-US" | "zh-CN";
-  targetLocale: "en-US" | "zh-CN";
-  displayName: string;
-  promptBody: string;
-  description?: string | null;
-}): PromptTranslation {
-  const marker = payload.targetLocale === "zh-CN" ? "中文翻译草稿" : "English translation draft";
-  return {
-    locale: payload.targetLocale,
-    displayName: `${payload.displayName} · ${marker}`,
-    promptBody: `${payload.promptBody}\n\n[${marker}]`,
-    description: payload.description ?? null,
-    status: "DRAFT",
-    sourceVersion: 1,
-    updatedAt: now(),
-  };
 }
 
 export function setPlatformPromptEnabledMock(payload: PromptDetailPayload & { enabled: boolean; expectedVersion: number }) {

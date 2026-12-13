@@ -6,6 +6,7 @@ import type {
 } from "@/domain/auth/model";
 import { fetchActiveProfileToken, fetchBootstrapProfileStatus } from "@/domain/profile/api";
 import { useTabStore } from "@/store/tabStore";
+import { restoreProfileAgreement, useProfileAgreementStore } from "@/store/profileAgreementStore";
 import { DEFAULT_TIME_ZONE, useTimeZoneStore } from "@/shared/lib/userTimeZone";
 import { isUnauthorizedApiError, setApiAccessToken, setApiUnauthorizedHandler } from "@/shared/api/httpClient";
 
@@ -59,6 +60,7 @@ function sessionFromProfile(profile: {
 function transitionToUnauthenticated(set: (state: Partial<AuthState>) => void) {
   sessionLoadGeneration += 1;
   setApiAccessToken(null);
+  useProfileAgreementStore.getState().setChecked(false);
   useTimeZoneStore.getState().setTimeZone(DEFAULT_TIME_ZONE);
   useTabStore.getState().resetAllTabs();
   set({ session: null, status: "unauthenticated" });
@@ -90,6 +92,9 @@ async function loadActiveProfile(
     useTimeZoneStore.getState().setTimeZone(bootstrap.timeZone ?? DEFAULT_TIME_ZONE);
     const session = sessionFromProfile(activeProfile, bootstrap.avatarUrl, bootstrap.account);
     const current = useAuthStore.getState().session;
+    if (useAuthStore.getState().status === "checking") {
+      restoreProfileAgreement(session.user.userCode);
+    }
     if (accountRevision !== accountStateRevision && current?.user.userCode === session.user.userCode) {
       // A sign-in receipt or a newer snapshot arrived while credentials loaded.
       // Refresh the token without rolling visible account values backwards.

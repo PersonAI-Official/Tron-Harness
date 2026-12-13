@@ -28,10 +28,7 @@ pub fn routes() -> Router<AppState> {
             post(archive),
         )
         .route("/api/v1/directories/browse", get(browse))
-        .route(
-            "/api/v1/directories/reorder",
-            axum::routing::put(reorder),
-        )
+        .route("/api/v1/directories/reorder", axum::routing::put(reorder))
         .route(
             "/api/v1/directories/{directory_code}",
             patch(update).delete(delete),
@@ -370,7 +367,10 @@ async fn archive_sessions(
     Path(code): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    match tokio::task::spawn_blocking(move || state.directories.archive_sessions(&code, &state.chats)).await
+    match tokio::task::spawn_blocking(move || {
+        state.directories.archive_sessions(&code, &state.chats)
+    })
+    .await
     {
         Ok(Ok(session_codes)) => Json(ApiResponse::protocol_success(ArchiveDirectoryResponse {
             session_codes,

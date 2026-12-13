@@ -7,8 +7,7 @@ use std::{
 use chrono::Utc;
 
 use crate::{
-    application::workspace::WorkspaceService,
-    domain::workspace::WorkspaceError,
+    application::workspace::WorkspaceService, domain::workspace::WorkspaceError,
     shared::random::random_base64url,
 };
 
@@ -26,6 +25,7 @@ const TERMINAL_TICKET_TTL_MILLIS: i64 = 60_000;
 pub struct TerminalService {
     terminal_working_directory: String,
     runtime_config: Option<crate::application::system_config::BackendRuntimeConfig>,
+    framework_host: Option<crate::application::agent::FrameworkHost>,
     tickets: Arc<Mutex<HashMap<String, StoredTerminalSocketTicket>>>,
     workspaces: WorkspaceService,
 }
@@ -37,16 +37,19 @@ struct StoredTerminalSocketTicket {
 }
 
 impl TerminalService {
-    pub fn new(
-        workspaces: WorkspaceService,
-        terminal_working_directory: String,
-    ) -> Self {
+    pub fn new(workspaces: WorkspaceService, terminal_working_directory: String) -> Self {
         Self {
             terminal_working_directory,
             runtime_config: None,
+            framework_host: None,
             tickets: Arc::new(Mutex::new(HashMap::new())),
             workspaces,
         }
+    }
+
+    pub fn with_framework_host(mut self, host: crate::application::agent::FrameworkHost) -> Self {
+        self.framework_host = Some(host);
+        self
     }
 
     pub fn with_runtime_config(
@@ -63,8 +66,12 @@ impl TerminalService {
     ) -> Result<TerminalSocketTicket, TerminalError> {
         let workspace_code = required(command.workspace_code, TerminalError::WorkspaceRequired)?;
         let user_code = required(command.user_code, TerminalError::UserRequired)?;
-        let current_directory = self.resolve_terminal_directory(command.working_directory)?;
         self.authorize_workspace(&workspace_code)?;
+        let current_directory = self.resolve_terminal_directory(
+            command.working_directory,
+            command.session_code,
+            &user_code,
+        )?;
         let expires_at = Utc::now().timestamp_millis() + TERMINAL_TICKET_TTL_MILLIS;
         let ticket = random_base64url(32);
         let authorization = TerminalSessionAuthorization {
@@ -97,12 +104,30 @@ impl TerminalService {
     fn resolve_terminal_directory(
         &self,
         working_directory: Option<String>,
+        session_code: Option<String>,
+        user_code: &str,
     ) -> Result<String, TerminalError> {
         let fallback = self
             .runtime_config
             .as_ref()
             .map(|runtime| runtime.snapshot().terminal_working_directory)
             .unwrap_or_else(|| self.terminal_working_directory.clone());
+        let working_directory = match optional(working_directory) {
+            Some(directory) => Some(directory),
+            None => {
+                let Some(session_code) = optional(session_code) else {
+                    return resolve_non_app_terminal_directory(None, &fallback);
+                };
+                let host = self
+                    .framework_host
+                    .as_ref()
+                    .ok_or(TerminalError::WorkingDirectoryUnavailable)?;
+                Some(
+                    host.ensure_session_working_directory(user_code, &session_code)
+                        .map_err(|_| TerminalError::WorkingDirectoryUnavailable)?,
+                )
+            }
+        };
         resolve_non_app_terminal_directory(working_directory, &fallback)
     }
 

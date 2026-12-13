@@ -211,18 +211,19 @@ fn flatten_directory_context_workspaces(
 ) -> Vec<SessionWorkspace> {
     let mut result = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut push = |name: String, path: String, directory_code: Option<String>, is_primary: bool| {
-        let trimmed = path.trim();
-        if trimmed.is_empty() || !seen.insert(trimmed.to_owned()) {
-            return;
-        }
-        result.push(SessionWorkspace {
-            name,
-            path: trimmed.to_owned(),
-            directory_code,
-            is_primary,
-        });
-    };
+    let mut push =
+        |name: String, path: String, directory_code: Option<String>, is_primary: bool| {
+            let trimmed = path.trim();
+            if trimmed.is_empty() || !seen.insert(trimmed.to_owned()) {
+                return;
+            }
+            result.push(SessionWorkspace {
+                name,
+                path: trimmed.to_owned(),
+                directory_code,
+                is_primary,
+            });
+        };
 
     if !context.directories.is_empty() {
         for dir in &context.directories {

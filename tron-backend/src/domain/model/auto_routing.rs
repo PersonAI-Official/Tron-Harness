@@ -1,5 +1,8 @@
 use super::ModelType;
 use serde::{Deserialize, Serialize};
+
+pub(crate) const DEFAULT_EMBEDDING_DIMENSION: usize = 1024;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AutoRouterKind {
     Chat,

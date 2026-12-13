@@ -77,18 +77,26 @@ pub(super) fn resolve_path(
     ensure_allowed_path(context, resolved)
 }
 
-fn ensure_allowed_path(context: &AgentRunContext, path: PathBuf) -> Result<PathBuf, ToolError> {
-    if context.execution_scope.allowed_local_directories.is_empty() {
-        return Ok(path);
+pub(super) fn authorized_directories(context: &AgentRunContext) -> Vec<PathBuf> {
+    let roots = &context.execution_scope.allowed_local_directories;
+    if roots.is_empty() {
+        return context
+            .execution_scope
+            .local_directory
+            .as_deref()
+            .filter(|path| !path.trim().is_empty())
+            .map(|path| vec![expand_tilde(path.trim())])
+            .unwrap_or_default();
     }
+    roots.iter().map(|root| expand_tilde(root)).collect()
+}
+
+fn ensure_allowed_path(context: &AgentRunContext, path: PathBuf) -> Result<PathBuf, ToolError> {
     let locale = context.locale.as_str();
     let candidate = canonicalize_existing_path(locale, &path)?;
-    let allowed = context
-        .execution_scope
-        .allowed_local_directories
-        .iter()
+    let allowed = authorized_directories(context)
+        .into_iter()
         .map(|root| {
-            let root = expand_tilde(root);
             if !root.is_absolute() {
                 return Err(ToolError::ExecutionFailed(
                     t!(

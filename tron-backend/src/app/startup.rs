@@ -16,15 +16,13 @@ pub struct AppReadinessStatus {
 #[derive(Clone)]
 struct AppReadinessProbe {
     database_url: String,
-    graph_storage_path: String,
 }
 
 impl AppReadiness {
-    pub fn new(database_url: impl Into<String>, graph_storage_path: impl Into<String>) -> Self {
+    pub fn new(database_url: impl Into<String>, _graph_storage_path: impl Into<String>) -> Self {
         Self {
             probe: Some(AppReadinessProbe {
                 database_url: database_url.into(),
-                graph_storage_path: graph_storage_path.into(),
             }),
             startup_status: AppReadinessStatus {
                 storage_ready: false,

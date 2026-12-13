@@ -175,11 +175,10 @@ pub async fn list_tool_categories(
         let Some(category) = tool.category else {
             continue;
         };
-        let name = category
-            .names
-            .get(&auth.locale)
-            .or_else(|| category.names.get("en-US"))
-            .cloned()
+        let name = tool_category_i18n_key(&category.code)
+            .map(|key| tron_i18n::translate(&auth.locale, key).into_owned())
+            .or_else(|| category.names.get(&auth.locale).cloned())
+            .or_else(|| category.names.get("en-US").cloned())
             .unwrap_or_else(|| category.code.clone());
         let entry = categories
             .entry(category.code.clone())
@@ -194,6 +193,18 @@ pub async fn list_tool_categories(
         categories.into_values().collect::<Vec<_>>(),
     ))
     .into_response()
+}
+
+fn tool_category_i18n_key(code: &str) -> Option<&'static str> {
+    match code {
+        "execution" => Some("framework.tool_category.execution"),
+        "network" => Some("plugin.tools.web.category.network"),
+        "document.media" => Some("plugin.tools.media.category.document_media"),
+        "system.command" => Some("plugin.tools.local.category.system_command"),
+        "agent.collaboration" => Some("plugin.tools.agents.category.collaboration"),
+        "interaction" => Some("plugin.a2ui.tool_category.interaction"),
+        _ => None,
+    }
 }
 
 pub async fn list_tools(
@@ -269,9 +280,26 @@ pub async fn list_tools(
                     tool_code: tool.tool_code,
                     tool_name: tool.tool_name,
                     domain_code: tool.domain_code,
-                    category: tool.category.map(|category| ToolCategoryMetadataVo {
-                        code: category.code,
-                        names: category.names,
+                    category: tool.category.map(|category| {
+                        let name_key = tool_category_i18n_key(&category.code);
+                        let names = if let Some(key) = &name_key {
+                            ["zh-CN", "en-US"]
+                                .into_iter()
+                                .map(|locale| {
+                                    (
+                                        locale.to_string(),
+                                        tron_i18n::translate(locale, *key).into_owned(),
+                                    )
+                                })
+                                .collect()
+                        } else {
+                            category.names
+                        };
+                        ToolCategoryMetadataVo {
+                            code: category.code,
+                            name_key: name_key.map(ToString::to_string),
+                            names,
+                        }
                     }),
                     source: ToolSourceVo {
                         provider_id: tool.source.provider_id,
@@ -511,13 +539,15 @@ pub async fn refresh_platform_system_agent_models(
                     detail = &detail
                 )
             });
-            Json(ApiResponse::success(RefreshPlatformSystemAgentModelsResponse {
-                agent: outcome.agent,
-                refreshed: outcome.refreshed,
-                used_cache: outcome.used_cache,
-                cache_hit: outcome.cache_hit,
-                refresh_error,
-            }))
+            Json(ApiResponse::success(
+                RefreshPlatformSystemAgentModelsResponse {
+                    agent: outcome.agent,
+                    refreshed: outcome.refreshed,
+                    used_cache: outcome.used_cache,
+                    cache_hit: outcome.cache_hit,
+                    refresh_error,
+                },
+            ))
             .into_response()
         }
         Err(error) => agent_management_error_response(error),
@@ -837,6 +867,8 @@ struct ToolAssignmentVo {
 #[derive(Serialize)]
 struct ToolCategoryMetadataVo {
     code: String,
+    #[serde(rename = "nameKey", skip_serializing_if = "Option::is_none")]
+    name_key: Option<String>,
     names: std::collections::BTreeMap<String, String>,
 }
 

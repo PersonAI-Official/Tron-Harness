@@ -9,6 +9,7 @@ use crate::{
     domain::chat::*,
 };
 use eliteforge_agent_core as fw;
+use eliteforge_agent_official_plugin_goal::GoalFrameworkExt;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -78,8 +79,10 @@ fn chat_session_from_row(row: SessionProjection) -> Result<ChatSession, ChatErro
         .as_deref()
         .and_then(|value| serde_json::from_str::<Value>(value).ok())
         .and_then(|value| value["sessionId"].as_str().map(str::to_owned));
+    let (execution_mode, plan_mode) = link.execution_mode.split_plan(link.plan_mode);
     Ok(ChatSession {
-        execution_mode: link.execution_mode,
+        execution_mode,
+        plan_mode,
         id: link.id,
         session_code: row.session_id,
         workspace_code: link.workspace_code,
@@ -115,6 +118,8 @@ fn chat_session_from_row(row: SessionProjection) -> Result<ChatSession, ChatErro
 struct Link {
     #[serde(default)]
     execution_mode: crate::domain::agent::ToolExecutionMode,
+    #[serde(default)]
+    plan_mode: bool,
     id: i64,
     workspace_code: String,
     project_code: Option<String>,
@@ -132,6 +137,7 @@ impl Link {
     fn from_session(s: &ChatSession) -> Self {
         Self {
             execution_mode: s.execution_mode,
+            plan_mode: s.plan_mode,
             id: s.id,
             workspace_code: s.workspace_code.clone(),
             project_code: s.project_code.clone(),
@@ -158,7 +164,7 @@ impl SqliteChatRepository {
             .map_err(|error| fw::StateError::Backend(error.to_string()))?;
         db.call(move |connection| {
             connection.execute(
-                "UPDATE workspace_session_links SET business_json=json_set(business_json, '$.execution_mode', ?2) WHERE session_id=?1",
+                "UPDATE workspace_session_links SET business_json=json_set(business_json, '$.execution_mode', ?2, '$.plan_mode', json('false')) WHERE session_id=?1",
                 params![session, mode.as_str().expect("execution mode is a string")],
             )
         }).await.map_err(|error| fw::StateError::Backend(error.to_string()))?;
@@ -313,6 +319,7 @@ impl SqliteChatRepository {
         record.id = id.into();
         let link = Link {
             execution_mode: context.tool_execution_mode,
+            plan_mode: false,
             id: 0,
             workspace_code: context.workspace_code.clone(),
             project_code: None,
@@ -871,6 +878,7 @@ impl ChatRepository for SqliteChatRepository {
         id: &str,
         title: Option<&str>,
         execution_mode: Option<crate::domain::agent::ToolExecutionMode>,
+        plan_mode: Option<bool>,
         _at: &str,
     ) -> Result<(), ChatError> {
         blocking(async {
@@ -883,14 +891,20 @@ impl ChatRepository for SqliteChatRepository {
             db.transaction(async {
                 let mut link = self.link(id).await
                     .map_err(|error| fw::StateError::Backend(error.to_string()))?;
-                if let Some(mode) = execution_mode {
+                if execution_mode.is_some() || plan_mode.is_some() {
                     let goal = self.framework().await
                         .map_err(|error| fw::StateError::Backend(error.to_string()))?
                         .goals().map_err(|error| fw::StateError::Backend(error.to_string()))?
                         .active(id).await?;
-                    link.execution_mode = if goal.is_some_and(|goal| goal.status == fw::GoalStatus::Active) {
-                        crate::domain::agent::ToolExecutionMode::AutoApprove
-                    } else { mode };
+                    use crate::domain::agent::ToolExecutionMode;
+                    let (policy, planned) = link.execution_mode.split_plan(link.plan_mode);
+                    (link.execution_mode, link.plan_mode) = if goal.is_some_and(|goal| goal.status == fw::GoalStatus::Active) {
+                        (ToolExecutionMode::AutoApprove, false)
+                    } else if execution_mode == Some(ToolExecutionMode::Plan) {
+                        (policy, true)
+                    } else {
+                        (execution_mode.unwrap_or(policy), plan_mode.unwrap_or(planned))
+                    };
                     let value = serde_json::to_string(&link)
                         .map_err(|error| fw::StateError::Backend(error.to_string()))?;
                     let code = id.to_owned();
@@ -1223,7 +1237,8 @@ impl ChatRepository for SqliteChatRepository {
                     .link(id)
                     .await
                     .map_err(|e| fw::StateError::Backend(e.to_string()))?;
-                let agent_changed = agent.is_some_and(|agent| Some(agent) != link.agent_code.as_deref());
+                let agent_changed =
+                    agent.is_some_and(|agent| Some(agent) != link.agent_code.as_deref());
                 if let Some(agent) = agent {
                     link.agent_code = Some(agent.into());
                 }

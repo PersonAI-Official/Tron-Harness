@@ -374,7 +374,8 @@ pub(crate) fn responses_input_items_from_messages(
                     ..
                 } = part
                     && let Some(content) = metadata.get("frameworkNativeContent")
-                    && let Ok(native) = serde_json::from_value::<eliteforge_agent_core::Content>(content.clone())
+                    && let Ok(native) =
+                        serde_json::from_value::<eliteforge_agent_core::Content>(content.clone())
                 {
                     for block in native.0 {
                         if let eliteforge_agent_core::ContentBlock::Media { media } = block {

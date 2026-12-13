@@ -13,10 +13,7 @@ use crate::{
         SessionSelectionParam, StartImportJobCommand, WorkspaceMappingParam,
         service::error_code_and_message,
     },
-    domain::{
-        auth::AuthenticatedUser,
-        session_import::SessionImportError,
-    },
+    domain::{auth::AuthenticatedUser, session_import::SessionImportError},
     response::{ApiResponse, EmptyData},
     shared::locale::SupportedLocale,
 };

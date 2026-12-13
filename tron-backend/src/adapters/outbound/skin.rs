@@ -95,8 +95,8 @@ impl FileSkinStore {
         let root = crate::shared::path::canonicalize(&self.root).map_err(|_| SkinError::Storage)?;
         let dir = crate::shared::path::canonicalize(self.root.join(id))
             .map_err(|_| SkinError::NotFound)?;
-        let resource = crate::shared::path::canonicalize(dir.join(path))
-            .map_err(|_| SkinError::NotFound)?;
+        let resource =
+            crate::shared::path::canonicalize(dir.join(path)).map_err(|_| SkinError::NotFound)?;
         if !dir.starts_with(root) || !resource.starts_with(&dir) {
             return Err(SkinError::Invalid);
         }

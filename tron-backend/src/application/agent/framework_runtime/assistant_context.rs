@@ -1,8 +1,5 @@
 //! Live platform identity and PersonAI instructions, assembled through the shared layout.
-use crate::{
-    application::assistant::AssistantService,
-    domain::agent::AgentRunContext,
-};
+use crate::{application::assistant::AssistantService, domain::agent::AgentRunContext};
 use eliteforge_agent_core as fw;
 use serde_json::json;
 use tron_i18n::t;
@@ -151,7 +148,7 @@ fn managed_guidance(
     key: &str,
     locale: &str,
 ) -> Result<String, fw::AgentError> {
-    let fallback = crate::domain::prompt::builtin_prompt_text(key, locale).ok_or_else(|| {
+    let fallback = crate::domain::prompt::builtin_prompt_text(key).ok_or_else(|| {
         fw::AgentError::InvalidConfiguration(t!(
             "agent_runtime.assistant.prompt_missing",
             locale = locale,

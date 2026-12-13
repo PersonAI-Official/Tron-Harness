@@ -20,7 +20,7 @@ export interface BackgroundCommandItem {
 export const BACKGROUND_COMMAND_MIN_AGE_MS = 10_000;
 
 export function filterBackgroundCommands(items: BackgroundCommandItem[]): BackgroundCommandItem[] {
-  return items.filter((item) => item.ageMs >= BACKGROUND_COMMAND_MIN_AGE_MS);
+  return items;
 }
 
 export function backgroundCommandsEndpoint(sessionCode: string, taskId?: string) {

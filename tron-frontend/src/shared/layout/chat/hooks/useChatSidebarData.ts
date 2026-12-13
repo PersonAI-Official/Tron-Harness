@@ -90,7 +90,7 @@ export function useChatSidebarData(workspaceCode: string) {
         const listed = listedByCode.get(sessionCode);
         if (listed && listed.agentCode === override.agentCode && listed.projectCode === override.projectCode
           && listed.directoryCode === override.directoryCode && listed.workingDirectoryCode === override.workingDirectoryCode
-          && listed.title === override.title && listed.executionMode === override.executionMode) {
+          && listed.title === override.title && listed.executionMode === override.executionMode && !!listed.planMode === !!override.planMode) {
           delete next[sessionCode];
           changed = true;
         }

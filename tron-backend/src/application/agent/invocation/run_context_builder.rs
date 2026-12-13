@@ -1,13 +1,12 @@
-use crate::application::agent::tool_framework::FrameworkToolRegistryExt;
+﻿use crate::application::agent::tool_framework::FrameworkToolRegistryExt;
 mod tool_access;
 use std::{collections::HashMap, sync::Arc};
 use tool_access::PreparedToolAccess;
 
 use crate::{
     application::{
-        mcp::McpService, prompt::PromptService,
-        short_term_memory::ShortTermMemoryService, skill::SkillRegistryService,
-        variable::VariableService, workspace::WorkspaceService,
+        mcp::McpService, prompt::PromptService, short_term_memory::ShortTermMemoryService,
+        skill::SkillRegistryService, variable::VariableService, workspace::WorkspaceService,
     },
     domain::{
         agent::{
@@ -42,11 +41,10 @@ const MAIN_AGENT_CODE: &str = "main-agent";
 fn managed_system_prompt(
     prompt_service: Option<&PromptService>,
     catalog_key: &str,
-    locale: &str,
     runtime_values: &HashMap<PromptRuntimeProvider, serde_json::Value>,
 ) -> Result<String, AgentInvocationError> {
     if let Some(prompt_service) = prompt_service {
-        match prompt_service.runtime_prompt_text(catalog_key, locale, runtime_values) {
+        match prompt_service.runtime_prompt_text(catalog_key, runtime_values) {
             Ok(Some(prompt)) => return Ok(prompt),
             Ok(None) => {}
             Err(error) => {
@@ -56,11 +54,7 @@ fn managed_system_prompt(
             }
         }
     }
-    Ok(render_builtin_system_prompt(
-        catalog_key,
-        locale,
-        runtime_values,
-    )?)
+    Ok(render_builtin_system_prompt(catalog_key, runtime_values)?)
 }
 
 /// Render the bundled body when no managed prompt record is available, so the
@@ -68,19 +62,11 @@ fn managed_system_prompt(
 /// instead of leaking `{{placeholder}}` markers into the instructions.
 fn render_builtin_system_prompt(
     catalog_key: &str,
-    locale: &str,
     runtime_values: &HashMap<PromptRuntimeProvider, serde_json::Value>,
 ) -> Result<String, AgentInvocationError> {
     let definition = crate::domain::prompt::builtin_prompt(catalog_key)
         .unwrap_or_else(|| panic!("managed system prompt is missing: {catalog_key}"));
-    let body = definition
-        .translations
-        .get(locale)
-        .or_else(|| definition.translations.get("en-US"))
-        .map(|translation| translation.prompt_body.as_str())
-        .unwrap_or_else(|| {
-            panic!("managed system prompt has no {locale} translation: {catalog_key}")
-        });
+    let body = definition.prompt_body.as_str();
     let variables = crate::domain::prompt::builtin_prompt_variables(catalog_key)
         .unwrap_or_else(|| panic!("managed system prompt is missing: {catalog_key}"));
     // Builtin system prompts declare runtime-provided variables only; a missing
@@ -202,6 +188,7 @@ pub(crate) struct PreparedAgentRun {
 
 #[derive(Clone)]
 pub(crate) struct AgentRunContextBuilder {
+    fresh_collaboration: bool,
     tool_execution_mode: crate::domain::agent::ToolExecutionMode,
     platform_scope: bool,
     framework_host: Option<crate::application::agent::FrameworkHost>,
@@ -244,6 +231,11 @@ impl AgentRunContextBuilder {
         assistants: Option<crate::application::assistant::AssistantService>,
     ) -> Self {
         self.assistant_work_context = assistants;
+        self
+    }
+
+    pub(crate) fn with_fresh_collaboration(mut self, fresh: bool) -> Self {
+        self.fresh_collaboration = fresh;
         self
     }
 
@@ -300,6 +292,7 @@ impl AgentRunContextBuilder {
             platform_scope: false,
             tool_execution_mode: Default::default(),
             framework_host: None,
+            fresh_collaboration: false,
             collaboration_owner: None,
             assistant_work_context: None,
             workspaces,
@@ -501,9 +494,31 @@ impl AgentRunContextBuilder {
             mut effective_tools,
             ..
         } = tool_access;
-        let autonomous_goal = match (self.short_term_memory.as_ref(), requested_conversation_code.as_deref()) {
-            (Some(memory), Some(session)) => memory.get_active_goal(session)
-                .map_err(|e| AgentInvocationError::RuntimeFailed(e.to_string()))?.is_some(),
+        let topic_available = user_code.is_some()
+            && execution_scope_override
+                .as_ref()
+                .and_then(|scope| scope.project_code.as_ref())
+                .is_some()
+            && self
+                .framework_host
+                .as_ref()
+                .and_then(|host| host.topics())
+                .is_some();
+        if !topic_available {
+            for catalog in [&mut tools, &mut effective_tools] {
+                catalog.retain(|tool| tool.tool_name != "topic_read");
+            }
+        }
+        // Fresh native sessions are created after preparation. Keep memory enabled
+        // while avoiding a goal lookup before the session exists.
+        let goal_session = requested_conversation_code
+            .as_deref()
+            .filter(|_| !self.fresh_collaboration);
+        let autonomous_goal = match (self.short_term_memory.as_ref(), goal_session) {
+            (Some(memory), Some(session)) => memory
+                .get_active_goal(session)
+                .map_err(|e| AgentInvocationError::RuntimeFailed(e.to_string()))?
+                .is_some(),
             _ => false,
         };
         let supports_user_input_requests = supports_user_input_requests && !autonomous_goal;
@@ -563,7 +578,6 @@ impl AgentRunContextBuilder {
                 AgentMessage::system(managed_system_prompt(
                     self.prompt_service.as_ref(),
                     "chat.ask-user",
-                    &locale,
                     &empty_runtime_prompt_values,
                 )?)
                 .with_instruction_origin(eliteforge_agent_core::InstructionOrigin::Plugin),
@@ -606,7 +620,6 @@ impl AgentRunContextBuilder {
                 AgentMessage::system(managed_system_prompt(
                     self.prompt_service.as_ref(),
                     "agent.domain-discovery",
-                    &locale,
                     &empty_runtime_prompt_values,
                 )?)
                 .with_instruction_origin(eliteforge_agent_core::InstructionOrigin::Plugin),
@@ -702,7 +715,7 @@ impl AgentRunContextBuilder {
                 ) {
                     context.external_topic_snapshot = Some(match service.get(user, project) {
                         Ok(memo) => crate::application::topic::external_snapshot(&memo),
-                        Err(_) => "[主题信息不可用，请勿假定已读取主题资料。]".into(),
+                        Err(_) => "[涓婚淇℃伅涓嶅彲鐢紝璇峰嬁鍋囧畾宸茶鍙栦富棰樿祫鏂欍€俔".into(),
                     });
                 }
             }

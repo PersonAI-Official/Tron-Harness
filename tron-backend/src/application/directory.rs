@@ -17,8 +17,11 @@ pub trait DirectoryRepository: Send + Sync {
         name: Option<&str>,
         canonical_path: Option<&str>,
     ) -> Result<(), DirectoryError>;
-    fn reorder(&self, workspace_code: &str, directory_codes: &[String])
-    -> Result<(), DirectoryError>;
+    fn reorder(
+        &self,
+        workspace_code: &str,
+        directory_codes: &[String],
+    ) -> Result<(), DirectoryError>;
 }
 
 pub struct DirectoryBrowserEntry {
@@ -130,7 +133,8 @@ impl DirectoryService {
         if !selected.is_absolute() {
             return Err(DirectoryError::PathInvalid);
         }
-        let selected = crate::shared::path::canonicalize(selected).map_err(|_| DirectoryError::PathInvalid)?;
+        let selected =
+            crate::shared::path::canonicalize(selected).map_err(|_| DirectoryError::PathInvalid)?;
         let path = selected
             .to_str()
             .ok_or(DirectoryError::PathInvalid)?

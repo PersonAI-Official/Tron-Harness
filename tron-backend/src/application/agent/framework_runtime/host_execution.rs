@@ -1,5 +1,6 @@
 //! Native preparation and execution use one SDK owner through product completion.
 use super::*;
+use eliteforge_agent_official_plugin_goal::GoalFrameworkExt;
 use tron_i18n::t;
 impl FrameworkHost {
     pub(super) fn attach_skill_access(
@@ -182,7 +183,7 @@ impl FrameworkHost {
                 .and_then(|metadata| metadata.get("contextCompaction"))
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
-        let mut request = fw::RunRequest::new(&session, input);
+        let mut request = fw::RunRequest::new(&session, input).with_locale(context.locale.as_str());
         if let Some(control) = steering.as_ref() {
             request
                 .extensions
@@ -307,7 +308,7 @@ impl FrameworkHost {
                 );
             }
             let resolved = prompts
-                .runtime_prompt_texts(&keys, &context.locale, &std::collections::HashMap::new())
+                .runtime_prompt_texts(&keys, &std::collections::HashMap::new())
                 .map_err(|error| {
                     AgentError::InvalidConfiguration(format!(
                         "managed developer prompts could not be resolved: {error}"
@@ -485,9 +486,9 @@ impl FrameworkHost {
                     resources.clone(),
                 ))));
         }
-        request.extensions.insert(
-            eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session),
-        );
+        let command_completions = eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session);
+        self.register_command_completions(&session, command_completions.clone());
+        request.extensions.insert(command_completions);
         request
             .extensions
             .insert(fw::LiveInputSourceService(Arc::new(HostSteering {
@@ -496,9 +497,7 @@ impl FrameworkHost {
         if let Some(control) = steering {
             request
                 .extensions
-                .insert(fw::ContextCompactionObserverBinding(Arc::new(
-                    control,
-                )));
+                .insert(fw::ContextCompactionObserverBinding(Arc::new(control)));
         }
         collaboration::attach(self, &context, &mut request);
         harness

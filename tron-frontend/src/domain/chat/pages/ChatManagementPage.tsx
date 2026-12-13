@@ -22,6 +22,7 @@ import { useOpenRightSidebar } from "@/shared/hooks/useOpenRightSidebar";
 import { useFileTabsStore } from "@/store/fileTabsStore";
 import { useTabVisibility } from "@/components/editable-tabs";
 import { AgentTerminalSessionContext } from "../terminal/AgentTerminalToolCard";
+import { AgentTerminalTab } from "../terminal/AgentTerminalPanel";
 import { ChatSessionOverviewPanel } from "@/domain/chat/components/ChatSessionOverviewPanel";
 import { useSessionRuntimeProcesses } from "@/domain/chat/overview/useSessionRuntimeProcesses";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -109,7 +110,6 @@ import {
   type ChatUserInputLabels,
   type ChatRuntimeRunState,
   type ChatSession as RuntimeChatSession,
-  type ToolExecutionMode,
 } from "@tron/chat-core";
 import { contextBlockPlacements, truncateLabel, type ContextBlockPlacement } from "@personai/agent-ui-chat-core";
 import { inferChatAgentCodeFromModel } from "../model/chatAgentCode";
@@ -908,14 +908,16 @@ function aguiEventStableKey(event: TranscriptAguiEvent) {
 
 function mergeTranscriptAguiEvents<T extends TranscriptAguiEvent>(...sources: T[][]) {
   const seen = new Set<string>();
-  const merged: T[] = [];
-  sources.flat().forEach((event) => {
-    const key = aguiEventStableKey(event);
-    if (seen.has(key)) return;
-    seen.add(key);
-    merged.push(event);
-  });
-  return merged.sort((left, right) => (aguiEventMillis(left) ?? 0) - (aguiEventMillis(right) ?? 0));
+  const merged: { event: T; timestamp: number }[] = [];
+  for (const source of sources) {
+    for (const event of source) {
+      const key = aguiEventStableKey(event);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push({ event, timestamp: aguiEventMillis(event) ?? 0 });
+    }
+  }
+  return merged.sort((left, right) => left.timestamp - right.timestamp).map(({ event }) => event);
 }
 
 
@@ -986,6 +988,72 @@ interface QueryStatus {
   loading?: boolean;
   error?: Error | null;
   retry?: () => void;
+}
+
+function BackgroundCommandLog({ sessionCode, taskId, terminalId, visible }: { sessionCode: string; taskId: string; terminalId: string; visible: boolean }) {
+  const [output, setOutput] = useState("");
+  const cursorsRef = useRef({ stdout: 0, stderr: 0 });
+  const taskKeyRef = useRef("");
+  const [done, setDone] = useState(false);
+  const [exitCode, setExitCode] = useState<number | null>(null);
+  const [detaching, setDetaching] = useState(false);
+  const [detached, setDetached] = useState(false);
+  const outputRef = useRef<HTMLPreElement>(null);
+  const followRef = useRef(true);
+  useEffect(() => {
+    const taskKey = `${sessionCode}:${taskId}:${terminalId}`;
+    if (taskKeyRef.current !== taskKey) {
+      taskKeyRef.current = taskKey;
+      cursorsRef.current = { stdout: 0, stderr: 0 };
+      followRef.current = true;
+      setOutput("");
+      setDone(false);
+      setExitCode(null);
+      setDetached(false);
+    }
+    if (!taskId || !visible) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const cursors = cursorsRef.current;
+        const result = await requestApi<any>(`/api/v1/chats/sessions/${encodeURIComponent(sessionCode)}/commands/${encodeURIComponent(taskId)}/output?stdoutCursor=${cursors.stdout}&stderrCursor=${cursors.stderr}`);
+        if (cancelled) return;
+        const next = `${result.stdout?.content ?? ""}${result.stderr?.content ? `\n${result.stderr.content}` : ""}`;
+        if (next) {
+          setOutput((current) => current + next);
+          requestAnimationFrame(() => { if (followRef.current && outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight; });
+        }
+        cursorsRef.current = { stdout: result.stdout?.nextCursor ?? cursors.stdout, stderr: result.stderr?.nextCursor ?? cursors.stderr };
+        const terminal = ["completed", "cancelled", "timed_out", "failed"].includes(result.status);
+        if (result.exitCode != null) setExitCode(result.exitCode);
+        setDone(terminal);
+        if (!terminal) timer = window.setTimeout(poll, 1000);
+      } catch { if (!cancelled) timer = window.setTimeout(poll, 2000); }
+    };
+    void poll();
+    return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [sessionCode, taskId, terminalId, visible]);
+  const detach = async () => {
+    setDetaching(true);
+    try { await requestApi(`POST /api/v1/chats/sessions/${encodeURIComponent(sessionCode)}/commands/${encodeURIComponent(taskId)}/detach`); setDetached(true); }
+    finally { setDetaching(false); }
+  };
+  if (terminalId) return <AgentTerminalTab sessionCode={sessionCode} terminalId={terminalId} visible={visible} compact />;
+  return <section className="flex h-full min-h-0 flex-col"><header className="flex items-center justify-between gap-2 px-3 py-1"><span className="text-xs">{done ? `已结束${exitCode == null ? "" : ` · 退出码 ${exitCode}`}` : "运行中"}</span><button type="button" disabled={done || detaching || detached} onClick={() => void detach()} className="rounded px-2 py-1 text-xs disabled:opacity-50">{detached ? "常驻运行中" : "转为常驻"}</button></header><AnsiCommandOutput text={output} outputRef={outputRef} done={done} onScroll={(element) => { followRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24; }} /></section>;
+}
+
+function AnsiCommandOutput({ text, outputRef, done, onScroll }: { text: string; outputRef: React.RefObject<HTMLPreElement | null>; done: boolean; onScroll: (element: HTMLPreElement) => void }) {
+  const html = useMemo(() => {
+    const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return escaped.replace(/\u001b\[([0-9;]*)m/g, (_match, codes: string) => {
+      if (!codes || codes === "0") return "</span>";
+      const colors: Record<string, string> = { "30":"#111827", "31":"#ef4444", "32":"#22c55e", "33":"#eab308", "34":"#3b82f6", "35":"#d946ef", "36":"#06b6d4", "37":"#e5e7eb", "90":"#6b7280", "91":"#f87171", "92":"#4ade80", "93":"#fde047", "94":"#60a5fa", "95":"#e879f9", "96":"#22d3ee", "97":"#fff" };
+      const code = codes.split(";").at(-1) ?? "";
+      return colors[code] ? `<span style="color:${colors[code]}">` : "";
+    });
+  }, [text]);
+  return <><header className="flex items-center justify-end gap-2 px-3 py-1"><button type="button" onClick={() => void navigator.clipboard.writeText(text.replace(/\u001b\[[0-9;]*m/g, ""))} className="rounded px-2 py-1 text-xs">复制</button></header><pre ref={outputRef} onScroll={(event) => onScroll(event.currentTarget)} className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-3 font-mono text-xs" dangerouslySetInnerHTML={{ __html: html || (done ? "" : "Waiting for output…") }} /></>;
 }
 
 interface ChatRightPanelSnapshot {
@@ -1651,7 +1719,7 @@ function ProviderUsagePanel({
 }) {
   const { t } = useTranslation("pages");
   const providerUsage = usageAudit?.providerUsage ?? null;
-  const sessionUsage = sessionProviderUsageFromEvents(events);
+  const sessionUsage = useMemo(() => sessionProviderUsageFromEvents(events), [events]);
   const sessionInput = sessionUsage?.inputTokens ?? fallbackSessionUsage.input;
   const sessionOutput = sessionUsage?.outputTokens ?? fallbackSessionUsage.output;
 
@@ -1716,8 +1784,8 @@ export function RightContextSidebar({
 }) {
   const { t } = useTranslation("pages");
   const blockCatalog = useContextBlockCatalog();
-  const usage = chatTokenUsage(messages);
-  const usageAudit = latestUsageAudit ?? latestUsageAuditFromEvents(events);
+  const usage = useMemo(() => chatTokenUsage(messages), [messages]);
+  const usageAudit = useMemo(() => latestUsageAudit ?? latestUsageAuditFromEvents(events), [latestUsageAudit, events]);
   const liveAssembly = useMemo(() => latestContextAssemblyFromEvents(events), [events]);
   const assembly = useSavedContextAssembly(session?.sessionCode ?? "", liveAssembly.snapshot?.snapshotSequence ? liveAssembly.snapshot : null, assistantCode, refreshInterval);
   const modelLabel = useContextModelLabel(assembly.snapshot?.modelCode ?? null, session?.workspaceCode ?? "");
@@ -1726,7 +1794,7 @@ export function RightContextSidebar({
     estimatedInputTokens: assembly.snapshot.estimatedInputTokens ?? undefined,
     effectiveInputBudget: assembly.snapshot.inputCapacity ?? undefined,
   }) : null;
-  const runtimeNotice = latestShortTermMemoryRuntimeNotice(events);
+  const runtimeNotice = useMemo(() => latestShortTermMemoryRuntimeNotice(events), [events]);
   const contextBlocks = useMemo(() => assembly.snapshot ? buildReportedContextMemoryBlocks(assembly.snapshot, (key, options) => t(key, options), blockCatalog) : [], [assembly.snapshot,t,blockCatalog]);
   return (
     <section className="space-y-3 text-sm">
@@ -1905,7 +1973,7 @@ export function ChatManagementPage() {
   const isDraft = Boolean(requestedDraftCode && !requestedSessionCode);
   const [draftDirectories, setDraftDirectories] = useState<Record<string, string | null>>({});
   const draftDirectorySelection = draftDirectories[requestedDraftCode];
-  const draftComposerKey = useRef(requestedDraftCode);
+  const [promotedDraft, setPromotedDraft] = useState<{ draftCode: string; sessionCode: string } | null>(null);
   const [draftResources] = useState(() => new ChatDraftResources());
   const requestedSourceTab = parseChatSessionSourceTab(currentSearchParams.get("sourceTab"));
   const toast = useToast();
@@ -1955,6 +2023,7 @@ export function ChatManagementPage() {
   const activeWorkspaceCode = (selectedSecondarySpace ?? selectedPrimarySpace)?.workspaceCode ?? "";
   useCreateChatTab(activeWorkspaceCode,draftProjectCode,draftDirectoryCode);
   const promoteDraftSession = useStableCallback((session: ChatSession) => {
+    setPromotedDraft({ draftCode: requestedDraftCode, sessionCode: session.sessionCode });
     reassignRightPanelOwner(session.sessionCode);
     setOptimisticActiveSession(session);
     setSessionGroups((current) => insertSession(current, session));
@@ -1984,7 +2053,7 @@ export function ChatManagementPage() {
       setCreatingSession(true);
       try {
         // Localized composer labels are not user-assigned session titles.
-        const session = await createChatSession({ ...input, title: undefined, projectCode: draftProjectCode, directoryCode: draftDirectoryCode, workingDirectoryCode: draftDirectoryCode ?? draftDirectorySelection, executionMode });
+        const session = await createChatSession({ ...input, title: undefined, projectCode: draftProjectCode, directoryCode: draftDirectoryCode, workingDirectoryCode: draftDirectoryCode ?? draftDirectorySelection, executionMode, planMode });
         promoteDraftSession(session);
         return session;
       } finally {
@@ -2010,7 +2079,6 @@ export function ChatManagementPage() {
   const [shortTermMemoryRefreshKey, setShortTermMemoryRefreshKey] = useState(0);
   const [goalResumeReloads, setGoalResumeReloads] = useState<Record<string, number>>({});
   const goalActionInFlight = useRef(false);
-  const [goalPollKey, setGoalPollKey] = useState(0);
   const groups = useChatSessionGroupList(activeWorkspaceCode, activeChatDataRefreshKey);
   const [sessionGroups, setSessionGroups] = useState<ChatSessionGroup[]>(() => orderSessionGroups(groups));
   const [activeSessionCode, setActiveSessionCode] = useState("");
@@ -2057,7 +2125,7 @@ export function ChatManagementPage() {
   const [planReview, setPlanReview] = useState<{ sessionCode: string } | null>(null);
   const [planReviewApproving, setPlanReviewApproving] = useState(false);
   const planRunRef = useRef<{ sessionId: string; planned: boolean } | null>(null);
-  const { mode: executionMode, saving: savingExecutionMode, changeMode: changeExecutionMode, applyMode: applyExecutionMode } = useChatExecutionMode(
+  const { mode: executionMode, saving: savingExecutionMode, changeMode: changeExecutionMode, planMode, applyPlan } = useChatExecutionMode(
     activeSession,
     isDraft ? requestedDraftCode : "",
     useStableCallback((updated: ChatSession) => {
@@ -2070,8 +2138,8 @@ export function ChatManagementPage() {
   const currentSessionRunActive = Boolean(runtimeRunState?.active && runtimeRunState.sessionCode === activeSession?.sessionCode);
   // The run captures its tool policy when it starts, so remember whether this
   // turn began in plan mode before offering its plan for review.
-  const executionModeRef = useRef(executionMode);
-  executionModeRef.current = executionMode;
+  const planModeRef = useRef(planMode);
+  planModeRef.current = planMode;
   useEffect(() => {
     setPlanReview(null);
     planRunRef.current = null;
@@ -2082,13 +2150,14 @@ export function ChatManagementPage() {
     }));
   }));
   const latestCompactionState = useChatLatestCompactionState(activeSession?.sessionCode ?? "", shortTermMemoryRefreshKey);
+  const goalPollKey = useChatContextRefreshInterval(activeSession?.sessionCode ?? "", tabVisible && currentSessionRunActive, 3_000);
   const activeGoalState = useChatSessionLatestGoalState(activeSession?.sessionCode ?? "", shortTermMemoryRefreshKey + goalPollKey);
   const latestCompaction = latestCompactionState.data;
   const activeGoal = activeGoalState.data;
   useEffect(() => {
-    if (activeGoal?.goal.status !== "ACTIVE" || !activeSession || activeGoal.goal.sessionCode !== activeSession.sessionCode || activeSession.executionMode === "AUTO_APPROVE") return;
+    if (activeGoal?.goal.status !== "ACTIVE" || !activeSession || activeGoal.goal.sessionCode !== activeSession.sessionCode || (activeSession.executionMode === "AUTO_APPROVE" && !activeSession.planMode)) return;
     // Activation commits the mode on the backend in the same transaction.
-    const updated: ChatSession = { ...activeSession, executionMode: "AUTO_APPROVE" };
+    const updated: ChatSession = { ...activeSession, executionMode: "AUTO_APPROVE", planMode: false };
     setSessionGroups((current) => replaceSession(current, updated));
     setOptimisticActiveSession((current) => current?.sessionCode === updated.sessionCode ? updated : current);
     setPlanReview(null);
@@ -2105,7 +2174,7 @@ export function ChatManagementPage() {
     retry: activeGoalState.retry,
   }), [activeGoalState.error, activeGoalState.loading, activeGoalState.retry]);
   // Context inspection is an explicit, separate read from ordinary public history.
-  const contextInspectionSessionCode = contextPanelOpen ? activeSession?.sessionCode ?? "" : "";
+  const contextInspectionSessionCode = tabVisible && contextPanelOpen ? activeSession?.sessionCode ?? "" : "";
   const liveContextRefreshKey = useChatContextRefreshInterval(contextInspectionSessionCode, currentSessionRunActive);
   const aguiEvents = useChatAguiEvents(contextInspectionSessionCode, activeChatDataRefreshKey + shortTermMemoryRefreshKey + liveContextRefreshKey);
   const aguiProtocolEvents = useChatAguiProtocolEvents(contextInspectionSessionCode, activeChatReplayRefreshKey + shortTermMemoryRefreshKey + liveContextRefreshKey);
@@ -2133,7 +2202,12 @@ export function ChatManagementPage() {
   >({});
   const desktopBridge = useMemo(() => new DesktopBridge(), []);
 
-  const composerSessionCode = draftComposerKey.current || activeSession?.sessionCode || "";
+  // Keep the runtime that owns the first send mounted when its draft gets a server ID.
+  const composerSessionCode = isDraft
+    ? requestedDraftCode
+    : promotedDraft && activeSession?.sessionCode === promotedDraft.sessionCode
+      ? promotedDraft.draftCode
+      : activeSession?.sessionCode ?? "";
   const composer = composerSessionCode
     ? composerDraftsBySessionCode[composerSessionCode] ?? ""
     : "";
@@ -2276,16 +2350,55 @@ export function ChatManagementPage() {
   // `/plan` mirrors the composer command menu. A bare `/plan` toggles plan mode;
   // `/plan <description>` switches plan mode on before the description is sent,
   // so the run is admitted with the mode already stored on the session.
-  const runPlanCommand = useStableCallback(async (session: RuntimeChatSession, intent: "toggle" | "ensure") => {
-    const current = session.executionMode ?? executionMode;
-    const next: ToolExecutionMode = intent === "ensure" ? "PLAN" : current === "PLAN" ? "CONTROLLED" : "PLAN";
-    if (!(await applyExecutionMode(session, next))) return false;
-    if (next !== current) {
-      toast.info(next === "PLAN"
-        ? t("chat.management.composer.planModeEntered")
-        : t("chat.management.composer.planModeExited"));
+  const setPlanning = useStableCallback(async (next: boolean, code?: string) => {
+    if (activeGoal?.goal.status === "ACTIVE" || activeSession?.status === "ARCHIVED" || savingExecutionMode) return false;
+    if (!(await applyPlan(next, code))) return false;
+    if (!next) setPlanReview(null);
+    toast.info(next ? t("chat.management.composer.planModeEntered") : t("chat.management.composer.planModeExited"));
+    return true;
+  });
+  const selectPlan = useStableCallback((exactEnter: boolean) => {
+    if (creatingSession || savingExecutionMode || activeGoal?.goal.status === "ACTIVE" || activeSession?.status === "ARCHIVED") return false;
+    if (exactEnter || !planMode) {
+      const composer = composerRef.current;
+      void setPlanning(!planMode, isDraft ? undefined : activeSession?.sessionCode).then((saved) => {
+        if (saved) requestAnimationFrame(() => {
+          if (composer?.isConnected && document.activeElement === document.body) composer.focus();
+        });
+      });
     }
     return true;
+  });
+  // Draft promotion remounts the runtime. Submit through the committed session
+  // after the previous command has released the runtime's submission guard.
+  const [pendingPlanSend, setPendingPlanSend] = useState<{
+    code: string;
+    planned: boolean;
+    input: Parameters<AgentChatSubmitter["submit"]>[0];
+    resolve: (sent: boolean) => void;
+  } | null>(null);
+  const submitAfterPlanChange = useStableCallback((code: string, planned: boolean, input: Parameters<AgentChatSubmitter["submit"]>[0]) =>
+    new Promise<boolean>((resolve) => setPendingPlanSend({ code, planned, input, resolve })));
+  useEffect(() => {
+    if (!pendingPlanSend || creatingSession || savingExecutionMode) return;
+    const { code, planned, input, resolve } = pendingPlanSend;
+    setPendingPlanSend(null);
+    if (activeSession?.sessionCode !== code || planMode !== planned || !submitterRef.current) {
+      resolve(false);
+      return;
+    }
+    // The runtime reports acceptance even when its stream subsequently fails.
+    let failed = false;
+    void submitterRef.current.submit(input, planned ? undefined : () => { failed = true; })
+      .then((accepted) => resolve(accepted && !failed), () => resolve(false));
+  }, [pendingPlanSend, creatingSession, savingExecutionMode, activeSession?.sessionCode, planMode]);
+
+  const runPlanCommand = useStableCallback(async (session: RuntimeChatSession, intent: "toggle" | "ensure", input?: Parameters<AgentChatSubmitter["submit"]>[0]) => {
+    // Runtime metadata may predate a toolbar change. Prefer the current session.
+    const current = session.sessionCode === activeSession?.sessionCode || isDraft ? planMode : !!session.planMode;
+    if (intent === "toggle") return setPlanning(!current, session.sessionCode);
+    if (!input || (!current && !(await setPlanning(true, session.sessionCode)))) return false;
+    return submitAfterPlanChange(session.sessionCode, true, input);
   });
 
   const createRuntimeSendInput = useCallback(
@@ -2327,11 +2440,6 @@ export function ChatManagementPage() {
   }, []);
 
   const sending = currentSessionRunActive;
-  useEffect(() => {
-    if (!currentSessionRunActive || !activeSession?.sessionCode) return;
-    const timer = window.setInterval(() => setGoalPollKey((key) => key + 1), 3000);
-    return () => window.clearInterval(timer);
-  }, [activeSession?.sessionCode, currentSessionRunActive]);
   const handleRuntimeRunStateChange = useStableCallback((state: ChatRuntimeRunState) => {
     setRuntimeRunState(state);
     if (!state.active && state.sessionCode) {
@@ -2350,7 +2458,7 @@ export function ChatManagementPage() {
       // Latch the mode on the first active event so a later mode change mid-run
       // neither invents nor hides the review.
       if (state.sessionCode && !planRunRef.current) {
-        planRunRef.current = { sessionId: state.sessionCode, planned: executionModeRef.current === "PLAN" };
+        planRunRef.current = { sessionId: state.sessionCode, planned: planModeRef.current };
         setPlanReview(null);
       }
       return;
@@ -2366,29 +2474,25 @@ export function ChatManagementPage() {
     if (!session || !planReview || planReview.sessionCode !== session.sessionCode || planReviewApproving) return;
     setPlanReviewApproving(true);
     try {
-      if (!(await applyExecutionMode(session, "CONTROLLED"))) return;
+      if (!(await applyPlan(false, session.sessionCode))) return;
       setPlanReview(null);
-      const sent = await (submitterRef.current?.submit({ content: t("chat.management.planReview.followUp") }) ?? false);
+      const sent = await submitAfterPlanChange(session.sessionCode, false, { content: t("chat.management.planReview.followUp") });
       if (sent) {
         toast.success(t("chat.management.planReview.approved"));
         return;
       }
       // The next run reads the persisted mode, so restore plan mode before retrying.
-      await applyExecutionMode({ sessionCode: session.sessionCode, executionMode: "CONTROLLED" }, "PLAN");
-      setPlanReview({ sessionCode: session.sessionCode });
+      if (await applyPlan(true, session.sessionCode)) {
+        setPlanReview({ sessionCode: session.sessionCode });
+      }
       toast.error(t("chat.management.planReview.approveFailed"));
     } finally {
       setPlanReviewApproving(false);
     }
   });
 
-  const keepPlanning = useStableCallback(() => {
-    setPlanReview(null);
-    composerRef.current?.focus();
-  });
-
   const planReviewVisible = Boolean(activeSession)
-    && executionMode === "PLAN"
+    && planMode
     && planReview?.sessionCode === activeSession?.sessionCode
     && !sending
     && !savingExecutionMode
@@ -2892,6 +2996,22 @@ export function ChatManagementPage() {
     tabPanelRegistry.setRightPanelActiveKey(panelId, "subagents");
     openRightSidebar();
   }, [activeSession, openRightSidebar, scopeTabId, tabPanelRegistry]);
+  const [selectedBackgroundCommands, setSelectedBackgroundCommands] = useState<Record<string, { sessionCode: string; taskId: string; source?: "command" | "terminal" }>>({});
+  const panelId = panelTabId(scopeTabId, useTabStore.getState().workspaceCode);
+  const commandLogVisible = Boolean(tabVisible && contextPanelOpen && tabPanelRegistry.getRightPanelActiveKey(panelId) === "commands");
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ sessionCode: string; taskId: string; source?: "command" | "terminal" }>).detail;
+      if (!detail?.sessionCode || !detail.taskId) return;
+      setSelectedBackgroundCommands((current) => ({ ...current, [detail.sessionCode]: detail }));
+      const panelId = panelTabId(scopeTabId, useTabStore.getState().workspaceCode);
+      useFileTabsStore.getState().setActiveFileTab(null, panelId);
+      tabPanelRegistry.setRightPanelActiveKey(panelId, "commands");
+      openRightSidebar();
+    };
+    window.addEventListener("tron:open-background-command", onOpen);
+    return () => window.removeEventListener("tron:open-background-command", onOpen);
+  }, [openRightSidebar, scopeTabId, tabPanelRegistry]);
   const rightPanelTabs = useMemo<EditableTab[]>(() => {
     const snapshot = rightPanelSnapshots[activeSession?.sessionCode ?? ""];
     if (!snapshot) return [];
@@ -2902,8 +3022,12 @@ export function ChatManagementPage() {
     if (snapshot.session.workspaceCode && subagents.items.length > 0) {
       tabs.push({ key: "subagents", label: t("chat.subagents.title"), closable: false, children: <ChatSubagentsPanel key={snapshot.session.sessionCode} sessionCode={snapshot.session.sessionCode} workspaceCode={snapshot.session.workspaceCode} data={subagents} selectionRequest={subagentSelection} workRailLabels={workRailLabels} historyLabels={historyLabels} /> });
     }
+    if (selectedBackgroundCommands[snapshot.session.sessionCode]) {
+      const command = selectedBackgroundCommands[snapshot.session.sessionCode];
+      tabs.push({ key: "commands", label: t("chat.overview.backgroundTasks"), closable: true, children: <BackgroundCommandLog sessionCode={snapshot.session.sessionCode} taskId={command.source !== "terminal" ? command.taskId : ""} terminalId={command.source === "terminal" ? command.taskId : ""} visible={commandLogVisible} /> });
+    }
     return tabs;
-  }, [activeSession?.sessionCode, handleCreateCompactionForRightPanel, rightPanelSnapshots, selectedAgent?.kind, subagents, subagentSelection, workRailLabels, historyLabels, t]);
+  }, [activeSession?.sessionCode, handleCreateCompactionForRightPanel, rightPanelSnapshots, selectedAgent?.kind, subagents, subagentSelection, workRailLabels, historyLabels, selectedBackgroundCommands, commandLogVisible, t]);
   const downloadPendingAttachment = useCallback(
     (attachment: ChatMessageAttachment) => {
       const file = draftResources.file(attachment);
@@ -2932,6 +3056,8 @@ export function ChatManagementPage() {
         {(selectedAgent?.kind !== "system" || activeGoal?.goal.status === "ACTIVE") && (
           <ChatExecutionModeSelector
             value={executionMode}
+            planMode={planMode}
+            onExitPlan={() => { void setPlanning(false, isDraft ? undefined : activeSession?.sessionCode); }}
             disabled={(!activeSession && !isDraft) || activeSession?.status === "ARCHIVED" || creatingSession || savingExecutionMode || activeGoal?.goal.status === "ACTIVE"}
             onChange={(mode) => { void changeExecutionMode(mode); }}
           />
@@ -2963,6 +3089,8 @@ export function ChatManagementPage() {
     isDraft,
     creatingSession,
     executionMode,
+    planMode,
+    setPlanning,
     savingExecutionMode,
     activeGoal?.goal.status,
     changeExecutionMode,
@@ -3016,6 +3144,14 @@ export function ChatManagementPage() {
 
   useTabPanelConfig({
     onPageInspectionConfirm: handleInspectionConfirmForRightPanel,
+    onRightPanelTabClose: (key) => {
+      if (key !== "commands" || !activeSession) return;
+      setSelectedBackgroundCommands((current) => {
+        const next = { ...current };
+        delete next[activeSession.sessionCode];
+        return next;
+      });
+    },
     rightPanelTabs,
     rightPanelBrowserOnly: false,
     rightPanelDefaultFileRoot,
@@ -3258,7 +3394,7 @@ export function ChatManagementPage() {
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {activeSession || isDraft ? (
           <AgentChatWindow
-            key={`${activeSession?.sessionCode ?? requestedDraftCode}:${goalResumeReloads[activeSession?.sessionCode ?? ""] ?? 0}`}
+            key={`${composerSessionCode}:${goalResumeReloads[activeSession?.sessionCode ?? ""] ?? 0}`}
               className="tron-session-detail-chat"
             speechScope={requestedSessionCode || requestedDraftCode || activeSession?.sessionCode}
             agentIdentity={selectedAgent?.kind === "system"
@@ -3272,6 +3408,7 @@ export function ChatManagementPage() {
             autoFocusComposer={shouldAutoFocusChatComposer()}
             composerRef={composerRef}
             submitterRef={submitterRef}
+            onPlanSelect={selectPlan}
             onPlanCommand={runPlanCommand}
             config={{
               agentCode: effectiveAgentCode,
@@ -3305,10 +3442,11 @@ export function ChatManagementPage() {
                 approving={planReviewApproving}
                 approveDisabled={!selectedModel?.enabled || creatingSession}
                 onApprove={() => { void approvePlanReview(); }}
-                onKeepPlanning={keepPlanning}
               />}
+            </>}
+            composerSelectors={
               <fieldset disabled={compactingSessionCode === activeSession?.sessionCode}
-              className="m-0 flex min-w-0 flex-wrap items-center gap-1 border-0 px-1 pb-2 pt-0">
+              className="m-0 flex min-w-0 flex-wrap items-center gap-1 border-0 p-0">
               {(isDraft || activeSession?.sourceType?.toUpperCase() === "MANUAL") ? <ChatWorkingDirectoryControl
               session={activeSession} workspaceCode={activeWorkspaceCode} draftProjectCode={draftProjectCode} draftDirectoryCode={draftDirectoryCode}
               draftSelection={draftDirectorySelection} disabled={creatingSession || currentSessionRunActive}
@@ -3319,7 +3457,7 @@ export function ChatManagementPage() {
                   agents={chatAgents} selectedAgentCode={selectedAgentCode} onSelect={handleAgentSelect} />
               </div>
             </fieldset>
-            </>}
+            }
             footerAddon={transcriptFooterAddon}
             renderMarkdownLink={({ href, children }) => (
               <MarkdownLink

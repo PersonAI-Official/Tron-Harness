@@ -146,8 +146,7 @@ const WINDOWS_SPAWNABLE_EXTENSIONS: [&str; 4] = [".com", ".exe", ".bat", ".cmd"]
 /// otherwise return the trimmed input verbatim so downstream errors report it.
 pub(super) fn resolve_effective_command(command_name: &str) -> Cow<'_, str> {
     let trimmed = command_name.trim();
-    match resolve_executable_path(trimmed)
-        .and_then(|path| path.into_os_string().into_string().ok())
+    match resolve_executable_path(trimmed).and_then(|path| path.into_os_string().into_string().ok())
     {
         Some(resolved) => Cow::Owned(resolved),
         None => Cow::Borrowed(trimmed),
@@ -464,7 +463,8 @@ fn is_model_visible(
             .get("minimal_client_version")
             .or_else(|| object.get("minimalClientVersion"))
             .and_then(Value::as_str)
-        && let Ok(min_version) = semver::Version::parse(min_version_str.trim().trim_start_matches('v'))
+        && let Ok(min_version) =
+            semver::Version::parse(min_version_str.trim().trim_start_matches('v'))
         && current_version < &min_version
     {
         return false;
@@ -521,7 +521,9 @@ fn parse_u32_value(value: &Value) -> Option<u32> {
     }
 }
 
-pub(super) fn deduplicate_models(models: Vec<SystemAgentModelRecord>) -> Vec<SystemAgentModelRecord> {
+pub(super) fn deduplicate_models(
+    models: Vec<SystemAgentModelRecord>,
+) -> Vec<SystemAgentModelRecord> {
     let mut seen = std::collections::BTreeSet::<String>::new();
     let mut deduplicated = Vec::new();
     for model in models {
@@ -609,11 +611,8 @@ mod tests {
 
         let exe_shim = dir.path().join("dsh.exe");
         std::fs::write(&exe_shim, "MZ").unwrap();
-        let resolved_exe = resolve_windows_executable_in_paths(
-            "dsh",
-            &search_dirs,
-            Some(".com;.exe;.bat;.cmd"),
-        );
+        let resolved_exe =
+            resolve_windows_executable_in_paths("dsh", &search_dirs, Some(".com;.exe;.bat;.cmd"));
         assert_eq!(resolved_exe.as_deref(), Some(exe_shim.as_path()));
     }
 
@@ -631,14 +630,22 @@ mod tests {
 
         let path_without_ext = dir.path().join("dsh").to_string_lossy().into_owned();
         assert_eq!(
-            resolve_windows_executable_in_paths(&path_without_ext, &[], Some(".com;.exe;.bat;.cmd")),
+            resolve_windows_executable_in_paths(
+                &path_without_ext,
+                &[],
+                Some(".com;.exe;.bat;.cmd")
+            ),
             None
         );
 
         let cmd_shim = dir.path().join("dsh.cmd");
         std::fs::write(&cmd_shim, "@echo off\r\n").unwrap();
         assert_eq!(
-            resolve_windows_executable_in_paths(&path_without_ext, &[], Some(".com;.exe;.bat;.cmd")),
+            resolve_windows_executable_in_paths(
+                &path_without_ext,
+                &[],
+                Some(".com;.exe;.bat;.cmd")
+            ),
             Some(cmd_shim.clone())
         );
 

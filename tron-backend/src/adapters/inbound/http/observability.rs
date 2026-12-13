@@ -99,10 +99,11 @@ pub async fn query_traces(
         let workspace = q.workspace_code.clone().unwrap_or_default();
         let options_service = service.clone();
         let options_workspace = workspace.clone();
-        let mut agent_options =
-            tokio::task::spawn_blocking(move || options_service.0.agent_options(&options_workspace))
-                .await
-                .map_err(|_| ObservabilityError::Storage)??;
+        let mut agent_options = tokio::task::spawn_blocking(move || {
+            options_service.0.agent_options(&options_workspace)
+        })
+        .await
+        .map_err(|_| ObservabilityError::Storage)??;
         let mut names = std::collections::BTreeMap::new();
         if !agent_options.is_empty() {
             let name_service = state.agent_management.clone();

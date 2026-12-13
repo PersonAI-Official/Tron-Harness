@@ -14,24 +14,21 @@ pub(super) fn interaction_tool(descriptor: &fw::ToolDescriptor) -> bool {
         || eliteforge_agent_official_plugin_a2ui::is_a2ui_tool(descriptor)
 }
 
-pub(crate) fn guidance(locale: &str) -> Result<&'static str, fw::AgentError> {
-    crate::domain::prompt::builtin_prompt_text("agent.goal-autonomy", locale).ok_or_else(|| {
+pub(crate) fn guidance() -> Result<&'static str, fw::AgentError> {
+    crate::domain::prompt::builtin_prompt_text("agent.goal-autonomy").ok_or_else(|| {
         fw::AgentError::InvalidConfiguration("goal autonomy guidance is missing".into())
     })
 }
 
-pub(crate) fn attach_judge(
-    request: &mut fw::RunRequest,
-    locale: &str,
-) -> Result<(), fw::AgentError> {
-    let judge = crate::domain::prompt::builtin_prompt_text("agent.goal-judge", locale).ok_or_else(
+pub(crate) fn attach_judge(request: &mut fw::RunRequest) -> Result<(), fw::AgentError> {
+    let judge = crate::domain::prompt::builtin_prompt_text("agent.goal-judge").ok_or_else(
         || fw::AgentError::InvalidConfiguration("goal judge guidance is missing".into()),
     )?;
     request.extensions.insert(fw::NonInteractive);
     request.extensions.insert(fw::ManagedDeveloperPrompts(
         std::collections::BTreeMap::from([(
             "agent.goal-judge".into(),
-            format!("{judge}\n\n{}", guidance(locale)?),
+            format!("{judge}\n\n{}", guidance()?),
         )]),
     ));
     Ok(())

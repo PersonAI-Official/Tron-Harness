@@ -421,8 +421,7 @@ impl AgentManagementService {
             // equal name as its namespace; child categories keep the dotted
             // prefix rule. Per-platform Computer Use packs share the logical
             // `tron.computer-use` namespace across OS/architecture variants.
-            let in_computer_use_namespace = (category.code
-                == crate::domain::computer_use::DOMAIN
+            let in_computer_use_namespace = (category.code == crate::domain::computer_use::DOMAIN
                 || category
                     .code
                     .starts_with(crate::domain::computer_use::PACK_ID_PREFIX))

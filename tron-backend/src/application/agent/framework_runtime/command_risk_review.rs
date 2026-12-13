@@ -17,7 +17,7 @@ Levels:
 - high: deletion of existing data, remote writes, production/service changes, installing or executing unverified code, privilege or security changes.
 - critical: broad irreversible destruction, damage to critical system/data resources or disclosure of credentials/private data to an untrusted destination.
 Use null risk when the actual effects cannot be established from the supplied evidence. Uncertainty is not critical risk. Command duration alone does not make a bounded operation destructive.
-Return exactly one JSON object: {"risk":"safe"|"low"|"medium"|"high"|"critical"|null,"reason":"short concrete effects and affected target"}. No other fields, Markdown or surrounding text. Write reason in the requested language, without risk-threshold boilerplate or approval questions."#;
+Return exactly one JSON object: {"risk":"safe"|"low"|"medium"|"high"|"critical"|null,"reason":"short concrete effects and affected target"}. No other fields, Markdown or surrounding text. Write reason in the requested language. First explain in plain language what will run, the target, and what significant flags do. Then describe observable side effects or what remains unknown, even for null risk. For a shell launch distinguish starting a session from executing a supplied script or stdin. Never invent intent. Avoid risk-threshold boilerplate and approval questions."#;
 
 fn tool_semantics(tool_id: &str) -> &'static str {
     match tool_id {

@@ -7,12 +7,6 @@ import { updateChatSession } from "./useChatSessionGroupList";
 
 const defaultModeStorageKey = "tron.chat.executionMode.default";
 
-/** A session a command is about to send to; the sender may hold a runtime copy. */
-interface PlanModeTarget {
-  executionMode?: ToolExecutionMode;
-  sessionCode: string;
-}
-
 function readDefaultMode(): ToolExecutionMode {
   try {
     // Plan mode is per-session (or per-draft); it must never become the
@@ -34,56 +28,45 @@ export function useChatExecutionMode(
   const toast = useToast();
   const [defaultMode, setDefaultMode] = useState<ToolExecutionMode>(readDefaultMode);
   const [draftModes, setDraftModes] = useState<Record<string, ToolExecutionMode>>({});
+  const [draftPlans, setDraftPlans] = useState<Record<string, boolean>>({});
+  const planMode = draftCode ? !!draftPlans[draftCode] : !!session?.planMode;
   const [saving, setSaving] = useState(false);
   const savePending = useRef(false);
   const mode = draftCode ? draftModes[draftCode] ?? defaultMode : session?.executionMode ?? defaultMode;
   const rememberDefault = useCallback((next: ToolExecutionMode) => {
-    if (next === "PLAN") return;
     setDefaultMode(next);
     try { localStorage.setItem(defaultModeStorageKey, next); } catch { /* Storage may be unavailable. */ }
   }, []);
-  /**
-   * Persists a mode on an explicit session instead of the currently selected
-   * one. The `/plan` command uses it before sending, because the run is admitted
-   * with the mode already stored on the session.
-   */
-  const saveMode = useCallback(async (target: PlanModeTarget | undefined, next: ToolExecutionMode) => {
+  const save = useCallback(async (code: string, patch: { executionMode?: ToolExecutionMode; planMode?: boolean }) => {
     if (savePending.current) return false;
-    if (!target || (target.executionMode ?? "CONTROLLED") === next) {
-      rememberDefault(next);
-      return true;
-    }
     savePending.current = true;
+    setSaving(true);
     try {
-      const updated = await updateChatSession(target.sessionCode, { executionMode: next });
-      rememberDefault(next);
+      const updated = await updateChatSession(code, patch);
       onSessionUpdated(updated);
-      return true;
+      return (patch.planMode === undefined || !!updated.planMode === patch.planMode)
+        && (patch.executionMode === undefined || updated.executionMode === patch.executionMode);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("chat.management.composer.executionModeSaveFailed"));
       return false;
     } finally {
       savePending.current = false;
+      setSaving(false);
     }
-  }, [onSessionUpdated, rememberDefault, t, toast]);
+  }, [onSessionUpdated, t, toast]);
   const changeMode = useCallback(async (next: ToolExecutionMode) => {
     if (savePending.current || next === mode) return;
     if (draftCode) {
       setDraftModes((current) => ({ ...current, [draftCode]: next }));
-      rememberDefault(next);
-      return;
-    }
-    if (!session) {
-      rememberDefault(next);
-      return;
-    }
-    setSaving(true);
-    try {
-      await saveMode(session, next);
-    } finally {
-      setSaving(false);
-    }
-  }, [draftCode, mode, rememberDefault, saveMode, session]);
-  const applyMode = useCallback((target: PlanModeTarget, next: ToolExecutionMode) => saveMode(target, next), [saveMode]);
-  return { mode, saving, changeMode, applyMode };
+    } else if (!session || !(await save(session.sessionCode, { executionMode: next }))) return;
+    rememberDefault(next);
+  }, [draftCode, mode, rememberDefault, save, session]);
+  const applyPlan = useCallback(async (next: boolean, code?: string) => {
+    if (savePending.current) return false;
+    if (code) return save(code, { planMode: next });
+    if (!draftCode) return false;
+    setDraftPlans((current) => ({ ...current, [draftCode]: next }));
+    return true;
+  }, [draftCode, save]);
+  return { mode, planMode, saving, changeMode, applyPlan };
 }
