@@ -91,7 +91,7 @@ export function UpdateSettingsCard() {
         <Button
           disabled={checking || status.type === "downloading" || status.type === "installing"}
           size="sm"
-          variant="secondary"
+          variant="outline"
           onClick={() => void handleCheck()}
         >
           {checking ? t("update.actions.checking") : t("update.actions.check")}

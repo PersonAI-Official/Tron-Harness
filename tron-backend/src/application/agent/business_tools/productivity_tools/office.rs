@@ -496,8 +496,31 @@ fn excel(
     } else {
         None
     };
+    let target_output = if !is_read {
+        let output = if input.get("outputPath").is_some() {
+            path(input, "outputPath", context)?
+        } else {
+            path(input, "path", context)?
+        };
+        if output.extension().and_then(|v| v.to_str()) != Some("xlsx") {
+            return Err(error(
+                t!(
+                    "agent_runtime.tool.office.excel_output_extension",
+                    locale = locale
+                )
+                .into_owned(),
+            ));
+        }
+        Some(output)
+    } else {
+        None
+    };
     let mut book = if let Some(path) = input_path.as_ref() {
         umya_spreadsheet::reader::xlsx::read(path).map_err(error)?
+    } else if let Some(existing) = target_output.as_ref().filter(|p| p.is_file()) {
+        let existing_bytes = read_file(existing, locale)?;
+        let _ = package(&existing_bytes, locale)?;
+        umya_spreadsheet::reader::xlsx::read(existing).map_err(error)?
     } else {
         umya_spreadsheet::new_file()
     };
@@ -641,20 +664,7 @@ fn excel(
             }
         }
     }
-    let output = if input.get("outputPath").is_some() {
-        path(input, "outputPath", context)?
-    } else {
-        path(input, "path", context)?
-    };
-    if output.extension().and_then(|v| v.to_str()) != Some("xlsx") {
-        return Err(error(
-            t!(
-                "agent_runtime.tool.office.excel_output_extension",
-                locale = locale
-            )
-            .into_owned(),
-        ));
-    }
+    let output = target_output.expect("excel_write output path was resolved");
     let parent = output.parent().ok_or_else(|| {
         error(
             t!(

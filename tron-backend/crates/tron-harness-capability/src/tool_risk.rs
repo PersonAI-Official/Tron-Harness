@@ -223,8 +223,7 @@ pub fn assess_tool_risk(
         "filesystem.apply_patch" | "filesystem.apply_unified_patch" => {
             assessment(patch_risk(args), Reason::LocalFileAccess)
         }
-        "personai.query_image"
-        | "personai.detect_image" => assessment(ToolRisk::Low, Reason::RemoteServiceCall),
+        "personai.query_image" => assessment(ToolRisk::Low, Reason::RemoteServiceCall),
         "web.fetch" => assessment(ToolRisk::Low, Reason::WebAccess),
         "personai.generate_image" => assessment(ToolRisk::Medium, Reason::ImageGeneration),
         // Remote access changes pairing state and tokens; require the same

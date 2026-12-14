@@ -34,8 +34,8 @@ agent.toolCatalog.common.params.tags:
   zh-CN: "可选标签。"
 
 agent.toolCatalog.common.params.workspaceCode:
-  en: "Optional workspace code. Uses the current workspace when omitted."
-  zh-CN: "可选工作空间编码；缺省时使用当前工作空间。"
+  en: "Optional current workspace code. Omit to use the current authorized workspace; passing another workspace is rejected."
+  zh-CN: "可选的当前工作空间编码；省略时使用当前授权工作空间，传入其他工作空间会被拒绝。"
 
 agent.toolCatalog.discovery.expand.description:
   en: "Expand one visible tool domain into concrete callable tools."
@@ -674,8 +674,8 @@ agent.toolCatalog.tools.automation.get.sampleResultSummary:
   zh-CN: "返回单条自动化详情记录。"
 
 agent.toolCatalog.tools.automation.page.description:
-  en: "Page scheduled automations in the current or specified workspace."
-  zh-CN: "分页查询当前或指定工作空间中的定时自动化。"
+  en: "Page scheduled automations in the current authorized workspace."
+  zh-CN: "分页查询当前授权工作空间中的定时自动化。"
 
 agent.toolCatalog.tools.automation.page.name:
   en: "Page automations"
@@ -1366,8 +1366,8 @@ agent.toolCatalog.tools.task.get.sampleResultSummary:
   zh-CN: "任务详情、当前状态及所属流程的合法状态。"
 
 agent.toolCatalog.tools.task.page.description:
-  en: "Page tasks in the current or specified workspace."
-  zh-CN: "分页查询当前或指定工作空间中的任务。"
+  en: "Page tasks in the current authorized workspace."
+  zh-CN: "分页查询当前授权工作空间中的任务。"
 
 agent.toolCatalog.tools.task.page.name:
   en: "Page tasks"
@@ -1474,8 +1474,8 @@ agent.toolCatalog.tools.variable.delete.sampleResultSummary:
   zh-CN: "返回变量删除结果。"
 
 agent.toolCatalog.tools.variable.page.description:
-  en: "Page effective variables in the current or specified workspace."
-  zh-CN: "分页查询当前或指定工作空间中的生效变量。"
+  en: "Page effective variables in the current authorized workspace."
+  zh-CN: "分页查询当前授权工作空间中的生效变量。"
 
 agent.toolCatalog.tools.variable.page.name:
   en: "Page variables"
