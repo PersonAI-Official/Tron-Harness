@@ -63,17 +63,9 @@ pub(crate) fn is_fixed_code(code: &str) -> bool {
         .contains(code)
 }
 
-pub(crate) fn localize_plugin_display(record: &mut ToolCatalogRecord, locale: &str) {
+pub(crate) fn localize_plugin_display(record: &mut ToolCatalogRecord) {
     if let Some(display) = &record.display {
-        // Resolve with the canonical locale tag so raw header values and the
-        // request/session locale render the same plugin text.
-        let locale = SupportedLocale::from_raw(locale).as_str();
-        let resolved = display.resolve(
-            locale,
-            &record.name,
-            &record.description,
-            &record.input_schema,
-        );
+        let resolved = display.resolve(&record.name, &record.description, &record.input_schema);
         record.name = resolved.name;
         record.description = resolved.description;
         record.input_schema = resolved.input_schema;
@@ -95,20 +87,11 @@ pub(crate) fn builtin_category(code: &str) -> eliteforge_agent_core::ToolCategor
         _ => None,
     };
     let names = match key {
-        Some(key) => [
-            (
-                SupportedLocale::ZhCn.as_str().to_string(),
-                tron_i18n::t!(key, locale = SupportedLocale::ZhCn).into_owned(),
-            ),
-            (
-                SupportedLocale::EnUs.as_str().to_string(),
-                tron_i18n::t!(key, locale = SupportedLocale::EnUs).into_owned(),
-            ),
-        ],
-        None => [
-            (SupportedLocale::ZhCn.as_str().to_string(), code.to_string()),
-            (SupportedLocale::EnUs.as_str().to_string(), code.to_string()),
-        ],
+        Some(key) => [(
+            SupportedLocale::EnUs.as_str().to_string(),
+            tron_i18n::t!(key, locale = SupportedLocale::EnUs).into_owned(),
+        )],
+        None => [(SupportedLocale::EnUs.as_str().to_string(), code.to_string())],
     }
     .into_iter()
     .collect();
@@ -122,9 +105,9 @@ impl BusinessToolCatalog {
 
     pub fn domains_for_records(
         records: &[ToolCatalogRecord],
-        locale: &str,
+        _locale: &str,
     ) -> Vec<ToolDomainRecord> {
-        let locale = SupportedLocale::from_raw(locale);
+        let locale = SupportedLocale::EnUs;
         let mut grouped = BTreeMap::<String, Vec<&ToolCatalogRecord>>::new();
         for tool in records {
             grouped
@@ -142,9 +125,9 @@ impl BusinessToolCatalog {
     pub fn list_tools(
         domain_code: Option<&str>,
         search: Option<&str>,
-        locale: &str,
+        _locale: &str,
     ) -> Vec<ToolCatalogRecord> {
-        let locale = SupportedLocale::from_raw(locale);
+        let locale = SupportedLocale::EnUs;
         let normalized_domain = domain_code
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -157,7 +140,7 @@ impl BusinessToolCatalog {
         tool_definitions()
             .into_iter()
             .map(|definition| localize_tool_record(locale, definition))
-            .chain(official_remote_records(locale))
+            .chain(official_remote_records())
             .filter(|tool| {
                 normalized_domain
                     .as_ref()
@@ -180,18 +163,15 @@ impl BusinessToolCatalog {
             .collect()
     }
 
-    pub fn tool(tool_code: &str, locale: &str) -> Option<ToolCatalogRecord> {
-        if let Some(tool) = official_remote_records(SupportedLocale::from_raw(locale))
+    pub fn tool(tool_code: &str, _locale: &str) -> Option<ToolCatalogRecord> {
+        if let Some(tool) = official_remote_records()
             .into_iter()
             .find(|t| t.tool_code.eq_ignore_ascii_case(tool_code))
         {
             return Some(tool);
         }
         let definition = Self::tool_definition(tool_code)?;
-        Some(localize_tool_record(
-            SupportedLocale::from_raw(locale),
-            definition,
-        ))
+        Some(localize_tool_record(SupportedLocale::EnUs, definition))
     }
 
     pub fn tool_codes() -> Vec<String> {
@@ -249,7 +229,7 @@ pub(super) fn is_official_remote_source(source: &eliteforge_agent_core::ToolSour
     )
 }
 
-fn official_remote_records(locale: SupportedLocale) -> Vec<ToolCatalogRecord> {
+fn official_remote_records() -> Vec<ToolCatalogRecord> {
     use crate::domain::agent::{ToolAvailabilityState, ToolOperationKind};
     let source = |provider: &str, plugin: &str, pack: &str| eliteforge_agent_core::ToolSource {
         provider_id: Some(provider.into()),
@@ -320,7 +300,7 @@ fn official_remote_records(locale: SupportedLocale) -> Vec<ToolCatalogRecord> {
     entries
         .into_iter()
         .map(|(tool, category, source)| {
-            let resolved = tool.resolve_display(locale.as_str());
+            let resolved = tool.resolve_display();
             let domain = if tool.call_name == "topic_read" {
                 "topic"
             } else if tool.call_name.starts_with("connector_") {

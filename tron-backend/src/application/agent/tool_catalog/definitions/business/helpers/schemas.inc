@@ -14,7 +14,7 @@ pub(super) fn workspace_scoped_page_schema(extra: Value) -> Value {
         "type": "object",
         "properties": page_properties({
             let mut object = json!({
-                "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.optionalWorkspaceCode" }
+                "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" }
             });
             if let (Value::Object(target), Value::Object(extra)) = (&mut object, extra) {
                 target.extend(extra);
@@ -31,7 +31,6 @@ pub(super) fn workspace_code_schema(description_key: &'static str, examples: Val
         examples,
         json!({
             "type": "object",
-            "required": ["workspaceCode"],
             "properties": {
                 "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.workspace.get.params.workspaceCode" }
             },
@@ -50,7 +49,7 @@ pub(super) fn task_code_definition(
         operation_kind,
         schema(
             tool_key(tool_code, "description"),
-            json!([{ "workspaceCode": "<current_workspace_code>", "taskCode": "TSK-1" }]),
+            json!([{ "taskCode": "TSK-1" }]),
             json!({
                 "type": "object",
                 "required": ["taskCode"],

@@ -4,6 +4,7 @@ import type { PanelImperativeHandle } from "react-resizable-panels";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { useSidebar } from "@/components/ui/sidebar";
+import { useBackgroundOccluder } from "@/shared/theme/backgroundOccluder";
 import { useAppShellStore } from "@/store/appShellStore";
 
 interface WorkspaceLayoutProps {
@@ -114,6 +115,8 @@ function DesktopWorkspaceBase({ navigation, toolbar, onNavigationResize }: Omit<
 export function WorkspaceLayout({ navigation, toolbar, children }: WorkspaceLayoutProps) {
   const { isMobile, open } = useSidebar();
   const [navigationWidth, setNavigationWidth] = useState<number>();
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  useBackgroundOccluder(surfaceRef);
 
   return (
     <div
@@ -129,7 +132,7 @@ export function WorkspaceLayout({ navigation, toolbar, children }: WorkspaceLayo
         <DesktopWorkspaceBase navigation={navigation} toolbar={toolbar} onNavigationResize={setNavigationWidth} />
       )}
       <div className="tron-shell-workspace" data-theme-part="app-content">
-        <div className="tron-workspace-surface" data-testid="tron-workspace-surface">
+        <div ref={surfaceRef} className="tron-workspace-surface" data-testid="tron-workspace-surface">
           {children}
         </div>
       </div>

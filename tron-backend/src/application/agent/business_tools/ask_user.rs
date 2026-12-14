@@ -3,8 +3,8 @@ use crate::application::agent::tool_catalog::{materialize_schema, translate};
 use crate::domain::agent::EffectiveTool;
 use crate::shared::locale::SupportedLocale;
 pub const CHAT_ASK_USER_TOOL: &str = "chat_ask_user";
-pub fn ask_user_definition(locale: &str) -> EffectiveTool {
-    let locale = SupportedLocale::from_raw(locale);
+pub fn ask_user_definition(_locale: &str) -> EffectiveTool {
+    let locale = SupportedLocale::EnUs;
     let mut schema =
         eliteforge_agent_official_plugin_tools_human::AskUserTool::descriptor().input_schema;
     // Tron offers both free-text and skip on every question. Omit optional

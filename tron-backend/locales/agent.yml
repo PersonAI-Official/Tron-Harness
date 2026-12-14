@@ -72,10 +72,6 @@ agent_runtime.tool.rag.missing_agent_identity:
   en: "Retrieval run context is missing the Agent identity"
   zh-CN: "检索运行上下文缺少智能体身份"
 
-agent_runtime.tool.rag.image_model_unsupported:
-  en: "The current model does not support image inputs; use the text and imageAnnotations returned by rag_search instead."
-  zh-CN: "当前模型不支持图片输入，请直接参考 rag_search 返回的文本与 imageAnnotations。"
-
 agent_runtime.tool.quality.missing_user_identity:
   en: "Missing trusted user identity"
   zh-CN: "缺少可信用户身份"

@@ -56,7 +56,7 @@ fn variable_create_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.variable.create.description",
-            json!([{ "workspaceCode": "<current_workspace_code>", "key": "OPENAI_API_KEY", "value": "sk-...", "isSensitive": true }]),
+            json!([{ "key": "OPENAI_API_KEY", "value": "sk-...", "isSensitive": true }]),
             variable_mutation_schema(true),
         ),
     )
@@ -69,7 +69,7 @@ fn variable_update_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.variable.update.description",
-            json!([{ "workspaceCode": "<current_workspace_code>", "key": "OPENAI_API_KEY", "valueMode": "preserve", "description": "Updated description" }]),
+            json!([{ "key": "OPENAI_API_KEY", "valueMode": "preserve", "description": "Updated description" }]),
             variable_mutation_schema(false),
         ),
     )
@@ -82,7 +82,7 @@ fn variable_delete_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.variable.delete.description",
-            json!([{ "workspaceCode": "<current_workspace_code>", "key": "OPENAI_API_KEY" }]),
+            json!([{ "key": "OPENAI_API_KEY" }]),
             json!({
                 "type": "object",
                 "required": ["key"],

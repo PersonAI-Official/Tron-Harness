@@ -249,37 +249,9 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
                     json!({
                         "type": "string",
                         "minLength": 1,
-                        "x-i18n-description-key": "agent.toolCatalog.common.params.optionalWorkspaceCode"
+                        "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode"
                     })
                 });
-            }
-        }
-        if !matches!(
-            tool.tool_name.as_str(),
-            "variable_page" | "task_page" | "automation_page" | "workspace_page"
-        ) && tool
-            .input_schema
-            .pointer("/properties/workspaceCode")
-            .is_some()
-        {
-            let object = tool
-                .input_schema
-                .as_object_mut()
-                .expect("tool schema object");
-            let required = object.entry("required").or_insert_with(|| json!([]));
-            if let Some(required) = required.as_array_mut() {
-                if !required.iter().any(|value| value == "workspaceCode") {
-                    required.push(json!("workspaceCode"));
-                }
-            }
-            if let Some(examples) = object.get_mut("examples").and_then(Value::as_array_mut) {
-                for example in examples {
-                    if let Some(example) = example.as_object_mut() {
-                        example
-                            .entry("workspaceCode")
-                            .or_insert_with(|| json!("<current_workspace_code>"));
-                    }
-                }
             }
         }
     }

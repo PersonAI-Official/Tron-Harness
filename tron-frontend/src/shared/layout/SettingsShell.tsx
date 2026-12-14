@@ -23,6 +23,7 @@ import {
 } from "react-router";
 
 import { cn } from "@/shared/lib/utils";
+import { useBackgroundOccluder } from "@/shared/theme/backgroundOccluder";
 import "./settingsLayout.css";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -126,6 +127,8 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
   const [searchQuery, setSearchQuery] = useState("");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const surfaceRef = useRef<HTMLElement>(null);
+  useBackgroundOccluder(surfaceRef);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => (
     Object.fromEntries(visibleItems.map((group) => [group.groupKey, false]))
   ));
@@ -503,10 +506,14 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
           )}
         </aside>
 
-        <main data-theme-anchor="page" data-settings-content className={cn(
-          "tron-workspace-surface min-w-0 overscroll-y-contain",
-          contentClassName ?? "px-4 py-5 sm:px-6",
-        )}
+        <main
+          ref={surfaceRef}
+          data-theme-anchor="page"
+          data-settings-content
+          className={cn(
+            "tron-workspace-surface min-w-0 overscroll-y-contain",
+            contentClassName ?? "px-4 py-5 sm:px-6",
+          )}
         >
           {children}
         </main>

@@ -213,6 +213,9 @@ fn handle_resource_read(variables: VariableService, payload: Value) -> Response 
     }
 }
 
+// Unlike internal agent variable tools, external MCP transport calls carry no
+// `AgentRunContext` to backfill `workspaceCode`, so it must stay required here
+// and in `handle_tool_call`.
 fn handle_tools_list(payload: Value) -> Response {
     mcp_jsonrpc_result(
         payload.get("id").cloned(),

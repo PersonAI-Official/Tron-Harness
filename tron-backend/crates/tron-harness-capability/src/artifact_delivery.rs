@@ -440,19 +440,7 @@ fn descriptor(max_files: usize) -> ToolDescriptor {
 /// Catalog category shown by the host tool settings page. Every leased tool
 /// must declare one; the catalog rejects uncategorized bindings.
 pub fn tool_category() -> ToolCategory {
-    ToolCategory::localized(
-        "tron.artifact-delivery.tool",
-        tron_i18n::t!(
-            "agent.toolCatalog.categories.artifact_delivery",
-            locale = "zh-CN"
-        )
-        .as_ref(),
-        tron_i18n::t!(
-            "agent.toolCatalog.categories.artifact_delivery",
-            locale = "en-US"
-        )
-        .as_ref(),
-    )
+    ToolCategory::named("tron.artifact-delivery.tool", "Artifact delivery")
 }
 
 /// Tool provider registered by the pack.

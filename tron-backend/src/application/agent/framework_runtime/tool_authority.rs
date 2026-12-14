@@ -126,18 +126,6 @@ pub(crate) fn map_authorized_descriptor(
     Ok(tool)
 }
 
-fn scope_has_git_repository(scope: &crate::domain::agent::AgentExecutionScope) -> bool {
-    scope
-        .local_directory
-        .iter()
-        .chain(scope.allowed_local_directories.iter())
-        .any(|dir| {
-            std::path::Path::new(dir)
-                .ancestors()
-                .any(|ancestor| ancestor.join(".git").exists())
-        })
-}
-
 fn overridden_native_skill(
     host: &HostExecution,
     state: &super::super::model::HostRunState,
@@ -285,8 +273,9 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         if matches!(
             name.as_str(),
             "worktree_list" | "worktree_create" | "worktree_select"
-        ) && !scope_has_git_repository(&state.context.execution_scope)
-        {
+        ) && !crate::application::agent::execution_context::scope_has_git_repository(
+            &state.context.execution_scope,
+        ) {
             revoke_tool_authority(&mut state, name);
             return Ok(fw::ToolBindingAdmission::Exclude);
         }

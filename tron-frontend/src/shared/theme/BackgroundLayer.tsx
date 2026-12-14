@@ -64,7 +64,7 @@ export function BackgroundLayer({
           />
         </>
       ) : null}
-      {matrix && <CodeRain />}
+      {matrix && <CodeRain cullOccluded />}
       {effectSettings.effect === "aurora" ? (
         <div className="tron-background-aurora" style={{ opacity: effectSettings.opacity, color: effectSettings.color }}>
           <span style={{ animationDuration: `${18 / effectSettings.speed}s` }} />

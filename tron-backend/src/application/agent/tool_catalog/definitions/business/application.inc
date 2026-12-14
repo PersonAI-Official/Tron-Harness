@@ -26,7 +26,7 @@ fn workspace_get_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Query,
         workspace_code_schema(
             "agent.toolCatalog.tools.workspace.get.description",
-            json!([{ "workspaceCode": "<current_workspace_code>" }]),
+            json!([{}]),
         ),
     )
 }
@@ -59,7 +59,7 @@ fn automation_create_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.automation.create.description",
-            json!([{ "workspaceCode": "<current_workspace_code>", "name": "Daily digest", "agentCode": "main-agent", "modelCode": "MODEL-1", "prompt": "Summarize workspace progress.", "cronExpression": "0 9 * * *", "status": "paused" }]),
+            json!([{ "name": "Daily digest", "agentCode": "main-agent", "modelCode": "MODEL-1", "prompt": "Summarize workspace progress.", "cronExpression": "0 9 * * *", "status": "paused" }]),
             automation_mutation_schema(true),
         ),
     )
@@ -72,7 +72,7 @@ fn automation_update_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.automation.update.description",
-            json!([{ "workspaceCode": "<current_workspace_code>", "automationCode": "AUT-1", "name": "Daily release digest", "agentCode": "main-agent", "modelCode": "MODEL-1", "status": "active" }]),
+            json!([{ "automationCode": "AUT-1", "name": "Daily release digest", "agentCode": "main-agent", "modelCode": "MODEL-1", "status": "active" }]),
             automation_mutation_schema(false),
         ),
     )
@@ -106,7 +106,7 @@ fn automation_code_definition(
                 "automation.execute" => "agent.toolCatalog.tools.automation.execute.description",
                 _ => "agent.toolCatalog.tools.automation.get.description",
             },
-            json!([{ "workspaceCode": "<current_workspace_code>", "automationCode": "AUT-1" }]),
+            json!([{ "automationCode": "AUT-1" }]),
             json!({
                 "type": "object",
                 "required": ["automationCode"],
@@ -183,7 +183,7 @@ fn task_create_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.task.create.description",
-            json!([{ "workspaceCode": "<current_workspace_code>", "title": "Implement platform tools", "priority": "high", "taskType": "feature", "sourceType": "internal" }]),
+            json!([{ "title": "Implement platform tools", "priority": "high", "taskType": "feature", "sourceType": "internal" }]),
             task_mutation_schema(true),
         ),
     )
@@ -196,7 +196,7 @@ fn task_update_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.task.update.description",
-            json!([{ "workspaceCode": "<current_workspace_code>", "taskCode": "TSK-1", "title": "Updated title", "status": "in_progress", "progress": 40 }]),
+            json!([{ "taskCode": "TSK-1", "title": "Updated title", "status": "in_progress", "progress": 40 }]),
             task_mutation_schema(false),
         ),
     )

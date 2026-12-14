@@ -143,13 +143,13 @@ pub async fn activate_agui_stream(
 pub async fn list_tool_domains(
     State(state): State<AppState>,
     State(agent_management): State<AgentManagementService>,
-    auth: RequestAuthContext,
+    _auth: RequestAuthContext,
 ) -> Response {
     if let Err(error) = state.agent_framework.ensure_capability_catalog().await {
         tracing::warn!(%error, "Serving known tool domains after catalog discovery failed");
     }
     Json(ApiResponse::success(
-        agent_management.list_tool_domains(&auth.locale),
+        agent_management.list_tool_domains("en-US"),
     ))
     .into_response()
 }
@@ -165,19 +165,18 @@ struct ToolCategoryView {
 pub async fn list_tool_categories(
     State(state): State<AppState>,
     State(agent_management): State<AgentManagementService>,
-    auth: RequestAuthContext,
+    _auth: RequestAuthContext,
 ) -> Response {
     if let Err(error) = state.agent_framework.ensure_capability_catalog().await {
         tracing::warn!(%error, "Serving known categories after catalog discovery failed");
     }
     let mut categories = std::collections::BTreeMap::<String, ToolCategoryView>::new();
-    for tool in agent_management.list_tools(None, None, &auth.locale) {
+    for tool in agent_management.list_tools(None, None, "en-US") {
         let Some(category) = tool.category else {
             continue;
         };
         let name = tool_category_i18n_key(&category.code)
-            .map(|key| tron_i18n::translate(&auth.locale, key).into_owned())
-            .or_else(|| category.names.get(&auth.locale).cloned())
+            .map(|key| tron_i18n::translate("en-US", key).into_owned())
             .or_else(|| category.names.get("en-US").cloned())
             .unwrap_or_else(|| category.code.clone());
         let entry = categories
@@ -197,12 +196,12 @@ pub async fn list_tool_categories(
 
 fn tool_category_i18n_key(code: &str) -> Option<&'static str> {
     match code {
-        "execution" => Some("framework.tool_category.execution"),
-        "network" => Some("plugin.tools.web.category.network"),
-        "document.media" => Some("plugin.tools.media.category.document_media"),
-        "system.command" => Some("plugin.tools.local.category.system_command"),
-        "agent.collaboration" => Some("plugin.tools.agents.category.collaboration"),
-        "interaction" => Some("plugin.a2ui.tool_category.interaction"),
+        "execution" => Some("agent.toolCatalog.categories.execution"),
+        "network" => Some("agent.toolCatalog.categories.network"),
+        "document.media" => Some("agent.toolCatalog.categories.document_media"),
+        "system.command" => Some("agent.toolCatalog.categories.system_command"),
+        "agent.collaboration" => Some("agent.toolCatalog.categories.collaboration"),
+        "interaction" => Some("agent.toolCatalog.categories.interaction"),
         _ => None,
     }
 }
@@ -219,7 +218,7 @@ pub async fn list_tools(
     let tools = agent_management.list_tools(
         query.domain_code.as_deref(),
         query.search.as_deref(),
-        &auth.locale,
+        "en-US",
     );
     let catalog_issues = state.agent_framework.tool_catalog_issues();
     Json(ApiResponse::success(
@@ -283,15 +282,12 @@ pub async fn list_tools(
                     category: tool.category.map(|category| {
                         let name_key = tool_category_i18n_key(&category.code);
                         let names = if let Some(key) = &name_key {
-                            ["zh-CN", "en-US"]
-                                .into_iter()
-                                .map(|locale| {
-                                    (
-                                        locale.to_string(),
-                                        tron_i18n::translate(locale, *key).into_owned(),
-                                    )
-                                })
-                                .collect()
+                            [(
+                                "en-US".to_string(),
+                                tron_i18n::translate("en-US", *key).into_owned(),
+                            )]
+                            .into_iter()
+                            .collect()
                         } else {
                             category.names
                         };
@@ -326,7 +322,7 @@ pub async fn get_tool(
     auth: RequestAuthContext,
     Path(tool_code): Path<String>,
 ) -> Response {
-    match agent_management.tool(&tool_code, &auth.locale) {
+    match agent_management.tool(&tool_code, "en-US") {
         Some(tool) => Json(ApiResponse::success(tool)).into_response(),
         None => (
             StatusCode::NOT_FOUND,

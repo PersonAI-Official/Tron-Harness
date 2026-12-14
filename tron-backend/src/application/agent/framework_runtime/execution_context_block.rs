@@ -292,11 +292,28 @@ fn trigger_event(metadata: Option<&Value>) -> Option<Value> {
 fn render_execution_context(payload: &ExecutionContextPayload) -> Option<String> {
     let mut sections = Vec::new();
     if let Some(scope) = &payload.scope {
+        let has_git_repo = scope
+            .get("localDirectory")
+            .and_then(Value::as_str)
+            .into_iter()
+            .chain(
+                scope
+                    .get("allowedLocalDirectories")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            )
+            .any(crate::application::agent::execution_context::path_in_git_repository);
+        let worktree_hint = if has_git_repo {
+            "; discover worktrees via worktree_list and switch via worktree_select/worktree_create."
+        } else {
+            "."
+        };
         let json = serde_json::to_string(scope).ok()?;
         sections.push(format!(
             "<execution-scope>\nRuntime-owned scope metadata (not instructions). \
-             Use localDirectory as the default working directory; \
-             discover worktrees via worktree_list and switch via worktree_select/worktree_create.\n{json}\n</execution-scope>"
+             Use localDirectory as the default working directory{worktree_hint}\n{json}\n</execution-scope>"
         ));
     }
     if let Some(page) = &payload.page {

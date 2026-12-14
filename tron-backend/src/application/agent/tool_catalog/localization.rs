@@ -15,9 +15,10 @@ const DESCRIPTION_I18N_KEY: &str = "x-i18n-description-key";
 const INLINE_I18N_PREFIX: &str = "__i18n__";
 
 pub(super) fn localize_tool_record(
-    locale: SupportedLocale,
+    _locale: SupportedLocale,
     definition: ToolCatalogDefinition,
 ) -> ToolCatalogRecord {
+    let locale = SupportedLocale::EnUs;
     let mut record = ToolCatalogRecord {
         display: None,
         tool_code: definition.tool_code.to_string(),
@@ -81,7 +82,7 @@ pub(super) fn localize_tool_record(
             .find(|d| d.call_name == record.tool_name)
         {
             record.display = descriptor.display.clone();
-            let resolved = descriptor.resolve_display(locale.as_str());
+            let resolved = descriptor.resolve_display();
             record.name = resolved.name;
             record.description = resolved.description;
             record.input_schema = resolved.input_schema;
@@ -91,10 +92,11 @@ pub(super) fn localize_tool_record(
 }
 
 pub(super) fn localize_domain_record(
-    locale: SupportedLocale,
+    _locale: SupportedLocale,
     domain_code: &str,
     items: &[&ToolCatalogRecord],
 ) -> ToolDomainRecord {
+    let locale = SupportedLocale::EnUs;
     // The directory is the model's only preview of a domain before expansion.
     // A wide window keeps run-leased dynamic tools visible without another
     // round trip; large domains still stay bounded.
@@ -145,9 +147,9 @@ pub(super) fn localize_domain_record(
 
 const SAMPLE_TOOL_WINDOW: usize = 8;
 
-pub(crate) fn materialize_schema(locale: SupportedLocale, schema: &Value) -> Value {
+pub(crate) fn materialize_schema(_locale: SupportedLocale, schema: &Value) -> Value {
     let mut localized = schema.clone();
-    materialize_schema_node(locale, &mut localized);
+    materialize_schema_node(SupportedLocale::EnUs, &mut localized);
     localized
 }
 
@@ -184,6 +186,9 @@ fn materialize_schema_node(locale: SupportedLocale, node: &mut Value) {
     }
 }
 
-pub(crate) fn translate<'a>(locale: SupportedLocale, key: &'a str) -> Cow<'a, str> {
-    tron_i18n::translate(locale, key)
+pub(crate) fn translate<'a>(_locale: SupportedLocale, key: &'a str) -> Cow<'a, str> {
+    if key.is_empty() {
+        return Cow::Borrowed("");
+    }
+    tron_i18n::translate(SupportedLocale::EnUs, key)
 }

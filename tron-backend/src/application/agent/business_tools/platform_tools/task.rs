@@ -97,12 +97,9 @@ impl Tool for TaskScopeTool {
                 .get("workspaceCode")
                 .and_then(serde_json::Value::as_str)
                 .is_none_or(|s| s.trim().is_empty());
-            if missing_requested
-                && (self.inner.name() != "task_page"
-                    || context.execution_workspace_code().trim().is_empty())
-            {
+            if missing_requested && context.execution_workspace_code().trim().is_empty() {
                 return Err(ToolError::ExecutionFailed(
-                    "workspaceCode is required".into(),
+                    "No authorized workspace is bound to the current execution context.".into(),
                 ));
             }
         }

@@ -1,4 +1,4 @@
-use super::{ToolCatalogDefinition, coding::official_schema, schema};
+use super::{ToolCatalogDefinition, coding::official_schema};
 use crate::domain::agent::{ToolAvailabilityState, ToolOperationKind};
 use serde_json::{Value, json};
 pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
@@ -8,104 +8,79 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
             tool_name: "terminal_start".into(),
             domain_code: "terminal",
             category_code: "system.command",
-            name_i18n_key: "agent.toolCatalog.terminal.start.name",
-            description_i18n_key: "agent.toolCatalog.terminal.start.description",
+            name_i18n_key: "",
+            description_i18n_key: "",
             operation_kind: ToolOperationKind::Command,
-            input_schema: terminal_schema(
-                "terminal_start",
-                "agent.toolCatalog.terminal.start.description",
-            ),
+            input_schema: terminal_schema("terminal_start"),
             module_owner: "coding",
             availability_state: ToolAvailabilityState::Available,
-            sample_result_summary_i18n_key: "agent.toolCatalog.terminal.result",
+            sample_result_summary_i18n_key: "",
         },
         ToolCatalogDefinition {
             tool_code: "terminal.read",
             tool_name: "terminal_read".into(),
             domain_code: "terminal",
             category_code: "system.command",
-            name_i18n_key: "agent.toolCatalog.terminal.read.name",
-            description_i18n_key: "agent.toolCatalog.terminal.read.description",
+            name_i18n_key: "",
+            description_i18n_key: "",
             operation_kind: ToolOperationKind::Command,
-            input_schema: terminal_schema(
-                "terminal_read",
-                "agent.toolCatalog.terminal.read.description",
-            ),
+            input_schema: terminal_schema("terminal_read"),
             module_owner: "coding",
             availability_state: ToolAvailabilityState::Available,
-            sample_result_summary_i18n_key: "agent.toolCatalog.terminal.result",
+            sample_result_summary_i18n_key: "",
         },
         ToolCatalogDefinition {
             tool_code: "terminal.write",
             tool_name: "terminal_write".into(),
             domain_code: "terminal",
             category_code: "system.command",
-            name_i18n_key: "agent.toolCatalog.terminal.write.name",
-            description_i18n_key: "agent.toolCatalog.terminal.write.description",
+            name_i18n_key: "",
+            description_i18n_key: "",
             operation_kind: ToolOperationKind::Command,
-            input_schema: terminal_schema(
-                "terminal_write",
-                "agent.toolCatalog.terminal.write.description",
-            ),
+            input_schema: terminal_schema("terminal_write"),
             module_owner: "coding",
             availability_state: ToolAvailabilityState::Available,
-            sample_result_summary_i18n_key: "agent.toolCatalog.terminal.result",
+            sample_result_summary_i18n_key: "",
         },
         ToolCatalogDefinition {
             tool_code: "terminal.stop",
             tool_name: "terminal_stop".into(),
             domain_code: "terminal",
             category_code: "system.command",
-            name_i18n_key: "agent.toolCatalog.terminal.stop.name",
-            description_i18n_key: "agent.toolCatalog.terminal.stop.description",
+            name_i18n_key: "",
+            description_i18n_key: "",
             operation_kind: ToolOperationKind::Command,
-            input_schema: terminal_schema(
-                "terminal_stop",
-                "agent.toolCatalog.terminal.stop.description",
-            ),
+            input_schema: terminal_schema("terminal_stop"),
             module_owner: "coding",
             availability_state: ToolAvailabilityState::Available,
-            sample_result_summary_i18n_key: "agent.toolCatalog.terminal.result",
+            sample_result_summary_i18n_key: "",
         },
         ToolCatalogDefinition {
             tool_code: "terminal.list",
             tool_name: "terminal_list".into(),
             domain_code: "terminal",
             category_code: "system.command",
-            name_i18n_key: "agent.toolCatalog.terminal.list.name",
-            description_i18n_key: "agent.toolCatalog.terminal.list.description",
+            name_i18n_key: "",
+            description_i18n_key: "",
             operation_kind: ToolOperationKind::Command,
-            input_schema: terminal_schema(
-                "terminal_list",
-                "agent.toolCatalog.terminal.list.description",
-            ),
+            input_schema: terminal_schema("terminal_list"),
             module_owner: "coding",
             availability_state: ToolAvailabilityState::Available,
-            sample_result_summary_i18n_key: "agent.toolCatalog.terminal.result",
+            sample_result_summary_i18n_key: "",
         },
     ]
 }
 
-// Display metadata belongs to Tron; all validation rules come from the official catalog.
-fn terminal_schema(name: &str, description_key: &'static str) -> Value {
+// Display metadata and validation rules come from the official local tool catalog.
+fn terminal_schema(name: &str) -> Value {
     let mut definition = official_schema(name);
-    if let Some(properties) = definition
-        .get_mut("properties")
-        .and_then(Value::as_object_mut)
+    if name == "terminal_start"
+        && let Value::Object(map) = &mut definition
     {
-        for (name, field) in properties {
-            if let Some(field) = field.as_object_mut() {
-                field.insert(
-                    "x-i18n-description-key".into(),
-                    Value::String(format!("agent.toolCatalog.terminal.params.{name}")),
-                );
-            }
-        }
+        map.insert(
+            "examples".to_string(),
+            json!([{"command":"npm run dev","cwd":"front"},{"interactive":true,"cwd":"front"}]),
+        );
     }
-    let examples = if name == "terminal_start" {
-        json!([{"command":"npm run dev","cwd":"front"},{"interactive":true,"cwd":"front"}])
-    } else {
-        json!([])
-    };
-    schema(description_key, examples, definition)
+    definition
 }

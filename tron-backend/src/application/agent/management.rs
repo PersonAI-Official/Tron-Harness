@@ -446,7 +446,7 @@ impl AgentManagementService {
                     .map(|descriptor| descriptor.id)
                     .collect();
             for mut tool in dynamic {
-                super::tool_catalog::localize_plugin_display(&mut tool, locale);
+                super::tool_catalog::localize_plugin_display(&mut tool);
                 // Recover domains for records written before providers declared them.
                 if tool.domain_code == "native" {
                     if [
@@ -541,7 +541,7 @@ impl AgentManagementService {
             }
         }
         for tool in &mut records {
-            super::tool_catalog::localize_plugin_display(tool, locale);
+            super::tool_catalog::localize_plugin_display(tool);
         }
         if let Some(capabilities) = self.capabilities.get() {
             for tool in &mut records {

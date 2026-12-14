@@ -133,7 +133,7 @@ fn resource_query_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Query,
         schema(
             "agent.toolCatalog.tools.resource.query.description",
-            json!([{ "workspaceCode": "<current_workspace_code>", "kind": "File", "current": 1, "size": 20 }]),
+            json!([{ "kind": "File", "current": 1, "size": 20 }]),
             json!({
                 "type": "object",
                 "properties": {
@@ -157,7 +157,7 @@ fn resource_get_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Query,
         schema(
             "agent.toolCatalog.tools.resource.get.description",
-            json!([{ "workspaceCode": "<current_workspace_code>", "resourceCode": "release-notes" }]),
+            json!([{ "resourceCode": "release-notes" }]),
             json!({
                 "type": "object",
                 "required": ["resourceCode"],
@@ -179,7 +179,6 @@ fn resource_create_definition() -> ToolCatalogDefinition {
         schema(
             "agent.toolCatalog.tools.resource.create.description",
             json!([{
-                "workspaceCode": "<current_workspace_code>",
                 "resourceCode": "release-notes",
                 "kind": "File",
                 "name": "Release notes",
@@ -215,7 +214,6 @@ fn resource_update_definition() -> ToolCatalogDefinition {
         schema(
             "agent.toolCatalog.tools.resource.update.description",
             json!([{
-                "workspaceCode": "<current_workspace_code>",
                 "resourceCode": "release-notes",
                 "name": "Release notes v2",
                 "category": "Technical Design",
@@ -245,7 +243,7 @@ fn resource_delete_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.resource.delete.description",
-            json!([{ "workspaceCode": "<current_workspace_code>", "resourceCode": "release-notes" }]),
+            json!([{ "resourceCode": "release-notes" }]),
             json!({
                 "type": "object",
                 "required": ["resourceCode"],

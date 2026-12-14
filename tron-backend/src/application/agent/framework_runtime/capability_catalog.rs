@@ -169,7 +169,7 @@ pub fn query_installed_capability_packs(
         let descriptors = contents::builtin_tool_descriptors(&pack.id);
         for item in pack.contents.iter_mut().filter(|item| item.kind == "Tool") {
             if let Some(descriptor) = descriptors.iter().find(|d| d.call_name == item.name) {
-                let display = descriptor.resolve_display(locale);
+                let display = descriptor.resolve_display();
                 item.description = display.description;
                 item.display_name = display.name;
             }
@@ -192,7 +192,7 @@ pub fn query_installed_capability_packs(
                 .iter()
                 .find(|entry| entry.descriptor.call_name == item.name)
             {
-                let display = entry.descriptor.resolve_display(locale);
+                let display = entry.descriptor.resolve_display();
                 item.display_name = display.name;
                 item.description = display.description;
             }

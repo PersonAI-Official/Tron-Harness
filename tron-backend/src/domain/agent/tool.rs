@@ -270,7 +270,7 @@ pub(crate) fn validate_workspace_request(
                 Some(provided) if provided != authorized_workspace => {
                     if provided.starts_with('<') && provided.ends_with('>') {
                         return Err(ToolError::ExecutionFailed(format!(
-                            "workspaceCode received placeholder literal `{provided}`; substitute the actual authorized workspaceCode from <execution-scope> (or omit workspaceCode on optional page tools)."
+                            "workspaceCode received placeholder literal `{provided}`; substitute the actual authorized workspaceCode from <execution-scope> or omit workspaceCode."
                         )));
                     }
                     return Err(ToolError::ExecutionFailed(
