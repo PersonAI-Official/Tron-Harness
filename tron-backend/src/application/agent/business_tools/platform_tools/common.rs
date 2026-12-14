@@ -70,15 +70,20 @@ pub(in crate::application::agent::business_tools) fn resolve_workspace_code(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or("");
-    if workspace_code.trim().is_empty() {
+    if context.is_owning_assistant() {
         return Err(ToolError::ExecutionFailed(
-            "workspaceCode is required".to_string(),
+            "Workspace-scoped tools cannot be used by the owning assistant; use the corresponding assistant_* tool instead."
+                .into(),
         ));
     }
-    if context.is_owning_assistant() || workspace_code != context.execution_workspace_code().trim()
-    {
+    if workspace_code.trim().is_empty() {
         return Err(ToolError::ExecutionFailed(
-            "workspaceCode is outside the current authorized execution scope".into(),
+            "workspaceCode is required.".to_string(),
+        ));
+    }
+    if workspace_code != context.execution_workspace_code().trim() {
+        return Err(ToolError::ExecutionFailed(
+            "workspaceCode must match the current authorized workspace.".into(),
         ));
     }
     Ok(workspace_code.to_string())

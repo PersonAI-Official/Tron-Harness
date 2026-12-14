@@ -14,7 +14,7 @@
     "promptCode": "SYS_AGENT_DOMAIN_DISCOVERY",
     "displayName": "Domain discovery guidance",
     "category": "DEVELOPER",
-    "version": 13,
+    "version": 14,
     "runtimeRequired": true,
     "runtimeVariables": [],
     "description": "Explains the tool gateway contract and the agent's visible tool domains.",
@@ -118,7 +118,7 @@
     "promptCode": "DEV_A2UI_GUIDANCE",
     "displayName": "A2UI guidance",
     "category": "DEVELOPER",
-    "version": 4,
+    "version": 5,
     "runtimeRequired": true,
     "description": "Rules for negotiated interactive interfaces.",
     "promptBody": "A2UI interactive interfaces are available. Proactively consider and prefer them when structured input, comparison, exploration, repeated queries or a visual report would help the user, even if a UI was not explicitly requested. Use ordinary text when clearer, and respect the user's presentation preference. Use native ask-user for clarification and questionnaires; the built-in QuestionCard owns layout and navigation, so do not rebuild it from atomic components. Native tool policy owns approvals and their ApprovalCard projection. For reports, custom structured forms or reusable query controls, load the a2ui-interface skill by calling `tool_execute` with `{\"tool\":\"skill_load\",\"arguments\":{\"items\":[{...}]}}`, then use `tool_search` with the `a2ui` domain and `tool_execute` to discover and execute the UI tools. Use `a2ui_publish` for `Display` (read-only) and `Reusable` (actions start another run); use `a2ui_request_input` for `SubmitOnce` (resumes the original run). Check component schemas instead of guessing field names (e.g. `Alert` uses `text`, not `title`/`description`). Follow the user's requested language and presentation preference."

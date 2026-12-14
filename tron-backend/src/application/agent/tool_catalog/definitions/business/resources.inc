@@ -29,7 +29,7 @@ fn platform_resource_create_definition() -> ToolCatalogDefinition {
         schema(
             "agent.toolCatalog.tools.platform.resource.create.description",
             json!([{ "resourceCode": "release-notes", "kind": "File", "name": "Release notes", "category": "Technical Design", "sourcePath": "release-notes.md" }]),
-            json!({ "type": "object", "required": ["resourceCode", "kind", "name", "sourcePath"], "properties": { "resourceCode": { "type": "string" }, "kind": resource_file_kind_schema(), "name": { "type": "string" }, "description": { "type": "string" }, "category": { "type": "string", "maxLength": 64, "description": "Optional free-form logical category (e.g. PRD, Technical Design, Execution Plan, Test Plan)." }, "sourcePath": { "type": "string" } }, "additionalProperties": false }),
+            json!({ "type": "object", "required": ["resourceCode", "kind", "name", "sourcePath"], "properties": { "resourceCode": { "type": "string" }, "kind": resource_file_kind_schema(), "name": { "type": "string" }, "description": { "type": "string" }, "category": { "type": "string", "maxLength": 64, "x-i18n-description-key": "agent.toolCatalog.tools.resource.common.params.category" }, "sourcePath": { "type": "string" } }, "additionalProperties": false }),
         ),
     )
 }
@@ -197,7 +197,7 @@ fn resource_create_definition() -> ToolCatalogDefinition {
                     "kind": resource_file_kind_schema(),
                     "name": { "type": "string", "minLength": 1 },
                     "description": { "type": "string" },
-                    "category": { "type": "string", "maxLength": 64, "description": "Optional free-form logical category (e.g. PRD, Technical Design, Execution Plan, Test Plan)." },
+                    "category": { "type": "string", "maxLength": 64, "x-i18n-description-key": "agent.toolCatalog.tools.resource.common.params.category" },
                     "allowInheritance": { "type": "boolean" },
                     "sourcePath": { "type": "string", "minLength": 1 }
                 },

@@ -135,11 +135,6 @@ pub(super) fn domain_definitions() -> Vec<ToolDomainDefinition> {
             description_i18n_key: "agent.toolCatalog.domains.assistant_notification.description",
         },
         ToolDomainDefinition {
-            domain_code: "harness_rag",
-            name_i18n_key: "agent.toolCatalog.domains.rag.name",
-            description_i18n_key: "agent.toolCatalog.domains.rag.description",
-        },
-        ToolDomainDefinition {
             domain_code: "terminal",
             name_i18n_key: "agent.toolCatalog.terminal.name",
             description_i18n_key: "agent.toolCatalog.terminal.description",

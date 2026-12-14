@@ -154,12 +154,12 @@ agent.toolCatalog.domains.native.name:
   zh-CN: "原生工具"
 
 agent.toolCatalog.domains.memory.description:
-  en: "Manage session to-dos and search, read, save, enable, disable, or delete scoped Agent memories."
-  zh-CN: "管理会话待办，以及检索、保存和软删除有作用域的 Agent 记忆。"
+  en: "Manage the current session's to-do list."
+  zh-CN: "管理当前会话的待办事项列表。"
 
 agent.toolCatalog.domains.memory.name:
-  en: "Memory Tools"
-  zh-CN: "记忆工具"
+  en: "Session to-dos"
+  zh-CN: "会话待办"
 
 agent.toolCatalog.domains.prompt.description:
   en: "List, inspect, create, update, and delete platform prompts."
@@ -168,14 +168,6 @@ agent.toolCatalog.domains.prompt.description:
 agent.toolCatalog.domains.prompt.name:
   en: "Prompt management"
   zh-CN: "提示词管理"
-
-agent.toolCatalog.domains.rag.description:
-  en: "Search authorized knowledge and memory for original evidence."
-  zh-CN: "检索已授权知识库和记忆的原文证据。"
-
-agent.toolCatalog.domains.rag.name:
-  en: "RAG"
-  zh-CN: "RAG"
 
 agent.toolCatalog.domains.resource.description:
   en: "Manage file, data-source, server, and server-account resources."
@@ -1450,8 +1442,8 @@ agent.toolCatalog.tools.workspace.get.name:
   zh-CN: "获取工作空间"
 
 agent.toolCatalog.tools.workspace.get.params.workspaceCode:
-  en: "Workspace code to load."
-  zh-CN: "要读取的工作空间编码。"
+  en: "Current authorized workspace code to load. Passing another workspace is rejected."
+  zh-CN: "要读取的当前授权工作空间编码，传入其他工作空间会被拒绝。"
 
 agent.toolCatalog.tools.workspace.get.sampleResultSummary:
   en: "Returns one workspace detail record."
@@ -1733,3 +1725,11 @@ agent.toolCatalog.domains.artifacts.description:
 agent.toolCatalog.tools.unknown.name:
   en: "Unknown tool"
   zh-CN: "未知工具"
+
+agent.toolCatalog.tools.resource.common.params.category:
+  en: "Optional free-form logical category (e.g. PRD, Technical Design, Execution Plan, Test Plan)."
+  zh-CN: "可选的自由逻辑分类（例如 PRD、技术方案、执行计划、测试计划）。"
+
+agent.toolCatalog.tools.task.common.params.dueAt:
+  en: "Deadline as UTC Unix milliseconds; null clears it when updating. Start and follow-up scheduling are managed automatically."
+  zh-CN: "截止时间（UTC 毫秒时间戳）；更新时传 null 表示清空，开始与跟进调度由系统自动管理。"

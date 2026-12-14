@@ -629,9 +629,13 @@ impl fw::ToolResultProcessor for ToolAudit {
         } else if result.is_error
             && result.content.protocol_text() == "Tool arguments do not match input schema"
         {
+            let expected_schema = invocation
+                .descriptor
+                .model_input_schema
+                .as_ref()
+                .unwrap_or(&invocation.descriptor.input_schema);
             result = fw::ToolOutput::error(format!(
-                "Tool arguments do not match input schema. Pass object/array parameters as JSON values, not quoted JSON strings. Expected input schema: {}",
-                invocation.descriptor.input_schema
+                "Tool arguments do not match input schema. Check required fields, enum values, and parameter types (pass object/array parameters as JSON values, not quoted JSON strings). Expected input schema: {expected_schema}"
             ));
         } else if invocation.descriptor.id == "unavailable"
             && result.content.protocol_text() == "Tool is not exposed for this stage"
