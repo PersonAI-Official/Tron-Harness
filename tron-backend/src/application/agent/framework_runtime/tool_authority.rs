@@ -55,7 +55,10 @@ pub(crate) fn map_authorized_descriptor(
             tool_name: descriptor.call_name.clone(),
             domain_code: None,
             description: descriptor.description.clone(),
-            input_schema: descriptor.input_schema.clone(),
+            input_schema: descriptor
+                .model_input_schema
+                .clone()
+                .unwrap_or_else(|| descriptor.input_schema.clone()),
             skill_name: None,
             required_variable_keys: vec![],
         });
@@ -77,7 +80,10 @@ pub(crate) fn map_authorized_descriptor(
                 .into(),
             ),
             description: descriptor.description.clone(),
-            input_schema: descriptor.input_schema.clone(),
+            input_schema: descriptor
+                .model_input_schema
+                .clone()
+                .unwrap_or_else(|| descriptor.input_schema.clone()),
             skill_name: if native_skill_descriptor(descriptor) {
                 None
             } else {
@@ -113,8 +119,23 @@ pub(crate) fn map_authorized_descriptor(
             " Batching is for lightweight writes only; avoid emitting multiple large file contents in one turn, and write large files separately or split with create + append.",
         );
     }
-    tool.input_schema = descriptor.input_schema.clone();
+    tool.input_schema = descriptor
+        .model_input_schema
+        .clone()
+        .unwrap_or_else(|| descriptor.input_schema.clone());
     Ok(tool)
+}
+
+fn scope_has_git_repository(scope: &crate::domain::agent::AgentExecutionScope) -> bool {
+    scope
+        .local_directory
+        .iter()
+        .chain(scope.allowed_local_directories.iter())
+        .any(|dir| {
+            std::path::Path::new(dir)
+                .ancestors()
+                .any(|ancestor| ancestor.join(".git").exists())
+        })
 }
 
 fn overridden_native_skill(
@@ -257,6 +278,14 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         }
         if let Some(pack_id) = Self::optional_pack_id(binding)
             && self.pack_blocked(&state, pack_id)
+        {
+            revoke_tool_authority(&mut state, name);
+            return Ok(fw::ToolBindingAdmission::Exclude);
+        }
+        if matches!(
+            name.as_str(),
+            "worktree_list" | "worktree_create" | "worktree_select"
+        ) && !scope_has_git_repository(&state.context.execution_scope)
         {
             revoke_tool_authority(&mut state, name);
             return Ok(fw::ToolBindingAdmission::Exclude);
@@ -485,11 +514,33 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
                 &records,
                 &state.context.locale,
             );
+            let replacement =
+                crate::application::agent::invocation::visible_domain_context(&domains);
+            let is_domain_inventory = |message: &crate::domain::agent::AgentMessage| {
+                message.parts.iter().any(|part| {
+                    matches!(
+                        part,
+                        crate::domain::agent::AgentMessagePart::Context { kind, text, .. }
+                            if kind == "tool_domains"
+                                && serde_json::from_str::<Vec<crate::domain::agent::ToolDomainRecord>>(text).is_ok()
+                    )
+                })
+            };
             for message in &mut state.trusted_prefix {
-                if message.parts.iter().any(|part| matches!(part,
-                    crate::domain::agent::AgentMessagePart::Context { kind, text, .. }
-                    if kind == "tool_domains" && serde_json::from_str::<Vec<crate::domain::agent::ToolDomainRecord>>(text).is_ok())) {
-                    *message = crate::application::agent::invocation::visible_domain_context(&domains);
+                if is_domain_inventory(message) {
+                    *message = replacement.clone();
+                }
+            }
+            if let Some(stm) = state.context.short_term_memory.as_mut() {
+                for message in &mut stm.prompt_prefix {
+                    if is_domain_inventory(message) {
+                        *message = replacement.clone();
+                    }
+                }
+            }
+            for message in std::sync::Arc::make_mut(&mut state.context.messages).iter_mut() {
+                if is_domain_inventory(message) {
+                    *message = replacement.clone();
                 }
             }
         }

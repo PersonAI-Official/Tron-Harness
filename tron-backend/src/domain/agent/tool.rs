@@ -248,6 +248,12 @@ pub(crate) fn validate_workspace_request(
             .pointer("/properties/workspaceCode")
             .is_some()
         {
+            if context.is_owning_assistant() {
+                return Err(ToolError::ExecutionFailed(
+                    "Workspace-scoped tools cannot be used by the owning assistant; use the corresponding assistant_* tool instead."
+                        .into(),
+                ));
+            }
             let workspace_required = tool
                 .input_schema
                 .get("required")
@@ -260,28 +266,31 @@ pub(crate) fn validate_workspace_request(
                 .map(str::trim)
                 .filter(|value| !value.is_empty());
             let authorized_workspace = context.execution_workspace_code().trim();
-            let mismatch = match workspace {
-                Some(provided) => provided != authorized_workspace,
-                None => workspace_required || authorized_workspace.is_empty(),
-            };
-            if context.is_owning_assistant() || mismatch {
-                return Err(ToolError::ExecutionFailed(
-                    "workspaceCode is required and must match the current authorized workspace"
-                        .into(),
-                ));
-            }
-            if workspace.is_none() && tool.domain_code.as_deref() != Some("harness_rag") {
-                if let Some(input) = request.input.as_object_mut() {
-                    input.insert(
-                        "workspaceCode".into(),
-                        serde_json::Value::String(authorized_workspace.to_string()),
-                    );
+            match workspace {
+                Some(provided) if provided != authorized_workspace => {
+                    return Err(ToolError::ExecutionFailed(
+                        "workspaceCode must match the current authorized workspace.".into(),
+                    ));
                 }
-            }
-            if tool.domain_code.as_deref() == Some("harness_rag") {
-                if let Some(input) = request.input.as_object_mut() {
-                    input.remove("workspaceCode");
+                None if authorized_workspace.is_empty() => {
+                    return Err(ToolError::ExecutionFailed(
+                        "No authorized workspace is bound to the current execution context.".into(),
+                    ));
                 }
+                None if workspace_required => {
+                    return Err(ToolError::ExecutionFailed(
+                        "workspaceCode is required.".into(),
+                    ));
+                }
+                None => {
+                    if let Some(input) = request.input.as_object_mut() {
+                        input.insert(
+                            "workspaceCode".into(),
+                            serde_json::Value::String(authorized_workspace.to_string()),
+                        );
+                    }
+                }
+                Some(_) => {}
             }
         }
     }

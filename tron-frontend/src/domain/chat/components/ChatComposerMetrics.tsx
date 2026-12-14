@@ -1,13 +1,49 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ChatAdapter } from "@tron/chat-core";
-import { CircleGauge, Database, Gauge } from "lucide-react";
+import { Layers, Zap } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { requestApi } from "@/shared/api/httpClient";
 import { useProfileStore } from "@/store/profileStore";
 import { latestChatComposerMetrics } from "../model/chatComposerMetrics";
 import type { ContextAssemblySnapshot } from "../model/contextAssemblyReport";
 import "./ChatComposerMetrics.css";
+
+const RING_RADIUS = 5.5;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+function ContextRingIcon({ percent }: { percent: number }) {
+  const clamped = Math.max(0, Math.min(100, percent));
+  const offset = RING_CIRCUMFERENCE * (1 - clamped / 100);
+  return (
+    <svg width={13} height={13} viewBox="0 0 16 16" aria-hidden="true">
+      <circle
+        cx={8}
+        cy={8}
+        r={RING_RADIUS}
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity={0.24}
+        strokeWidth={2}
+      />
+      {clamped > 0 && (
+        <circle
+          cx={8}
+          cy={8}
+          r={RING_RADIUS}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeDasharray={RING_CIRCUMFERENCE}
+          strokeDashoffset={offset}
+          transform="rotate(-90 8 8)"
+        />
+      )}
+    </svg>
+  );
+}
 
 export const composerMetricsKey = (sessionCode: string | null) => ["chat-composer-metrics", sessionCode] as const;
 
@@ -83,22 +119,97 @@ export function ChatComposerMetrics({
   const contextNumber = useMemo(() => new Intl.NumberFormat(i18n.language, { maximumFractionDigits }),
     [i18n.language, maximumFractionDigits]);
   const unavailable = t("chat.composerMetrics.unavailable");
-  return <div ref={metricsRef} className="tron-chat-composer-metrics" data-hidden={hidden || undefined} aria-hidden={hidden || undefined} inert={hidden} role="group" aria-label={t("chat.composerMetrics.ariaLabel")}>
-    <button className="tron-chat-composer-metrics__item" title={t("chat.composerMetrics.throughputTitle")} type="button" onClick={onOpen}>
-      <Gauge size={14} aria-hidden="true" />
-      {t("chat.composerMetrics.throughput", { value: metrics?.tokensPerSecond == null ? t("chat.composerMetrics.speedUnavailable") : number.format(metrics.tokensPerSecond) })}
-    </button>
-    <button className="tron-chat-composer-metrics__item" title={t("chat.composerMetrics.cacheHitTitle")} type="button" onClick={onOpen}>
-      <Database size={14} aria-hidden="true" />
-      {t("chat.composerMetrics.cacheHit", { value: metrics?.cacheHitPercent == null ? unavailable : number.format(metrics.cacheHitPercent) })}
-    </button>
-    <button className="tron-chat-composer-metrics__item" title={metrics?.contextPercent != null && metrics.contextUsedTokens != null && metrics.contextWindowTokens != null
-      ? t("chat.composerMetrics.contextTitle", {
-        used: number.format(metrics.contextUsedTokens), limit: number.format(metrics.contextWindowTokens),
-        source: metrics.contextEstimated ? t("chat.composerMetrics.estimated") : t("chat.composerMetrics.measured"),
-      }) : t("chat.composerMetrics.contextUnavailableTitle")} type="button" onClick={onOpen}>
-      <CircleGauge size={14} aria-hidden="true" />
-      {t("chat.composerMetrics.context", { value: metrics?.contextPercent == null ? unavailable : contextNumber.format(metrics.contextPercent) })}
-    </button>
-  </div>;
+  const speedText = metrics?.tokensPerSecond == null
+    ? t("chat.composerMetrics.speedUnavailable")
+    : number.format(metrics.tokensPerSecond);
+  const speedFull = t("chat.composerMetrics.throughput", { value: speedText });
+  const cacheDisplay = t("chat.composerMetrics.cacheHit", {
+    value: metrics?.cacheHitPercent == null ? unavailable : number.format(metrics.cacheHitPercent),
+  });
+  const contextPercent = metrics?.contextPercent ?? null;
+  const contextDisplay = t("chat.composerMetrics.context", {
+    value: contextPercent == null ? unavailable : contextNumber.format(contextPercent),
+  });
+  const contextLevel = contextPercent == null
+    ? undefined
+    : contextPercent >= 90 ? "critical" : contextPercent >= 75 ? "warning" : undefined;
+  const contextDetail = contextPercent != null && metrics?.contextUsedTokens != null && metrics.contextWindowTokens != null
+    ? t("chat.composerMetrics.contextTitle", {
+      used: number.format(metrics.contextUsedTokens),
+      limit: number.format(metrics.contextWindowTokens),
+      source: metrics.contextEstimated ? t("chat.composerMetrics.estimated") : t("chat.composerMetrics.measured"),
+    })
+    : t("chat.composerMetrics.contextUnavailableTitle");
+
+  return (
+    <div
+      ref={metricsRef}
+      className="tron-chat-composer-metrics"
+      data-hidden={hidden || undefined}
+      aria-hidden={hidden || undefined}
+      inert={hidden}
+      role="group"
+      aria-label={t("chat.composerMetrics.ariaLabel")}
+    >
+      <Tooltip>
+        <TooltipTrigger render={
+          <button
+            className="tron-chat-composer-metrics__item"
+            type="button"
+            aria-label={`${t("chat.composerMetrics.throughputLabel")} ${speedFull}`}
+            onClick={onOpen}
+          />
+        }>
+          <Zap size={13} aria-hidden="true" />
+          <span>
+            {speedText}
+            {metrics?.tokensPerSecond != null && (
+              <span className="tron-chat-composer-metrics__unit">{t("chat.composerMetrics.throughputUnit")}</span>
+            )}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={8}>
+          <span className="block font-medium">{t("chat.composerMetrics.throughputLabel")} · {speedFull}</span>
+          <span className="mt-1 block opacity-85">{t("chat.composerMetrics.throughputTitle")}</span>
+        </TooltipContent>
+      </Tooltip>
+
+      <Tooltip>
+        <TooltipTrigger render={
+          <button
+            className="tron-chat-composer-metrics__item"
+            type="button"
+            aria-label={`${t("chat.composerMetrics.cacheHitLabel")} ${cacheDisplay}`}
+            onClick={onOpen}
+          />
+        }>
+          <Layers size={13} aria-hidden="true" />
+          <span>{cacheDisplay}</span>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={8}>
+          <span className="block font-medium">{t("chat.composerMetrics.cacheHitLabel")} · {cacheDisplay}</span>
+          <span className="mt-1 block opacity-85">{t("chat.composerMetrics.cacheHitTitle")}</span>
+        </TooltipContent>
+      </Tooltip>
+
+      <Tooltip>
+        <TooltipTrigger render={
+          <button
+            className="tron-chat-composer-metrics__item"
+            data-level={contextLevel}
+            type="button"
+            aria-label={`${t("chat.composerMetrics.contextLabel")} ${contextDisplay}`}
+            onClick={onOpen}
+          />
+        }>
+          <ContextRingIcon percent={contextPercent ?? 0} />
+          <span>{contextDisplay}</span>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={8}>
+          <span className="block font-medium">{t("chat.composerMetrics.contextLabel")} · {contextDisplay}</span>
+          <span className="mt-1 block opacity-85">{contextDetail}</span>
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  );
 }

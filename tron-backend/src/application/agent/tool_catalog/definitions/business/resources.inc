@@ -6,7 +6,7 @@ fn platform_resource_query_definition() -> ToolCatalogDefinition {
         schema(
             "agent.toolCatalog.tools.platform.resource.query.description",
             json!([{ "current": 1, "size": 20, "kind": "File" }]),
-            json!({ "type": "object", "properties": { "current": { "type": "integer", "minimum": 1 }, "size": { "type": "integer", "minimum": 1, "maximum": 50 }, "search": { "type": "string" }, "kind": { "type": "string" }, "category": { "type": "string", "maxLength": 64 } }, "additionalProperties": false }),
+            json!({ "type": "object", "properties": { "current": { "type": "integer", "minimum": 1 }, "size": { "type": "integer", "minimum": 1, "maximum": 50 }, "search": { "type": "string" }, "kind": resource_file_kind_schema(), "category": { "type": "string", "maxLength": 64 } }, "additionalProperties": false }),
         ),
     )
 }
@@ -133,7 +133,7 @@ fn resource_query_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Query,
         schema(
             "agent.toolCatalog.tools.resource.query.description",
-            json!([{ "workspaceCode": "TRON_CORE", "kind": "File", "current": 1, "size": 20 }]),
+            json!([{ "workspaceCode": "<current_workspace_code>", "kind": "File", "current": 1, "size": 20 }]),
             json!({
                 "type": "object",
                 "properties": {
@@ -157,7 +157,7 @@ fn resource_get_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Query,
         schema(
             "agent.toolCatalog.tools.resource.get.description",
-            json!([{ "workspaceCode": "TRON_CORE", "resourceCode": "release-notes" }]),
+            json!([{ "workspaceCode": "<current_workspace_code>", "resourceCode": "release-notes" }]),
             json!({
                 "type": "object",
                 "required": ["resourceCode"],
@@ -179,7 +179,7 @@ fn resource_create_definition() -> ToolCatalogDefinition {
         schema(
             "agent.toolCatalog.tools.resource.create.description",
             json!([{
-                "workspaceCode": "TRON_CORE",
+                "workspaceCode": "<current_workspace_code>",
                 "resourceCode": "release-notes",
                 "kind": "File",
                 "name": "Release notes",
@@ -215,7 +215,7 @@ fn resource_update_definition() -> ToolCatalogDefinition {
         schema(
             "agent.toolCatalog.tools.resource.update.description",
             json!([{
-                "workspaceCode": "TRON_CORE",
+                "workspaceCode": "<current_workspace_code>",
                 "resourceCode": "release-notes",
                 "name": "Release notes v2",
                 "category": "Technical Design",
@@ -245,7 +245,7 @@ fn resource_delete_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.resource.delete.description",
-            json!([{ "workspaceCode": "TRON_CORE", "resourceCode": "release-notes" }]),
+            json!([{ "workspaceCode": "<current_workspace_code>", "resourceCode": "release-notes" }]),
             json!({
                 "type": "object",
                 "required": ["resourceCode"],

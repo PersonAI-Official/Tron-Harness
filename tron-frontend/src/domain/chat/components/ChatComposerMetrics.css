@@ -3,7 +3,7 @@
   flex-wrap: nowrap;
   flex-shrink: 0;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   margin-inline-start: auto;
   color: var(--agent-ui-chat-text-muted, var(--color-on-surface-variant));
@@ -22,7 +22,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 28px;
+  min-height: 26px;
   padding: 3px 6px;
   border: 0;
   border-radius: 6px;
@@ -30,6 +30,7 @@
   color: inherit;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .tron-chat-composer-metrics__item:hover,
@@ -41,6 +42,19 @@
 .tron-chat-composer-metrics__item:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;
+}
+
+.tron-chat-composer-metrics__item[data-level="warning"] {
+  color: var(--color-warning);
+}
+
+.tron-chat-composer-metrics__item[data-level="critical"] {
+  color: var(--color-error);
+}
+
+.tron-chat-composer-metrics__unit {
+  font-size: 10.5px;
+  opacity: 0.72;
 }
 
 .tron-chat-composer-metrics__item svg {

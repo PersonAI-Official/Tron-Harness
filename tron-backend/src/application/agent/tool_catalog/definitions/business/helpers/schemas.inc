@@ -50,7 +50,7 @@ pub(super) fn task_code_definition(
         operation_kind,
         schema(
             tool_key(tool_code, "description"),
-            json!([{ "workspaceCode": "TRON_CORE", "taskCode": "TSK-1" }]),
+            json!([{ "workspaceCode": "<current_workspace_code>", "taskCode": "TSK-1" }]),
             json!({
                 "type": "object",
                 "required": ["taskCode"],

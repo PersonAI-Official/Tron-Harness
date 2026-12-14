@@ -220,6 +220,16 @@ pub(super) fn domain_definitions() -> Vec<ToolDomainDefinition> {
             description_i18n_key: "agent.toolCatalog.domains.workspace.description",
         },
         ToolDomainDefinition {
+            domain_code: "connectors",
+            name_i18n_key: "agent.toolCatalog.domains.connectors.name",
+            description_i18n_key: "agent.toolCatalog.domains.connectors.description",
+        },
+        ToolDomainDefinition {
+            domain_code: "native",
+            name_i18n_key: "agent.toolCatalog.domains.native.name",
+            description_i18n_key: "agent.toolCatalog.domains.native.description",
+        },
+        ToolDomainDefinition {
             domain_code: "artifacts",
             name_i18n_key: "agent.toolCatalog.domains.artifacts.name",
             description_i18n_key: "agent.toolCatalog.domains.artifacts.description",
@@ -234,20 +244,24 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
     definitions.extend(short_term_memory::tool_definitions());
     definitions.extend(productivity::tool_definitions());
     for tool in &mut definitions {
-        if tool.domain_code == "harness_rag" || tool.tool_name == "workspace_page" {
+        if tool.tool_name == "workspace_page" {
             if let Some(properties) = tool
                 .input_schema
                 .get_mut("properties")
                 .and_then(Value::as_object_mut)
             {
-                properties
-                    .entry("workspaceCode")
-                    .or_insert_with(|| json!({"type":"string", "minLength":1}));
+                properties.entry("workspaceCode").or_insert_with(|| {
+                    json!({
+                        "type": "string",
+                        "minLength": 1,
+                        "x-i18n-description-key": "agent.toolCatalog.common.params.optionalWorkspaceCode"
+                    })
+                });
             }
         }
         if !matches!(
             tool.tool_name.as_str(),
-            "variable_page" | "task_page" | "automation_page"
+            "variable_page" | "task_page" | "automation_page" | "workspace_page"
         ) && tool
             .input_schema
             .pointer("/properties/workspaceCode")
@@ -268,7 +282,7 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
                     if let Some(example) = example.as_object_mut() {
                         example
                             .entry("workspaceCode")
-                            .or_insert_with(|| json!("TRON_CORE"));
+                            .or_insert_with(|| json!("<current_workspace_code>"));
                     }
                 }
             }
