@@ -38,7 +38,7 @@ fn automation_page_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Query,
         schema(
             "agent.toolCatalog.tools.automation.page.description",
-            json!([{ "workspaceCode": "TRON_CORE", "current": 1, "size": 20, "search": "digest", "status": "active", "includeArchived": false }]),
+            json!([{ "current": 1, "size": 20, "search": "digest", "status": "active", "includeArchived": false }]),
             workspace_scoped_page_schema(json!({
                 "search": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.automation.page.params.search" },
                 "status": { "type": "string", "enum": ["active", "paused", "archived"], "x-i18n-description-key": "agent.toolCatalog.tools.automation.common.params.status" },
@@ -161,7 +161,7 @@ fn task_page_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Query,
         schema(
             "agent.toolCatalog.tools.task.page.description",
-            json!([{ "workspaceCode": "TRON_CORE", "current": 1, "size": 20, "search": "agent", "status": "open" }]),
+            json!([{ "current": 1, "size": 20, "search": "agent", "status": "open" }]),
             workspace_scoped_page_schema(json!({
                 "search": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.page.params.search" },
                 "status": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.page.params.status" },

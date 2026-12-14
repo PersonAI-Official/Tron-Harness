@@ -14,7 +14,7 @@ pub(super) fn workspace_scoped_page_schema(extra: Value) -> Value {
         "type": "object",
         "properties": page_properties({
             let mut object = json!({
-                "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" }
+                "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.optionalWorkspaceCode" }
             });
             if let (Value::Object(target), Value::Object(extra)) = (&mut object, extra) {
                 target.extend(extra);

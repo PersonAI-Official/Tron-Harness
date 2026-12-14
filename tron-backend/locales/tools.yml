@@ -33,9 +33,13 @@ agent.toolCatalog.common.params.tags:
   en: "Optional tags."
   zh-CN: "可选标签。"
 
-agent.toolCatalog.common.params.workspaceCode:
+agent.toolCatalog.common.params.optionalWorkspaceCode:
   en: "Optional current workspace code. Omit to use the current authorized workspace; passing another workspace is rejected."
   zh-CN: "可选的当前工作空间编码；省略时使用当前授权工作空间，传入其他工作空间会被拒绝。"
+
+agent.toolCatalog.common.params.workspaceCode:
+  en: "Current authorized workspace code. Passing another workspace is rejected."
+  zh-CN: "当前授权工作空间编码，传入其他工作空间会被拒绝。"
 
 agent.toolCatalog.discovery.expand.description:
   en: "Expand one visible tool domain into concrete callable tools."

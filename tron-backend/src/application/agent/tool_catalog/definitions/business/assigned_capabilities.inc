@@ -41,7 +41,7 @@ fn variable_page_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Query,
         schema(
             "agent.toolCatalog.tools.variable.page.description",
-            json!([{ "workspaceCode": "TRON_CORE", "current": 1, "size": 20, "search": "OPENAI" }]),
+            json!([{ "current": 1, "size": 20, "search": "OPENAI" }]),
             workspace_scoped_page_schema(json!({
                 "search": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.variable.page.params.search" }
             })),
