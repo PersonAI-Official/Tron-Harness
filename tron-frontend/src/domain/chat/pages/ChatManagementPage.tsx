@@ -2072,7 +2072,16 @@ export function ChatManagementPage() {
       setCreatingSession(true);
       try {
         // Localized composer labels are not user-assigned session titles.
-        const session = await createChatSession({ ...input, title: undefined, projectCode: draftProjectCode, directoryCode: draftDirectoryCode, workingDirectoryCode: draftDirectoryCode ?? draftDirectorySelection, executionMode, planMode });
+        const resolvedDraftDirectory = draftDirectorySelection !== undefined ? draftDirectorySelection : (draftDirectoryCode ?? null);
+        const session = await createChatSession({
+          ...input,
+          title: undefined,
+          projectCode: draftProjectCode,
+          directoryCode: draftProjectCode ? undefined : (resolvedDraftDirectory ?? undefined),
+          workingDirectoryCode: resolvedDraftDirectory ?? undefined,
+          executionMode,
+          planMode,
+        });
         promoteDraftSession(session);
         return session;
       } finally {
@@ -2132,7 +2141,7 @@ export function ChatManagementPage() {
   const { items: workspaceDirectories } = useDirectories(activeWorkspaceCode);
   const activeDirectoryCode = activeSession
     ? (activeSession.directoryCode ?? activeSession.workingDirectoryCode ?? null)
-    : (draftDirectoryCode ?? draftDirectorySelection ?? null);
+    : (draftDirectorySelection !== undefined ? draftDirectorySelection : (draftDirectoryCode ?? null));
   const rightPanelDefaultFileRoot = useMemo(() => {
     if (!activeDirectoryCode) return null;
     const matched = workspaceDirectories.find((item) => item.directoryCode === activeDirectoryCode);

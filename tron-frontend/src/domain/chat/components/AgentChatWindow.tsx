@@ -255,8 +255,17 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
   }, [props.renderRunNoticeExtra]);
   const [branchingMessageId, setBranchingMessageId] = useState<string | null>(null);
   const renderMessageActions = useCallback((message: Ui.ChatMessage) => {
-    // Branching is anchored on an answer: the copy keeps every reply up to it.
-    if (!onBranchMessage || message.role !== "ASSISTANT") return null;
+    // Branching is anchored on a persisted answer: the copy keeps every reply up to it.
+    if (
+      !onBranchMessage
+      || message.role !== "ASSISTANT"
+      || !message.messageId
+      || message.messageId.startsWith("LOCAL-")
+      || message.messageId.startsWith("failed-run:")
+      || !message.content.trim()
+    ) {
+      return null;
+    }
     const label = t("chat.management.branchSession.action");
     const branching = branchingMessageId === message.messageId;
     return <button

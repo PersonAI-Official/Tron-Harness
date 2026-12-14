@@ -617,8 +617,8 @@ agent_runtime.capability.pack.personai.name:
   zh-CN: "PersonAI"
 
 agent_runtime.capability.pack.personai.description:
-  en: "Web search, image generation, task querying and AIGC detection with host credentials"
-  zh-CN: "使用宿主凭据的网页搜索、图片生成、任务查询与 AIGC 检测"
+  en: "Web search, image generation and task querying with host credentials"
+  zh-CN: "使用宿主凭据的网页搜索、图片生成与任务查询"
 
 agent_runtime.capability.pack.web.name:
   en: "Web Fetch"

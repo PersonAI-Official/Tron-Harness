@@ -349,27 +349,28 @@ impl ChatService {
                 .resolve_execution_context(target_workspace, code)
                 .map_err(|_| ChatError::ProjectInvalid)?;
         }
-        // A working directory from the old workspace cannot resolve in the
-        // new one; a cross-workspace move clears it.
-        let keep_working = session.workspace_code == target_workspace;
-        let working_directory = if keep_working {
-            session.working_directory_code.as_deref()
-        } else {
-            None
+        // Quick chats use only their own session directory; topic chats only
+        // keep a working directory that is linked to the target topic.
+        let working_directory = match (target_project, session.workspace_code == target_workspace) {
+            (Some(project_code), true) => match session.working_directory_code.as_deref() {
+                Some(dir_code)
+                    if self.topic_allows_directory(
+                        session.user_code.as_deref(),
+                        project_code,
+                        dir_code,
+                    )? =>
+                {
+                    Some(dir_code)
+                }
+                _ => None,
+            },
+            _ => None,
         };
-        let reference = format!(
-            "TOPIC-REF-{}",
-            self.id_provider
-                .next_id()
-                .map_err(|_| ChatError::StorageFailure)?
-                .value()
-        );
         self.repository().update_managed_session_location(
             session_code,
             target_workspace,
             target_project,
             working_directory,
-            &reference,
         )?;
         self.repository().get_session(session_code)
     }

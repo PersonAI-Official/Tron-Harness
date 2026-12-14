@@ -150,7 +150,7 @@ export const shell = {
     session: {
       move: "移动会话",
       workingDirectory: "工作目录",
-      moveDescription: "选择工作主题或随聊，工作目录保持不变。",
+      moveDescription: "选择目标位置（随聊、工作主题或工作区）。",
       quickChats: "随聊",
       noDirectory: "无",
       locationFailed: "更改会话位置失败",

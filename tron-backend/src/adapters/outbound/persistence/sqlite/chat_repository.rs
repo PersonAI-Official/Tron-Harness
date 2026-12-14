@@ -931,13 +931,11 @@ impl ChatRepository for SqliteChatRepository {
         project_code: Option<&str>,
         directory_code: Option<&str>,
         working_directory_code: Option<&str>,
-        reference_code: &str,
     ) -> Result<(), ChatError> {
         let id = id.to_owned();
         let project = project_code.map(str::to_owned);
         let placement_directory = directory_code.map(str::to_owned);
         let working = working_directory_code.map(str::to_owned);
-        let reference = reference_code.to_owned();
         blocking(async {
             let db = self.host.shared_database().await.map_err(chat_error)?;
             db.call(move |connection| {
@@ -957,11 +955,6 @@ impl ChatRepository for SqliteChatRepository {
                     for code in [placement_directory.as_deref(), working.as_deref()].into_iter().flatten() {
                         let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM directories WHERE directory_code=?1 AND workspace_code=?2 AND archived=0)", params![code, link.workspace_code], |row| row.get(0)).map_err(|_| ChatError::StorageFailure)?;
                         if !exists { return Err(ChatError::DirectoryInvalid); }
-                    }
-                    if let (Some(project), Some(directory)) = (project.as_deref(), working.as_deref()) {
-                        tx.execute("INSERT INTO topic_memos(project_code,notes,revision) VALUES (?1,'',0) ON CONFLICT(project_code) DO NOTHING", [project]).map_err(|_| ChatError::StorageFailure)?;
-                        let inserted = tx.execute("INSERT INTO topic_references(reference_code,project_code,kind,target_code,connection_code,label,url) SELECT ?1,?2,'Directory',directory_code,'',display_name,NULL FROM directories WHERE directory_code=?3 ON CONFLICT(project_code,kind,target_code,connection_code) DO NOTHING", params![reference, project, directory]).map_err(|_| ChatError::StorageFailure)?;
-                        if inserted != 0 { tx.execute("UPDATE topic_memos SET revision=revision+1 WHERE project_code=?1", [project]).map_err(|_| ChatError::StorageFailure)?; }
                     }
                     let container_changed =
                         link.project_code != project || link.directory_code != placement_directory;
@@ -1140,13 +1133,11 @@ impl ChatRepository for SqliteChatRepository {
         target_workspace: &str,
         project_code: Option<&str>,
         working_directory_code: Option<&str>,
-        reference_code: &str,
     ) -> Result<(), ChatError> {
         let id = id.to_owned();
         let target_workspace = target_workspace.to_owned();
         let project = project_code.map(str::to_owned);
         let working = working_directory_code.map(str::to_owned);
-        let reference = reference_code.to_owned();
         blocking(async {
             let db = self.host.shared_database().await.map_err(chat_error)?;
             db.call(move |connection| {
@@ -1178,14 +1169,6 @@ impl ChatRepository for SqliteChatRepository {
                             params![code, target_workspace], |row| row.get(0),
                         ).map_err(|_| ChatError::StorageFailure)?;
                         if !exists { return Err(ChatError::DirectoryInvalid); }
-                    }
-                    if let (Some(project), Some(directory)) = (project.as_deref(), working.as_deref()) {
-                        tx.execute("INSERT INTO topic_memos(project_code,notes,revision) VALUES (?1,'',0) ON CONFLICT(project_code) DO NOTHING", [project]).map_err(|_| ChatError::StorageFailure)?;
-                        let inserted = tx.execute(
-                            "INSERT INTO topic_references(reference_code,project_code,kind,target_code,connection_code,label,url) SELECT ?1,?2,'Directory',directory_code,'',display_name,NULL FROM directories WHERE directory_code=?3 ON CONFLICT(project_code,kind,target_code,connection_code) DO NOTHING",
-                            params![reference, project, directory],
-                        ).map_err(|_| ChatError::StorageFailure)?;
-                        if inserted != 0 { tx.execute("UPDATE topic_memos SET revision=revision+1 WHERE project_code=?1", [project]).map_err(|_| ChatError::StorageFailure)?; }
                     }
                     link.workspace_code = target_workspace.clone();
                     link.project_code = project;

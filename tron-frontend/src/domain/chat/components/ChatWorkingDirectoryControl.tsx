@@ -1,5 +1,5 @@
 import { ChevronDown, Folder, FolderX, Plus } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -13,8 +13,16 @@ import { setChatWorkingDirectory } from "@/domain/chat/api/sessionLocationApi";
 import type { ChatSession } from "@/domain/chat/model";
 import { useDirectories } from "@/domain/directory/hooks/useDirectories";
 import { useSystemDirectoryPicker } from "@/domain/directory/hooks/useSystemDirectoryPicker";
+import { getTopicMemo, type TopicReference } from "@/domain/project/api/topicApi";
 
-export function ChatWorkingDirectoryControl({ session, workspaceCode, draftDirectoryCode, draftSelection, onDraftSelection, disabled }: {
+interface SelectableDirectory {
+  directoryCode: string;
+  name: string;
+  path: string;
+  available: boolean;
+}
+
+export function ChatWorkingDirectoryControl({ session, workspaceCode, draftProjectCode, draftDirectoryCode, draftSelection, onDraftSelection, disabled }: {
   session?: ChatSession | null;
   workspaceCode: string;
   draftProjectCode?: string;
@@ -25,18 +33,77 @@ export function ChatWorkingDirectoryControl({ session, workspaceCode, draftDirec
 }) {
   const { t } = useTranslation("shell");
   const toast = useToast();
-  const { items, loading, error, refresh } = useDirectories(workspaceCode);
+  const { items: workspaceDirectories, loading: directoriesLoading, error: directoriesError, refresh: refreshDirectories } = useDirectories(workspaceCode);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
+  const [topicReferences, setTopicReferences] = useState<TopicReference[]>([]);
+  const [topicLoading, setTopicLoading] = useState(false);
+  const [topicError, setTopicError] = useState<string | null>(null);
+  const [topicRefreshKey, setTopicRefreshKey] = useState(0);
 
-  const fixedDirectoryCode = session ? session.directoryCode : draftDirectoryCode;
-  const currentCode = fixedDirectoryCode ?? (session
-    ? session.workingDirectoryCode ?? session.directoryCode ?? null
-    : draftSelection ?? null);
-  const current = items.find((item) => item.directoryCode === currentCode);
+  const topicProjectCode = session ? (session.projectCode ?? null) : (draftProjectCode ?? null);
+  const refreshTopic = useCallback(() => setTopicRefreshKey((value) => value + 1), []);
+
+  useEffect(() => {
+    if (!topicProjectCode) {
+      setTopicReferences([]);
+      setTopicLoading(false);
+      setTopicError(null);
+      return;
+    }
+    const controller = new AbortController();
+    setTopicLoading(true);
+    setTopicError(null);
+    getTopicMemo(topicProjectCode, controller.signal)
+      .then((memo) => {
+        if (!controller.signal.aborted) {
+          setTopicReferences(memo.references.filter((ref) => ref.kind === "Directory"));
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setTopicError(reason instanceof Error ? reason.message : t("chatSidebar.directory.loadFailed"));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTopicLoading(false);
+      });
+    return () => controller.abort();
+  }, [topicProjectCode, topicRefreshKey, t]);
+
+  const items: SelectableDirectory[] = useMemo(() => {
+    if (!topicProjectCode) {
+      return workspaceDirectories.map((directory) => ({
+        directoryCode: directory.directoryCode,
+        name: directory.name,
+        path: directory.path,
+        available: directory.available,
+      }));
+    }
+    const byCode = new Map(workspaceDirectories.map((directory) => [directory.directoryCode, directory]));
+    return topicReferences.map((reference) => {
+      const matched = byCode.get(reference.targetCode);
+      return {
+        directoryCode: reference.targetCode,
+        name: matched?.name ?? reference.label,
+        path: matched?.path ?? reference.directoryPath ?? "",
+        available: matched ? matched.available : reference.available,
+      };
+    });
+  }, [topicProjectCode, topicReferences, workspaceDirectories]);
+
+  const loading = topicProjectCode ? topicLoading : directoriesLoading;
+  const error = topicProjectCode ? topicError : directoriesError;
+  const refresh = topicProjectCode ? refreshTopic : refreshDirectories;
+
+  const currentCode = session
+    ? (session.directoryCode ?? session.workingDirectoryCode ?? null)
+    : (draftSelection !== undefined ? draftSelection : (draftDirectoryCode ?? null));
+  const current = items.find((item) => item.directoryCode === currentCode)
+    ?? workspaceDirectories.find((item) => item.directoryCode === currentCode);
 
   async function select(code: string | null) {
-    if (disabled || pending || fixedDirectoryCode) return;
+    if (disabled || pending) return;
     if (code === currentCode) { setOpen(false); return; }
     if (!session) { onDraftSelection(code); setOpen(false); return; }
     setPending(true);
@@ -52,15 +119,6 @@ export function ChatWorkingDirectoryControl({ session, workspaceCode, draftDirec
 
   const picker = useSystemDirectoryPicker(workspaceCode, (directory) => select(directory.directoryCode));
   const busy = pending || picker.saving;
-
-  if (fixedDirectoryCode) {
-    return <Tooltip>
-      <TooltipTrigger render={<span tabIndex={0} className="inline-flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-xs text-muted-foreground" aria-label={t("chatSidebar.session.workingDirectory")} />}>
-        <Folder size={14} className="shrink-0" aria-hidden="true" /><span className="max-w-48 truncate">{current?.name ?? t("chatSidebar.directory.unavailable")}</span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-sm break-all">{current?.path ?? t("chatSidebar.directory.unavailable")}</TooltipContent>
-    </Tooltip>;
-  }
 
   return <DropdownMenu open={open} onOpenChange={(value) => {
     if (value) refresh();
@@ -93,11 +151,13 @@ export function ChatWorkingDirectoryControl({ session, workspaceCode, draftDirec
           <span className="truncate">{t("chatSidebar.session.noDirectory")}</span>
         </DropdownMenuRadioItem>
       </DropdownMenuRadioGroup>
-      <DropdownMenuSeparator className="mx-0 my-1" />
-      <DropdownMenuItem disabled={busy || disabled} className="min-h-9 gap-2 px-2 text-xs" onClick={() => { setOpen(false); void picker.choose(); }}>
-        <Plus size={14} className="text-muted-foreground" aria-hidden="true" />
-        {t("chatSidebar.directory.add")}…
-      </DropdownMenuItem>
+      {!topicProjectCode ? <>
+        <DropdownMenuSeparator className="mx-0 my-1" />
+        <DropdownMenuItem disabled={busy || disabled} className="min-h-9 gap-2 px-2 text-xs" onClick={() => { setOpen(false); void picker.choose(); }}>
+          <Plus size={14} className="text-muted-foreground" aria-hidden="true" />
+          {t("chatSidebar.directory.add")}…
+        </DropdownMenuItem>
+      </> : null}
     </DropdownMenuContent>
   </DropdownMenu>;
 }

@@ -142,8 +142,8 @@ agent.toolCatalog.domains.mcp.name:
   zh-CN: "MCP 管理"
 
 agent.toolCatalog.domains.media.description:
-  en: "Generate and inspect images, detect image content or text, and read image and PDF files."
-  zh-CN: "生成和查询图片，检测图片内容或文字，并读取图片和 PDF 文件。"
+  en: "Generate and inspect images, and read image and PDF files."
+  zh-CN: "生成和查询图片，并读取图片和 PDF 文件。"
 
 agent.toolCatalog.domains.media.name:
   en: "Images and documents"

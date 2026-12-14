@@ -99,15 +99,13 @@ pub trait ChatRepository: Send {
         plan_mode: Option<bool>,
         updated_at: &str,
     ) -> Result<(), ChatError>;
-    /// Atomically change placement and execution directory, adding the
-    /// directory to a topic when needed.
+    /// Atomically change placement and execution directory.
     fn update_session_location(
         &mut self,
         session_code: &str,
         project_code: Option<&str>,
         directory_code: Option<&str>,
         working_directory_code: Option<&str>,
-        reference_code: &str,
     ) -> Result<(), ChatError>;
     fn reorder_sessions(
         &mut self,
@@ -133,7 +131,6 @@ pub trait ChatRepository: Send {
         target_workspace_code: &str,
         project_code: Option<&str>,
         working_directory_code: Option<&str>,
-        reference_code: &str,
     ) -> Result<(), ChatError>;
     fn update_session_run(
         &mut self,

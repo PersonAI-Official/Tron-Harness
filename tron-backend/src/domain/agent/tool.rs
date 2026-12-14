@@ -248,20 +248,35 @@ pub(crate) fn validate_workspace_request(
             .pointer("/properties/workspaceCode")
             .is_some()
         {
+            let workspace_required = tool
+                .input_schema
+                .get("required")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|required| required.iter().any(|value| value == "workspaceCode"));
             let workspace = request
                 .input
                 .get("workspaceCode")
                 .and_then(serde_json::Value::as_str)
                 .map(str::trim)
                 .filter(|value| !value.is_empty());
-            if context.is_owning_assistant()
-                || workspace.is_none()
-                || workspace != Some(context.execution_workspace_code().trim())
-            {
+            let authorized_workspace = context.execution_workspace_code().trim();
+            let mismatch = match workspace {
+                Some(provided) => provided != authorized_workspace,
+                None => workspace_required || authorized_workspace.is_empty(),
+            };
+            if context.is_owning_assistant() || mismatch {
                 return Err(ToolError::ExecutionFailed(
                     "workspaceCode is required and must match the current authorized workspace"
                         .into(),
                 ));
+            }
+            if workspace.is_none() && tool.domain_code.as_deref() != Some("harness_rag") {
+                if let Some(input) = request.input.as_object_mut() {
+                    input.insert(
+                        "workspaceCode".into(),
+                        serde_json::Value::String(authorized_workspace.to_string()),
+                    );
+                }
             }
             if tool.domain_code.as_deref() == Some("harness_rag") {
                 if let Some(input) = request.input.as_object_mut() {

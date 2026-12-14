@@ -232,6 +232,24 @@ pub(crate) fn official_remote_descriptors() -> Vec<eliteforge_agent_core::ToolDe
     tools.push(crate::application::topic::topic_read_tool_descriptor());
     tools
 }
+pub(super) fn is_official_remote_source(source: &eliteforge_agent_core::ToolSource) -> bool {
+    matches!(
+        source.pack_id.as_deref(),
+        Some("framework.personai" | "framework.media" | "framework.web" | "framework.connector")
+    ) || matches!(
+        source.plugin_id.as_deref(),
+        Some(
+            "capability.personai"
+                | "framework.media.tools"
+                | "framework.web.tools"
+                | "tron.connector.tools"
+        )
+    ) || matches!(
+        source.provider_id.as_deref(),
+        Some("PersonAiToolProvider" | "MediaToolsPlugin" | "WebToolsPlugin" | "ConnectorTools")
+    )
+}
+
 fn official_remote_records(locale: SupportedLocale) -> Vec<ToolCatalogRecord> {
     use crate::domain::agent::{ToolAvailabilityState, ToolOperationKind};
     let source = |provider: &str, plugin: &str, pack: &str| eliteforge_agent_core::ToolSource {

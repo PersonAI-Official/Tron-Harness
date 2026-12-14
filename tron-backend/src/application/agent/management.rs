@@ -528,6 +528,7 @@ impl AgentManagementService {
                         fixed.source = tool.source;
                     }
                 } else if !super::tool_catalog::is_fixed_code(&tool.tool_code)
+                    && !super::tool_catalog::is_official_remote_source(&tool.source)
                     && domain_code.is_none_or(|domain| tool.domain_code == domain)
                     && search.is_none_or(|query| {
                         format!("{} {} {}", tool.tool_code, tool.name, tool.description)
@@ -581,6 +582,7 @@ impl AgentManagementService {
             .is_none_or(|c| c.available(kind, code))
     }
     pub fn persist_internal_agent_defaults(&self) -> Result<(), AgentManagementError> {
+        self.prune_stale_official_discovered_tools()?;
         for config in self.platform_internal_agent_configs()? {
             self.repository()
                 .upsert_platform_internal_agent_config(&config)?;

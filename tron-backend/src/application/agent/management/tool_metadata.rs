@@ -158,6 +158,35 @@ impl AgentManagementService {
         Ok(())
     }
 
+    pub(super) fn prune_stale_official_discovered_tools(&self) -> Result<(), AgentManagementError> {
+        let mut cache = self.metadata_cache();
+        if cache.discovered.is_none() {
+            cache.discovered = Some(self.repository().list_discovered_tools()?);
+        }
+        let stale: Vec<String> = cache
+            .discovered
+            .as_ref()
+            .unwrap()
+            .iter()
+            .filter(|record| {
+                crate::application::agent::tool_catalog::is_official_remote_source(&record.source)
+                    && !crate::application::agent::tool_catalog::is_fixed_code(&record.tool_code)
+            })
+            .map(|record| record.tool_code.clone())
+            .collect();
+        if stale.is_empty() {
+            return Ok(());
+        }
+        let mut records = cache.discovered.take().unwrap();
+        self.repository().forget_discovered_tools(&stale)?;
+        let stale_set: HashSet<&str> = stale.iter().map(String::as_str).collect();
+        records.retain(|record| !stale_set.contains(record.tool_code.as_str()));
+        cache.discovered = Some(records);
+        cache.permissions = None;
+        self.repository().forget_tool_permissions(&stale)?;
+        Ok(())
+    }
+
     pub(super) fn forget_pack_tool_records(
         &self,
         pack_id: &str,

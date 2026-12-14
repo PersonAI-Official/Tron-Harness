@@ -15,6 +15,7 @@ use crate::{
 enum Placement {
     Topic,
     Quick,
+    Directory,
 }
 
 #[derive(Deserialize)]
@@ -22,6 +23,7 @@ enum Placement {
 pub struct MoveRequest {
     placement: Placement,
     project_code: Option<String>,
+    directory_code: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -36,12 +38,18 @@ pub async fn move_session(
     Path(code): Path<String>,
     Json(request): Json<MoveRequest>,
 ) -> Response {
-    let project = match (request.placement, request.project_code) {
-        (Placement::Topic, Some(code)) if !code.trim().is_empty() => Some(code),
-        (Placement::Quick, None) => None,
+    let result = match (request.placement, request.project_code, request.directory_code) {
+        (Placement::Topic, Some(project_code), None) if !project_code.trim().is_empty() => {
+            state.chats.move_session(&code, Some(project_code), None)
+        }
+        (Placement::Directory, None, Some(directory_code)) if !directory_code.trim().is_empty() => {
+            state.chats.move_session(&code, None, Some(directory_code))
+        }
+        (Placement::Quick, None, None) => state.chats.move_session(&code, None, None),
+        (Placement::Directory, _, _) => return chat_error_response(ChatError::DirectoryInvalid),
         _ => return chat_error_response(ChatError::ProjectInvalid),
     };
-    match state.chats.move_session(&code, project) {
+    match result {
         Ok(session) => Json(ApiResponse::protocol_success(session)).into_response(),
         Err(error) => chat_error_response(error),
     }

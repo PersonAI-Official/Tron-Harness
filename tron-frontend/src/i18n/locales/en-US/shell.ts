@@ -150,7 +150,7 @@ export const shell = {
     session: {
       move: "Move chat",
       workingDirectory: "Working directory",
-      moveDescription: "Choose a work topic or Chats. The working directory stays the same.",
+      moveDescription: "Choose a destination (Chats, Work Topic, or Project).",
       quickChats: "Chats",
       noDirectory: "None",
       locationFailed: "Could not change chat location",

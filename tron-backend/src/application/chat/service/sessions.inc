@@ -42,17 +42,20 @@ impl ChatService {
             ChatSessionSourceType::Manual
         });
         let project_code = normalized_optional(command.project_code);
-        let directory_code = normalized_optional(command.directory_code);
+        let mut directory_code = normalized_optional(command.directory_code);
         if directory_code.is_some() && (project_code.is_some() || source_type != ChatSessionSourceType::Manual) {
             return Err(ChatError::DirectoryInvalid);
-        }
-        if let Some(code) = directory_code.as_deref() {
-            self.directories.as_ref().ok_or(ChatError::DirectoryInvalid)?
-                .resolve(&workspace_code, code).map_err(|_| ChatError::DirectoryInvalid)?;
         }
         let requested_working = normalized_optional(command.working_directory_code);
         if directory_code.as_ref().zip(requested_working.as_ref()).is_some_and(|(directory, working)| directory != working) {
             return Err(ChatError::DirectoryFixed);
+        }
+        if project_code.is_none() && directory_code.is_none() && source_type == ChatSessionSourceType::Manual {
+            directory_code = requested_working.clone();
+        }
+        if let Some(code) = directory_code.as_deref() {
+            self.directories.as_ref().ok_or(ChatError::DirectoryInvalid)?
+                .resolve(&workspace_code, code).map_err(|_| ChatError::DirectoryInvalid)?;
         }
         if let Some(code) = requested_working.as_deref() {
             self.directories.as_ref().ok_or(ChatError::DirectoryInvalid)?
@@ -60,19 +63,26 @@ impl ChatService {
         }
         let working_directory_code = if let Some(project) = project_code.as_deref() {
             if let Some(topics) = self.topics.as_ref() {
-                let _ = topics
+                let memo = topics
                     .get(user_code.as_deref().unwrap_or(""), project)
                     .map_err(|_| ChatError::ProjectInvalid)?;
+                if let Some(code) = requested_working.as_deref() {
+                    let allowed = memo.references.iter().any(|reference| {
+                        reference.kind == crate::domain::topic::TopicReferenceKind::Directory
+                            && reference.target_code == code
+                    });
+                    if !allowed {
+                        return Err(ChatError::DirectoryInvalid);
+                    }
+                }
                 requested_working
             } else if requested_working.is_some() {
                 return Err(ChatError::DirectoryInvalid);
             } else {
                 None
             }
-        } else if let Some(code) = directory_code.as_ref() {
-            requested_working.or_else(|| Some(code.clone()))
         } else {
-            requested_working
+            directory_code.clone()
         };
         let (execution_mode, plan_mode) = command.execution_mode.split_plan(command.plan_mode);
         let session = ChatSession {
@@ -595,12 +605,42 @@ impl ChatService {
         Ok(updated)
     }
 
-    /// Move a manual chat to a topic or quick chats without changing its cwd.
-    pub fn move_session(&self, session_code: &str, project_code: Option<String>) -> Result<ChatSession, ChatError> {
-        self.change_session_location(session_code, Some(normalized_optional(project_code)), None)
+    fn topic_allows_directory(
+        &self,
+        user_code: Option<&str>,
+        project_code: &str,
+        directory_code: &str,
+    ) -> Result<bool, ChatError> {
+        let Some(topics) = self.topics.as_ref() else {
+            return Ok(false);
+        };
+        let memo = topics
+            .get(user_code.unwrap_or(""), project_code)
+            .map_err(|_| ChatError::ProjectInvalid)?;
+        Ok(memo.references.iter().any(|reference| {
+            reference.kind == crate::domain::topic::TopicReferenceKind::Directory
+                && reference.target_code == directory_code
+        }))
     }
 
-    /// Set the cwd independently of the chat's placement.
+    /// Move a manual chat to a topic, a directory, or quick chats.
+    pub fn move_session(
+        &self,
+        session_code: &str,
+        project_code: Option<String>,
+        directory_code: Option<String>,
+    ) -> Result<ChatSession, ChatError> {
+        let project = normalized_optional(project_code);
+        let directory = normalized_optional(directory_code);
+        if project.is_some() && directory.is_some() {
+            return Err(ChatError::ProjectInvalid);
+        }
+        self.change_session_location(session_code, Some((project, directory)), None)
+    }
+
+    /// Set the working directory of a manual chat.
+    /// Topic chats stay in their topic and may only select a directory linked to that topic.
+    /// Quick/directory chats move to the selected directory (or back to quick chats when cleared).
     pub fn change_session_directory(&self, session_code: &str, directory_code: Option<String>) -> Result<ChatSession, ChatError> {
         self.change_session_location(session_code, None, Some(normalized_optional(directory_code)))
     }
@@ -608,7 +648,7 @@ impl ChatService {
     fn change_session_location(
         &self,
         session_code: &str,
-        placement: Option<Option<String>>,
+        placement: Option<(Option<String>, Option<String>)>,
         working: Option<Option<String>>,
     ) -> Result<ChatSession, ChatError> {
         let _guard = self.active_runs.idle_session_guard(session_code).map_err(|error| match error {
@@ -626,21 +666,44 @@ impl ChatService {
             || session.source_code.as_deref().is_some_and(|source| source.starts_with("__assistant:") || source.starts_with("__knowledge:")) {
             return Err(ChatError::WorkspaceForbidden);
         }
-        if session.directory_code.is_some() && working.as_ref().is_some_and(|value| value != &session.directory_code) {
-            return Err(ChatError::DirectoryFixed);
-        }
-        let project = placement.clone().unwrap_or_else(|| session.project_code.clone());
-        let directory = if placement.is_some() { None } else { session.directory_code.clone() };
-        let mut working_directory = working.unwrap_or_else(|| session.working_directory_code.clone().or(session.directory_code.clone()));
-        if working_directory.is_none() && directory.is_some() { working_directory = directory.clone(); }
-        if let Some(code) = project.as_deref() {
-            self.projects.as_ref().ok_or(ChatError::ProjectInvalid)?.resolve_execution_context(&session.workspace_code, code).map_err(|_| ChatError::ProjectInvalid)?;
-        }
-        if let Some(code) = working_directory.as_deref() {
-            self.directories.as_ref().ok_or(ChatError::DirectoryInvalid)?.resolve(&session.workspace_code, code).map_err(|_| ChatError::DirectoryInvalid)?;
-        }
-        let reference = format!("TOPIC-REF-{}", self.id_provider.next_id().map_err(|_| ChatError::StorageFailure)?.value());
-        self.repository().update_session_location(session_code, project.as_deref(), directory.as_deref(), working_directory.as_deref(), &reference)?;
+        let (project, directory, working_directory) = if let Some((target_project, target_directory)) = placement {
+            if let Some(project_code) = target_project {
+                self.projects.as_ref().ok_or(ChatError::ProjectInvalid)?
+                    .resolve_execution_context(&session.workspace_code, &project_code)
+                    .map_err(|_| ChatError::ProjectInvalid)?;
+                let existing_working = session.working_directory_code.clone().or(session.directory_code.clone());
+                let kept_working = match existing_working {
+                    Some(code) if self.topic_allows_directory(session.user_code.as_deref(), &project_code, &code)? => Some(code),
+                    _ => None,
+                };
+                (Some(project_code), None, kept_working)
+            } else if let Some(directory_code) = target_directory {
+                self.directories.as_ref().ok_or(ChatError::DirectoryInvalid)?
+                    .resolve(&session.workspace_code, &directory_code)
+                    .map_err(|_| ChatError::DirectoryInvalid)?;
+                (None, Some(directory_code.clone()), Some(directory_code))
+            } else {
+                (None, None, None)
+            }
+        } else {
+            let requested = working.flatten();
+            if let Some(code) = requested.as_deref() {
+                self.directories.as_ref().ok_or(ChatError::DirectoryInvalid)?
+                    .resolve(&session.workspace_code, code)
+                    .map_err(|_| ChatError::DirectoryInvalid)?;
+            }
+            if let Some(project_code) = session.project_code.as_deref() {
+                if let Some(code) = requested.as_deref() {
+                    if !self.topic_allows_directory(session.user_code.as_deref(), project_code, code)? {
+                        return Err(ChatError::DirectoryInvalid);
+                    }
+                }
+                (Some(project_code.to_owned()), None, requested)
+            } else {
+                (None, requested.clone(), requested)
+            }
+        };
+        self.repository().update_session_location(session_code, project.as_deref(), directory.as_deref(), working_directory.as_deref())?;
         self.repository().get_session(session_code)
     }
 

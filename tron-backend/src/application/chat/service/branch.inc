@@ -2,6 +2,17 @@ use eliteforge_agent_core as fw;
 
 use crate::shared::time::timestamp_to_millis;
 
+/// One source message normalized from Framework history or legacy `tron.message` events.
+struct SourceMessage {
+    id: String,
+    run_code: Option<String>,
+    role: ChatMessageRole,
+    channel: ChatMessageChannel,
+    actor: String,
+    text: String,
+    timestamp_ms: i64,
+}
+
 /// A single copied bubble inside a branched turn.
 struct BranchItem {
     role: ChatMessageRole,
@@ -47,12 +58,7 @@ impl ChatService {
         }) {
             return Err(ChatError::WorkspaceForbidden);
         }
-        let messages = self.repository().list_messages(source_session_code)?;
-        let anchor = messages
-            .iter()
-            .position(|message| message.message_code == anchor_message_code)
-            .ok_or(ChatError::MessageNotFound)?;
-        let turns = branch_turns(&messages[..=anchor]);
+        let turns = self.collect_branch_turns(&source, anchor_message_code).await?;
         if turns.is_empty() {
             return Err(ChatError::MessageNotFound);
         }
@@ -87,6 +93,12 @@ impl ChatService {
         };
         self.repository().create_session(&session)?;
         if let Err(error) = self.write_branch_history(&session, &turns).await {
+            tracing::warn!(
+                source_session_code,
+                branched_session_code = %session.session_code,
+                ?error,
+                "failed to persist branched chat history"
+            );
             // Never leave an empty placeholder behind when the copy fails.
             let _ = self.repository().delete_session(&session.session_code);
             return Err(error);
@@ -94,14 +106,123 @@ impl ChatService {
         self.repository().get_session(&session.session_code)
     }
 
+    /// Build copied turns up to `anchor_message_code` from Framework history,
+    /// falling back to `tron.message` events for legacy sessions or the brief
+    /// post-stream window before `loadHistory` refreshes message IDs.
+    async fn collect_branch_turns(
+        &self,
+        source: &ChatSession,
+        anchor_message_code: &str,
+    ) -> Result<Vec<BranchTurn>, ChatError> {
+        let default_channel = match source.source_type {
+            ChatSessionSourceType::Task => ChatMessageChannel::TaskAgent,
+            _ => ChatMessageChannel::MainAgent,
+        };
+        let actor_fallback = source
+            .agent_code
+            .as_deref()
+            .filter(|code| !code.trim().is_empty())
+            .unwrap_or(MAIN_AGENT_CODE);
+
+        let history_messages = self
+            .load_source_history_messages(&source.session_code)
+            .await?;
+        if !history_messages.is_empty() {
+            let source_messages: Vec<SourceMessage> = history_messages
+                .into_iter()
+                .filter_map(|message| {
+                    history_to_source_message(message, default_channel, actor_fallback)
+                })
+                .collect();
+            let anchor = match source_messages
+                .iter()
+                .position(|message| message.id == anchor_message_code)
+            {
+                Some(index) => index,
+                None => {
+                    let legacy_messages = self.repository().list_messages(&source.session_code)?;
+                    let event_message = legacy_messages
+                        .iter()
+                        .find(|message| message.message_code == anchor_message_code)
+                        .ok_or(ChatError::MessageNotFound)?;
+                    resolve_history_anchor_from_event(&source_messages, event_message)
+                        .ok_or(ChatError::MessageNotFound)?
+                }
+            };
+            return Ok(branch_turns(&source_messages[..=anchor]));
+        }
+
+        let legacy_messages = self.repository().list_messages(&source.session_code)?;
+        let anchor = legacy_messages
+            .iter()
+            .position(|message| message.message_code == anchor_message_code)
+            .ok_or(ChatError::MessageNotFound)?;
+        let source_messages: Vec<SourceMessage> = legacy_messages[..=anchor]
+            .iter()
+            .map(chat_to_source_message)
+            .collect();
+        Ok(branch_turns(&source_messages))
+    }
+
+    async fn load_source_history_messages(
+        &self,
+        session_code: &str,
+    ) -> Result<Vec<fw::HistoryMessage>, ChatError> {
+        let Some(host) = self.framework_host() else {
+            return Ok(Vec::new());
+        };
+        let framework = host
+            .storage_framework()
+            .await
+            .map_err(|_| ChatError::StorageFailure)?;
+        let history = framework
+            .history()
+            .map_err(|_| ChatError::StorageFailure)?;
+
+        for attempt in 0..3 {
+            let mut pages = Vec::new();
+            let mut cursor = None;
+            let mut conflict = false;
+            loop {
+                match history
+                    .read_session(
+                        session_code,
+                        fw::HistoryQuery {
+                            limit: 100,
+                            cursor: cursor.take(),
+                        },
+                    )
+                    .await
+                {
+                    Ok(page) => {
+                        pages.push(page.records.messages);
+                        cursor = page.next_cursor;
+                        if cursor.is_none() {
+                            break;
+                        }
+                    }
+                    Err(fw::StateError::NotFound) => return Ok(Vec::new()),
+                    Err(fw::StateError::Conflict) if attempt < 2 => {
+                        conflict = true;
+                        break;
+                    }
+                    Err(_) => return Err(ChatError::StorageFailure),
+                }
+            }
+            if !conflict {
+                return Ok(pages.into_iter().rev().flatten().collect());
+            }
+        }
+
+        Err(ChatError::StorageFailure)
+    }
+
     /// `旧名称 (2)`, `旧名称 (3)` … so repeated branches stay distinguishable.
     fn next_branch_title(&self, source: &ChatSession) -> Result<String, ChatError> {
         let base = branch_title_base(&source.title);
-        let mut next = 1u32;
+        let mut next = branch_title_index(&source.title, &base).unwrap_or(1);
         for session in self.repository().list_sessions()? {
-            if session.session_code == source.session_code
-                || session.workspace_code != source.workspace_code
-            {
+            if session.workspace_code != source.workspace_code {
                 continue;
             }
             if branch_title_base(&session.title) != base {
@@ -413,15 +534,97 @@ impl ChatService {
     }
 }
 
+fn history_to_source_message(
+    message: fw::HistoryMessage,
+    channel: ChatMessageChannel,
+    actor_fallback: &str,
+) -> Option<SourceMessage> {
+    let role = match message.role {
+        fw::Role::User => ChatMessageRole::User,
+        fw::Role::Assistant => ChatMessageRole::Assistant,
+        fw::Role::System | fw::Role::Tool => return None,
+    };
+    let text: String = message
+        .content
+        .iter()
+        .filter_map(|block| match block {
+            fw::HistoryContentBlock::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let actor = message
+        .provenance
+        .as_ref()
+        .and_then(|provenance| provenance.sender.display_name.as_deref())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| match role {
+            ChatMessageRole::User => "User".to_owned(),
+            ChatMessageRole::Assistant => actor_fallback.to_owned(),
+        });
+    Some(SourceMessage {
+        id: message.id,
+        run_code: Some(message.run_id.to_string()),
+        role,
+        channel,
+        actor,
+        text,
+        timestamp_ms: i64::try_from(message.created_at_ms).unwrap_or(i64::MAX),
+    })
+}
+
+fn chat_to_source_message(message: &ChatMessage) -> SourceMessage {
+    SourceMessage {
+        id: message.message_code.clone(),
+        run_code: message.run_code.clone(),
+        role: message.role,
+        channel: message.channel,
+        actor: message.actor.clone(),
+        text: message.content.clone(),
+        timestamp_ms: timestamp_to_millis(&message.created_at),
+    }
+}
+
+fn resolve_history_anchor_from_event(
+    history: &[SourceMessage],
+    event_message: &ChatMessage,
+) -> Option<usize> {
+    let expected_text = event_message.content.trim();
+    if let Some(run_code) = event_message.run_code.as_deref() {
+        if let Some(index) = history.iter().rposition(|message| {
+            message.role == event_message.role
+                && message.run_code.as_deref() == Some(run_code)
+                && message.text.trim() == expected_text
+                && !expected_text.is_empty()
+        }) {
+            return Some(index);
+        }
+        if let Some(index) = history.iter().rposition(|message| {
+            message.role == event_message.role
+                && message.run_code.as_deref() == Some(run_code)
+                && !message.text.trim().is_empty()
+        }) {
+            return Some(index);
+        }
+    }
+    if expected_text.is_empty() {
+        return None;
+    }
+    history.iter().rposition(|message| {
+        message.role == event_message.role && message.text.trim() == expected_text
+    })
+}
+
 /// Group copied bubbles into turns that start at every user prompt.
-fn branch_turns(messages: &[ChatMessage]) -> Vec<BranchTurn> {
+fn branch_turns(messages: &[SourceMessage]) -> Vec<BranchTurn> {
     let mut turns: Vec<BranchTurn> = Vec::new();
     for message in messages {
-        let text = message.content.trim().to_owned();
+        let text = message.text.trim().to_owned();
         if text.is_empty() {
             continue;
         }
-        let timestamp_ms = timestamp_to_millis(&message.created_at);
+        let timestamp_ms = message.timestamp_ms;
         match message.role {
             ChatMessageRole::User => turns.push(BranchTurn {
                 items: vec![BranchItem {
