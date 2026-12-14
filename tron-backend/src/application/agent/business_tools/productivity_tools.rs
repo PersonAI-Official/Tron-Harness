@@ -208,7 +208,12 @@ fn read_file(path: &Path, locale: &str) -> Result<Vec<u8>, ToolError> {
     }
     Ok(bytes)
 }
-fn write_new(path: &Path, bytes: &[u8], locale: &str) -> Result<(), ToolError> {
+fn write_atomic(
+    path: &Path,
+    bytes: &[u8],
+    locale: &str,
+    overwrite: bool,
+) -> Result<(), ToolError> {
     let parent = path.parent().ok_or_else(|| {
         error(
             t!(
@@ -229,8 +234,18 @@ fn write_new(path: &Path, bytes: &[u8], locale: &str) -> Result<(), ToolError> {
     }
     let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
     std::io::Write::write_all(&mut temporary, bytes).map_err(error)?;
-    temporary.persist_noclobber(path).map_err(error)?;
+    if overwrite {
+        temporary.persist(path).map_err(error)?;
+    } else {
+        temporary.persist_noclobber(path).map_err(error)?;
+    }
     Ok(())
+}
+fn write_new(path: &Path, bytes: &[u8], locale: &str) -> Result<(), ToolError> {
+    write_atomic(path, bytes, locale, false)
+}
+fn write_replace(path: &Path, bytes: &[u8], locale: &str) -> Result<(), ToolError> {
+    write_atomic(path, bytes, locale, true)
 }
 async fn run(
     command: &str,

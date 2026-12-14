@@ -14,7 +14,7 @@ use crate::{
 
 use super::common::{
     enum_tool_error, json_observation, normalize_optional_token, page_records, parse_tool_input,
-    resolve_workspace_code, service_tool_error,
+    resolve_optional_workspace_code, resolve_workspace_code, service_tool_error,
 };
 
 pub(super) fn tools(variables: VariableService) -> Vec<Arc<dyn Tool>> {
@@ -56,11 +56,8 @@ impl Tool for VariablePageTool {
         request: ToolRequest,
         context: &AgentRunContext,
     ) -> Result<ToolExecutionResult, ToolError> {
-        let mut input: VariablePageInput = parse_tool_input(request.input)?;
-        input
-            .workspace_code
-            .get_or_insert_with(|| context.execution_workspace_code().to_owned());
-        let workspace_code = resolve_workspace_code(&input.workspace_code, context)?;
+        let input: VariablePageInput = parse_tool_input(request.input)?;
+        let workspace_code = resolve_optional_workspace_code(&input.workspace_code, context)?;
         let records = self
             .variables
             .list_variables(

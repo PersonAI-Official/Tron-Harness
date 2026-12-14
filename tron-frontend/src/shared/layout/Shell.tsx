@@ -5,6 +5,7 @@ import {
   Check,
   Bot,
   ChevronDown,
+  ChevronRight,
   PanelBottomClose,
   PanelBottomOpen,
   PanelLeftClose,
@@ -198,7 +199,6 @@ export function TronShell({
   const { t } = useTranslation(["common", "shell"]);
   const { currentLocale } = useLocale();
   const { session: authSession } = useLocalProfile();
-  const avatarSrc = authSession?.user.avatarUrl;
   const isMobileViewport = useIsMobile();
   const isRightDrawerViewport = useIsMobile(1024);
   const { pathname, search } = useLocation();
@@ -1156,38 +1156,26 @@ export function TronShell({
     );
   }
 
-  function renderSidebarUserSection(compact: boolean, mobile: boolean) {
-    const displayName = authSession?.user.displayName || t("shell:utilityPanel.user");
-    const initial = displayName.trim().charAt(0).toUpperCase() || "U";
-
+  function renderSidebarUserSection(compact: boolean, _mobile: boolean) {
     return (
-      <div ref={userSectionRef} className={cn("relative flex w-full min-w-0 shrink-0", compact ? "flex-col items-center gap-1" : "items-center gap-1")}>
+      <div ref={userSectionRef} className={cn("relative flex shrink-0", compact ? "flex-col items-center gap-1" : "items-center gap-0.5")}>
+        <RemoteAccessDialog compact={compact} />
         <button
           ref={userMenuTriggerRef}
           className={cn(
-            "flex min-h-14 min-w-0 cursor-pointer items-center rounded-lg py-1 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]",
-            compact
-              ? "w-full justify-center px-1"
-              : "flex-1 gap-2 px-2 hover:bg-[var(--color-hover-surface)]",
+            "flex shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--color-on-surface-variant)] transition-colors hover:bg-[var(--color-hover-surface)] hover:text-[var(--color-on-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]",
+            compact ? "size-10" : "size-9",
+            utilityPanel === "user" && "bg-[var(--color-menu-selected-surface)] text-[var(--color-accent)]",
           )}
           type="button"
           aria-label={t("shell:aria.openUserMenu")}
           aria-expanded={utilityPanel === "user"}
           aria-haspopup="dialog"
+          title={t("shell:aria.openUserMenu")}
           onClick={() => handleUtilityPanelClick("user")}
         >
-          <span className={cn("flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-primary)] text-base font-semibold text-[var(--color-on-primary)]", compact ? "size-10" : "size-12")} aria-hidden="true">
-            {avatarSrc ? <img alt="" className="size-full object-cover" src={avatarSrc} /> : initial}
-          </span>
-          {compact ? null : (
-            <>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-[var(--color-on-surface)]">{displayName}</span>
-              </span>
-            </>
-          )}
+          <Settings size={17} aria-hidden="true" />
         </button>
-        <RemoteAccessDialog compact={compact} />
         {utilityPanel === "user" ? createPortal(
           <div
             ref={utilityPanelRef}
@@ -1198,27 +1186,19 @@ export function TronShell({
             role="dialog" data-theme-anchor="dialog" data-tron-sidebar-surface
             aria-label={t("shell:utilityPanel.user")}
           >
-            <div className="flex min-w-0 items-center gap-2 px-3 py-2">
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-primary)] text-sm font-semibold text-[var(--color-on-primary)]" aria-hidden="true">
-                  {avatarSrc ? <img alt="" className="size-full object-cover" src={avatarSrc} /> : initial}
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium text-[var(--color-on-surface)]">{displayName}</span>
-                </span>
-              </div>
+            {renderUserPanelContent()}
+            <div className="flex items-center gap-1 border-t border-[var(--color-card-border)] p-2">
               <button
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[var(--color-on-surface-variant)] transition-colors hover:bg-[var(--color-hover-surface)] hover:text-[var(--color-on-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
+                className="inline-flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm font-medium text-[var(--color-on-surface)] transition-colors hover:bg-[var(--color-hover-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
                 type="button"
-                aria-label={t("shell:aria.openSystemSettings")}
-                title={t("shell:aria.openSystemSettings")}
                 onClick={openSystemSettings}
               >
-                <Settings size={16} aria-hidden="true" />
+                <Settings size={15} className="shrink-0 text-[var(--color-on-surface-variant)]" aria-hidden="true" />
+                <span className="truncate">{t("shell:aria.openSystemSettings")}</span>
+                <ChevronRight size={14} className="ml-auto shrink-0 text-[var(--color-on-surface-variant)]" aria-hidden="true" />
               </button>
               {userMenuContent ? <div className="shrink-0">{userMenuContent}</div> : null}
             </div>
-            <div className="border-t border-[var(--color-card-border)]">{renderUserPanelContent()}</div>
           </div>,
           document.body,
         ) : null}

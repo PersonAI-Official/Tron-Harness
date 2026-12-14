@@ -43,6 +43,5 @@ export function PersonAiBenefits({ refresh }: { refresh: () => Promise<void> }) 
       {failed ? t("userMenu.retryStatus") : pending ? t("userMenu.checkingIn") : status?.todayCheckedIn ? t("userMenu.checkedIn") : t("userMenu.checkin")}
     </Button>
     {status?.todayCheckedIn && status.todayRewardPoints != null && <span>{t("userMenu.checkinSuccess", { points: status.todayRewardPoints })}</span>}
-    <a className="underline" href="https://personai.chat/person-ai-index/user/home/usage" target="_blank" rel="noreferrer">{t("userMenu.website")}</a>
   </div>;
 }

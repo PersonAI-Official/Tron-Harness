@@ -84,6 +84,15 @@ pub(in crate::application::agent::business_tools) fn resolve_workspace_code(
     Ok(workspace_code.to_string())
 }
 
+pub(in crate::application::agent::business_tools) fn resolve_optional_workspace_code(
+    requested_workspace_code: &Option<String>,
+    context: &AgentRunContext,
+) -> Result<String, ToolError> {
+    let resolved = optional_trimmed(requested_workspace_code.clone())
+        .unwrap_or_else(|| context.execution_workspace_code().trim().to_string());
+    resolve_workspace_code(&Some(resolved), context)
+}
+
 pub(super) fn optional_trimmed(value: Option<String>) -> Option<String> {
     value
         .map(|value| value.trim().to_string())

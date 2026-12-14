@@ -277,8 +277,8 @@ export function TronSidebar({
         <div className={cn("tron-scope-switcher", compact && "tron-scope-switcher-compact")}>
           {renderWorkspaceSelector?.(compact)}
           {renderDomainSelector(compact, isMobile)}
+          <div className="tron-sidebar-actions">{renderFooter(compact, isMobile)}</div>
         </div>
-        <div className="tron-sidebar-account">{renderFooter(compact, isMobile)}</div>
       </SidebarFooter>
     </Sidebar>
   );

@@ -15,7 +15,8 @@ use crate::{
 
 use super::common::{
     ensure_workspace_match, enum_tool_error, json_observation, normalize_optional_token,
-    optional_trimmed, parse_tool_input, resolve_workspace_code, service_tool_error,
+    optional_trimmed, parse_tool_input, resolve_optional_workspace_code, resolve_workspace_code,
+    service_tool_error,
 };
 
 pub(super) fn tools(automations: AutomationService) -> Vec<Arc<dyn Tool>> {
@@ -69,7 +70,7 @@ impl Tool for AutomationPageTool {
         context: &AgentRunContext,
     ) -> Result<ToolExecutionResult, ToolError> {
         let input: AutomationPageInput = parse_tool_input(request.input)?;
-        let workspace_code = resolve_workspace_code(&input.workspace_code, context)?;
+        let workspace_code = resolve_optional_workspace_code(&input.workspace_code, context)?;
         let output = self
             .automations
             .list_automations(AutomationListQuery {

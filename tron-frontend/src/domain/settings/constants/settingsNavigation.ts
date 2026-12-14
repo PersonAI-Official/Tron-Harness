@@ -106,6 +106,7 @@ export const settingsNavigation = [
       {
         label: "Capability Center",
         href: "/settings/capability-packs",
+        icon: Boxes,
         translationKey: "shell:settings.items.capabilityPacks",
       },
       {

@@ -184,13 +184,13 @@ html[data-tron-window-chrome] :is(.tron-shell-toolbar, .tron-settings-frame > he
 }
 .tron-scope-switcher {
   position: relative;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  align-items: center;
   gap: 0.25rem;
   min-width: 0;
 }
-.tron-scope-selector-row { min-width: 0; }
-.tron-sidebar-account { border-top: 1px solid var(--color-card-border); padding-top: 0.5rem; }
+.tron-scope-selector-row { flex: 1 1 0%; min-width: 0; }
+.tron-sidebar-actions { flex-shrink: 0; }
 .tron-scope-selector {
   display: flex;
   align-items: center;
@@ -214,7 +214,8 @@ html[data-tron-window-chrome] :is(.tron-shell-toolbar, .tron-settings-frame > he
 .tron-scope-selector-copy { display: flex; flex: 1; flex-direction: column; gap: 0.125rem; min-width: 0; }
 .tron-scope-selector-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--color-on-surface-variant); font-size: 0.75rem; line-height: 1rem; }
 .tron-scope-selector-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; font-weight: 500; line-height: 1.375rem; }
-.tron-scope-switcher-compact { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.tron-scope-switcher-compact { flex-direction: column; align-items: stretch; gap: 0.25rem; }
+.tron-scope-switcher-compact .tron-scope-selector-row { flex: 0 0 auto; }
 .tron-scope-switcher-compact .tron-scope-selector { justify-content: center; min-height: 2.5rem; padding: 0.5rem; }
 .tron-scope-switcher-compact .tron-scope-selector-copy { align-items: center; }
 @media (prefers-reduced-motion: reduce) {
@@ -228,6 +229,7 @@ html[data-tron-window-chrome] :is(.tron-shell-toolbar, .tron-settings-frame > he
 /* Every collapsed control uses the navigation container's shared center line. */
 .tron-shell-navigation[data-collapsible="icon"] [data-slot="sidebar-header"],
 .tron-shell-navigation[data-collapsible="icon"] [data-slot="sidebar-footer"],
+.tron-shell-navigation[data-collapsible="icon"] .tron-sidebar-pinned,
 .tron-shell-navigation[data-collapsible="icon"] nav[data-theme-part="app-sidebar-menu"] {
   padding-inline: 0;
 }

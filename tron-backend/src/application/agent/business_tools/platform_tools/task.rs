@@ -92,11 +92,14 @@ impl Tool for TaskScopeTool {
                     "PersonAI must use assistant_task tools".into(),
                 ));
             }
-            if request
+            let missing_requested = request
                 .input
                 .get("workspaceCode")
                 .and_then(serde_json::Value::as_str)
-                .is_none_or(|s| s.trim().is_empty())
+                .is_none_or(|s| s.trim().is_empty());
+            if missing_requested
+                && (self.inner.name() != "task_page"
+                    || context.execution_workspace_code().trim().is_empty())
             {
                 return Err(ToolError::ExecutionFailed(
                     "workspaceCode is required".into(),

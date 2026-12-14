@@ -224,7 +224,6 @@ pub fn assess_tool_risk(
             assessment(patch_risk(args), Reason::LocalFileAccess)
         }
         "personai.query_image"
-        | "personai.detect_text"
         | "personai.detect_image" => assessment(ToolRisk::Low, Reason::RemoteServiceCall),
         "web.fetch" => assessment(ToolRisk::Low, Reason::WebAccess),
         "personai.generate_image" => assessment(ToolRisk::Medium, Reason::ImageGeneration),

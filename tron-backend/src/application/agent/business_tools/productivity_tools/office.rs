@@ -684,7 +684,7 @@ fn excel(
         }
         *data = xml.into_bytes();
     }
-    write_new(&output, &pack(entries)?, locale)?;
+    write_replace(&output, &pack(entries)?, locale)?;
     drop(attachment_temp);
     Ok(json!({"path":output,"cellsWritten":count,"formulasRecalculated":false}))
 }
