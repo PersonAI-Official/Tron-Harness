@@ -1,4 +1,4 @@
-import { DEFAULT_AUTH_REDIRECT } from "@/domain/auth";
+
 import { create } from "zustand";
 import { clearChatWorkspaces, rememberChatWorkspace } from "@/shared/api/chatWorkspaceScope";
 
@@ -220,7 +220,7 @@ export const useTabStore = create<TabState>()((set, get) => ({
     // to `/` would remount the entry route and re-run bootstrap redirects.
     return nextActiveTab?.id === DEFAULT_TAB_ID
       ? null
-      : nextActiveTab?.path ?? DEFAULT_AUTH_REDIRECT;
+      : nextActiveTab?.path ?? "/workspace";
   },
 
   removeTab: (tabId) => get().removeTabs([tabId]),

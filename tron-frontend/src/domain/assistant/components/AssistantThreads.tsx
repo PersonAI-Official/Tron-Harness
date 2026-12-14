@@ -8,7 +8,7 @@ import "@personai/agent-ui-chat-react/styles.css";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useChatHistoryLabels, useChatWorkRailLabels } from "@/domain/chat";
-import { useAuthSession } from "@/domain/auth";
+import { useLocalProfile } from "@/store/profileStore";
 import { answerAssistantThreadInteraction, getAssistantThreadHistory, listAssistantThreads, sendAssistantThreadMessage, type AssistantThread } from "../api/assistantApi";
 function uniqueById<T extends { id: string }>(values: T[]): T[] { return [...new Map(values.map(value => [value.id, value])).values()]; }
 function mergePages(pages: SessionHistory[]): SessionHistory | null {
@@ -31,7 +31,7 @@ export function AssistantThreads({ assistantCode, active, requestedThread }: { a
   </section>;
 }
 function AssistantThreadHistory({ assistantCode, thread, active }: { assistantCode: string; thread: AssistantThread; active: boolean }) {
-  const { t } = useTranslation("pages"); const client = useQueryClient(); const [draft, setDraft] = useState(""); const [busy, setBusy] = useState(false); const [actionError, setActionError] = useState(""); const auth = useAuthSession(); const historyLabels = useChatHistoryLabels(); const workRailLabels = useChatWorkRailLabels();
+  const { t } = useTranslation("pages"); const client = useQueryClient(); const [draft, setDraft] = useState(""); const [busy, setBusy] = useState(false); const [actionError, setActionError] = useState(""); const auth = useLocalProfile(); const historyLabels = useChatHistoryLabels(); const workRailLabels = useChatWorkRailLabels();
   const query = useInfiniteQuery({ queryKey: ["assistant-thread-history", assistantCode, thread.sessionCode], initialPageParam: null as HistoryCursor | null,
     queryFn: ({ signal, pageParam }) => getAssistantThreadHistory(assistantCode, thread.sessionCode, { limit: 100, cursor: pageParam }, signal), getNextPageParam: page => page.nextCursor ?? undefined,
     enabled: active, refetchInterval: active && (busy || thread.status === "Running" || thread.status === "AwaitingInput") ? 1500 : false });

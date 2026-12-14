@@ -4,7 +4,7 @@ use super::{
     shell_integration::{ShellIntegration, subshell_bootstrap},
 };
 use crate::application::terminal::TerminalSessionAuthorization;
-use eliteforge_agent_capability_tools::{PtyEvent, PtyService};
+use eliteforge_agent_capability_official_local_first::tools::{PtyEvent, PtyService};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},

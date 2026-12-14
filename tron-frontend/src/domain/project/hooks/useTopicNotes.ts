@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/components/ui/toast";
 import { isApiError } from "@/shared/api/httpClient";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import { getTopicMemo, saveTopicNotes, type TopicMemo } from "../api/topicApi";
 
 type SavePhase = "saved" | "waiting" | "saving" | "error" | "conflict";
@@ -37,7 +37,7 @@ class TopicNotesEditor {
   };
   getSnapshot = () => this.state;
   getMemo = () => this.state.memo;
-  private sameUser = () => useAuthStore.getState().session?.user.userCode === this.userCode;
+  private sameUser = () => useProfileStore.getState().session?.user.userCode === this.userCode;
 
   private readDraft(): Draft | null {
     try {

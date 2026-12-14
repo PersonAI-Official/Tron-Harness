@@ -14,7 +14,6 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SurfaceCard } from "@/shared";
-import { getApiAccessToken } from "@/shared/api/httpClient";
 import {
   DesktopBridge,
   type TestUpdateSourceResult,
@@ -237,7 +236,7 @@ export function UpdateSourcesPage() {
     if (testingId) return;
     setTestingId(source.id);
     try {
-      const result = await bridge.testUpdateSource(source, getApiAccessToken() ?? "");
+      const result = await bridge.testUpdateSource(source, "");
       setTestResults((current) => ({ ...current, [source.id]: result }));
       if (result.ok) {
         const versionText = result.latestVersion ? `v${result.latestVersion}` : pageT("test.noRelease");

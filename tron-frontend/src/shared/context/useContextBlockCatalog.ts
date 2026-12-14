@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { requestApi } from "@/shared/api/httpClient";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import type { ContextBlockUpdateMode, ContextCompressionMetadata } from "./contextBlockPresentation";
 
 export interface ContextBlockMetadata {
@@ -20,7 +20,7 @@ const emptyCatalog: ContextBlockCatalog = new Map();
 export function useContextBlockCatalog(): ContextBlockCatalog {
   const { i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
-  const user = useAuthStore(state => state.session?.user.userCode ?? "");
+  const user = useProfileStore(state => state.session?.user.userCode ?? "");
   const query = useQuery({
     queryKey: ["context-block-metadata", user, locale],
     queryFn: ({ signal }) => requestApi<ContextBlockMetadata[]>("GET /api/v1/context-blocks", { signal, headers: { "Accept-Language": locale } }),

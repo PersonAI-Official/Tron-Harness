@@ -360,7 +360,7 @@ fn identity_snapshot(state: &AppState) -> RemoteIdentityResponse {
     let base_url = resolve_base_url(&config, lan.as_ref(), advertised_port(state, &config));
     let machine_name = resolve_machine_name(&config);
     let profile = state.profiles.current_context().ok().map(|context| {
-        let username = context.person_ai_username.clone();
+        let username = context.display_name.clone();
         RemoteProfileResponse {
             display_name: username.clone(),
             username,

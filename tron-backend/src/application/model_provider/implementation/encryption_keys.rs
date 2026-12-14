@@ -112,12 +112,6 @@ impl ModelProviderService {
                 "UPDATE provider_connections SET credentials_encrypted=?1,status='Connected',last_error=NULL,updated_at=?2 WHERE provider_code='PersonAi'",
                 params![encrypted, now],
             ).map_err(|_| ModelProviderError::Storage)?;
-            if let Some(user) = active.person_ai_user_id.as_deref() {
-                transaction.execute(
-                    "UPDATE person_ai_profile_credentials SET credentials_encrypted=?1,status='Connected',last_error=NULL,updated_at=?2 WHERE person_ai_user_id=?3",
-                    params![encrypted, now, user],
-                ).map_err(|_| ModelProviderError::Storage)?;
-            }
             transaction.commit().map_err(|_| ModelProviderError::Storage)?;
             Ok(Some(credentials))
         }, || ModelProviderError::Storage)

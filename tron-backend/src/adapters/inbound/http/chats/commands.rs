@@ -10,7 +10,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use eliteforge_agent_capability_tools::RunningCommandRecord;
+use eliteforge_agent_capability_official_local_first::tools::RunningCommandRecord;
 use serde::Deserialize;
 use tron_i18n::t;
 

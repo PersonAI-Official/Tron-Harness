@@ -8,8 +8,7 @@ use crate::app::AppState;
 use super::handler::{
     create_authorization_session, disconnect_provider, get_authorization_session,
     get_provider_account_balance, get_provider_connection, list_catalog_models,
-    list_provider_connections, list_sync_runs, poll_authorization_session,
-    poll_reauthorization_session, sync_provider,
+    list_provider_connections, list_sync_runs, poll_authorization_session, sync_provider,
 };
 
 pub fn routes() -> Router<AppState> {
@@ -80,18 +79,6 @@ pub fn profile_routes() -> Router<AppState> {
             get(super::context_layout::list).put(super::context_layout::update),
         )
         .route("/api/v1/context-blocks", get(super::context_blocks::list))
-        .route(
-            "/api/v1/model-providers/{provider_code}/reauthorization-sessions",
-            post(create_authorization_session),
-        )
-        .route(
-            "/api/v1/model-providers/{provider_code}/reauthorization-sessions/{session_id}",
-            get(get_authorization_session),
-        )
-        .route(
-            "/api/v1/model-providers/{provider_code}/reauthorization-sessions/{session_id}/poll",
-            post(poll_reauthorization_session),
-        )
         .route(
             "/api/v1/model-providers/configured",
             get(super::configured::list).post(super::configured::create),

@@ -14,9 +14,8 @@ import { useChatSubagents } from "@/domain/chat/hooks/useChatSubagents";
 import { useChatHistoryLabels, useChatWorkRailLabels } from "@/domain/chat";
 import { createInternalChatAdapter } from "@tron/chat-internal-adapter";
 import type { ChatSession, SendChatMessageInput } from "@tron/chat-core";
-import { getApiAccessToken } from "@/shared/api/httpClient";
 import { applyCurrentLocaleHeader } from "@/i18n";
-import { useAuthSession } from "@/domain/auth";
+import { useLocalProfile } from "@/store/profileStore";
 import { useAssistantPageContext } from "@/shared/layout/assistantPageContext";
 import { useAssistants } from "../hooks/useAssistants";
 import {
@@ -43,7 +42,7 @@ function SessionChat({
   title: string;
 }) {
   const { t } = useTranslation("pages");
-  const auth = useAuthSession();
+  const auth = useLocalProfile();
   const getPageContext = useAssistantPageContext();
   const workRailLabels = useChatWorkRailLabels();
   const historyLabels = useChatHistoryLabels();
@@ -51,7 +50,6 @@ function SessionChat({
     () =>
       createInternalChatAdapter({
         workspaceCode: session.workspaceCode,
-        getAccessToken: getApiAccessToken,
         getHeaders: () => {
           const headers = applyCurrentLocaleHeader(new Headers());
           if (session.ownerAssistantCode)

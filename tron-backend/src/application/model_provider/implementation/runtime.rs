@@ -5,7 +5,7 @@ impl ModelProviderService {
         if !model.starts_with(PERSON_AI_EMBEDDING_PREFIX) {
             return Ok(None);
         }
-        use eliteforge_agent_capability_personai::{
+        use eliteforge_agent_capability_official_personai::{
             PersonAiEmbeddingKind, personai_embedding_batch_limit,
         };
         Ok(Some(personai_embedding_batch_limit(

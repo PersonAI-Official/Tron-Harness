@@ -22,13 +22,13 @@ impl ModelProviderService {
             let mut models = vec![];
             for row in rows {
                 let (dimension,tags)=row.map_err(|_|ModelError::StorageFailure)?;
-                models.push(eliteforge_agent_capability_personai::PersonAiEmbeddingModel {
+                models.push(eliteforge_agent_capability_official_personai::PersonAiEmbeddingModel {
                     model: eliteforge_agent_core::ModelRef::new("personai", &code), dimension,
                     tags: serde_json::from_str(&tags).unwrap_or_default(),
                 });
             }
-            Ok(!eliteforge_agent_capability_personai::personai_embedding_candidates(models,
-                eliteforge_agent_capability_personai::PersonAiEmbeddingKind::Multimodal,None).is_empty())
+            Ok(!eliteforge_agent_capability_official_personai::personai_embedding_candidates(models,
+                eliteforge_agent_capability_official_personai::PersonAiEmbeddingKind::Multimodal,None).is_empty())
         }, ||ModelError::StorageFailure)
     }
 
@@ -235,9 +235,6 @@ impl ModelProviderService {
                 let encrypted = this.encrypt_credentials(&retryable)?;
                 let reason = "PersonAI access token rejected; refresh pending";
                 transaction.execute("UPDATE provider_connections SET status=?2,last_error=?3,authorization_expires_at=0,credentials_encrypted=?4,updated_at=?5 WHERE provider_code=?1", params![ModelProviderCode::PersonAi.storage_value(),ProviderConnectionStatus::Degraded.storage_value(),reason,encrypted,now]).map_err(|_| ModelProviderError::Storage)?;
-                if let Some(user) = active.person_ai_user_id.as_deref() {
-                    transaction.execute("UPDATE person_ai_profile_credentials SET status=?2,last_error=?3,authorization_expires_at=0,credentials_encrypted=?4,updated_at=?5 WHERE person_ai_user_id=?1",params![user,ProviderConnectionStatus::Degraded.storage_value(),reason,encrypted,now]).map_err(|_| ModelProviderError::Storage)?;
-                }
                 transaction.commit().map_err(|_| ModelProviderError::Storage)?;
                 return Ok(());
             }
@@ -249,19 +246,12 @@ impl ModelProviderService {
                 "PersonAI rejected access credentials; reauthorization required"
             };
             transaction.execute("UPDATE provider_connections SET status=?2,last_error=?3,updated_at=?4,credentials_encrypted=CASE WHEN ?5 THEN NULL ELSE credentials_encrypted END,authorization_expires_at=CASE WHEN ?5 THEN NULL ELSE authorization_expires_at END WHERE provider_code=?1",params![ModelProviderCode::PersonAi.storage_value(),ProviderConnectionStatus::AuthRequired.storage_value(),reason,now,unbound]).map_err(|_|ModelProviderError::Storage)?;
-            if let Some(user) = active.person_ai_user_id.as_deref() {
-                transaction.execute("UPDATE person_ai_profile_credentials SET status=?2,last_error=?3,updated_at=?4,credentials_encrypted=CASE WHEN ?5 THEN '' ELSE credentials_encrypted END,authorization_expires_at=CASE WHEN ?5 THEN NULL ELSE authorization_expires_at END WHERE person_ai_user_id=?1",params![user,ProviderConnectionStatus::AuthRequired.storage_value(),reason,now,unbound]).map_err(|_|ModelProviderError::Storage)?;
-            }
             if unbound {
                 this.invalidate_unbound_catalog(&transaction, now)?;
             }
             transaction
                 .commit()
                 .map_err(|_| ModelProviderError::Storage)?;
-            if unbound {
-                this.device_unbound.store(true, Ordering::SeqCst);
-                let _ = this.server_auth_events.send(());
-            }
             Ok(())
          },||ModelProviderError::Storage)
         })();
@@ -284,7 +274,7 @@ impl sdk::ModelTransport for SnapshotTransport {
     async fn json(&self, path: &str, body: &Value) -> Result<Value, fw::ModelError> {
         let routed_body = if path.trim_matches('/') == "chat/completions" {
             Some(
-                eliteforge_agent_capability_personai::personai_generation_request_body(
+                eliteforge_agent_capability_official_personai::personai_generation_request_body(
                     body,
                     self.config.thinking_enabled,
                 ),
@@ -343,7 +333,7 @@ impl sdk::ModelTransport for SnapshotTransport {
     ) -> Result<(), fw::ModelError> {
         let routed_body = if path.trim_matches('/') == "chat/completions" {
             Some(
-                eliteforge_agent_capability_personai::personai_generation_request_body(
+                eliteforge_agent_capability_official_personai::personai_generation_request_body(
                     body,
                     self.config.thinking_enabled,
                 ),

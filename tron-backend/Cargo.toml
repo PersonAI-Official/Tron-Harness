@@ -10,8 +10,8 @@ eliteforge-agent-connector = { path = "../../eliteforge-agent-framework/crates/f
 eliteforge-agent-official-plugin-connector-github = { path = "../../eliteforge-agent-framework/crates/plugin/connector/eliteforge-agent-official-plugin-connector-github" }
 eliteforge-agent-official-plugin-connector-gitlab = { path = "../../eliteforge-agent-framework/crates/plugin/connector/eliteforge-agent-official-plugin-connector-gitlab" }
 eliteforge-agent-official-plugin-connector-gitee = { path = "../../eliteforge-agent-framework/crates/plugin/connector/eliteforge-agent-official-plugin-connector-gitee" }
-eliteforge-agent-capability-auto-routing = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-auto-routing" }
-eliteforge-agent-capability-personai = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-personai" }
+eliteforge-agent-capability-official-auto-routing = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-auto-routing" }
+eliteforge-agent-capability-official-personai = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-personai" }
 eliteforge-agent-official-plugin-tools-web = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-web" }
 eliteforge-agent-official-plugin-tools-media = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-media" }
 eliteforge-agent-official-plugin-tools-discovery = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-discovery" }
@@ -28,7 +28,7 @@ eliteforge-agent-official-plugin-agui = { path = "../../eliteforge-agent-framewo
 eliteforge-agent-memory = { path = "../../eliteforge-agent-framework/crates/plugin/memory/eliteforge-agent-memory" }
 eliteforge-agent-official-plugin-model-http = { path = "../../eliteforge-agent-framework/crates/plugin/model/eliteforge-agent-official-plugin-model-http" }
 eliteforge-agent-official-plugin-tools-human = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-human" }
-eliteforge-agent-capability-external = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-external" }
+eliteforge-agent-capability-official-local-first = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-local-first", default-features = false, features = ["external"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 tracing-appender = "0.2.5"
@@ -38,7 +38,6 @@ async-trait = "0.1"
 tokio-util = "0.7"
 futures-util = "0.3"
 eliteforge-agent-official-plugin-tools-mcp = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-mcp" }
-eliteforge-agent-capability-tools = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-tools" }
 eliteforge-agent-official-plugin-tools-agents = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-agents" }
 tron-harness-capability = { path = "crates/tron-harness-capability" }
 tron-i18n = { path = "crates/i18n" }
@@ -46,8 +45,8 @@ tron-remote-pack = { path = "crates/tron-remote-pack" }
 eliteforge-agent-remote-protocol = { path = "../../eliteforge-agent-framework/crates/remote/eliteforge-agent-remote-protocol" }
 eliteforge-agent-remote-rpc = { path = "../../eliteforge-agent-framework/crates/remote/eliteforge-agent-remote-rpc" }
 eliteforge-agent-remote-server = { path = "../../eliteforge-agent-framework/crates/remote/eliteforge-agent-remote-server" }
-eliteforge-agent-capability-remote-access = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-remote-access" }
-eliteforge-agent-capability-development = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-development" }
+eliteforge-agent-capability-official-remote-access = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-remote-access" }
+eliteforge-agent-capability-official-development = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-development" }
 eliteforge-agent-core = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-core" }
 eliteforge-agent-framework = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-framework", default-features = false }
 eliteforge-agent-capability-runtime = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-capability-runtime" }

@@ -43,7 +43,7 @@ impl IntoResponse for PersonAiApiError {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CheckinStatusVo {
-    today_checked_in: Option<bool>,
+    today_checked_in: bool,
     today_reward_points: Option<f64>,
 }
 #[derive(Serialize)]
@@ -54,19 +54,23 @@ struct CheckinVo {
 }
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/api/v1/account/checkin", get(status).post(checkin))
+    Router::new().route(
+        "/api/v1/model-providers/PersonAi/checkin",
+        get(status).post(checkin),
+    )
 }
 async fn status(
     State(state): State<AppState>,
     auth: RequestAuthContext,
 ) -> Result<Json<ApiResponse<CheckinStatusVo>>, PersonAiApiError> {
-    let cached = state
-        .profiles
-        .cached_account(&auth.user().user_code)
-        .map_err(|_| PersonAiApiError(ModelProviderError::Storage, auth.locale))?;
+    let result = state
+        .model_providers
+        .checkin_status()
+        .await
+        .map_err(|e| PersonAiApiError(e, auth.locale))?;
     Ok(Json(ApiResponse::protocol_success(CheckinStatusVo {
-        today_checked_in: cached.as_ref().and_then(|account| account.today_checked_in),
-        today_reward_points: cached.and_then(|account| account.today_reward_points),
+        today_checked_in: result.today_checked_in,
+        today_reward_points: result.today_reward_points,
     })))
 }
 async fn checkin(
@@ -74,8 +78,8 @@ async fn checkin(
     auth: RequestAuthContext,
 ) -> Result<Json<ApiResponse<CheckinVo>>, PersonAiApiError> {
     let result = state
-        .account_sync
-        .checkin(&auth.user().user_code)
+        .model_providers
+        .checkin()
         .await
         .map_err(|error| PersonAiApiError(error, auth.locale))?;
     Ok(Json(ApiResponse::protocol_success(CheckinVo {

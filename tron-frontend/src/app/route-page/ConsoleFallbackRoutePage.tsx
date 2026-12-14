@@ -1,4 +1,4 @@
-import { AuthUserMenuPanel } from "@/domain/auth";
+import { ProfileMenuLink } from "@/domain/profile/pages/LocalProfilesPage";
 import { tronNavigation, type TronNavItem } from "@/shared";
 import { TronShell } from "@/shared/layout/Shell";
 import { useLocation } from "react-router";
@@ -27,7 +27,7 @@ export default function ConsoleFallbackRoutePage() {
   return (
     <TronShell
       activeItem={resolveActiveItem(pathname)?.label ?? "Apps"}
-      userMenuContent={<AuthUserMenuPanel />}
+      userMenuContent={<ProfileMenuLink />}
     >
       <ConsoleFallbackPage />
     </TronShell>

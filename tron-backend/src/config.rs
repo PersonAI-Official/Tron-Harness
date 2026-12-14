@@ -116,6 +116,27 @@ pub struct SystemAgentConfig {
 }
 
 impl AppConfig {
+    /// Derive runtime paths from the configured roots without rewriting application.yaml.
+    pub(crate) fn scope_to_profile(&mut self, id: &str) -> std::io::Result<()> {
+        use std::path::Path;
+        let scoped_file = |value: &str| -> std::io::Result<String> {
+            let path = Path::new(value);
+            let file = path.file_name().ok_or_else(|| std::io::Error::other("invalid storage path"))?;
+            let dir = path.parent().unwrap_or(Path::new(".")).join("profiles").join(id);
+            std::fs::create_dir_all(&dir)?;
+            Ok(dir.join(file).display().to_string())
+        };
+        self.database_url = scoped_file(&self.database_url)?;
+        self.graph_storage_path = scoped_file(&self.graph_storage_path)?;
+        self.skills_registry_root = Path::new(&self.skills_registry_root).join(id).display().to_string();
+        for storage in self.resource.storage.profiles.values_mut() {
+            if let ResourceStorageProfile::Local(local) = storage {
+                local.root = Path::new(&local.root).join(id).display().to_string();
+            }
+        }
+        Ok(())
+    }
+
     fn runtime_defaults() -> Self {
         Self {
             application_config_path: default_application_config_path_from_home(),

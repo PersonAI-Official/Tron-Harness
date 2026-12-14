@@ -46,9 +46,9 @@ impl SystemCommandProbe for ProcessSystemCommandProbe {
         }
         let effective_command = resolve_effective_command(command_name);
         if agent_code == "dsh" {
-            let catalog = eliteforge_agent_capability_external::DshModelProbe::discover_blocking(
+            let catalog = eliteforge_agent_capability_official_local_first::external::DshModelProbe::discover_blocking(
                 effective_command.as_ref(),
-                eliteforge_agent_capability_external::DshCliOptions {
+                eliteforge_agent_capability_official_local_first::external::DshCliOptions {
                     reuse_stored_credentials: true,
                     provider_profile: Some("desktop".into()),
                     ..Default::default()

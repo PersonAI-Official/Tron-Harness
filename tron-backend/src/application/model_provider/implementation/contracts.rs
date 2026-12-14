@@ -21,7 +21,6 @@ pub struct CreateProviderAuthorizationCommand {
 #[derive(Debug, Clone)]
 pub struct CompleteProviderAuthorizationCommand {
     pub session_id: String,
-    pub expected_person_ai_user_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -36,7 +35,6 @@ pub enum ModelProviderError {
     AuthorizationSessionNotFound,
     AuthorizationPending,
     AuthorizationEnded(String),
-    AuthorizationAccountMismatch,
     InvalidServerBaseUrl,
     InvalidEncryptionKey,
     ConnectionNotReady,
@@ -62,9 +60,6 @@ impl std::fmt::Display for ModelProviderError {
             Self::AuthorizationEnded(status) => {
                 write!(formatter, "authorization ended with status {status}")
             }
-            Self::AuthorizationAccountMismatch => formatter.write_str(
-                "Authorize with the current profile's PersonAI account; add another account from the profile page",
-            ),
             Self::InvalidServerBaseUrl => {
                 formatter.write_str("Person-AI serverBaseUrl must be an HTTP(S) URL")
             }
@@ -109,9 +104,6 @@ impl ModelProviderError {
             Self::AuthorizationEnded(status) => {
                 Message::new("tron.model_provider.authorization_ended")
                     .arg("status", status.clone())
-            }
-            Self::AuthorizationAccountMismatch => {
-                Message::new("tron.model_provider.authorization_account_mismatch")
             }
             Self::InvalidServerBaseUrl => {
                 Message::new("tron.model_provider.invalid_server_base_url")

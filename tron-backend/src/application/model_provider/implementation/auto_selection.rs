@@ -1,5 +1,5 @@
 use super::*;
-use eliteforge_agent_capability_personai::{PERSONAI_PROVIDER, PersonAiAutoRouter};
+use eliteforge_agent_capability_official_personai::{PERSONAI_PROVIDER, PersonAiAutoRouter};
 use eliteforge_agent_core as fw;
 
 pub(super) fn default_auto_routers() -> fw::AutoRouters {
@@ -7,7 +7,7 @@ pub(super) fn default_auto_routers() -> fw::AutoRouters {
     fw::AutoRouters {
         chat: Some(policy.clone()),
         text_generation: Some(Arc::new(
-            eliteforge_agent_capability_personai::PersonAiTextGenerationAutoRouter,
+            eliteforge_agent_capability_official_personai::PersonAiTextGenerationAutoRouter,
         )),
         embedding: Some(policy.clone()),
         multimodal_embedding: Some(policy.clone()),
@@ -49,13 +49,13 @@ impl ModelProviderService {
                     .metadata
                     .insert(PERSONAI_PROVIDER.into(), true.into());
                 candidate.metadata.insert(
-                    eliteforge_agent_capability_personai::PERSONAI_QUALITY.into(),
+                    eliteforge_agent_capability_official_personai::PERSONAI_QUALITY.into(),
                     quality.storage_value().into(),
                 );
                 Some(candidate)
             })
             .collect::<Vec<_>>();
-        Ok(eliteforge_agent_capability_personai::personai_text_generation_candidates(&available))
+        Ok(eliteforge_agent_capability_official_personai::personai_text_generation_candidates(&available))
     }
 
     pub fn with_auto_routers(mut self, routers: fw::AutoRouters) -> Self {
@@ -132,13 +132,13 @@ impl ModelProviderService {
             let mut models = vec![];
             for row in rows {
                 let (code, dimension, tags) = row.map_err(|_| ModelProviderError::Storage)?;
-                models.push(eliteforge_agent_capability_personai::PersonAiEmbeddingModel {
+                models.push(eliteforge_agent_capability_official_personai::PersonAiEmbeddingModel {
                     model: fw::ModelRef::new("personai", format!("{PERSON_AI_EMBEDDING_PREFIX}{code}")),
                     dimension, tags: serde_json::from_str(&tags).unwrap_or_default(),
                 });
             }
-            Ok(eliteforge_agent_capability_personai::personai_embedding_candidates(models,
-                if multimodal { eliteforge_agent_capability_personai::PersonAiEmbeddingKind::Multimodal } else { eliteforge_agent_capability_personai::PersonAiEmbeddingKind::Text },
+            Ok(eliteforge_agent_capability_official_personai::personai_embedding_candidates(models,
+                if multimodal { eliteforge_agent_capability_official_personai::PersonAiEmbeddingKind::Multimodal } else { eliteforge_agent_capability_official_personai::PersonAiEmbeddingKind::Text },
                 Some(crate::domain::model::DEFAULT_EMBEDDING_DIMENSION),
             ))
         }, || ModelProviderError::Storage)?;

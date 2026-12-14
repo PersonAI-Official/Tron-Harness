@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { useAuthSession } from "@/domain/auth";
+import { useLocalProfile } from "@/store/profileStore";
 import { useUpdater } from "./useUpdater";
 
 const STARTUP_CHECK_DELAY_MS = 2500;
@@ -16,13 +16,13 @@ function errorMessage(error: unknown) {
 export function UpdateNotification() {
   const { t } = useTranslation("pages");
   const toast = useToast();
-  const { session, status: authStatus } = useAuthSession();
+  const { session, status: authStatus } = useLocalProfile();
   const { apply, check, isDesktop, startDownload, status } = useUpdater();
   const [dismissed, setDismissed] = useState(false);
   const [startupErrorHidden, setStartupErrorHidden] = useState(true);
 
   useEffect(() => {
-    if (!isDesktop || authStatus !== "authenticated" || !session) return undefined;
+    if (!isDesktop || authStatus !== "ready" || !session) return undefined;
 
     const timer = window.setTimeout(() => {
       void check()

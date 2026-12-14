@@ -10,7 +10,6 @@ import {
 
 import {
   buildApiUrl,
-  getApiAccessToken,
   type EndpointParams,
   parseEndpoint,
 } from "@/shared/api/httpClient";
@@ -158,11 +157,7 @@ export function useServiceQueryState<T>({ apiInitialData, domain, enabled = true
     }
 
     const controller = new AbortController();
-    const accessToken = getApiAccessToken();
-    const headers = new Headers(
-      accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-    );
-    new Headers(requestHeaders).forEach((value, key) => headers.set(key, value));
+    const headers = new Headers(requestHeaders);
     applyCurrentLocaleHeader(headers);
     setLoading(true);
     setError(null);

@@ -19,7 +19,6 @@ import { defaultMainAgentWindowState, MAIN_AGENT_WINDOW_STORAGE_KEY } from "@/do
 import { LocaleMenu } from "./LocaleMenu";
 import { TimeZoneMenu } from "./TimeZoneMenu";
 import { ThemeMenu } from "./ThemeMenu";
-import { CheckinButton } from "@/domain/auth/components/CheckinButton";
 import {
   useCallback,
   createContext,
@@ -52,7 +51,7 @@ import {
 
 import { fetchWorkspaceSwitcher } from "@/domain/admin/api";
 import { fetchNavigationDomains, fetchNavigationMenuTree } from "@/domain/navigation/api";
-import { useAuthSession } from "@/domain/auth";
+import { useLocalProfile } from "@/store/profileStore";
 import { NotificationLauncher } from "@/domain/notification/components/NotificationLauncher";
 import { RemoteAccessDialog } from "@/domain/settings/components/RemoteAccessDialog";
 import { captureAssistantPageContext, AssistantPageContext } from "./assistantPageContext";
@@ -75,11 +74,9 @@ import { OPEN_CHAT_CONTEXT_EVENT, OPEN_CHATS_PAGE_VIEW_EVENT } from "@/shared/li
 import { cn } from "@/shared/lib/utils";
 import { mapNavigationTree } from "@/shared/lib/navigationMenuMapper";
 import { useDismissibleLayer } from "@/shared/hooks/useDismissibleLayer";
-import { useManagedAvatar } from "@/shared/hooks/useManagedAvatar";
 import { useShellShortcuts } from "@/shared/hooks/useShellShortcuts";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { DEFAULT_TAB_ID, panelTabId, useTabStore } from "@/store/tabStore";
-import { useAuthStore } from "@/store/authStore";
 import type { TronNavItem, TronNavSection } from "@/shared/types/ShellNavigation";
 import type {
   WorkspaceSpacesContextValue,
@@ -148,27 +145,11 @@ const TronShellFrameContext = createContext(false);
 
 type WorkspaceSwitcherTreeNode = WorkspaceTreeNode<WorkspaceSwitcherData["secondarySpaces"][number]>;
 
-const PERSON_AI_WEBSITE_URL = "https://personai.chat/person-ai-index/user/home/usage";
 
 export { useOpenRightSidebar } from "@/shared/hooks/useOpenRightSidebar";
 
 function navigationHrefMatches(itemHref: string, activeHref?: string) {
   return Boolean(itemHref && activeHref && (activeHref === itemHref || activeHref.startsWith(`${itemHref}/`)));
-}
-
-function personAiPlanKey(level: number) {
-  switch (level) {
-    case 0:
-      return "free";
-    case 1:
-      return "vip";
-    case 2:
-      return "pro";
-    case 3:
-      return "max";
-    default:
-      return "level";
-  }
 }
 
 function navigationItemHasActiveItem(item: TronNavItem, activeItem: string, activeHref?: string): boolean {
@@ -206,14 +187,6 @@ function compactWorkspacePath(label: string) {
   return label.replace(/\s*\/\s*/g, "/");
 }
 
-function formatRemainingPoints(value: number, locale: string) {
-  return new Intl.NumberFormat(locale, {
-    compactDisplay: "short",
-    maximumFractionDigits: 2,
-    notation: "compact",
-  }).format(value);
-}
-
 export function TronShell({
   activeItem = "Apps",
   children,
@@ -224,20 +197,8 @@ export function TronShell({
 }: TronShellProps) {
   const { t } = useTranslation(["common", "shell"]);
   const { currentLocale } = useLocale();
-  const { session: authSession } = useAuthSession();
-  const personAiPlan = authSession?.user.vipLevel === null || authSession?.user.vipLevel === undefined
-    ? null
-    : t(`shell:userMenu.plans.${personAiPlanKey(authSession.user.vipLevel)}`, {
-      level: authSession.user.vipLevel,
-    });
-  const remainingPoints = authSession?.user.remainingPoints === null || authSession?.user.remainingPoints === undefined
-    ? null
-    : formatRemainingPoints(authSession.user.remainingPoints, currentLocale);
-  const ensureSessionFresh = useAuthStore((state) => state.ensureSessionFresh);
-  const { src: avatarSrc } = useManagedAvatar(authSession?.user.avatarUrl);
-  const handleAvatarLoadError = useCallback(() => {
-    void ensureSessionFresh();
-  }, [ensureSessionFresh]);
+  const { session: authSession } = useLocalProfile();
+  const avatarSrc = authSession?.user.avatarUrl;
   const isMobileViewport = useIsMobile();
   const isRightDrawerViewport = useIsMobile(1024);
   const { pathname, search } = useLocation();
@@ -1197,7 +1158,6 @@ export function TronShell({
 
   function renderSidebarUserSection(compact: boolean, mobile: boolean) {
     const displayName = authSession?.user.displayName || t("shell:utilityPanel.user");
-    const email = authSession?.user.email ?? "";
     const initial = displayName.trim().charAt(0).toUpperCase() || "U";
 
     return (
@@ -1217,17 +1177,12 @@ export function TronShell({
           onClick={() => handleUtilityPanelClick("user")}
         >
           <span className={cn("flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-primary)] text-base font-semibold text-[var(--color-on-primary)]", compact ? "size-10" : "size-12")} aria-hidden="true">
-            {avatarSrc ? <img alt="" className="size-full object-cover" onError={handleAvatarLoadError} src={avatarSrc} /> : initial}
+            {avatarSrc ? <img alt="" className="size-full object-cover" src={avatarSrc} /> : initial}
           </span>
           {compact ? null : (
             <>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium text-[var(--color-on-surface)]">{displayName}</span>
-                {email ? <span className="block truncate text-xs text-[var(--color-on-surface-variant)]">{email}</span> : null}
-                {!email && (personAiPlan || remainingPoints !== null) ? <span className="mt-1 flex min-w-0 items-center gap-2 text-xs text-[var(--color-on-surface-variant)]">
-                  {personAiPlan && <span className="shrink-0 rounded bg-[var(--color-hover-surface)] px-1.5 py-0.5 font-medium leading-none">{personAiPlan}</span>}
-                  {remainingPoints !== null && <span className="truncate tabular-nums" title={t("shell:userMenu.remainingPoints")}>{remainingPoints}</span>}
-                </span> : null}
               </span>
             </>
           )}
@@ -1244,21 +1199,14 @@ export function TronShell({
             aria-label={t("shell:utilityPanel.user")}
           >
             <div className="flex min-w-0 items-center gap-2 px-3 py-2">
-              <a
-                aria-label="打开 PersonAI 官网"
-                className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-1 transition-colors hover:bg-[var(--color-hover-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
-                href={PERSON_AI_WEBSITE_URL}
-                rel="noreferrer"
-                target="_blank"
-              >
+              <div className="flex min-w-0 flex-1 items-center gap-3">
                 <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-primary)] text-sm font-semibold text-[var(--color-on-primary)]" aria-hidden="true">
-                  {avatarSrc ? <img alt="" className="size-full object-cover" onError={handleAvatarLoadError} src={avatarSrc} /> : initial}
+                  {avatarSrc ? <img alt="" className="size-full object-cover" src={avatarSrc} /> : initial}
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium text-[var(--color-on-surface)]">{displayName}</span>
-                  {email ? <span className="block truncate text-xs text-[var(--color-on-surface-variant)]">{email}</span> : null}
                 </span>
-              </a>
+              </div>
               <button
                 className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[var(--color-on-surface-variant)] transition-colors hover:bg-[var(--color-hover-surface)] hover:text-[var(--color-on-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-focus-ring)]"
                 type="button"
@@ -1270,19 +1218,6 @@ export function TronShell({
               </button>
               {userMenuContent ? <div className="shrink-0">{userMenuContent}</div> : null}
             </div>
-            {authSession ? (
-              <dl className="grid grid-cols-[1fr_1fr_auto] items-center gap-x-3 border-t border-[var(--color-card-border)] px-3 py-2 text-xs">
-                <div className="min-w-0">
-                  <dt className="text-[var(--color-on-surface-variant)]">{t("shell:userMenu.plan")}</dt>
-                  <dd className="mt-0.5 truncate font-medium text-[var(--color-on-surface)]">{personAiPlan ?? "—"}</dd>
-                </div>
-                <div className="min-w-0">
-                  <dt className="text-[var(--color-on-surface-variant)]">{t("shell:userMenu.remainingPoints")}</dt>
-                  <dd className="mt-0.5 truncate font-medium tabular-nums text-[var(--color-on-surface)]">{remainingPoints ?? "—"}</dd>
-                </div>
-                <div className="flex justify-end"><dt className="sr-only">{t("shell:userMenu.checkin")}</dt><dd><CheckinButton /></dd></div>
-              </dl>
-            ) : null}
             <div className="border-t border-[var(--color-card-border)]">{renderUserPanelContent()}</div>
           </div>,
           document.body,

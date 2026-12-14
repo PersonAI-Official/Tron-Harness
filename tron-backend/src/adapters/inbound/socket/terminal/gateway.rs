@@ -18,7 +18,7 @@ use super::{
 #[derive(Clone)]
 pub struct TerminalSocketGateway {
     terminal: TerminalService,
-    pty: eliteforge_agent_capability_tools::PtyService,
+    pty: eliteforge_agent_capability_official_local_first::tools::PtyService,
     sessions: Arc<Mutex<HashMap<String, PtySession>>>,
 }
 
@@ -31,7 +31,7 @@ impl TerminalSocketGateway {
         }
     }
 
-    pub fn with_pty(mut self, pty: eliteforge_agent_capability_tools::PtyService) -> Self {
+    pub fn with_pty(mut self, pty: eliteforge_agent_capability_official_local_first::tools::PtyService) -> Self {
         self.pty = pty;
         self
     }

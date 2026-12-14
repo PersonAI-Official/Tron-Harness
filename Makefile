@@ -210,7 +210,7 @@ endif
 help:
 	@echo "Common commands:"
 	@echo "  make install    Install frontend and backend dependencies"
-	@echo "  make clean      清理后端、前端、集成 Web、桌面及 Computer Use 能力包构建产物"
+	@echo "  make clean      清理后端、前端、集成 Web 及桌面构建产物"
 	@echo "  make version VERSION=0.2.0  Set and synchronize the product revision"
 	@echo "  make version-check           Verify all product manifests use revision"
 	@echo ""
@@ -225,12 +225,6 @@ help:
 	@echo ""
 	@echo "Tron 能力包（Framework 依赖来自公开 Git 仓库）:"
 	@echo "  make harness-capability-check Compile the Tron capability package"
-	@echo "  make capability-computer-use 构建可上传到能力中心的 Computer Use 能力包（一平台一份包）"
-	@echo "                    TARGET=windows|macos|linux|wsl；默认按当前系统与架构"
-	@echo "                    macOS 交叉构建 Intel 包：COMPUTER_USE_RUST_TARGET=x86_64-apple-darwin"
-	@echo "                    WSL2 包需传入 COMPUTER_USE_WINDOWS_PACKAGE=同版本同架构的 Windows 包 ZIP；在 Windows 上构建可省略"
-	@echo "                    VERSION 留空或与能力包 manifest 版本一致；SKIP_TESTS=true/false（本目标不运行测试）"
-	@echo "                    产物：output/capability-packs/computer-use/tron.computer-use.<系统>-<架构>-<版本>.zip"
 	@echo ""
 	@echo "Backend commands:"
 	@echo "  make be-install   Fetch backend dependencies"
@@ -286,7 +280,7 @@ else
 endif
 
 .PHONY: clean
-clean: be-clean fe-clean web-clean desktop-clean _computer-use-clean
+clean: be-clean fe-clean web-clean desktop-clean
 
 .PHONY: install
 install: fe-install be-install
@@ -612,22 +606,3 @@ skill-creator-check:
 .PHONY: capability-pages-example
 capability-pages-example: | _build-cache
 	$(CARGO) run --manifest-path "$(BACKEND_MANIFEST)" --example package_pages
-
-.PHONY: capability-computer-use
-capability-computer-use: export TRON_COMPUTER_USE_TARGET = $(TARGET)
-capability-computer-use: export TRON_COMPUTER_USE_RUST_TARGET = $(COMPUTER_USE_RUST_TARGET)
-capability-computer-use: export TRON_COMPUTER_USE_VERSION = $(VERSION)
-capability-computer-use: export TRON_COMPUTER_USE_SKIP_TESTS = $(SKIP_TESTS)
-capability-computer-use: export TRON_COMPUTER_USE_WINDOWS_PACKAGE = $(COMPUTER_USE_WINDOWS_PACKAGE)
-capability-computer-use: | _build-cache
-	$(CARGO) run --locked --manifest-path "capability-packs/computer-use/packager/Cargo.toml"
-
-.PHONY: _computer-use-native
-_computer-use-native: | _build-cache
-	$(CARGO) build --locked --release --manifest-path "capability-packs/computer-use/native/Cargo.toml"
-
-.PHONY: _computer-use-clean
-_computer-use-clean:
-	$(call REMOVE,capability-packs/computer-use/native/target)
-	$(call REMOVE,capability-packs/computer-use/packager/target)
-	$(call REMOVE,output/capability-packs/computer-use)

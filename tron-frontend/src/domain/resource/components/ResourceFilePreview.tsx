@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import type { ApiBlobResponse } from "@/shared/api/httpClient";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import { downloadResourceBinary } from "../api/resourceApi";
 import type { ResourceKind } from "../model/ResourceModel";
 
@@ -29,7 +29,7 @@ export function ResourceFilePreview({ workspaceCode, resourceCode, fileName, kin
   revision?: string; compact?: boolean; fullscreen?: boolean; format?: PreviewFormat;
 }) {
   const { t } = useTranslation("pages");
-  const user = useAuthStore(state => state.session?.user.userCode ?? "");
+  const user = useProfileStore(state => state.session?.user.userCode ?? "");
   const toast = useToast();
   const resource = useQuery({
     queryKey: ["resource-file-preview", user, cacheScope ?? workspaceCode, resourceCode, revision, fileName, kind, format],

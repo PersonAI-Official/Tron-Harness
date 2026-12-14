@@ -5474,6 +5474,7 @@ export const pages = {
     },
     loading: "Loading",
     messages: {
+      connectRequired: "Connect PersonAI in Model Providers to use this feature.",
       authorizationCompleted: "Provider authorization completed.",
       authorizationPageOpened:
         "The the provider authorization page is open. Results are checked automatically after you sign in.",
@@ -5730,66 +5731,24 @@ export const pages = {
     createChild: "Create child workspace",
     requestFailed: "Workspace request failed.",
   },
-  personAiProfiles: {
-    title: "Select user",
-    loading: "Loading…",
-    startUsing: "Start using",
-    switching: "Switching…",
-    authorizeNewAccount: "Authorize new account",
-    authorizing: "Waiting for authorization…",
-    retryingAuthorization: "Connection interrupted. Retrying…",
-    reopenAuthorization: "Open authorization page",
-    cancelAuthorization: "Cancel authorization",
-    signingIn: "Signing in…",
-    reauthorizationRequired:
-      "This device authorization has expired. Sign in to PersonAI again.",
-    reauthorize: "Sign in again",
-    agreement: {
-      checkboxLabel: "I have read and agree to",
-      linkLabel: "User Agreement",
-      title: "User Agreement",
-      description:
-        "Please read the following compliance statement carefully. Checking the box means that you have read and agree to it.",
-      acknowledge: "I have read and agree",
-      confirmTitle: "Please accept the User Agreement",
-      confirmDescription:
-        "Read and accept the User Agreement to continue. Choosing “Agree and continue” will check the agreement box and continue with your action.",
-      confirmAndContinue: "Agree and continue",
-      cancel: "Cancel",
-      rules: {
-        rule1:
-          "You have legally obtained authorization for the model APIs, accounts, keys, quotas, and related services you connect.",
-        rule2:
-          "You use the APIs, accounts, keys, quotas, and services only within the scope of lawful authorization, without unauthorized redistribution, resale, or sublicensing.",
-        rule3:
-          "If you provide generative AI services to the public, you will fulfill applicable filing, security assessment, content safety, complaint handling, logging, and personal information protection obligations.",
-        rule4:
-          "You will not use this system to violate laws, regulatory requirements, platform rules, the public interest, or the lawful rights of third parties.",
-        rule5:
-          "This system does not collect any data for model training. However, it cannot guarantee that your model providers will not use data included in your requests for model training. Their use of data is governed by their own terms of service and privacy policies.",
-        rule6:
-          "This statement is provided only as a risk notice and does not constitute legal advice or a compliance review conclusion.",
-      },
-    },
-    remove: {
-      ariaLabel: "Delete user",
-      title: "Delete local account",
-      description:
-        "This will revoke Tron’s local authorization for “{{username}}”. Sessions, configuration, and data are shared by all accounts; the PersonAI account and Tron data will not be deleted.",
-      unknownAccount: "this account",
-      cancel: "Cancel",
-      confirming: "Deleting…",
-      confirm: "Confirm deletion",
-    },
-    errors: {
-      load: "Unable to load PersonAI accounts",
-      activate: "Unable to switch accounts",
-      create: "Unable to add a PersonAI account",
-      authorize: "PersonAI authorization failed",
-      authorizationExpired: "Authorization expired. Please start again.",
-      authorizationEnded: "Authorization ended without approval. Please start again.",
-      authorizationUnavailable: "Unable to confirm authorization after retrying. Check your connection and try again.",
-      remove: "Failed to remove the local account",
-    },
+  localProfiles: {
+    title: "Local profiles",
+    create: "New profile",
+    edit: "Edit",
+    remove: "Delete",
+    name: "Display name",
+    avatar: "Avatar",
+    clear: "Remove avatar",
+    save: "Save",
+    back: "Back to workspace",
+    use: "Switch",
+    current: "Current profile",
+    retry: "Could not load local profile. Retry",
+    confirm: "Delete “{{name}}”? Its data will no longer be accessible through this profile.",
+    switch: "Switching profiles ends running tasks and terminals. Continue?",
+    failed: "Operation failed. Try again.",
+    invalid: "Choose a PNG, JPEG or WebP image smaller than 180 KB.",
+    waiting: "Loading workspace…",
+    connect: "Connect PersonAI",
   },
 } as const;

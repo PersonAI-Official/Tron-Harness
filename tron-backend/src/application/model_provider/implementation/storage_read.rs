@@ -47,33 +47,6 @@ pub(super) fn read_connection(
         .map_err(|_| ModelProviderError::Storage)
 }
 
-pub(super) fn read_person_ai_profile_credentials(
-    connection: &Connection,
-    person_ai_user_id: &str,
-) -> Result<Option<PersonAiProfileCredentialsRow>, ModelProviderError> {
-    connection
-        .query_row(
-            "SELECT person_ai_user_id, person_ai_username, server_base_url, credentials_encrypted,
-                    status, authorized_at, authorization_expires_at, last_error, updated_at
-             FROM person_ai_profile_credentials WHERE person_ai_user_id = ?1",
-            params![person_ai_user_id],
-            |row| {
-                let status = row.get::<_, String>(4)?;
-                Ok(PersonAiProfileCredentialsRow {
-                    server_base_url: row.get(2)?,
-                    credentials_encrypted: row.get(3)?,
-                    status: ProviderConnectionStatus::from_storage(&status)
-                        .ok_or(rusqlite::Error::InvalidQuery)?,
-                    authorized_at: row.get(5)?,
-                    authorization_expires_at: row.get(6)?,
-                    last_error: row.get(7)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(|_| ModelProviderError::Storage)
-}
-
 pub(super) fn read_authorization_session(
     connection: &Connection,
     session_id: &str,

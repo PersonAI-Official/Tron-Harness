@@ -223,6 +223,8 @@ export const shell = {
     search: "Search Tron...",
   },
   userMenu: {
+    website: "PersonAI website",
+    retryStatus: "Retry check-in status",
     timeZone: "Time zone",
     timeZoneSaveFailed: "Could not save the time zone. Please retry.",
     searchTimeZone: "Search time zones",

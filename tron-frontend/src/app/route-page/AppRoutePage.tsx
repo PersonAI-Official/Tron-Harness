@@ -1,6 +1,6 @@
 import { PlatformWorkspaceScope } from "@/domain/settings/components/PlatformWorkspaceScope";
 import { TabVisibilityProvider } from "@/components/editable-tabs";
-import { AuthUserMenuPanel } from "@/domain/auth";
+import { ProfileMenuLink } from "@/domain/profile/pages/LocalProfilesPage";
 import { UpdateNotification } from "@/domain/update/UpdateNotification";
 import { ReleaseNotesDialog } from "@/domain/update/ReleaseNotesDialog";
 import { SessionImportOnboardingPrompt } from "@/domain/session-import/components/SessionImportOnboardingPrompt";
@@ -136,8 +136,7 @@ function WorkspaceRoutes() {
 
   useEffect(() => {
     // @personai/agent-ui-chat-react renders a plain <a href> inside diagnostic
-    // notices; route same-origin trace links via React Router so a full reload
-    // does not clear in-memory session consent and bounce to /profiles.
+    // notices. Keep same-origin trace navigation inside the current workspace.
     const handleDiagnosticNavigation = (event: MouseEvent) => {
       if (
         event.defaultPrevented ||
@@ -422,7 +421,7 @@ function WorkspaceRoutes() {
           ? t("shell:placeholders.search")
           : undefined
       }
-      userMenuContent={<AuthUserMenuPanel />}
+      userMenuContent={<ProfileMenuLink />}
     >
       {cachedRouteContents}
       {!resolved && pathname !== "/workspace" ? <ConsoleFallbackPage /> : null}

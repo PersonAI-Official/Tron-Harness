@@ -49,7 +49,7 @@ impl ServiceModeRuntime {
             if context.variables.iter().any(|variable| variable.sensitive) {
                 return Err(AgentInvocationError::RuntimeSecretDeliveryUntrusted);
             }
-            let bridge = eliteforge_agent_capability_external::JsonAgentBridge::new(
+            let bridge = eliteforge_agent_capability_official_local_first::external::JsonAgentBridge::new(
                 &self.endpoint,
                 self.client.clone(),
             )
@@ -91,7 +91,7 @@ impl ServiceModeRuntime {
         run_code: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<(), AgentInvocationError>> + Send + 'a>> {
         Box::pin(async move {
-            eliteforge_agent_capability_external::JsonAgentBridge::new(
+            eliteforge_agent_capability_official_local_first::external::JsonAgentBridge::new(
                 &self.endpoint,
                 self.client.clone(),
             )

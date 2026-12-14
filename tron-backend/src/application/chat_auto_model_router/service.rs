@@ -6,7 +6,7 @@ use crate::{
         reasoning::ReasoningEffort,
     },
 };
-use eliteforge_agent_capability_personai::{
+use eliteforge_agent_capability_official_personai::{
     PERSONAI_PROVIDER, PERSONAI_QUALITY, PersonAiAutoRouter,
 };
 use eliteforge_agent_core as fw;

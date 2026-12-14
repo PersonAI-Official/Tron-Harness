@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams, type NavigateOptions } from "react-router
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { fetchWorkspaceOptions } from "@/domain/admin/api";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import { WorkspaceSpacesContext, useWorkspaceSpaces } from "@/shared/hooks/useWorkspaceSpaces";
 import { InfoTooltip } from "@/components/info-tooltip/InfoTooltip";
 import { SelectInput } from "@/components/forms";
@@ -14,7 +14,7 @@ import type { WorkspaceOption } from "@/shared/types/WorkspaceSpace";
 
 export function usePlatformWorkspaces() {
   const { t } = useTranslation("pages");
-  const user = useAuthStore((state) => state.session?.user.userCode ?? "");
+  const user = useProfileStore((state) => state.session?.user.userCode ?? "");
   const select = useCallback((options: WorkspaceOption[]) => localizeWorkspaceOptions(options, t("platformData.defaultWorkspace")), [t]);
   return useQuery({ queryKey: ["platform-data-workspaces", user], queryFn: ({ signal }) => fetchWorkspaceOptions({}, signal), select });
 }

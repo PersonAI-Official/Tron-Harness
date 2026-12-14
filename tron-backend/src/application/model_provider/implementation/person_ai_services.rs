@@ -41,7 +41,7 @@ impl ModelProviderService {
         use eliteforge_agent_core as fw;
         use fw::ModelOperations;
         let model = fw::ModelRef::new("PersonAi", "speech-auto");
-        let adapter = eliteforge_agent_capability_personai::PersonAiSpeechRecognitionModel {
+        let adapter = eliteforge_agent_capability_official_personai::PersonAiSpeechRecognitionModel {
             client: std::sync::Arc::new(
                 crab_serverapi::audio::AudioTranscriptionsClient::new(base)
                     .map_err(server_api_error)?,
@@ -104,7 +104,7 @@ impl ModelProviderService {
             .as_deref()
             .and_then(|value| self.decrypt_credentials(value).ok())
             .ok_or(ModelProviderError::AuthenticationRequired)?;
-        if active.person_ai_user_id.as_deref() != Some(user)
+        if user != self.local_profile_id || active.person_ai_user_id.is_none()
             || current.token != credentials.token
             || current.client_id != credentials.client_id
         {
@@ -113,28 +113,6 @@ impl ModelProviderService {
         Ok((credentials.context(), credentials.server_base_url))
     }
 
-    /// Both reads use the same captured account credentials, even if the active
-    /// profile changes while either request is in flight.
-    pub async fn profile_account_snapshot(
-        &self,
-        user: &str,
-    ) -> Result<(crab_serverapi::auth::AccountInfo, CheckinStatus), ModelProviderError> {
-        let (context, base) = self.person_ai_profile_session(user).await?;
-        let account =
-            crab_serverapi::auth::AccountClient::new(base.clone()).map_err(server_api_error)?;
-        let checkin = CheckinClient::new(base).map_err(server_api_error)?;
-        let (info, status) = tokio::join!(account.get_info(&context), checkin.status(&context));
-        Ok((
-            info.map_err(server_api_error)?,
-            status.map_err(server_api_error)?,
-        ))
-    }
-
-    pub async fn checkin_profile(&self, user: &str) -> Result<CheckinRecord, ModelProviderError> {
-        let (context, base) = self.person_ai_profile_session(user).await?;
-        let client = CheckinClient::new(base).map_err(server_api_error)?;
-        self.person_ai_service_result(client.checkin(&context).await)
-    }
     pub(super) fn person_ai_service_result<T>(
         &self,
         result: Result<T, ServerApiError>,

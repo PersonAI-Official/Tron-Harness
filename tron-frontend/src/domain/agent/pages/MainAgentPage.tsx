@@ -5,14 +5,14 @@ import {
   useWorkspaceSpaces,
 } from "@/shared";
 
-import { useAuthSession } from "@/domain/auth";
+import { useLocalProfile } from "@/store/profileStore";
 import { MainAgentChatWindow } from "@/domain/agent/components/MainAgentChatWindow";
 
 export function MainAgentPage() {
   const { t } = useTranslation(["pages"]);
   const pageT = (key: string, defaultValue: string) => t(`mainAgent.${key}`, { defaultValue });
   const { selectedPrimarySpace, selectedSecondarySpace } = useWorkspaceSpaces();
-  const { session } = useAuthSession();
+  const { session } = useLocalProfile();
   const activeWorkspaceCode = (selectedSecondarySpace ?? selectedPrimarySpace)?.workspaceCode ?? "";
 
   return (

@@ -1,7 +1,7 @@
 //! Host installation, selection and credential lifecycle for shared Framework tools.
 use super::*;
 use crate::application::model_provider::ModelProviderService;
-use eliteforge_agent_capability_personai::{
+use eliteforge_agent_capability_official_personai::{
     PersonAiConfig, PersonAiConnection, PersonAiToolProvider,
 };
 use eliteforge_agent_official_plugin_tools_media::{MediaToolsConfig, MediaToolsPlugin};
@@ -97,7 +97,7 @@ impl fw::ToolProvider for RemoteTools {
                 .get()
                 .and_then(|p| p.sdk_model_authorization_scope().ok());
             for (descriptor, category) in
-                eliteforge_agent_capability_personai::personai_tool_catalog_with_categories()
+                eliteforge_agent_capability_official_personai::personai_tool_catalog_with_categories()
                     .into_iter()
                     .filter(|(d, _)| allowed(&d.call_name))
             {

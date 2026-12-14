@@ -99,8 +99,8 @@ impl FrameworkHost {
     /// adapter sets effective cwd and standing write root to the actual task.
     pub(crate) fn dsh_workspace_options(
         &self,
-    ) -> eliteforge_agent_capability_external::DshWorkspaceOptions {
-        eliteforge_agent_capability_external::DshWorkspaceOptions {
+    ) -> eliteforge_agent_capability_official_local_first::external::DshWorkspaceOptions {
+        eliteforge_agent_capability_official_local_first::external::DshWorkspaceOptions {
             directory: self.0.path.with_extension("workspaces").join("sessions"),
             title: "Tron harness".into(),
         }

@@ -3,7 +3,7 @@ use crate::{
     application::agent::{AgentTerminal, TerminalSnapshot, TerminalStart},
     domain::agent::ToolError,
 };
-use eliteforge_agent_capability_tools::{PtyService, PtySnapshot, PtyStart};
+use eliteforge_agent_capability_official_local_first::tools::{PtyService, PtySnapshot, PtyStart};
 
 #[derive(Default)]
 pub struct LocalAgentTerminal(PtyService);

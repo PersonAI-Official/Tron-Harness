@@ -21,7 +21,6 @@ import { applyCurrentLocaleHeader } from "@/i18n";
 import {
   ApiError,
   buildApiUrl,
-  getApiAccessToken,
   parseEndpoint,
   requestApi,
 } from "@/shared/api/httpClient";
@@ -416,8 +415,6 @@ async function streamChatSse(
   const { path } = parseEndpoint(endpoint);
   const headers = new Headers({ "Content-Type": "application/json" });
   applyCurrentLocaleHeader(headers);
-  const accessToken = getApiAccessToken();
-  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
 
   const response = await tracedFetch(buildApiUrl(path, { sessionCode, ...extraPathParams }), {
     body: JSON.stringify(body),

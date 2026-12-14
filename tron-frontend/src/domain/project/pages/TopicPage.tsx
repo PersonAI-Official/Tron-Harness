@@ -14,12 +14,12 @@ import type { ProjectRecord } from "../model/ProjectModel";
 import { TopicReferencePicker } from "../components/TopicReferencePicker";
 import { TopicCheckoutDialog } from "../components/TopicCheckoutDialog";
 import { useTopicNotes } from "../hooks/useTopicNotes";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import { useTabStore } from "@/store/tabStore";
 
 export function TopicPage() {
   const { projectCode = "" } = useParams();
-  const userCode = useAuthStore((state) => state.session?.user.userCode ?? "");
+  const userCode = useProfileStore((state) => state.session?.user.userCode ?? "");
   return <TopicDetail key={`${userCode}:${projectCode}`} projectCode={projectCode} userCode={userCode} />;
 }
 

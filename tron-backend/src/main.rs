@@ -51,14 +51,21 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("{}", serde_json::to_string(&path)?);
         return Ok(());
     }
-    run_server()
-}
-
-#[tokio::main]
-async fn run_server() -> Result<(), Box<dyn Error>> {
     let config = AppConfig::from_application_yaml()?;
     tron_backend::adapters::outbound::observability::logs::init_application_logging(&config)
         .map_err(|e| std::io::Error::other(e.to_string()))?;
+    loop {
+        // A runtime owns all listeners, background workers and provider sessions of one profile.
+        let runtime = tokio::runtime::Runtime::new()?;
+        let switched = runtime.block_on(run_server(config.clone()))?;
+        runtime.shutdown_timeout(Duration::from_secs(2));
+        if !switched {
+            return Ok(());
+        }
+    }
+}
+
+async fn run_server(config: AppConfig) -> Result<bool, Box<dyn Error>> {
     let socket_addr = config.socket_addr()?;
     let state = AppState::new(config)?;
     state.init_remote_access().await?;
@@ -107,7 +114,15 @@ async fn run_server() -> Result<(), Box<dyn Error>> {
         // and clones every route's middleware state for each new connection.
         result = axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>()).into_future() => {
             result?;
-            Ok(())
+            Ok(false)
+        }
+        _ = state.profiles.wait_for_switch() => {
+            // Flush the activation response before retiring existing HTTP connections.
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            framework.cancel_all_runs();
+            let pty=framework.pty();
+            let _=tokio::join!(framework.close(),tokio::task::spawn_blocking(move||pty.close()));
+            Ok(true)
         }
         _ = shutdown_signal() => {
             sqlite_maintenance.abort();

@@ -71,7 +71,7 @@ impl AssistantExecutor for PlatformAssistantExecutor {
         let context = HeartbeatCheckContext {
             assistant_code: assistant.assistant_code,
             is_main: assistant.is_main,
-            user_code: profile.person_ai_user_id,
+            user_code: profile.profile_id,
             locale,
             now_ms: chrono::Utc::now().timestamp_millis(),
         };
@@ -221,7 +221,7 @@ impl PlatformAssistantExecutor {
                 .profiles
                 .current_context()
                 .map_err(|e| AssistantError::Runtime(e.to_string()))?;
-            let user = profile.person_ai_user_id;
+            let user = profile.profile_id;
             let router = crate::application::model_router::AgentModelRouter::new(
                 self.state.models.clone(),
                 self.state.model_providers.clone(),
@@ -313,7 +313,7 @@ impl PlatformAssistantExecutor {
             .profiles
             .current_context()
             .map_err(|e| AssistantError::Runtime(e.to_string()))?
-            .person_ai_user_id;
+            .profile_id;
         let owner = self
             .state
             .chats

@@ -14,7 +14,7 @@ const BUSINESS_MIGRATIONS: &[&str] = &[
     include_str!("../../../../../migrations/0014_1_1_3.sql"),
     include_str!("../../../../../migrations/0015_1_1_4.sql"),
     include_str!("../../../../../migrations/0016_1_2_0.sql"),
-    include_str!("../../../../../migrations/0017_1_2_0.sql"),
+
 ];
 const MIGRATION_SECTION: &str = "-- tron:migration:";
 
@@ -46,10 +46,14 @@ pub(crate) fn initialize_business(connection: &Connection) -> rusqlite::Result<(
 }
 
 pub(crate) fn initialize_profiles(connection: &Connection) -> rusqlite::Result<()> {
-    let (_, profiles) = INITIAL_SCHEMA
-        .split_once(PROFILE_SECTION)
-        .expect("身份登记库 SQL 区段");
-    initialize(connection, "profiles", profiles)
+    let (_, profiles) = current_schema();
+    initialize(connection, "local-profiles", profiles)
+}
+
+fn current_schema() -> (&'static str, &'static str) {
+    include_str!("../../../../../migrations/0017_1_2_0.sql")
+        .split_once("-- tron:local-profiles")
+        .expect("local profiles schema")
 }
 
 fn initialize(connection: &Connection, scope: &str, sql: &str) -> rusqlite::Result<()> {
@@ -107,7 +111,7 @@ fn refresh_builtin_run_count_defaults(connection: &Connection) -> rusqlite::Resu
 // Apply each business migration once. The marker holds the migration file stem
 // so a migration never runs twice, including on databases created from 0001.
 fn apply_business_migrations(connection: &Connection) -> rusqlite::Result<()> {
-    for migration in BUSINESS_MIGRATIONS {
+    for migration in BUSINESS_MIGRATIONS.iter().copied().chain([current_schema().0]) {
         for section in migration.split(MIGRATION_SECTION).skip(1) {
             let (name, sql) = section.split_once('\n').expect("migration section name");
             let name = name.trim();

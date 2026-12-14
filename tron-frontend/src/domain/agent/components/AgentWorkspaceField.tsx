@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Field } from "@/components/forms";
 import { Button } from "@/components/ui/button";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import { WorkspaceAssignmentDialog } from "@/domain/settings/components/WorkspaceAssignmentDialog";
 import { usePlatformWorkspaces } from "@/domain/settings/components/PlatformWorkspaceScope";
 import { loadAgentWorkspaceGrants } from "../hooks/agentWorkspaceGrants";
@@ -19,7 +19,7 @@ interface Props {
 /** Platform-only field. Selection belongs to the enclosing editor's draft. */
 export function AgentWorkspaceField({ code, name, disabled, selectedCodes, onSelectionChange }: Props) {
   const { t } = useTranslation("pages");
-  const user = useAuthStore((state) => state.session?.user.userCode ?? "");
+  const user = useProfileStore((state) => state.session?.user.userCode ?? "");
   const [open, setOpen] = useState(false);
   const workspaces = usePlatformWorkspaces();
   const builtin = code === "main-agent";

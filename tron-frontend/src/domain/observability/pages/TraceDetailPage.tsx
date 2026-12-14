@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useWorkspaceSpaces } from "@/shared";
 import { PlatformWorkspaceFilter } from "@/domain/settings/components/PlatformWorkspaceScope";
 import { fetchModelSelectOptions } from "@/domain/model/api";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import { useTraceDetail } from "../hooks/useObservability";
 import { TraceInspector } from "../components/TraceInspector";
 
@@ -23,7 +23,7 @@ export function TraceDetailPage() {
   const workspaceCode =
     (selectedSecondarySpace ?? selectedPrimarySpace)?.workspaceCode ?? "";
   const detail = useTraceDetail(workspaceCode, traceId);
-  const userCode = useAuthStore((state) => state.session?.user.userCode ?? "");
+  const userCode = useProfileStore((state) => state.session?.user.userCode ?? "");
   const modelOptions = useQuery({
     queryKey: ["observability-model-options", userCode, workspaceCode],
     queryFn: ({ signal }) => fetchModelSelectOptions(workspaceCode, signal),

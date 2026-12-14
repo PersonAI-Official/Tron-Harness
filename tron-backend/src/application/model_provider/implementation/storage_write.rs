@@ -218,34 +218,6 @@ pub(super) fn replace_authorized_connection(
             ],
         )
         .map_err(|_| ModelProviderError::Storage)?;
-    if provider_code == ModelProviderCode::PersonAi {
-        transaction
-            .execute(
-                "INSERT INTO person_ai_profile_credentials (
-                    person_ai_user_id, person_ai_username, server_base_url, credentials_encrypted,
-                    status, authorized_at, authorization_expires_at, last_error, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?6)
-                 ON CONFLICT(person_ai_user_id) DO UPDATE SET
-                    person_ai_username = excluded.person_ai_username,
-                    server_base_url = excluded.server_base_url,
-                    credentials_encrypted = excluded.credentials_encrypted,
-                    status = excluded.status,
-                    authorized_at = excluded.authorized_at,
-                    authorization_expires_at = excluded.authorization_expires_at,
-                    last_error = NULL,
-                    updated_at = excluded.updated_at",
-                params![
-                    person_ai_user_id,
-                    person_ai_username,
-                    credentials.server_base_url,
-                    encrypted,
-                    ProviderConnectionStatus::Connected.storage_value(),
-                    now,
-                    credentials.authorization_expires_at,
-                ],
-            )
-            .map_err(|_| ModelProviderError::Storage)?;
-    }
     apply_catalog_snapshot(transaction, provider_code, catalog, now)?;
     apply_multimedia_catalog_snapshot(transaction, provider_code, multimedia_catalog, now)?;
     transaction

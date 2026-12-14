@@ -4,14 +4,14 @@ use std::{
     pin::Pin,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
 };
 
 use chrono::DateTime;
 use crab_serverapi::{
     AuthorizedClientApi, AuthorizedClientContext, ServerApiError,
-    auth::{AccountClient, AccountInfo, LoginClient, SessionRequest},
+    auth::{AccountClient, LoginClient, SessionRequest},
     gateway::{ChatCompletionsClient, ProtocolType, QualityType},
     multimedia::MultimediaClient,
 };
@@ -20,7 +20,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use tokio::sync::broadcast;
+
 use url::Url;
 
 mod capability_center;
@@ -65,13 +65,13 @@ const MAX_PROVIDER_SYNC_RUNS: i64 = 10;
 
 #[derive(Clone)]
 pub struct ModelProviderService {
+    local_profile_id: String,
     auto_routers: eliteforge_agent_core::AutoRouters,
     model_executor: Arc<eliteforge_agent_framework::ModelClient>,
     model_attempt_salt: Arc<String>,
     connection: crate::adapters::outbound::persistence::sqlite::framework_storage::SharedDatabase,
     token_refresh_lock: Arc<tokio::sync::Mutex<()>>,
-    server_auth_events: broadcast::Sender<()>,
-    device_unbound: Arc<AtomicBool>,
+    heartbeat: Arc<tokio::sync::Notify>,
     embedding_route_counter: Arc<AtomicU64>,
     device_id: String,
     cipher: Arc<dyn VariableCipher>,
@@ -91,16 +91,6 @@ struct ProviderConnectionRow {
     last_sync_at: Option<i64>,
     last_error: Option<String>,
     updated_at: i64,
-}
-
-#[derive(Debug, Clone)]
-struct PersonAiProfileCredentialsRow {
-    server_base_url: String,
-    credentials_encrypted: String,
-    status: ProviderConnectionStatus,
-    authorized_at: i64,
-    authorization_expires_at: Option<i64>,
-    last_error: Option<String>,
 }
 
 #[derive(Debug, Clone)]

@@ -131,8 +131,6 @@ jobs:
         with:
           workspaces: |
             tron-backend -> target
-            capability-packs/computer-use/native -> target
-            capability-packs/computer-use/packager -> target
       - name: Install GNU Make on Windows
         if: runner.os == 'Windows'
         shell: pwsh

@@ -1,6 +1,6 @@
 //! Host credential bridge; Framework owns all remote tool implementations.
 use super::*;
-use eliteforge_agent_capability_personai::{AccountContext, PersonAiContextProvider};
+use eliteforge_agent_capability_official_personai::{AccountContext, PersonAiContextProvider};
 use tokio::sync::watch;
 
 struct ToolContext {

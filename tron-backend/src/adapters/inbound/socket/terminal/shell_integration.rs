@@ -4,7 +4,7 @@ use std::{
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use eliteforge_agent_capability_tools::PtyCommand;
+use eliteforge_agent_capability_official_local_first::tools::PtyCommand;
 use tempfile::TempDir;
 
 /// Hook script sourced by the shell we spawn and injected into subshells we do

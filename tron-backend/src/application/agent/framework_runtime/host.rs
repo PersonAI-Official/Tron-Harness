@@ -126,8 +126,8 @@ struct Host {
     capability_state: std::sync::RwLock<BTreeMap<String, bool>>,
     extension_state: std::sync::RwLock<BTreeMap<String, bool>>,
     config_lock: tokio::sync::Mutex<()>,
-    pty: eliteforge_agent_capability_tools::PtyService,
-    command_tasks: eliteforge_agent_capability_tools::CommandTaskService,
+    pty: eliteforge_agent_capability_official_local_first::tools::PtyService,
+    command_tasks: eliteforge_agent_capability_official_local_first::tools::CommandTaskService,
     command_completions: std::sync::RwLock<BTreeMap<String, eliteforge_agent_official_plugin_tools_local::CommandCompletions>>,
     framework: RuntimeCell<Framework>,
     storage: OnceCell<eliteforge_agent_official_plugin_storage_local::LocalStorageRuntime>,
@@ -464,9 +464,9 @@ impl FrameworkHost {
             .unwrap_or_default()
     }
 
-    pub(crate) fn opencode_options(&self) -> eliteforge_agent_capability_external::OpenCodeOptions {
+    pub(crate) fn opencode_options(&self) -> eliteforge_agent_capability_official_local_first::external::OpenCodeOptions {
         let config = self.invocation_config().opencode;
-        eliteforge_agent_capability_external::OpenCodeOptions {
+        eliteforge_agent_capability_official_local_first::external::OpenCodeOptions {
             agent: config
                 .agent
                 .map(|value| value.trim().to_owned())
@@ -479,11 +479,11 @@ impl FrameworkHost {
     }
 
     /// Drain owned runs and command processes before shutting down a profile.
-    pub fn pty(&self) -> eliteforge_agent_capability_tools::PtyService {
+    pub fn pty(&self) -> eliteforge_agent_capability_official_local_first::tools::PtyService {
         self.0.pty.clone()
     }
 
-    pub fn command_tasks(&self) -> eliteforge_agent_capability_tools::CommandTaskService {
+    pub fn command_tasks(&self) -> eliteforge_agent_capability_official_local_first::tools::CommandTaskService {
         self.0.command_tasks.clone()
     }
 
@@ -516,7 +516,7 @@ impl FrameworkHost {
     pub fn list_background_commands(
         &self,
         session_code: &str,
-    ) -> Vec<eliteforge_agent_capability_tools::RunningCommandRecord> {
+    ) -> Vec<eliteforge_agent_capability_official_local_first::tools::RunningCommandRecord> {
         self.0
             .command_tasks
             .list_running(session_code)

@@ -4,9 +4,10 @@ impl ModelProviderService {
     pub fn connect(
         database_url: &str,
         cipher: Arc<dyn VariableCipher>,
+        profile_id: &str,
     ) -> Result<Self, ModelProviderError> {
         let connection=crate::adapters::outbound::persistence::sqlite::framework_storage::SharedDatabase::open(database_url).map_err(|_|ModelProviderError::Storage)?;
-        let (device_id,device_unbound)=connection.call(move |connection| {
+        let device_id=connection.call(move |connection| {
         trim_provider_sync_runs(&connection, ModelProviderCode::PersonAi)?;
         let saved_device_id = connection
             .query_row(
@@ -29,32 +30,19 @@ impl ModelProviderService {
                 device_id
             }
         };
-        let device_unbound = connection
-            .query_row(
-                "SELECT EXISTS(
-                    SELECT 1 FROM provider_connections
-                    WHERE provider_code = ?1 AND last_error = ?2
-                )",
-                params![
-                    ModelProviderCode::PersonAi.storage_value(),
-                    "PersonAI device was unbound; login again",
-                ],
-                |row| row.get::<_, bool>(0),
-            )
-            .map_err(|_| ModelProviderError::Storage)?;
-            Ok((device_id,device_unbound))
+        Ok(device_id)
         },||ModelProviderError::Storage)?;
         let adapter: Arc<dyn ModelProviderAdapter> = Arc::new(PersonAiAdapter);
         let mut adapters = HashMap::new();
         adapters.insert(adapter.code(), adapter);
         Ok(Self {
+            local_profile_id: profile_id.to_owned(),
             auto_routers: auto_selection::default_auto_routers(),
             model_executor: Default::default(),
             model_attempt_salt: Arc::new(eliteforge_agent_core::RunId::new_v4().to_string()),
             connection,
             token_refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
-            server_auth_events: broadcast::channel(16).0,
-            device_unbound: Arc::new(AtomicBool::new(device_unbound)),
+            heartbeat: Default::default(),
             embedding_route_counter: Arc::new(AtomicU64::new(0)),
             device_id,
             cipher,
@@ -93,31 +81,8 @@ impl ModelProviderService {
         )
     }
 
-    /// Fetch the current Person-AI account information, including the latest
-    /// signed avatar URL. The SDK deliberately refreshes the credentials before
-    /// this call when necessary; callers must not persist the returned avatar URL.
-    pub async fn get_person_ai_account_info(&self) -> Result<AccountInfo, ModelProviderError> {
-        let credentials = self.active_credentials(ModelProviderCode::PersonAi).await?;
-        let result = AccountClient::new(credentials.server_base_url.clone())
-            .map_err(|_| ModelProviderError::InvalidServerBaseUrl)?
-            .get_info(&credentials.context())
-            .await;
-        match result {
-            Ok(info) => Ok(info),
-            Err(error) => {
-                let mapped = server_api_error(error);
-                self.mark_auth_required_after_rejected_credentials(&mapped);
-                Err(mapped)
-            }
-        }
-    }
-
-    pub fn subscribe_server_auth_events(&self) -> broadcast::Receiver<()> {
-        self.server_auth_events.subscribe()
-    }
-
-    pub fn device_unbound(&self) -> bool {
-        self.device_unbound.load(Ordering::SeqCst)
+    pub fn wake_heartbeat(&self) {
+        self.heartbeat.notify_one();
     }
 
     pub async fn heartbeat_active_profile(&self) -> Result<(), ModelProviderError> {
@@ -140,168 +105,29 @@ impl ModelProviderService {
         };
         let service = self.clone();
         handle.spawn(async move {
-            if let Err(error) = service.heartbeat_active_profile().await
-                && !matches!(
-                    error,
-                    ModelProviderError::AuthenticationRequired
-                        | ModelProviderError::ConnectionNotReady
-                )
-            {
-                tracing::error!("[person-ai] device heartbeat failed: {error}");
-            }
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(5 * 60));
-            interval.tick().await;
             loop {
-                interval.tick().await;
-                if let Err(error) = service.heartbeat_active_profile().await
-                    && !matches!(
-                        error,
-                        ModelProviderError::AuthenticationRequired
-                            | ModelProviderError::ConnectionNotReady
-                    )
+                if !service
+                    .get_connection(ModelProviderCode::PersonAi)
+                    .is_ok_and(|c| {
+                        matches!(
+                            c.status,
+                            ProviderConnectionStatus::Connected
+                                | ProviderConnectionStatus::Degraded
+                        )
+                    })
                 {
-                    tracing::error!("[person-ai] device heartbeat failed: {error}");
+                    service.heartbeat.notified().await;
+                    continue;
+                }
+                if let Err(error) = service.heartbeat_active_profile().await {
+                    tracing::warn!(%error,"PersonAI heartbeat failed");
+                }
+                tokio::select! {
+                    _=service.heartbeat.notified()=>{},
+                    _=tokio::time::sleep(std::time::Duration::from_secs(300))=>{},
                 }
             }
         });
-    }
-
-    pub fn clear_device_unbound_flag(&self) {
-        self.device_unbound.store(false, Ordering::SeqCst);
-    }
-
-    /// Returns the refreshed token belonging to the currently active profile.
-    /// The caller is the local desktop frontend; credentials remain encrypted at rest.
-    pub async fn get_person_ai_access_token(&self) -> Result<String, ModelProviderError> {
-        Ok(self
-            .active_credentials(ModelProviderCode::PersonAi)
-            .await?
-            .token)
-    }
-
-    /// Makes a selected local profile the active Person-AI runtime identity.
-    ///
-    /// The shared provider row remains the runtime entry point for model calls,
-    /// while encrypted credentials are owned by the Person-AI user id. A profile
-    /// without stored credentials must never inherit the previously active
-    /// account's token.
-    pub fn activate_person_ai_profile(
-        &self,
-        person_ai_user_id: &str,
-        person_ai_username: &str,
-    ) -> Result<(), ModelProviderError> {
-        let person_ai_user_id = person_ai_user_id.trim();
-        let person_ai_username = person_ai_username.trim();
-        if person_ai_user_id.is_empty() || person_ai_username.is_empty() {
-            return Err(ModelProviderError::AuthenticationRequired);
-        }
-
-        let now = now_millis();
-
-        let this = self.clone();
-        let worker_person_ai_user_id = person_ai_user_id.to_owned();
-        let worker_person_ai_username = person_ai_username.to_owned();
-        this.connection.clone().call(move |connection| { let person_ai_user_id=&worker_person_ai_user_id; let person_ai_username=&worker_person_ai_username;
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&connection, rusqlite::TransactionBehavior::Immediate)
-            .map_err(|_| ModelProviderError::Storage)?;
-
-        if let Some(credentials) =
-            read_person_ai_profile_credentials(&transaction, person_ai_user_id)?
-        {
-            transaction
-                .execute(
-                    "INSERT INTO provider_connections (
-                        provider_code, person_ai_user_id, person_ai_username, server_base_url,
-                        status, credentials_encrypted, authorized_at, authorization_expires_at,
-                        last_sync_at, last_error, created_at, updated_at
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9, ?7, ?7)
-                     ON CONFLICT(provider_code) DO UPDATE SET
-                        person_ai_user_id = excluded.person_ai_user_id,
-                        person_ai_username = excluded.person_ai_username,
-                        server_base_url = excluded.server_base_url,
-                        status = excluded.status,
-                        credentials_encrypted = excluded.credentials_encrypted,
-                        authorized_at = excluded.authorized_at,
-                        authorization_expires_at = excluded.authorization_expires_at,
-                        last_error = excluded.last_error,
-                        updated_at = excluded.updated_at",
-                    params![
-                        ModelProviderCode::PersonAi.storage_value(),
-                        person_ai_user_id,
-                        person_ai_username,
-                        credentials.server_base_url,
-                        credentials.status.storage_value(),
-                        credentials.credentials_encrypted,
-                        credentials.authorized_at,
-                        credentials.authorization_expires_at,
-                        credentials.last_error,
-                    ],
-                )
-                .map_err(|_| ModelProviderError::Storage)?;
-        } else {
-            transaction
-                .execute(
-                    "INSERT INTO provider_connections (
-                        provider_code, person_ai_user_id, person_ai_username, server_base_url,
-                        status, credentials_encrypted, authorized_at, authorization_expires_at,
-                        last_sync_at, last_error, created_at, updated_at
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, NULL, NULL, ?6, ?7, ?7)
-                     ON CONFLICT(provider_code) DO UPDATE SET
-                        person_ai_user_id = excluded.person_ai_user_id,
-                        person_ai_username = excluded.person_ai_username,
-                        server_base_url = excluded.server_base_url,
-                        status = excluded.status,
-                        credentials_encrypted = NULL,
-                        authorized_at = NULL,
-                        authorization_expires_at = NULL,
-                        last_error = excluded.last_error,
-                        updated_at = excluded.updated_at",
-                    params![
-                        ModelProviderCode::PersonAi.storage_value(),
-                        person_ai_user_id,
-                        person_ai_username,
-                        PERSON_AI_DEFAULT_SERVER_BASE_URL,
-                        ProviderConnectionStatus::AuthRequired.storage_value(),
-                        "credentials are not available for the active Person-AI profile",
-                        now,
-                    ],
-                )
-                .map_err(|_| ModelProviderError::Storage)?;
-        }
-        transaction
-            .commit()
-            .map_err(|_| ModelProviderError::Storage)
-     },||ModelProviderError::Storage)
-    }
-
-    pub fn set_person_ai_identity(
-        &self,
-        person_ai_user_id: &str,
-        person_ai_username: &str,
-    ) -> Result<(), ModelProviderError> {
-        let this = self.clone();
-        let worker_person_ai_user_id = person_ai_user_id.to_owned();
-        let worker_person_ai_username = person_ai_username.to_owned();
-        this.connection.clone().call(
-            move |connection| {
-                let person_ai_user_id = &worker_person_ai_user_id;
-                let person_ai_username = &worker_person_ai_username;
-                connection
-                    .execute(
-                        "UPDATE provider_connections
-                 SET person_ai_user_id = ?1, person_ai_username = ?2, updated_at = ?3
-                 WHERE provider_code = 'PersonAi'",
-                        params![
-                            person_ai_user_id.trim(),
-                            person_ai_username.trim(),
-                            now_millis()
-                        ],
-                    )
-                    .map_err(|_| ModelProviderError::Storage)?;
-                Ok(())
-            },
-            || ModelProviderError::Storage,
-        )
     }
 
     pub fn get_connection(

@@ -110,12 +110,12 @@ pub(super) fn builtin_tool_descriptors(id: &str) -> Vec<eliteforge_agent_core::T
             ThreadCloseTool::descriptor(),
         ],
         "framework.a2ui" => eliteforge_agent_official_plugin_a2ui::tool_descriptors(),
-        "framework.personai" => eliteforge_agent_capability_personai::personai_tool_catalog(),
+        "framework.personai" => eliteforge_agent_capability_official_personai::personai_tool_catalog(),
         "framework.web" => vec![eliteforge_agent_official_plugin_tools_web::web_read_descriptor()],
         "framework.media" => eliteforge_agent_official_plugin_tools_media::media_tool_catalog(),
         tron_harness_capability::PACK_ID => harness_tool_descriptors(),
-        eliteforge_agent_capability_remote_access::PACK_ID => {
-            vec![eliteforge_agent_capability_remote_access::tool_descriptor()]
+        eliteforge_agent_capability_official_remote_access::PACK_ID => {
+            vec![eliteforge_agent_capability_official_remote_access::tool_descriptor()]
         }
         _ => vec![],
     }
@@ -159,16 +159,16 @@ pub(super) fn builtin_contents(id: &str, locale: &str) -> Vec<CapabilityContentI
             "Independent external execution with native session ownership and observation events",
         ));
     }
-    if id == eliteforge_agent_capability_development::PACK_ID {
+    if id == eliteforge_agent_capability_official_development::PACK_ID {
         items.extend(
-            eliteforge_agent_capability_development::skill_names()
+            eliteforge_agent_capability_official_development::skill_names()
                 .into_iter()
                 .map(|name| content("Skill", name, "")),
         );
     }
-    if id == eliteforge_agent_capability_remote_access::PACK_ID {
+    if id == eliteforge_agent_capability_official_remote_access::PACK_ID {
         items.extend(
-            eliteforge_agent_capability_remote_access::skill_names()
+            eliteforge_agent_capability_official_remote_access::skill_names()
                 .into_iter()
                 .map(|name| content("Skill", name, "")),
         );

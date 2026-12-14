@@ -90,7 +90,6 @@ export interface ProviderAuthorizationPollResult {
   completed: boolean;
   session: ProviderAuthorizationSession;
   connection: ModelProviderConnection | null;
-  profileId: string | null;
 }
 
 export const modelProviderApiEndpoints = {
@@ -99,11 +98,9 @@ export const modelProviderApiEndpoints = {
   catalog: "GET /api/v1/model-providers/{providerCode}/catalog",
   accountBalance: "GET /api/v1/model-providers/{providerCode}/account-balance",
   syncRuns: "GET /api/v1/model-providers/{providerCode}/sync-runs",
-  authorize: "POST /api/v1/model-providers/{providerCode}/reauthorization-sessions",
-  authorization: "GET /api/v1/model-providers/{providerCode}/reauthorization-sessions/{sessionId}",
-  pollAuthorization: "POST /api/v1/model-providers/{providerCode}/reauthorization-sessions/{sessionId}/poll",
-  profileAuthorize: "POST /api/v1/model-providers/{providerCode}/authorization-sessions",
-  profilePollAuthorization: "POST /api/v1/model-providers/{providerCode}/authorization-sessions/{sessionId}/poll",
+  authorize: "POST /api/v1/model-providers/{providerCode}/authorization-sessions",
+  authorization: "GET /api/v1/model-providers/{providerCode}/authorization-sessions/{sessionId}",
+  pollAuthorization: "POST /api/v1/model-providers/{providerCode}/authorization-sessions/{sessionId}/poll",
   sync: "POST /api/v1/model-providers/{providerCode}/sync",
   disconnect: "DELETE /api/v1/model-providers/{providerCode}",
 } as const;
@@ -146,14 +143,12 @@ export function fetchProviderSyncRuns(providerCode: string, signal?: AbortSignal
 export function createModelProviderAuthorization(
   providerCode: string,
   payload: { serverBaseUrl?: string | null } = {},
-  purpose: "Provider" | "Profile" = "Provider",
   signal?: AbortSignal,
 ) {
-  return requestApi<ProviderAuthorizationSession>(purpose === "Profile" ? modelProviderApiEndpoints.profileAuthorize : modelProviderApiEndpoints.authorize, {
+  return requestApi<ProviderAuthorizationSession>(modelProviderApiEndpoints.authorize, {
     body: payload,
     pathParams: { providerCode },
     signal,
-    retryOnUnauthorized: purpose !== "Profile",
   });
 }
 
@@ -171,14 +166,12 @@ export function fetchModelProviderAuthorization(
 export function pollModelProviderAuthorization(
   providerCode: string,
   sessionId: string,
-  purpose: "Provider" | "Profile" = "Provider",
   signal?: AbortSignal,
 ) {
-  return requestApi<ProviderAuthorizationPollResult>(purpose === "Profile" ? modelProviderApiEndpoints.profilePollAuthorization : modelProviderApiEndpoints.pollAuthorization, {
+  return requestApi<ProviderAuthorizationPollResult>(modelProviderApiEndpoints.pollAuthorization, {
     body: {},
     pathParams: { providerCode, sessionId },
     signal,
-    retryOnUnauthorized: purpose !== "Profile",
   });
 }
 

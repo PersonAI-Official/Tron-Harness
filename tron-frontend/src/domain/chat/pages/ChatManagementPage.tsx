@@ -32,7 +32,7 @@ import { Badge } from "@/components/ui/badge";
 import { InfoTooltip } from "@/components/info-tooltip";
 import { useWorkspaceSpaces, useTabPanelConfig, useTheme, type TargetPageFrameInspectionResult, useRightPanelTabs } from "@/shared";
 
-import { useToast } from "@/components/ui/toast";
+import { toastManager, useToast } from "@/components/ui/toast";
 import { MarkdownLink } from "@/components/markdown-link";
 import { DesktopBridge } from "@/shared/desktop/DesktopBridge";
 import { cn } from "@/shared/lib/utils";
@@ -55,7 +55,7 @@ import {
   useChatWorkRailLabels,
   useChatHistoryLabels,
 } from "@/domain/chat/hooks";
-import { useAuthSession } from "@/domain/auth";
+import { useLocalProfile } from "@/store/profileStore";
 import { useTranslation } from "react-i18next";
 import { panelTabId, useTabStore } from "@/store/tabStore";
 import { INTERNAL_AGENT_REGISTRY_CHANGED_EVENT } from "@/domain/agent/model";
@@ -85,7 +85,7 @@ import type {
   ReasoningEffort,
 } from "@/domain/model/model";
 import { reasoningEffortOptions } from "@/domain/model/constants/modelPageOptions";
-import { getApiAccessToken, requestApi } from "@/shared/api/httpClient";
+import { requestApi } from "@/shared/api/httpClient";
 import { chatApiEndpoints } from "@/domain/chat/api";
 import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import { useAguiWorkReplayPreferences } from "@/domain/settings/model/aguiWorkReplayPreferences";
@@ -2017,7 +2017,7 @@ export function ChatManagementPage() {
   }), [i18n.language, t]);
   const workRailLabels = useChatWorkRailLabels();
   const historyLabels = useChatHistoryLabels();
-  const { session: authSession } = useAuthSession();
+  const { session: authSession } = useLocalProfile();
   const { preferences: aguiWorkReplayPreferences } = useAguiWorkReplayPreferences();
   const { selectedPrimarySpace, selectedSecondarySpace } = useWorkspaceSpaces();
   const activeWorkspaceCode = (selectedSecondarySpace ?? selectedPrimarySpace)?.workspaceCode ?? "";
@@ -2066,7 +2066,6 @@ export function ChatManagementPage() {
       ? createTronMockChatAdapter()
       : createInternalChatAdapter({
           workspaceCode: activeWorkspaceCode,
-          getAccessToken: getApiAccessToken,
           getHeaders: () => applyCurrentLocaleHeader(new Headers()),
         }),
     [activeWorkspaceCode],
@@ -2564,7 +2563,12 @@ export function ChatManagementPage() {
       if (content) setComposer(content);
       setPendingAttachments((current) => [...current, attachment]);
       if (inspectionSubmitMode(result) === "send" && !selectedModel) {
-        toast.warning(t("chat.management.toasts.selectModelFirst"), { title: t("chat.management.toasts.modelRequiredTitle") });
+        toastManager.add({
+        type: "warning",
+        title: t("chat.management.toasts.modelRequiredTitle"),
+        description: t("chat.management.toasts.selectModelFirst"),
+        actionProps: { children: t("modelProviders.titles.providers"), onClick: () => navigate("/settings/model-providers") },
+      });
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("chat.management.toasts.annotationUploadFailed"), {
@@ -3319,7 +3323,12 @@ export function ChatManagementPage() {
   async function handleCreateGoal(input: SetChatSessionGoalInput, showWorkspace = true) {
     if (sending) return false;
     if (!selectedModel) {
-      toast.warning(t("chat.management.toasts.selectModelFirst"), { title: t("chat.management.toasts.modelRequiredTitle") });
+      toastManager.add({
+        type: "warning",
+        title: t("chat.management.toasts.modelRequiredTitle"),
+        description: t("chat.management.toasts.selectModelFirst"),
+        actionProps: { children: t("modelProviders.titles.providers"), onClick: () => navigate("/settings/model-providers") },
+      });
       return false;
     }
     const created = await runGoalAction(
@@ -3343,7 +3352,12 @@ export function ChatManagementPage() {
   async function handleResumeGoal(input: ChatSessionGoalCommand) {
     if (!activeSession || goalActionInFlight.current) return false;
     if (!selectedModel) {
-      toast.warning(t("chat.management.toasts.selectModelFirst"), { title: t("chat.management.toasts.modelRequiredTitle") });
+      toastManager.add({
+        type: "warning",
+        title: t("chat.management.toasts.modelRequiredTitle"),
+        description: t("chat.management.toasts.selectModelFirst"),
+        actionProps: { children: t("modelProviders.titles.providers"), onClick: () => navigate("/settings/model-providers") },
+      });
       return false;
     }
     goalActionInFlight.current = true;

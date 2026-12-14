@@ -36,8 +36,8 @@ impl RemoteProduct for TronRemoteProduct {
             .current_context()
             .ok()
             .map(|context| ProfileSummary {
-                username: context.person_ai_username.clone(),
-                display_name: context.person_ai_username,
+                username: context.display_name.clone(),
+                display_name: context.display_name,
             })
     }
 }

@@ -3,8 +3,8 @@ use super::{
     AgentInvocationError, AgentRuntime, ModelStreamSink, RuntimeAdapterKey, RuntimeCapabilities,
 };
 use crate::domain::agent::{AgentRunContext, AgentRunResult, ModelStreamEvent, ModelTokenUsage};
-pub use eliteforge_agent_capability_external::ExternalCliKind as SystemAgentCliKind;
-use eliteforge_agent_capability_external::{
+pub use eliteforge_agent_capability_official_local_first::external::ExternalCliKind as SystemAgentCliKind;
+use eliteforge_agent_capability_official_local_first::external::{
     ExternalAgentEventKind, ExternalCli, ExternalCliRequest,
 };
 use std::{future::Future, pin::Pin};
@@ -15,8 +15,8 @@ pub struct SystemCliRuntime {
     command_name: String,
     kind: SystemAgentCliKind,
     working_directory: Option<String>,
-    dsh_workspace: Option<eliteforge_agent_capability_external::DshWorkspaceOptions>,
-    opencode_options: Option<eliteforge_agent_capability_external::OpenCodeOptions>,
+    dsh_workspace: Option<eliteforge_agent_capability_official_local_first::external::DshWorkspaceOptions>,
+    opencode_options: Option<eliteforge_agent_capability_official_local_first::external::OpenCodeOptions>,
 }
 impl SystemCliRuntime {
     pub fn new(
@@ -38,14 +38,14 @@ impl SystemCliRuntime {
     }
     pub(crate) fn with_dsh_workspace(
         mut self,
-        workspace: Option<eliteforge_agent_capability_external::DshWorkspaceOptions>,
+        workspace: Option<eliteforge_agent_capability_official_local_first::external::DshWorkspaceOptions>,
     ) -> Self {
         self.dsh_workspace = workspace;
         self
     }
     pub(crate) fn with_opencode_options(
         mut self,
-        options: Option<eliteforge_agent_capability_external::OpenCodeOptions>,
+        options: Option<eliteforge_agent_capability_official_local_first::external::OpenCodeOptions>,
     ) -> Self {
         self.opencode_options = options;
         self
@@ -68,7 +68,7 @@ impl SystemCliRuntime {
         let overflow = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let observed_overflow = overflow.clone();
         let sink = Some(std::sync::Arc::new(
-            move |event: eliteforge_agent_capability_external::ExternalAgentEvent| match event.kind
+            move |event: eliteforge_agent_capability_official_local_first::external::ExternalAgentEvent| match event.kind
             {
                 ExternalAgentEventKind::Text | ExternalAgentEventKind::ReasoningSummary => {
                     if let Some(sink) = &sink {
@@ -99,7 +99,7 @@ impl SystemCliRuntime {
                 }
             },
         )
-            as eliteforge_agent_capability_external::ExternalAgentSink);
+            as eliteforge_agent_capability_official_local_first::external::ExternalAgentSink);
         let effective_command =
             super::super::system_agent_model_probe::resolve_effective_command(&self.command_name);
         let result = ExternalCli::new(
@@ -117,13 +117,13 @@ impl SystemCliRuntime {
                 .reasoning_effort
                 .map(|effort| effort.provider_value().to_owned()),
         )
-        .with_dsh_options(eliteforge_agent_capability_external::DshCliOptions {
+        .with_dsh_options(eliteforge_agent_capability_official_local_first::external::DshCliOptions {
             reuse_stored_credentials: true,
             provider_profile: Some("desktop".into()),
             workspace: self.dsh_workspace.clone(),
         })
         .with_opencode_options(self.opencode_options.clone().unwrap_or_else(|| {
-            eliteforge_agent_capability_external::OpenCodeOptions {
+            eliteforge_agent_capability_official_local_first::external::OpenCodeOptions {
                 agent: Some("build".into()),
                 ..Default::default()
             }
@@ -136,10 +136,10 @@ impl SystemCliRuntime {
         .invoke(request, sink)
         .await
         .map_err(|error| match error {
-            eliteforge_agent_capability_external::TransportError::PromptRequired => {
+            eliteforge_agent_capability_official_local_first::external::TransportError::PromptRequired => {
                 AgentInvocationError::PromptRequired
             }
-            eliteforge_agent_capability_external::TransportError::NotStarted(message) => {
+            eliteforge_agent_capability_official_local_first::external::TransportError::NotStarted(message) => {
                 AgentInvocationError::RuntimeNotStarted(message)
             }
             error => AgentInvocationError::RuntimeFailed(error.to_string()),

@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { AgentChatWindow } from "@/domain/chat/components/AgentChatWindow";
 import { createInternalChatAdapter } from "@tron/chat-internal-adapter";
 import type { ChatSession, ChatRuntimeRunState, SendChatMessageInput } from "@tron/chat-core";
-import { getApiAccessToken } from "@/shared/api/httpClient";
 import { applyCurrentLocaleHeader } from "@/i18n";
 import { SoulFields } from "../components/SoulFields";
 import {
@@ -67,7 +66,6 @@ export default function AwakeningPage() {
     () =>
       createInternalChatAdapter({
         workspaceCode: null,
-        getAccessToken: getApiAccessToken,
         getHeaders: () => {
           const h = applyCurrentLocaleHeader(new Headers());
           if (status) h.set("X-Assistant-Code", status.assistantCode);

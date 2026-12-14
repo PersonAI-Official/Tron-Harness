@@ -46,7 +46,6 @@ struct AuthorizationPollResponse {
     completed: bool,
     session: ProviderAuthorizationSessionView,
     connection: Option<crate::domain::model_provider::ProviderConnectionView>,
-    profile_id: Option<String>,
 }
 
 pub async fn list_provider_connections(
@@ -173,36 +172,6 @@ pub async fn poll_authorization_session(
     Path((provider_code, session_id)): Path<(String, String)>,
     Json(_request): Json<PollAuthorizationRequest>,
 ) -> Response {
-    poll_authorization(state, provider_code, session_id, None, None).await
-}
-
-pub async fn poll_reauthorization_session(
-    State(state): State<AppState>,
-    Path((provider_code, session_id)): Path<(String, String)>,
-    headers: axum::http::HeaderMap,
-    Json(_request): Json<PollAuthorizationRequest>,
-) -> Response {
-    let profile = match state.profiles.current_context() {
-        Ok(profile) => profile,
-        Err(_) => return model_provider_error_response(ModelProviderError::AuthenticationRequired),
-    };
-    poll_authorization(
-        state,
-        provider_code,
-        session_id,
-        Some(profile),
-        Some(headers),
-    )
-    .await
-}
-
-async fn poll_authorization(
-    state: AppState,
-    provider_code: String,
-    session_id: String,
-    expected_profile: Option<crate::application::profile::CurrentProfileContext>,
-    headers: Option<axum::http::HeaderMap>,
-) -> Response {
     if let Err(response) = parse_provider_code(&provider_code) {
         return response;
     }
@@ -210,52 +179,15 @@ async fn poll_authorization(
         .model_providers
         .poll_authorization_session(CompleteProviderAuthorizationCommand {
             session_id: session_id.clone(),
-            expected_person_ai_user_id: expected_profile
-                .as_ref()
-                .map(|profile| profile.person_ai_user_id.clone()),
         })
         .await
     {
         Ok(result) => {
-            let mut profile_id = None;
-            if let (Some(user_id), Some(username)) = (
-                result.connection.person_ai_user_id.as_deref(),
-                result.connection.person_ai_username.as_deref(),
-            ) {
-                if let Some(profile) = expected_profile.as_ref() {
-                    // Refreshing a provider's authorization does not register,
-                    // activate, rename or switch a local profile.
-                    profile_id = Some(profile.profile_id.clone());
-                } else {
-                    if let Err(error) = state.workspaces.ensure_default_workspace(user_id, username)
-                    {
-                        return model_provider_profile_error(tron_i18n::t!(
-                            "admin.model_providers.default_workspace_init_failed",
-                            locale = &request_locale_from(headers.as_ref()),
-                            detail = error
-                        ));
-                    }
-                    let profile = match state.profiles.register_or_update(user_id, username) {
-                        Ok(profile) => profile,
-                        Err(error) => {
-                            return model_provider_profile_error(tron_i18n::t!(
-                                "admin.model_providers.profile_register_failed",
-                                locale = &request_locale_from(headers.as_ref()),
-                                detail = error
-                            ));
-                        }
-                    };
-                    profile_id = Some(profile.profile_id);
-                }
-            }
-            // The periodic heartbeat maintains device presence. It is not a
-            // prerequisite for returning an already committed authorization.
-            state.account_sync.request_sync();
+            state.model_providers.wake_heartbeat();
             Json(ApiResponse::success(AuthorizationPollResponse {
                 completed: true,
                 session: result.session,
                 connection: Some(result.connection),
-                profile_id,
             }))
             .into_response()
         }
@@ -265,39 +197,13 @@ async fn poll_authorization(
                     completed: false,
                     session,
                     connection: None,
-                    profile_id: None,
                 }))
                 .into_response(),
                 Err(error) => model_provider_error_response(error),
             }
         }
-        Err(ModelProviderError::AuthorizationAccountMismatch) => {
-            let locale = request_locale_from(headers.as_ref());
-            (
-                StatusCode::CONFLICT,
-                Json(ApiResponse::<EmptyData>::error(
-                    "MODEL_PROVIDER_AUTH_ACCOUNT_MISMATCH",
-                    tron_i18n::t!(
-                        "admin.model_providers.auth_account_mismatch",
-                        locale = &locale
-                    ),
-                )),
-            )
-                .into_response()
-        }
         Err(error) => model_provider_error_response(error),
     }
-}
-
-fn model_provider_profile_error(message: String) -> Response {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(ApiResponse::<EmptyData>::error(
-            "PERSONAI_PROFILE_INITIALIZATION_FAILED",
-            message,
-        )),
-    )
-        .into_response()
 }
 
 pub async fn sync_provider(
@@ -354,9 +260,6 @@ fn model_provider_error_response(error: ModelProviderError) -> Response {
         }
         ModelProviderError::AuthorizationEnded(_) => {
             (StatusCode::CONFLICT, "MODEL_PROVIDER_AUTH_ENDED")
-        }
-        ModelProviderError::AuthorizationAccountMismatch => {
-            (StatusCode::CONFLICT, "MODEL_PROVIDER_AUTH_ACCOUNT_MISMATCH")
         }
         ModelProviderError::InvalidServerBaseUrl => {
             (StatusCode::BAD_REQUEST, "MODEL_PROVIDER_SERVER_URL_INVALID")

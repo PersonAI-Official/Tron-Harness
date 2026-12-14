@@ -152,8 +152,8 @@ impl WorkspaceService {
 
     pub fn ensure_default_workspace(
         &self,
-        person_ai_user_id: &str,
-        person_ai_username: &str,
+        profile_id: &str,
+        display_name: &str,
     ) -> Result<WorkspaceDetail, WorkspaceError> {
         if let Some(workspace) = self
             .all_workspaces()?
@@ -165,9 +165,9 @@ impl WorkspaceService {
         self.create_workspace(
             &AuthenticatedUser {
                 avatar_url: None,
-                user_code: person_ai_user_id.trim().to_owned(),
-                username: person_ai_username.trim().to_owned(),
-                display_name: person_ai_username.trim().to_owned(),
+                user_code: profile_id.trim().to_owned(),
+                username: display_name.trim().to_owned(),
+                display_name: display_name.trim().to_owned(),
                 email: String::new(),
             },
             CreateWorkspaceCommand {

@@ -114,10 +114,12 @@ fn build_model_service(providers: ModelProviderService) -> ModelService {
 fn build_model_provider_service(
     database_url: &str,
     variables: VariableService,
+    profile_id: &str,
 ) -> crate::application::model_provider::ModelProviderService {
     crate::application::model_provider::ModelProviderService::connect(
         database_url,
         variables.cipher(),
+        profile_id,
     )
     .expect("model provider SQLite repository should initialize")
 }

@@ -1,61 +1,57 @@
+import { toastManager } from "@/components/ui/toast";
 import { lazy, useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { useBootstrapAuthSession } from "@/domain/auth";
 import { Navigate, Route, Routes, useNavigate } from "react-router";
-import EntryRoutePage from "./route-page/EntryRoutePage";
-import ProtectedRoute from "./route-page/ProtectedRoute";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import RouteLoadingFallback from "./route-page/RouteLoadingFallback";
 import SuspendedRoute from "./route-page/SuspendedRoute";
 import { TabPanelRegistryProvider } from "@/shared/layout/content/TabPanelRegistry";
 import { FilePanelHostProvider } from "@/shared/layout/content/FilePanelHostProvider";
-import { ProfileSelectionPage } from "@/domain/profile/pages/ProfileSelectionPage";
-import { buildApiUrl } from "@/shared/api/httpClient";
-import { subscribeSharedEvent } from "@/shared/api/sharedEventStream";
-import { useAuthStore } from "@/store/authStore";
-import { setBrowserTracingEnabled } from "@tron/chat-core";
+import { LocalProfilesPage } from "@/domain/profile/pages/LocalProfilesPage";
+import { useProfileStore } from "@/store/profileStore";
 import { useObservabilitySettings } from "@/domain/observability/hooks/useObservability";
 
 const AppRoutePage = lazy(() => import("./route-page/AppRoutePage"));
 
-function ObservabilityTracingSync() {
-  const authenticated = useAuthStore((state) => state.status === "authenticated");
-  useObservabilitySettings(authenticated);
-  useEffect(() => {
-    if (!authenticated) {
-      setBrowserTracingEnabled(false);
-    }
-  }, [authenticated]);
-  return null;
-}
-
-function ServerAuthDeviceUnboundHandler() {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-
-  useEffect(() => {
-    const onDeviceUnbound = () => {
-      useAuthStore.getState().markUnauthenticated();
-      queryClient.clear();
-      window.dispatchEvent(new Event("server-auth-device-unbound"));
-      navigate("/profiles?mode=reauth", { replace: true });
-    };
-    return subscribeSharedEvent(buildApiUrl("/api/v1/profiles/events"), "server-auth-device-unbound", onDeviceUnbound);
-  }, [navigate, queryClient]);
-
-  return null;
-}
-
 export default function RoutedApp() {
-  useBootstrapAuthSession();
+  const { t } = useTranslation("pages");
+  const navigate = useNavigate();
+  useEffect(() => {
+    let lastPrompt = 0;
+    function offerProvider(event: Event) {
+      const code = (event as CustomEvent<string>).detail;
+      if (!["101026001", "101026002", "MODEL_PROVIDER_AUTH_REQUIRED"].includes(code)) return;
+      if (Date.now() - lastPrompt < 10_000 || window.location.pathname.startsWith("/settings/model-providers")) return;
+      lastPrompt = Date.now();
+      toastManager.add({
+        type: "info",
+        description: t("modelProviders.messages.connectRequired"),
+        actionProps: {
+          children: t("modelProviders.actions.authorize"),
+          onClick: () => navigate("/settings/model-providers/detail?providerCode=PersonAi"),
+        },
+      });
+    }
+    window.addEventListener("tron:api-error", offerProvider);
+    return () => window.removeEventListener("tron:api-error", offerProvider);
+  }, [navigate, t]);
+  const status = useProfileStore((state) => state.status);
+  const initialize = useProfileStore((state) => state.initialize);
+  useEffect(() => { void initialize(); }, [initialize]);
+  useObservabilitySettings(status === "ready");
+  if (status === "checking") return <RouteLoadingFallback fullScreen />;
+  if (status === "failed") return <div className="grid h-screen place-items-center">
+    <Button onClick={() => void initialize()}>{t("localProfiles.retry")}</Button>
+  </div>;
 
   return (
     <FilePanelHostProvider>
       <TabPanelRegistryProvider>
-        <ObservabilityTracingSync />
-        <ServerAuthDeviceUnboundHandler />
           <Routes>
-            <Route path="/" element={<EntryRoutePage />} />
+            <Route path="/" element={<Navigate replace to="/workspace" />} />
             <Route path="/awakening" element={<Navigate replace to="/workspace" />} />
-            <Route path="/profiles" element={<ProfileSelectionPage />} />
+            <Route path="/profiles" element={<Navigate replace to="/workspace" />} />
+            <Route path="/local-profiles" element={<LocalProfilesPage />} />
             <Route path="/home" element={<Navigate replace to="/workspace" />} />
             <Route
               path="/design-standard"
@@ -64,27 +60,21 @@ export default function RoutedApp() {
             <Route
               path="/settings"
               element={
-                <ProtectedRoute>
                   <Navigate replace to="/settings/general" />
-                </ProtectedRoute>
               }
             />
             <Route
               path="/resource-management/files/new"
               element={
-                <ProtectedRoute>
                   <Navigate replace to="/resource-management/files" />
-                </ProtectedRoute>
               }
             />
             <Route
               path="*"
               element={
-                <ProtectedRoute>
                   <SuspendedRoute fullScreen>
                     <AppRoutePage />
                   </SuspendedRoute>
-                </ProtectedRoute>
               }
             />
           </Routes>

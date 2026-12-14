@@ -27,10 +27,8 @@ export function createAgentUiAdapter(host: ChatAdapter, config: ChatClientConfig
     artifactAction: async (session, input) => {
       const host = window as unknown as {
         tronDesktop?: { invoke: (command: string, payload?: unknown) => Promise<unknown> };
-        __tronAccessToken?: string;
       };
-      const token = host.__tronAccessToken;
-      if (host.tronDesktop?.invoke && token) {
+      if (host.tronDesktop?.invoke) {
         const command = input.action === "open"
           ? "artifact:open"
           : input.action === "reveal" ? "artifact:reveal" : "artifact:save";
@@ -40,7 +38,6 @@ export function createAgentUiAdapter(host: ChatAdapter, config: ChatClientConfig
             runCode: input.runId ?? "",
             itemId: input.itemId,
             workspaceCode: workspaceCodeForSession(session),
-            token,
           }) as { status?: string; message?: string } | null;
           if (value?.status === "saved" || value?.status === "opened" || value?.status === "revealed") {
             return { status: "completed" as const };

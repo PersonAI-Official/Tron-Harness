@@ -7,7 +7,7 @@ import { type Ref, useCallback, useEffect, useImperativeHandle, useRef } from "r
 
 import { useLocale } from "@/i18n";
 import { archiveChatSession } from "@/domain/chat/hooks";
-import { getApiAccessToken, getApiBaseUrl } from "@/shared/api/httpClient";
+import { getApiBaseUrl } from "@/shared/api/httpClient";
 import { useTheme, useWorkspaceSpaces } from "@/shared";
 
 import { explainResultMessage, generateAiChatMessage, generateCommandMessage } from "./prompt";
@@ -310,7 +310,6 @@ async function createTerminalChatContext(workspaceCode: string) {
   const adapterOptions = {
     workspaceCode,
     baseUrl: TERMINAL_API_BASE_URL,
-    getAccessToken: getApiAccessToken,
     getHeaders: () => applyCurrentLocaleHeader(new Headers()),
   };
   const chatAdapter = createInternalChatAdapter(adapterOptions);

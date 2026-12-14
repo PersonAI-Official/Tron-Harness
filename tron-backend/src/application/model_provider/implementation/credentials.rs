@@ -263,25 +263,12 @@ impl ModelProviderService {
                      WHERE provider_code = ?1",
                     params![provider_code.storage_value(), ProviderConnectionStatus::AuthRequired.storage_value(), reason, now, unbound],
                 ).map_err(|_| ModelProviderError::Storage)?;
-                if let Some(user_id) = active.person_ai_user_id.as_deref() {
-                    transaction.execute(
-                        "UPDATE person_ai_profile_credentials SET status = ?2, last_error = ?3, updated_at = ?4,
-                         credentials_encrypted = CASE WHEN ?5 THEN '' ELSE credentials_encrypted END,
-                         authorization_expires_at = CASE WHEN ?5 THEN NULL ELSE authorization_expires_at END
-                         WHERE person_ai_user_id = ?1",
-                        params![user_id, ProviderConnectionStatus::AuthRequired.storage_value(), reason, now, unbound],
-                    ).map_err(|_| ModelProviderError::Storage)?;
-                }
                 if unbound {
                     this.invalidate_unbound_catalog(&transaction, now)?;
                 }
                 transaction
                     .commit()
                     .map_err(|_| ModelProviderError::Storage)?;
-                if unbound {
-                    this.device_unbound.store(true, Ordering::SeqCst);
-                    let _ = this.server_auth_events.send(());
-                }
                 return Err(if unbound {
                     ModelProviderError::DeviceUnbound
                 } else {
@@ -298,13 +285,6 @@ impl ModelProviderService {
              status = ?4, last_error = NULL, updated_at = ?5 WHERE provider_code = ?1",
             params![provider_code.storage_value(), encrypted, credentials.authorization_expires_at, ProviderConnectionStatus::Connected.storage_value(), now],
         ).map_err(|_| ModelProviderError::Storage)?;
-        if let Some(user_id) = active.person_ai_user_id.as_deref() {
-            transaction.execute(
-                "UPDATE person_ai_profile_credentials SET credentials_encrypted = ?2, authorization_expires_at = ?3,
-                 status = ?4, last_error = NULL, updated_at = ?5 WHERE person_ai_user_id = ?1",
-                params![user_id, encrypted, credentials.authorization_expires_at, ProviderConnectionStatus::Connected.storage_value(), now],
-            ).map_err(|_| ModelProviderError::Storage)?;
-        }
         transaction
             .commit()
             .map_err(|_| ModelProviderError::Storage)?;
@@ -382,18 +362,6 @@ impl ModelProviderService {
             .map_err(|_| ModelProviderError::Storage)?;
         transaction
             .execute(
-                "UPDATE person_ai_profile_credentials SET credentials_encrypted = '',
-                 status = ?1, authorization_expires_at = NULL,
-                 last_error = ?2, updated_at = ?3",
-                params![
-                    ProviderConnectionStatus::AuthRequired.storage_value(),
-                    "PersonAI device was unbound; login again",
-                    now,
-                ],
-            )
-            .map_err(|_| ModelProviderError::Storage)?;
-        transaction
-            .execute(
                 "DELETE FROM provider_authorization_sessions WHERE provider_code = ?1",
                 [ModelProviderCode::PersonAi.storage_value()],
             )
@@ -421,8 +389,6 @@ impl ModelProviderService {
         transaction
             .commit()
             .map_err(|_| ModelProviderError::Storage)?;
-        this.device_unbound.store(true, Ordering::SeqCst);
-        let _ = this.server_auth_events.send(());
         Ok(())
      },||ModelProviderError::Storage)
     }
@@ -488,27 +454,6 @@ impl ModelProviderService {
                 ],
             )
             .map_err(|_| ModelProviderError::Storage)?;
-        if provider_code == ModelProviderCode::PersonAi {
-            if let Some(person_ai_user_id) = read_connection(&connection, provider_code)?
-                .and_then(|row| row.person_ai_user_id)
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty())
-            {
-                connection
-                    .execute(
-                        "UPDATE person_ai_profile_credentials
-                         SET status = ?2, last_error = ?3, updated_at = ?4
-                         WHERE person_ai_user_id = ?1",
-                        params![
-                            person_ai_user_id,
-                            ProviderConnectionStatus::AuthRequired.storage_value(),
-                            message,
-                            now,
-                        ],
-                    )
-                    .map_err(|_| ModelProviderError::Storage)?;
-            }
-        }
         Ok(())
      },||ModelProviderError::Storage)
     }

@@ -21,12 +21,12 @@ impl FrameworkHost {
         ));
         let remote_access = super::super::host_remote_access::capability_pack();
         sources.push((
-            eliteforge_agent_capability_remote_access::PACK_ID.into(),
+            eliteforge_agent_capability_official_remote_access::PACK_ID.into(),
             fw::CapabilityPack::registry_skill_sources(&remote_access),
         ));
-        let development = eliteforge_agent_capability_development::capability_pack();
+        let development = eliteforge_agent_capability_official_development::capability_pack();
         sources.push((
-            eliteforge_agent_capability_development::PACK_ID.into(),
+            eliteforge_agent_capability_official_development::PACK_ID.into(),
             fw::CapabilityPack::registry_skill_sources(&development),
         ));
         let a2ui =
@@ -569,7 +569,7 @@ impl FrameworkHost {
                 "tron.continuation-loop",
                 eliteforge_agent_framework::ContinuationLoop,
             ))
-            .capability_pack(eliteforge_agent_capability_external::external_agent_pack(
+            .capability_pack(eliteforge_agent_capability_official_local_first::external::external_agent_pack(
                 super::super::external::HostExternalAgent,
             ))
             .plugin(eliteforge_agent_official_plugin_goal::GoalPlugin)
@@ -610,14 +610,14 @@ impl FrameworkHost {
                 OptionalToolAudit(self.0.observe_enabled.clone()),
             ))
             .capability_pack(
-                eliteforge_agent_capability_tools::scoped_local_tools_pack_with_commands(
+                eliteforge_agent_capability_official_local_first::tools::scoped_local_tools_pack_with_commands(
                     Arc::new(LocalScope),
                     self.pty(),
                     self.command_tasks(),
                 ),
             )
-            .capability_pack(eliteforge_agent_capability_tools::agent_collaboration_pack())
-            .capability_pack(eliteforge_agent_capability_development::capability_pack())
+            .capability_pack(eliteforge_agent_capability_official_local_first::tools::agent_collaboration_pack())
+            .capability_pack(eliteforge_agent_capability_official_development::capability_pack())
             .capability_pack(super::super::host_remote_access::capability_pack())
             .capability_pack(
                 tron_harness_capability::TronHarness::new(Arc::new(HarnessTools), [])
@@ -711,7 +711,7 @@ impl FrameworkHost {
                 | "framework.media"
                 | "framework.tools.discovery"
                 | "tron.harness"
-                | eliteforge_agent_capability_development::PACK_ID
+                | eliteforge_agent_capability_official_development::PACK_ID
         )
     }
     pub(super) fn main_selection(
@@ -796,7 +796,7 @@ impl FrameworkHost {
                             && (*id != "tron.harness.tools" || pack_enabled("tron.harness"))
                             && (*id != "tools.agents"
                                 || pack_enabled(
-                                    eliteforge_agent_capability_tools::AGENT_COLLABORATION_PACK,
+                                    eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK,
                                 ))
                             && (*id != "framework.local.scoped.tools"
                                 || pack_enabled("framework.local.scoped"))
@@ -936,8 +936,8 @@ impl FrameworkHost {
                 .collect::<Vec<_>>(),
         )]);
         installed_skills.insert(
-            eliteforge_agent_capability_development::PACK_ID.to_owned(),
-            eliteforge_agent_capability_development::skill_names()
+            eliteforge_agent_capability_official_development::PACK_ID.to_owned(),
+            eliteforge_agent_capability_official_development::skill_names()
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),

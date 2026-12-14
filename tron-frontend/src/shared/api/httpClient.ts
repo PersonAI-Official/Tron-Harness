@@ -25,6 +25,9 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
     this.code = options?.code;
+    if (this.code && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("tron:api-error", { detail: this.code }));
+    }
     this.data = options?.data;
     this.status = status;
   }
@@ -33,25 +36,8 @@ export class ApiError extends Error {
 let apiWorkspaceCode: string | null = null;
 export function setApiWorkspaceCode(code: string | null) { apiWorkspaceCode = code; }
 
-let apiAccessToken: string | null = null;
-let unauthorizedHandler: (() => Promise<boolean>) | null = null;
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
-}
-
-function readBearerToken(headers: Headers) {
-  const authorization = headers.get("Authorization");
-  if (!authorization) {
-    return null;
-  }
-
-  const [scheme, token] = authorization.trim().split(/\s+/, 2);
-  if (!scheme || !token || scheme.toLowerCase() !== "bearer") {
-    return null;
-  }
-
-  return token;
 }
 
 function resolveRequestBody(body: ApiRequestOptions["body"]) {
@@ -75,10 +61,6 @@ function resolveHeaders(body: ApiRequestOptions["body"], headers?: HeadersInit) 
     resolved.set("Content-Type", "application/json");
   }
 
-  if (apiAccessToken && !resolved.has("Authorization")) {
-    resolved.set("Authorization", `Bearer ${apiAccessToken}`);
-  }
-
   return applyCurrentLocaleHeader(resolved);
 }
 
@@ -89,21 +71,6 @@ function createApiError(response: Response, payload: unknown, method: string) {
   const code = isRecord(payload) && typeof payload.code === "string" ? payload.code : undefined;
   const data = isRecord(payload) && "data" in payload ? payload.data : undefined;
   return new ApiError(message, response.status, { code, data });
-}
-
-export function setApiUnauthorizedHandler(handler: (() => Promise<boolean>) | null) {
-  unauthorizedHandler = handler;
-}
-
-export function getApiAccessToken() {
-  return apiAccessToken;
-}
-
-export function setApiAccessToken(token: string | null) {
-  apiAccessToken = token && token.trim() ? token.trim() : null;
-  // Trusted desktop main processes have no session of their own; the renderer
-  // hands them the short-lived token for one artifact download only.
-  (globalThis as { __tronAccessToken?: string }).__tronAccessToken = apiAccessToken ?? undefined;
 }
 
 export function isApiError(error: unknown): error is ApiError {
@@ -201,30 +168,6 @@ async function executeApiRequest<T>(endpoint: string, options: ApiRequestOptions
   });
   const payload = await response.json().catch(() => null);
 
-  if (
-    response.status === 401
-    && options.retryOnUnauthorized !== false
-    && apiAccessToken
-    && readBearerToken(headers) !== apiAccessToken
-  ) {
-    return executeApiRequest<T>(endpoint, {
-      ...options,
-      retryOnUnauthorized: false,
-    }, url);
-  }
-
-  if (
-    response.status === 401
-    && options.retryOnUnauthorized !== false
-    && unauthorizedHandler
-    && await unauthorizedHandler()
-  ) {
-    return executeApiRequest<T>(endpoint, {
-      ...options,
-      retryOnUnauthorized: false,
-    }, url);
-  }
-
   if (!response.ok) {
     throw createApiError(response, payload, method);
   }
@@ -260,30 +203,6 @@ async function executeBlobRequest(endpoint: string, options: ApiRequestOptions, 
     method,
     signal: options.signal,
   });
-
-  if (
-    response.status === 401
-    && options.retryOnUnauthorized !== false
-    && apiAccessToken
-    && readBearerToken(headers) !== apiAccessToken
-  ) {
-    return executeBlobRequest(endpoint, {
-      ...options,
-      retryOnUnauthorized: false,
-    }, url);
-  }
-
-  if (
-    response.status === 401
-    && options.retryOnUnauthorized !== false
-    && unauthorizedHandler
-    && await unauthorizedHandler()
-  ) {
-    return executeBlobRequest(endpoint, {
-      ...options,
-      retryOnUnauthorized: false,
-    }, url);
-  }
 
   if (!response.ok) {
     const payload = await response.json().catch(() => null);

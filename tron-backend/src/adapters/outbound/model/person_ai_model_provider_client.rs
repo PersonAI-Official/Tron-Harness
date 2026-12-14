@@ -43,7 +43,7 @@ impl sdk::ModelTransportFactory for PersonAiModelProviderClient {
         request: &fw::EmbeddingRequest,
     ) -> Result<serde_json::Value, fw::ModelError> {
         if self.providers.is_person_ai_config(&config.model_code) {
-            eliteforge_agent_capability_personai::personai_embedding_request_body(
+            eliteforge_agent_capability_official_personai::personai_embedding_request_body(
                 &config.model_name,
                 request,
             )

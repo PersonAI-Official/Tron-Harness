@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { applySystemFontSize, parseSystemFontSize, sessionTitleSizeStorageKey, defaultSystemFontSize, isSystemFontSize, readStoredSystemFontSize, systemFontSizeStorageKey } from "@/shared/lib/systemFontSize";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import { skinApi } from "./skinApi";
 import { prepareSkin, type PreparedSkin } from "./skinEngine";
 import { revealTheme } from "./themeTransition";
@@ -130,7 +130,7 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const status = useAuthStore((state) => state.status);
+  const status = useProfileStore((state) => state.status);
   const [activeSkin, setActiveSkin] = useState<Skin>(() => builtins.find((skin) => skin.id === localStorage.getItem("tron.skin")) ?? builtins[0]);
   const [colorMode, setColorModeState] = useState<ColorMode>(readColorMode);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -287,7 +287,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (status !== "authenticated") { setLoading(false); return; }
+    if (status !== "ready") { setLoading(false); return; }
     setLoading(true);
     void refreshSkins();
     const stop = skinApi.watch(() => void refreshSkins());

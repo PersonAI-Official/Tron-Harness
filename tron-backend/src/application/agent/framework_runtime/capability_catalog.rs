@@ -237,7 +237,7 @@ fn builtin_pack_text_keys(id: &str) -> Option<(&'static str, &'static str)> {
             "agent_runtime.capability.pack.scoped_local.name",
             "agent_runtime.capability.pack.scoped_local.description",
         ),
-        eliteforge_agent_capability_tools::AGENT_COLLABORATION_PACK => (
+        eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK => (
             "agent_runtime.capability.pack.agent_collaboration.name",
             "agent_runtime.capability.pack.agent_collaboration.description",
         ),
@@ -257,11 +257,11 @@ fn builtin_pack_text_keys(id: &str) -> Option<(&'static str, &'static str)> {
             "agent_runtime.capability.pack.media.name",
             "agent_runtime.capability.pack.media.description",
         ),
-        eliteforge_agent_capability_development::PACK_ID => (
+        eliteforge_agent_capability_official_development::PACK_ID => (
             "agent_runtime.capability.pack.development.name",
             "agent_runtime.capability.pack.development.description",
         ),
-        eliteforge_agent_capability_remote_access::PACK_ID => (
+        eliteforge_agent_capability_official_remote_access::PACK_ID => (
             "agent_runtime.capability.pack.remote_access.name",
             "agent_runtime.capability.pack.remote_access.description",
         ),
@@ -279,13 +279,13 @@ fn builtin_pack_category_key(id: &str) -> Option<&'static str> {
             "capabilities.center.builtin_category.core_tools"
         }
         "framework.external-agent"
-        | eliteforge_agent_capability_tools::AGENT_COLLABORATION_PACK => {
+        | eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK => {
             "capabilities.center.builtin_category.agent_collaboration"
         }
         eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID
-        | eliteforge_agent_capability_development::PACK_ID
+        | eliteforge_agent_capability_official_development::PACK_ID
         | "tron.harness" => "capabilities.center.builtin_category.development",
-        "framework.personai" | eliteforge_agent_capability_remote_access::PACK_ID => {
+        "framework.personai" | eliteforge_agent_capability_official_remote_access::PACK_ID => {
             "capabilities.center.builtin_category.platform_services"
         }
         _ => return None,
@@ -371,7 +371,7 @@ fn capability_pack_entries(
             Some("2026-09-27"),
         ),
         (
-            eliteforge_agent_capability_tools::AGENT_COLLABORATION_PACK,
+            eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK,
             "Agent Collaboration",
             "Named child-agent delegation and independent threads",
             "EliteForge",
@@ -411,15 +411,15 @@ fn capability_pack_entries(
             Some("2026-10-10"),
         ),
         (
-            eliteforge_agent_capability_development::PACK_ID,
+            eliteforge_agent_capability_official_development::PACK_ID,
             "EliteForge Agent Development",
             "Framework and Agent UI development skills, including the Tron capability scaffold generator",
             "EliteForge",
-            eliteforge_agent_capability_development::PACK_VERSION,
+            eliteforge_agent_capability_official_development::PACK_VERSION,
             Some("2026-11-12"),
         ),
         (
-            eliteforge_agent_capability_remote_access::PACK_ID,
+            eliteforge_agent_capability_official_remote_access::PACK_ID,
             "Remote Access",
             "Mobile pairing, short-lived access tokens and remote listener management for PersonAI products",
             "EliteForge",
@@ -529,7 +529,7 @@ pub(super) fn pack_extension_implementations(locale: &str) -> Vec<ExtensionImple
             "Skill",
             "EliteForge Agent Development Skills",
             "Embedded Framework integration, Agent UI integration and UI theme guidance",
-            eliteforge_agent_capability_development::PACK_ID,
+            eliteforge_agent_capability_official_development::PACK_ID,
             "EliteForge",
         ),
         (

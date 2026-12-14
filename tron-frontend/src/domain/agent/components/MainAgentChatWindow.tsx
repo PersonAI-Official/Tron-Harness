@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import { getAwakening, type AwakeningStatus } from "@/domain/assistant/api/assistantApi";
 import {
   defaultMainAgentWindowState,
@@ -27,7 +27,6 @@ import { useTranslation } from "react-i18next";
 
 import { MarkdownLink } from "@/components/markdown-link";
 import { useChatWorkRailLabels, useChatHistoryLabels } from "@/domain/chat";
-import { getApiAccessToken } from "@/shared/api/httpClient";
 import { DesktopBridge } from "@/shared/desktop/DesktopBridge";
 import { OPEN_CHATS_PAGE_VIEW_EVENT } from "@/shared/lib/shellEvents";
 import { useToast } from "@/components/ui/toast";
@@ -67,7 +66,7 @@ export function MainAgentChatWindow({
   const toast = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const userCode = useAuthStore((state) => state.session?.user.userCode);
+  const userCode = useProfileStore((state) => state.session?.user.userCode);
   const [awakening, setAwakening] = useState<AwakeningStatus | null>(null);
   useEffect(() => {
     let active = true;
@@ -115,7 +114,6 @@ export function MainAgentChatWindow({
     () =>
       createInternalChatAdapter({
         workspaceCode: null,
-        getAccessToken: getApiAccessToken,
         getHeaders: () => {
           const headers = applyCurrentLocaleHeader(new Headers());
           const owner = platformSessionRef.current?.ownerAssistantCode;

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { fetchAutomaticRouters, automaticRouterQueryKey, AUTOMATIC_ROUTERS_CHANGED, routeHasCandidates } from "@/domain/model/api/automaticRouterApi";
 import { useAppShellStore } from "@/store/appShellStore";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import { hasSystemModifier, isEditableShortcutTarget, shortcutMatchesKeyboardEvent } from "@/shared/lib/keyboardShortcuts";
 import { ShortcutHint } from "@/shared/shortcuts/ShortcutHints";
 import { useSpeechInput } from "../hooks/useSpeechInput";
@@ -21,7 +21,7 @@ export function ChatSpeechButton({ composer, active, scope, floating, onTranscri
 }) {
   const disabled = useComposerDisabled();
   const { t } = useTranslation("pages");
-  const user = useAuthStore(state => state.session?.user.userCode);
+  const user = useProfileStore(state => state.session?.user.userCode);
   const binding = useAppShellStore(state => state.shortcutBindings.toggleVoiceInput);
   const routes = useQuery({
     queryKey: [...automaticRouterQueryKey, user], queryFn: ({ signal }) => fetchAutomaticRouters(signal),

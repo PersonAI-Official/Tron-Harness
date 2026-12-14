@@ -4,7 +4,7 @@ import { CircleGauge, Database, Gauge } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { requestApi } from "@/shared/api/httpClient";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import { latestChatComposerMetrics } from "../model/chatComposerMetrics";
 import type { ContextAssemblySnapshot } from "../model/contextAssemblyReport";
 import "./ChatComposerMetrics.css";
@@ -24,7 +24,7 @@ interface ChatComposerMetricsProps {
 export function ChatComposerMetrics({
   adapter, assistantCode, workspaceCode, sessionCode, visible, running, onOpen,
 }: ChatComposerMetricsProps) {
-  const userCode = useAuthStore((state) => state.session?.user.userCode);
+  const userCode = useProfileStore((state) => state.session?.user.userCode);
   const metricsRef = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState(false);
   const enabled = visible && !hidden && Boolean(sessionCode);

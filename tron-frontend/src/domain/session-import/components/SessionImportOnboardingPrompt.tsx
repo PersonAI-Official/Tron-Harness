@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useToast } from "@/components/ui/toast";
-import { useAuthSession } from "@/domain/auth/hooks";
+import { useLocalProfile } from "@/store/profileStore";
 import {
   dismissSessionImportOnboarding,
   fetchSessionImportOnboardingStatus,
@@ -32,7 +32,7 @@ function writePromptState(userKey: string, value: "open" | "closed") {
 export function SessionImportOnboardingPrompt({ enabled }: { enabled: boolean }) {
   const { t } = useTranslation("pages");
   const toast = useToast();
-  const { session } = useAuthSession();
+  const { session } = useLocalProfile();
   const userKey = session?.user?.userCode || session?.user?.username || "";
 
   const checkedUserRef = useRef("");

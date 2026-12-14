@@ -1,3 +1,4 @@
+import { PersonAiBenefits } from "../components/PersonAiBenefits";
 import { useCallback, useEffect, useState } from "react";
 
 import { useTranslation } from "react-i18next";
@@ -335,15 +336,15 @@ function ManagedProviderDetailsPage({ providerCode, displayName }: { providerCod
 
               {t("modelProviders.actions.syncNow")}
             </Button>
-            <Button
-              disabled={!connection || Boolean(busy)}
+            {connectionReady && <Button
+              disabled={Boolean(busy)}
               size="sm"
               variant="secondary"
               onClick={() => setDisconnectOpen(true)}
             >
 
               {t("modelProviders.actions.disconnect")}
-            </Button>
+            </Button>}
           </div>
         </div>
 
@@ -453,7 +454,7 @@ function ManagedProviderDetailsPage({ providerCode, displayName }: { providerCod
         ) : null}
       </SurfaceCard>
 
-      <SurfaceCard>
+      {connectionReady && <SurfaceCard>
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold">
             {t("modelProviders.detail.account")}
@@ -510,7 +511,8 @@ function ManagedProviderDetailsPage({ providerCode, displayName }: { providerCod
             </dd>
           </div>
         </dl>
-      </SurfaceCard>
+        {providerCode === "PersonAi" && <PersonAiBenefits key={connection?.personAiUserId} refresh={load} />}
+      </SurfaceCard>}
 
       <ConfirmDialog
         cancelText={t("common:dialogSelect.cancel")}

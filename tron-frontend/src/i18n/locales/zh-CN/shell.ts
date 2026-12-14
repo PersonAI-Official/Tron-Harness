@@ -223,6 +223,8 @@ export const shell = {
     search: "搜索 Tron...",
   },
   userMenu: {
+    website: "PersonAI 官网",
+    retryStatus: "重试加载签到状态",
     timeZone: "时区",
     timeZoneSaveFailed: "时区保存失败，请重试",
     searchTimeZone: "搜索时区",

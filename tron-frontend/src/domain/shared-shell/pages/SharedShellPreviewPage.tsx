@@ -21,7 +21,7 @@ import { TronShell } from "@/shared/layout/Shell";
 import { InspectorPanel, SegmentedTabs } from "@/components/inspector";
 import { useToast } from "@/components/ui/toast";
 import { sharedShellPreviewRows } from "@/domain/shared-shell/constants";
-import { AuthUserMenuPanel } from "@/domain/auth";
+import { ProfileMenuLink } from "@/domain/profile/pages/LocalProfilesPage";
 import { SelectItem } from "@/components/ui/select";
 
 export function SharedShellPreviewPage() {
@@ -66,7 +66,7 @@ export function SharedShellPreviewPage() {
     <TronShell
       activeItem="Tasks"
       searchPlaceholder={t("pages:sharedShell.search", "Search tasks, agents, traces...")}
-      userMenuContent={<AuthUserMenuPanel />}
+      userMenuContent={<ProfileMenuLink />}
     >
       <PageHeader
         breadcrumbs={[

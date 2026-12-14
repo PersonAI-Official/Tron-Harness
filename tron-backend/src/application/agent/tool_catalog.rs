@@ -221,7 +221,7 @@ impl BusinessToolCatalog {
 pub(crate) use localization::{materialize_schema, translate};
 
 pub(crate) fn official_remote_descriptors() -> Vec<eliteforge_agent_core::ToolDescriptor> {
-    let mut tools = eliteforge_agent_capability_personai::personai_tool_catalog();
+    let mut tools = eliteforge_agent_capability_official_personai::personai_tool_catalog();
     tools.extend(eliteforge_agent_official_plugin_tools_media::media_tool_catalog());
     tools.push(eliteforge_agent_official_plugin_tools_web::web_read_descriptor());
     tools.extend(
@@ -240,7 +240,7 @@ fn official_remote_records(locale: SupportedLocale) -> Vec<ToolCatalogRecord> {
         pack_id: Some(pack.into()),
         adapter_id: Some("tron.remote.tools".into()),
     };
-    let mut entries = eliteforge_agent_capability_personai::personai_tool_catalog_with_categories()
+    let mut entries = eliteforge_agent_capability_official_personai::personai_tool_catalog_with_categories()
         .into_iter()
         .map(|(tool, category)| {
             (

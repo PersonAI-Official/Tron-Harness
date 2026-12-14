@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useAuthStore } from "@/store/authStore";
+import { useProfileStore } from "@/store/profileStore";
 import { useTabVisibility } from "@/components/editable-tabs";
 import { requestApi } from "@/shared/api/httpClient";
 import type { ContextAssemblySnapshot } from "../model/contextAssemblyReport";
 
 /** Full reports are persisted before their live event is emitted. No aggregate fallback. */
 export function useSavedContextAssembly(sessionCode: string, live: ContextAssemblySnapshot | null, assistantCode?: string, refreshInterval = 2_000) {
-  const user = useAuthStore((state) => state.session?.user.userCode ?? "");
+  const user = useProfileStore((state) => state.session?.user.userCode ?? "");
   const visible = useTabVisibility();
   const query = useQuery({
     queryKey: ["chat-context-assembly", user, sessionCode, assistantCode],

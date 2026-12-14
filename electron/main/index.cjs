@@ -1203,16 +1203,14 @@ function artifactSaveFilters(fileName) {
 
 /**
  * Download one delivered file through the authenticated content endpoint and
- * persist it through the OS save dialog. The renderer supplies an access token
- * because the main process has no session of its own; the sender and origin
- * fence above still applies, and the backend re-authorizes every request.
+ * persist it through the OS save dialog. The trusted sender and origin
+ * checks apply before resolving artifacts through the local backend.
  */
 async function resolveArtifactPath(payload) {
   const sessionCode = artifactIdentifier(payload.sessionCode, "session");
   const runCode = artifactIdentifier(payload.runCode, "run");
   const itemId = artifactIdentifier(payload.itemId, "item");
   const workspaceCode = artifactIdentifier(payload.workspaceCode, "workspace");
-  const token = artifactIdentifier(payload.token, "token");
   const url = new URL(
     `/api/v1/chats/sessions/${encodeURIComponent(sessionCode)}/artifacts/${encodeURIComponent(runCode)}/${encodeURIComponent(itemId)}/desktop-resolve`,
     state.backendUrl,
@@ -1220,7 +1218,6 @@ async function resolveArtifactPath(payload) {
   url.searchParams.set("workspaceCode", workspaceCode);
   const response = await net.fetch(url.toString(), {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) throw new Error(`artifact resolve unavailable (${response.status})`);
   const body = await response.json();
@@ -1254,16 +1251,13 @@ async function handleArtifactSave(payload, browserWindow) {
   const runCode = artifactIdentifier(payload.runCode, "run");
   const itemId = artifactIdentifier(payload.itemId, "item");
   const workspaceCode = artifactIdentifier(payload.workspaceCode, "workspace");
-  const token = artifactIdentifier(payload.token, "token");
   const url = new URL(
     `/api/v1/chats/sessions/${encodeURIComponent(sessionCode)}/artifacts/${encodeURIComponent(runCode)}/${encodeURIComponent(itemId)}/content`,
     state.backendUrl,
   );
   url.searchParams.set("workspaceCode", workspaceCode);
   url.searchParams.set("disposition", "attachment");
-  const response = await net.fetch(url.toString(), {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  const response = await net.fetch(url.toString());
   if (!response.ok || !response.body) {
     return { status: "failed", message: `artifact content unavailable (${response.status})` };
   }

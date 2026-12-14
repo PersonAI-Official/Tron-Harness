@@ -1307,28 +1307,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "91622ff5e7162018101f2fea40d6ebf4a78bbe5a49736a2020649edf9693679e"
 
 [[package]]
-name = "eliteforge-agent-capability-auto-routing"
-version = "1.0.13"
-dependencies = [
- "eliteforge-agent-core",
-]
-
-[[package]]
-name = "eliteforge-agent-capability-development"
-version = "1.0.13"
-dependencies = [
- "eliteforge-agent-core",
-]
-
-[[package]]
-name = "eliteforge-agent-capability-external"
-version = "1.0.13"
-dependencies = [
- "eliteforge-agent-core",
- "eliteforge-agent-official-plugin-agent-external",
-]
-
-[[package]]
 name = "eliteforge-agent-capability-macros"
 version = "1.0.13"
 dependencies = [
@@ -1339,13 +1317,39 @@ dependencies = [
 ]
 
 [[package]]
-name = "eliteforge-agent-capability-personai"
+name = "eliteforge-agent-capability-official-auto-routing"
+version = "1.0.13"
+dependencies = [
+ "eliteforge-agent-core",
+]
+
+[[package]]
+name = "eliteforge-agent-capability-official-development"
+version = "1.0.13"
+dependencies = [
+ "eliteforge-agent-core",
+]
+
+[[package]]
+name = "eliteforge-agent-capability-official-local-first"
+version = "1.0.13"
+dependencies = [
+ "eliteforge-agent-core",
+ "eliteforge-agent-official-plugin-agent-external",
+ "eliteforge-agent-official-plugin-tools-agents",
+ "eliteforge-agent-official-plugin-tools-human",
+ "eliteforge-agent-official-plugin-tools-local",
+ "eliteforge-agent-official-plugin-tools-mcp",
+]
+
+[[package]]
+name = "eliteforge-agent-capability-official-personai"
 version = "1.0.13"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
  "crab-serverapi 0.4.0 (git+https://gitee.com/person-ai/person-ai-index-rust-sdk.git?rev=d29d8ad)",
- "eliteforge-agent-capability-auto-routing",
+ "eliteforge-agent-capability-official-auto-routing",
  "eliteforge-agent-core",
  "eliteforge-agent-framework",
  "eliteforge-agent-official-plugin-tools-discovery",
@@ -1359,7 +1363,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "eliteforge-agent-capability-remote-access"
+name = "eliteforge-agent-capability-official-remote-access"
 version = "1.0.13"
 dependencies = [
  "async-trait",
@@ -1392,17 +1396,6 @@ dependencies = [
  "tokio-util",
  "uuid",
  "zip 2.4.2",
-]
-
-[[package]]
-name = "eliteforge-agent-capability-tools"
-version = "1.0.13"
-dependencies = [
- "eliteforge-agent-core",
- "eliteforge-agent-official-plugin-tools-agents",
- "eliteforge-agent-official-plugin-tools-human",
- "eliteforge-agent-official-plugin-tools-local",
- "eliteforge-agent-official-plugin-tools-mcp",
 ]
 
 [[package]]
@@ -6297,13 +6290,12 @@ dependencies = [
  "crab-serverapi 0.4.0 (git+https://gitee.com/person-ai/person-ai-index-rust-sdk.git?rev=e79efd048a7dcf84f91f6efae04537316d2e6646)",
  "cron",
  "dunce",
- "eliteforge-agent-capability-auto-routing",
- "eliteforge-agent-capability-development",
- "eliteforge-agent-capability-external",
- "eliteforge-agent-capability-personai",
- "eliteforge-agent-capability-remote-access",
+ "eliteforge-agent-capability-official-auto-routing",
+ "eliteforge-agent-capability-official-development",
+ "eliteforge-agent-capability-official-local-first",
+ "eliteforge-agent-capability-official-personai",
+ "eliteforge-agent-capability-official-remote-access",
  "eliteforge-agent-capability-runtime",
- "eliteforge-agent-capability-tools",
  "eliteforge-agent-connector",
  "eliteforge-agent-core",
  "eliteforge-agent-framework",

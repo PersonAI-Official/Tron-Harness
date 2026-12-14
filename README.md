@@ -1,4 +1,5 @@
 <div align="center">
+
   <img src="electron/assets/tron.png" alt="Tron black hole logo" width="160">
   <h1>TRON Harness</h1>
   <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
@@ -18,6 +19,8 @@
   <p><strong>Build AI workflows for your own domain, right here.</strong></p>
   <p>🎉 The project is under active development. We welcome contributions made together with agents. o7</p>
 </div>
+
+**Upgrading to local profiles** Back up any data you need, uninstall the previous version, remove its remaining application data and reinstall. Legacy PersonAI profiles and business data are not migrated. Tron creates a local profile on first launch. Connect PersonAI under Settings → Model Providers if needed.
 
 ### ⚠️⚠️⚠️ Sorry This is Early Access
 

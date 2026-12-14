@@ -386,7 +386,7 @@ impl ModelService {
             .iter()
             .map(AutomaticRouteModel::candidate)
             .collect::<Vec<_>>();
-        let policy = Arc::new(eliteforge_agent_capability_auto_routing::StableAutoRouter);
+        let policy = Arc::new(eliteforge_agent_capability_official_auto_routing::StableAutoRouter);
         let routers = fw::AutoRouters {
             chat: Some(policy.clone()),
             text_generation: Some(policy.clone()),

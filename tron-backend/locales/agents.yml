@@ -496,33 +496,17 @@ profiles.invalid_time_zone:
   en: "Select a valid IANA time zone"
   zh-CN: "请选择有效的 IANA 时区"
 
-profiles.auth_required:
-  en: "The active PersonAI profile is not authorized"
-  zh-CN: "当前 PersonAI 档案未授权"
-
-profiles.temporarily_unavailable:
-  en: "PersonAI is temporarily unavailable; please retry"
-  zh-CN: "PersonAI 服务暂时不可用，请重试"
-
-profiles.token_failed:
-  en: "Could not load the active PersonAI profile token"
-  zh-CN: "无法加载当前 PersonAI 档案令牌"
-
 profiles.not_found:
-  en: "PersonAI profile `%{profile_id}` was not found"
-  zh-CN: "PersonAI 档案 `%{profile_id}` 不存在"
+  en: "Local profile `%{profile_id}` was not found"
+  zh-CN: "本地档案 `%{profile_id}` 不存在"
 
 profiles.invalid_input:
   en: "%{field} is required"
   zh-CN: "缺少 %{field}"
 
 profiles.registry_failed:
-  en: "PersonAI profile registry operation failed"
-  zh-CN: "PersonAI 档案注册表操作失败"
-
-profiles.credentials_failed:
-  en: "failed to activate PersonAI profile credentials: %{detail}"
-  zh-CN: "无法激活 PersonAI 档案凭据：%{detail}"
+  en: "Local profile registry operation failed"
+  zh-CN: "本地档案注册表操作失败"
 
 # --- PersonAI service descriptors ---
 tron.personAi.device_unbound:
@@ -530,8 +514,8 @@ tron.personAi.device_unbound:
   zh-CN: "设备已解绑，请重新授权"
 
 tron.personAi.auth_required:
-  en: "Person-AI authorization required"
-  zh-CN: "请先完成 Person-AI 授权"
+  en: "Connect PersonAI in Model Providers"
+  zh-CN: "请在模型供应商中连接 PersonAI"
 
 tron.personAi.invalid_request:
   en: "Invalid request"

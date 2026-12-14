@@ -1,9 +1,4 @@
-//! Profile-scoped request context.
-//!
-//! Browser requests are scoped by the selected PersonAI profile.  This keeps
-//! the legacy handler context shape, but its identity is always derived from
-//! the active profile; there is no local login or token validation here.
-
+//! Local profile context. Remote pairing is enforced by the listener middleware.
 use axum::{
     extract::{FromRequestParts, Request, State},
     http::{header, request::Parts},
@@ -13,10 +8,7 @@ use axum::{
 
 use crate::{
     application::profile::{CurrentProfileContext, ProfileRegistryError, ProfileRegistryService},
-    domain::auth::{
-        AccessTokenIdentity, AuthMethod, AuthProviderDescriptor, AuthProviderKind,
-        AuthenticatedUser, CurrentSession,
-    },
+    domain::auth::{AccessTokenIdentity, AuthMethod, AuthenticatedUser, CurrentSession},
     shared::{
         auth_holder::{AuthHolder, AuthHolderContext},
         locale::resolve_request_locale,
@@ -35,9 +27,9 @@ impl RequestAuthContext {
     pub fn from_profile(context: &CurrentProfileContext, locale: String) -> Self {
         let user = AuthenticatedUser {
             avatar_url: None,
-            user_code: context.person_ai_user_id.clone(),
-            username: context.person_ai_username.clone(),
-            display_name: context.person_ai_username.clone(),
+            user_code: context.profile_id.clone(),
+            username: context.display_name.clone(),
+            display_name: context.display_name.clone(),
             email: String::new(),
         };
         Self {
@@ -46,18 +38,14 @@ impl RequestAuthContext {
             session: CurrentSession {
                 authenticated: true,
                 auth_method: AuthMethod::Internal,
-                provider: Some(AuthProviderDescriptor {
-                    code: "person-ai".into(),
-                    name: "PersonAI".into(),
-                    kind: AuthProviderKind::Internal,
-                }),
+                provider: None,
                 user,
             },
             token_identity: AccessTokenIdentity {
-                user_code: context.person_ai_user_id.clone(),
-                session_code: format!("PERSONAI-PROFILE-{}", context.profile_id),
+                user_code: context.profile_id.clone(),
+                session_code: format!("LOCAL-PROFILE-{}", context.profile_id),
                 auth_method: AuthMethod::Internal,
-                provider_code: Some("person-ai".into()),
+                provider_code: None,
             },
         }
     }
@@ -118,8 +106,8 @@ fn profile_required_response() -> Response {
         axum::http::StatusCode::CONFLICT,
         axum::Json(
             crate::response::ApiResponse::<crate::response::EmptyData>::error(
-                "PERSONAI_PROFILE_REQUIRED",
-                "select a PersonAI profile before using this resource",
+                "LOCAL_PROFILE_REQUIRED",
+                "select a local profile before using this resource",
             ),
         ),
     )
@@ -131,8 +119,8 @@ fn profile_registry_error_response() -> Response {
         axum::http::StatusCode::INTERNAL_SERVER_ERROR,
         axum::Json(
             crate::response::ApiResponse::<crate::response::EmptyData>::error(
-                "PERSONAI_PROFILE_REGISTRY_FAILED",
-                "the active PersonAI profile could not be resolved",
+                "LOCAL_PROFILE_REGISTRY_FAILED",
+                "the active local profile could not be resolved",
             ),
         ),
     )

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use eliteforge_agent_capability_remote_access::RemoteAccessHost;
+use eliteforge_agent_capability_official_remote_access::RemoteAccessHost;
 use eliteforge_agent_core as fw;
 use serde_json::Value;
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use crate::{adapters::inbound::http::remote_access, app::AppState};
 /// wrapped to declare `tron.platform` on both its catalog metadata and leased
 /// bindings. The pack ID, plugin ID and skill source stay upstream values.
 pub(crate) fn capability_pack() -> fw::CapabilityPackBuilder<()> {
-    use eliteforge_agent_capability_remote_access as remote;
+    use eliteforge_agent_capability_official_remote_access as remote;
     let capability = remote::RemoteAccessCapability::new(Arc::new(TronRemoteAccessHost));
     fw::CapabilityPackBuilder::new(remote::PACK_ID, ())
         .skills(remote::skill_source())

@@ -173,6 +173,7 @@ Ok(()) },||ModelProviderError::Storage)?
         transaction
             .execute(
                 "UPDATE provider_connections SET status = ?2, credentials_encrypted = NULL,
+                 person_ai_user_id=NULL,person_ai_username=NULL,authorized_at=NULL,
                  authorization_expires_at = NULL, last_error = NULL, updated_at = ?3 WHERE provider_code = ?1",
                 params![
                     provider_code.storage_value(),

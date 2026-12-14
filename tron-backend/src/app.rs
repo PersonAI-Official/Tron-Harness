@@ -143,7 +143,6 @@ pub struct AppStateInner {
     pub model_providers: ModelProviderService,
     pub prompts: PromptService,
     pub profiles: ProfileRegistryService,
-    pub account_sync: crate::application::profile::ProfileAccountSync,
     pub llm_runtime: LlmRuntimeService,
     pub llm_router: LlmModelRouter,
     pub mcp: McpService,
@@ -280,6 +279,12 @@ impl AppState {
         } else {
             None
         };
+        let profile = profiles.current_context()
+            .map_err(|source| AppBootstrapError::ProfileRegistryInitFailed { source })?;
+        if temporary_database.is_none() {
+            config.scope_to_profile(&profile.profile_id)
+                .map_err(|source| AppBootstrapError::DatabaseInitFailed { source })?;
+        }
         let runtime_config =
             crate::application::system_config::BackendRuntimeConfig::new(config.clone());
         let agui_events = Arc::new(AguiEventSink::new(&config.event_bus));
@@ -303,6 +308,11 @@ impl AppState {
         let navigation =
             build_navigation_service(&config.database_url, config.navigation.max_depth)
                 .with_runtime_config(runtime_config.clone());
+        workspaces
+            .ensure_default_workspace(&profile.profile_id, &profile.display_name)
+            .map_err(|err| AppBootstrapError::DatabaseInitFailed {
+                source: std::io::Error::other(err.to_string()),
+            })?;
         let projects = build_project_service(&config.database_url, workspaces.clone());
         let directories = DirectoryService::new(
             SqliteDirectoryRepository::connect(&config.database_url)
@@ -366,7 +376,9 @@ impl AppState {
         }
         let automations =
             build_automation_service(&config.database_url, workspaces.clone(), event_bus.clone());
-        let model_providers = build_model_provider_service(&config.database_url, variables.clone());
+        let model_providers = build_model_provider_service(
+            &config.database_url, variables.clone(), &profile.profile_id,
+        );
         let models = build_model_service(model_providers.clone());
         let agent_model_client = Arc::new(
             HttpModelClient::new(Arc::new(PersonAiModelProviderClient::new(
@@ -601,11 +613,6 @@ impl AppState {
         ));
         let disk_usage =
             crate::adapters::outbound::observability::disk_usage::LocalDiskUsage::new(&config);
-        let account_sync = crate::application::profile::ProfileAccountSync::new(
-            profiles.clone(),
-            model_providers.clone(),
-            runtime_http_client.clone(),
-        );
         let remote_access = Arc::new(std::sync::RwLock::new(config.remote_access.clone()));
         let session_imports = crate::application::session_import::SessionImportService::new(
             agent_framework.clone(),
@@ -650,7 +657,6 @@ impl AppState {
             model_providers,
             prompts,
             profiles,
-            account_sync,
             llm_runtime,
             llm_router,
             mcp,
@@ -705,7 +711,6 @@ pub fn build_remote_router_with_state(state: AppState) -> Result<Router, AppBoot
 fn start_background_services(state: &AppState) {
     assistant_runner::start(state.clone());
     capability_queue_runner::start(state.clone());
-    state.account_sync.start();
     state.model_providers.start_background_sync();
     state.model_providers.start_person_ai_heartbeat();
 }

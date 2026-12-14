@@ -36,3 +36,18 @@ WHERE assistant_code = 'memory-assistant'
 -- Prompts are English-only; per-locale translations are removed.
 DROP INDEX IF EXISTS idx_prompt_translations_locale;
 DROP TABLE IF EXISTS prompt_translations;
+
+-- tron:migration:local_provider_credentials
+-- Each local profile now has its own provider_connections table.
+DROP TABLE IF EXISTS person_ai_profile_credentials;
+
+-- tron:local-profiles
+CREATE TABLE IF NOT EXISTS local_profiles (
+    profile_id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    avatar_url TEXT,
+    time_zone TEXT NOT NULL DEFAULT 'Asia/Shanghai',
+    active INTEGER NOT NULL DEFAULT 0 CHECK (active IN (0,1)),
+    last_used INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS single_active_local_profile ON local_profiles(active) WHERE active=1;

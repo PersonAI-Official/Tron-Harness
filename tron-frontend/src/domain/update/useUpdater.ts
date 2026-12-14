@@ -4,7 +4,6 @@ import {
   DesktopBridge,
   type UpdateStatus,
 } from "@/shared/desktop/DesktopBridge";
-import { getApiAccessToken } from "@/shared/api/httpClient";
 
 export function useUpdater() {
   const bridge = useMemo(() => new DesktopBridge(), []);
@@ -31,18 +30,17 @@ export function useUpdater() {
     };
   }, [bridge, isDesktop]);
 
-  const getToken = useCallback(() => getApiAccessToken() ?? "", []);
 
   const check = useCallback(async () => {
-    const nextStatus = await bridge.checkUpdate(getToken());
+    const nextStatus = await bridge.checkUpdate("");
     setStatus(nextStatus);
     return nextStatus;
-  }, [bridge, getToken]);
+  }, [bridge]);
 
   const startDownload = useCallback(async () => {
-    const started = await bridge.startDownloadUpdate(getToken());
+    const started = await bridge.startDownloadUpdate("");
     return started;
-  }, [bridge, getToken]);
+  }, [bridge]);
 
   const apply = useCallback(async () => {
     const applied = await bridge.applyUpdate();
