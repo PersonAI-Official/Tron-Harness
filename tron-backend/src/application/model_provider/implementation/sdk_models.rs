@@ -382,7 +382,7 @@ impl sdk::ModelTransport for SnapshotTransport {
 
 impl SnapshotTransport {
     fn failure(&self, error: fw::ModelError) -> fw::ModelError {
-        let mut error = model_errors::classify_upstream_failure(error);
+        let mut error = model_errors::classify_upstream_failure(error, &self.config.model_name);
         if let fw::ModelError::Provider(detail) = &mut error {
             detail.authorization_attempt = Some(self.attempt.clone());
         }
