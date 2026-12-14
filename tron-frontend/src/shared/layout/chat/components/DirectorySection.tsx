@@ -1,10 +1,10 @@
-import { Folder, FolderOpen, MoreHorizontal, Plus } from "lucide-react";
+import { Folder, FolderOpen, Plus } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { useToast } from "@/components/ui/toast";
 import type { ChatSession } from "@/domain/chat/model";
 import { notifyArchivedChatSessions } from "@/domain/chat/hooks/useChatSessionGroupList";
@@ -198,30 +198,38 @@ function DirectoryNode({
       {...dropContainerProps}
     >
       <SidebarDropIndicator edge={dropEdge} />
-      <Item
-        className="group/directory flex min-w-0 items-center gap-1 pl-2"
-        {...dragHandleProps}
-        left={
-          <Tooltip><TooltipTrigger render={<button type="button" aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 truncate text-left text-muted-foreground group-hover/directory:text-foreground transition-colors" onClick={() => setOpen((value) => !value)}>
-            <Icon size={16} className="shrink-0" aria-hidden="true" /><span className="truncate">{directory.name}</span>{!directory.available ? <span className="text-xs opacity-60">{t("chatSidebar.directory.unavailable")}</span> : null}
-          </button>} /><TooltipContent side="bottom" align="start" sideOffset={8} className="max-w-sm break-all">{directory.path}</TooltipContent></Tooltip>
-        }
-        right={
-          <div data-no-drag="true" className="flex shrink-0 items-center gap-2 opacity-0 pointer-events-none group-hover/directory:opacity-100 group-hover/directory:pointer-events-auto group-focus-within/directory:opacity-100 group-focus-within/directory:pointer-events-auto has-[button[data-popup-open]]:opacity-100 has-[button[data-popup-open]]:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto">
-            <ActionButton aria-label={t("chatSidebar.directory.newChat", { name: directory.name })} onClick={() => create()}><Plus size={15} aria-hidden="true" /></ActionButton>
-            <DropdownMenu><DropdownMenuTrigger render={<ActionButton aria-label={t("common:actions.more")}><MoreHorizontal size={16} aria-hidden="true" /></ActionButton>} />
-              <DropdownMenuContent align="start">
-                <DropdownMenuItem onClick={() => setEditOpen(true)}>{t("chatSidebar.directory.edit")}</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void copyPath()}>{t("chatSidebar.directory.copyPath")}</DropdownMenuItem>
-                <DropdownMenuItem disabled={pending} onClick={() => setArchiveSessionsOpen(true)}>{t("chatSidebar.directory.archiveSessions")}</DropdownMenuItem>
-                <DropdownMenuItem disabled={pending} onClick={() => setArchiveOpen(true)}>{t("chatSidebar.directory.archive")}</DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" disabled={pending} onClick={() => setDeleteOpen(true)}>{t("chatSidebar.directory.delete")}</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        }
-      />
+      <ContextMenu>
+        <ContextMenuTrigger className="block w-full text-left">
+          <Item
+            className="group/directory flex min-w-0 items-center gap-1 pl-2"
+            {...dragHandleProps}
+            left={
+              <Tooltip><TooltipTrigger render={<button type="button" aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 truncate text-left text-muted-foreground group-hover/directory:text-foreground transition-colors" onClick={() => setOpen((value) => !value)}>
+                <Icon size={16} className="shrink-0" aria-hidden="true" /><span className="truncate">{directory.name}</span>{!directory.available ? <span className="text-xs opacity-60">{t("chatSidebar.directory.unavailable")}</span> : null}
+              </button>} /><TooltipContent side="bottom" align="start" sideOffset={8} className="max-w-sm break-all">{directory.path}</TooltipContent></Tooltip>
+            }
+            right={
+              <div data-no-drag="true" className="flex shrink-0 items-center gap-2 opacity-0 pointer-events-none group-hover/directory:opacity-100 group-hover/directory:pointer-events-auto group-focus-within/directory:opacity-100 group-focus-within/directory:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto">
+                <ActionButton aria-label={t("chatSidebar.directory.newChat", { name: directory.name })} onClick={() => create()}><Plus size={15} aria-hidden="true" /></ActionButton>
+              </div>
+            }
+          />
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem onClick={() => setEditOpen(true)}>{t("chatSidebar.directory.edit")}</ContextMenuItem>
+          <ContextMenuItem onClick={() => void copyPath()}>{t("chatSidebar.directory.copyPath")}</ContextMenuItem>
+          <ContextMenuItem disabled={pending} onClick={() => setArchiveSessionsOpen(true)}>{t("chatSidebar.directory.archiveSessions")}</ContextMenuItem>
+          <ContextMenuItem disabled={pending} onClick={() => setArchiveOpen(true)}>{t("chatSidebar.directory.archive")}</ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            className="text-destructive focus:bg-destructive/10 focus:text-destructive dark:focus:bg-destructive/20"
+            disabled={pending}
+            onClick={() => setDeleteOpen(true)}
+          >
+            {t("chatSidebar.directory.delete")}
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       {open ? <div className="pl-3">
         {node.children.map((child) => (
           <DirectoryNode
