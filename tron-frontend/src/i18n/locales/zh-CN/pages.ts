@@ -1906,6 +1906,12 @@ export const pages = {
         archive: "归档",
         delete: "删除",
       },
+      branchSession: {
+        action: "从此回答新建分支会话",
+        creating: "正在新建分支会话…",
+        created: "已新建分支会话「{{title}}」",
+        failed: "新建分支会话失败",
+      },
       runIndicator: {
         running: "会话运行中",
         waitingAnswer: "等待你的回答",

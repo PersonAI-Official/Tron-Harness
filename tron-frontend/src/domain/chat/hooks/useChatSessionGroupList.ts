@@ -1,5 +1,6 @@
 import {
   archiveMockChatSession,
+  branchMockChatSession,
   createMockChatSession,
   deleteMockChatSession,
   getChatSessionGroups,
@@ -96,6 +97,18 @@ export function useChatSessionGroupList(workspaceCode: string, refreshKey = 0) {
   }, [groups]);
 
   return mergedGroups;
+}
+
+export async function branchChatSession(sessionCode: string, messageCode: string): Promise<ChatSession> {
+  const session = getServiceDataSource("chat") === "mock"
+    ? branchMockChatSession(sessionCode, messageCode)
+    : await requestApi<ChatSession>(chatApiEndpoints.branchChatSession, {
+        body: { messageCode },
+        pathParams: { sessionCode },
+      });
+
+  rememberCreatedChatSession(session);
+  return session;
 }
 
 export async function createChatSession(input: CreateChatSessionInput): Promise<ChatSession> {

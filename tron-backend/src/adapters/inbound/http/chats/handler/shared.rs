@@ -153,6 +153,7 @@ pub(crate) fn chat_send_error_code(error: &ChatSendError) -> &'static str {
                 .code
         }
         ChatSendError::Chat(ChatError::MessageRequired) => "CHAT_MESSAGE_REQUIRED",
+        ChatSendError::Chat(ChatError::MessageNotFound) => "CHAT_MESSAGE_NOT_FOUND",
         ChatSendError::Chat(ChatError::SessionNotFound) => "CHAT_SESSION_NOT_FOUND",
         ChatSendError::Chat(ChatError::SessionMustBeArchived) => "CHAT_SESSION_MUST_BE_ARCHIVED",
         ChatSendError::Chat(ChatError::SessionArchived) => "CHAT_SESSION_ARCHIVED",

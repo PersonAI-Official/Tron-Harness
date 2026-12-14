@@ -30,6 +30,7 @@ pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> Stri
         "CHAT_MESSAGE_REQUIRED" | "AGENT_PROMPT_REQUIRED" => {
             t!("error.chat.message_required", locale = locale)
         }
+        "CHAT_MESSAGE_NOT_FOUND" => t!("error.chat.message_not_found", locale = locale),
         "CHAT_SESSION_NOT_FOUND" | "CHAT_RUN_CONTROL_SESSION_NOT_FOUND" => {
             t!("error.chat.session_not_found", locale = locale)
         }

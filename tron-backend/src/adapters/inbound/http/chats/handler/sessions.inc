@@ -301,6 +301,41 @@ pub async fn patch_session(
     }
 }
 
+/// Continue the conversation from one copied answer in a fresh session.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchChatSessionRequest {
+    pub message_code: String,
+}
+
+pub async fn branch_session(
+    State(state): State<AppState>,
+    auth: RequestAuthContext,
+    Path(session_code): Path<String>,
+    request: Result<Json<BranchChatSessionRequest>, JsonRejection>,
+) -> Response {
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(error) => return steer_chat_message_request_rejection_response(error),
+    };
+    let message_code = request.message_code.trim().to_owned();
+    if message_code.is_empty() {
+        return chat_error_response(ChatError::MessageRequired);
+    }
+    match state
+        .chats
+        .branch_session(
+            &session_code,
+            &message_code,
+            Some(auth.user().user_code.clone()),
+        )
+        .await
+    {
+        Ok(session) => (StatusCode::CREATED, Json(ApiResponse::success(session))).into_response(),
+        Err(error) => chat_error_response(error),
+    }
+}
+
 pub async fn reorder_sessions(
     State(state): State<AppState>,
     _auth: RequestAuthContext,
