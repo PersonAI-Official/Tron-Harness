@@ -27,6 +27,10 @@ error.chat.message_required:
   en: "Enter a message."
   zh-CN: "请输入消息内容。"
 
+error.chat.message_not_found:
+  en: "The message was not found in this conversation. Refresh and retry."
+  zh-CN: "会话中找不到该消息，请刷新后重试。"
+
 error.chat.session_not_found:
   en: "The conversation was not found. Reopen the conversation."
   zh-CN: "会话不存在或已被删除，请重新打开会话。"

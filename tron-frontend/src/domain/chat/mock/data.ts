@@ -480,6 +480,56 @@ export function getChatAguiEvents(sessionCode: string): ChatAguiEvent[] {
   ];
 }
 
+function mockBranchTitle(session: ChatSession): string {
+  const base = session.title.trim().replace(/ \(\d+\)$/, "");
+  let highest = 1;
+  for (const candidate of sessions) {
+    if (candidate.workspaceCode !== session.workspaceCode) continue;
+    const title = candidate.title.trim();
+    if (title === base) {
+      highest = Math.max(highest, 1);
+      continue;
+    }
+    if (!title.startsWith(base + " (") || !title.endsWith(")")) continue;
+    const digits = title.slice(base.length + 2, -1);
+    if (/^\d+$/.test(digits)) highest = Math.max(highest, Number(digits));
+  }
+  return `${base} (${highest + 1})`;
+}
+
+export function branchMockChatSession(sessionCode: string, messageCode: string): ChatSession {
+  const source = sessions.find((item) => item.sessionCode === sessionCode);
+  if (!source) throw new Error("chat session was not found");
+  const sourceMessages = messagesBySession[sessionCode] ?? [];
+  const anchor = sourceMessages.findIndex((message) => message.messageCode === messageCode);
+  if (anchor < 0) throw new Error("chat message was not found");
+
+  const now = new Date().toISOString();
+  const id = Date.now();
+  const session: ChatSession = {
+    ...source,
+    id,
+    sessionCode: `SESSION-${id}`,
+    title: mockBranchTitle(source),
+    status: "ACTIVE",
+    lastRunCode: null,
+    lastRunStatus: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  sessions.unshift(session);
+  messagesBySession[session.sessionCode] = sourceMessages.slice(0, anchor + 1).map((message, index) => ({
+    ...message,
+    id: id + index + 1,
+    messageCode: `MSG-${id + index + 1}`,
+    sessionCode: session.sessionCode,
+  }));
+  todosBySession[session.sessionCode] = [];
+  compactionsBySession[session.sessionCode] = null;
+  goalsBySession[session.sessionCode] = null;
+  return session;
+}
+
 export function createMockChatSession(input: CreateChatSessionInput): ChatSession {
   const now = new Date().toISOString();
   const id = Date.now();

@@ -1972,6 +1972,12 @@ export const pages = {
         archive: "Archive",
         delete: "Delete",
       },
+      branchSession: {
+        action: "Branch conversation from this reply",
+        creating: "Branching conversation…",
+        created: "Branched conversation \"{{title}}\"",
+        failed: "Could not branch the conversation",
+      },
       runIndicator: {
         running: "Session running",
         waitingAnswer: "Waiting for your answer",

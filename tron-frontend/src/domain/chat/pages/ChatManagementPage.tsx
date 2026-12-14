@@ -38,6 +38,7 @@ import { DesktopBridge } from "@/shared/desktop/DesktopBridge";
 import { cn } from "@/shared/lib/utils";
 import { CHAT_SESSIONS_REMOVED_EVENT } from "@/shared/lib/shellEvents";
 import {
+  branchChatSession,
   createChatSession,
   useChatAguiEvents,
   useChatAguiProtocolEvents,
@@ -2022,8 +2023,8 @@ export function ChatManagementPage() {
   const { selectedPrimarySpace, selectedSecondarySpace } = useWorkspaceSpaces();
   const activeWorkspaceCode = (selectedSecondarySpace ?? selectedPrimarySpace)?.workspaceCode ?? "";
   useCreateChatTab(activeWorkspaceCode,draftProjectCode,draftDirectoryCode);
-  const promoteDraftSession = useStableCallback((session: ChatSession) => {
-    setPromotedDraft({ draftCode: requestedDraftCode, sessionCode: session.sessionCode });
+  /** Show a session that already exists on the server and make it active. */
+  const revealSession = useStableCallback((session: ChatSession) => {
     reassignRightPanelOwner(session.sessionCode);
     setOptimisticActiveSession(session);
     setSessionGroups((current) => insertSession(current, session));
@@ -2046,6 +2047,24 @@ export function ChatManagementPage() {
     window.dispatchEvent(new CustomEvent("tron:chat-session-created", { detail: session }));
     if (session.projectCode) {
       window.dispatchEvent(new CustomEvent("tron:topic-location-changed", { detail: { oldProjectCode: null, projectCode: session.projectCode } }));
+    }
+  });
+  const promoteDraftSession = useStableCallback((session: ChatSession) => {
+    setPromotedDraft({ draftCode: requestedDraftCode, sessionCode: session.sessionCode });
+    revealSession(session);
+  });
+  const handleBranchMessage = useStableCallback(async (message: { messageId: string; sessionId: string }) => {
+    const sourceSessionCode = message.sessionId || activeSessionCodeRef.current;
+    if (!sourceSessionCode) return;
+    try {
+      const branched = await branchChatSession(sourceSessionCode, message.messageId);
+      setActiveChatDataRefreshKey((current) => current + 1);
+      revealSession(branched);
+      toast.success(t("chat.management.branchSession.created", { title: branched.title }));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("chat.management.branchSession.failed"), {
+        title: t("chat.management.branchSession.failed"),
+      });
     }
   });
   const createRuntimeSession = useStableCallback((input: Parameters<typeof createChatSession>[0]) => (
@@ -3424,6 +3443,7 @@ export function ChatManagementPage() {
             submitterRef={submitterRef}
             onPlanSelect={selectPlan}
             onPlanCommand={runPlanCommand}
+            onBranchMessage={handleBranchMessage}
             config={{
               agentCode: effectiveAgentCode,
               disabledInput: creatingSession || savingExecutionMode || !selectedModel?.enabled,

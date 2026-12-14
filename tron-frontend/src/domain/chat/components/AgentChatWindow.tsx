@@ -2,6 +2,7 @@ import { useComposerDisabled } from "@personai/agent-ui-composer-react";
 import { cn } from "@/lib/utils";
 import { defaultChatAnnotationLabels, zhChatAnnotationLabels } from "@personai/agent-ui-chat-core";
 import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { GitBranch, LoaderCircle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { notificationQueryKey } from "@/domain/notification/api/notificationApi";
@@ -67,6 +68,11 @@ export interface AgentChatWindowProps extends Omit<ChatRuntimeWindowProps, Mappe
    */
   onPlanSelect?: (exactEnter: boolean) => boolean;
   onPlanCommand?: (session: ChatSession, intent: "toggle" | "ensure", input?: Parameters<AgentChatSubmitter["submit"]>[0]) => Promise<boolean>;
+  /**
+   * Renders a branch action beside the built-in copy button. Hosts create the
+   * branched conversation; the window only owns the affordance.
+   */
+  onBranchMessage?: (message: Pick<Ui.ChatMessage, "messageId" | "sessionId">) => void | Promise<void>;
 }
 
 const planCommandToken = "/plan";
@@ -141,7 +147,7 @@ function ComposerControls({ children }: { children: React.ReactNode }) {
 
 /** Product context adapter only. Rendering, streaming, queues, stop and replay belong to Agent UI. */
 export function AgentChatWindow({ className, adapter, attachmentDownloader, submitterRef, config, agentIdentity, speechScope, initialSession, pendingAttachments,
-  onPendingAttachmentsChange, onSessionChange, onRunStateChange, createSendInput, onError, onInfo, onArtifactPreview, composerSelectors, footerAddon, draft: controlledDraft, onDraftChange, composerRef: hostComposerRef, onPlanSelect, onPlanCommand, ...props }: AgentChatWindowProps) {
+  onPendingAttachmentsChange, onSessionChange, onRunStateChange, createSendInput, onError, onInfo, onArtifactPreview, composerSelectors, footerAddon, draft: controlledDraft, onDraftChange, composerRef: hostComposerRef, onPlanSelect, onPlanCommand, onBranchMessage, ...props }: AgentChatWindowProps) {
   const feedback = useChatFeedback();
   const toast = useToast();
   const tabVisible = useTabVisibility();
@@ -247,6 +253,28 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
       {diagnostic.href ? <a href={diagnostic.href}>{labels?.viewTrace ?? "View trace"}</a> : null}
     </div></>;
   }, [props.renderRunNoticeExtra]);
+  const [branchingMessageId, setBranchingMessageId] = useState<string | null>(null);
+  const renderMessageActions = useCallback((message: Ui.ChatMessage) => {
+    // Branching is anchored on an answer: the copy keeps every reply up to it.
+    if (!onBranchMessage || message.role !== "ASSISTANT") return null;
+    const label = t("chat.management.branchSession.action");
+    const branching = branchingMessageId === message.messageId;
+    return <button
+      className="ef-chat__icon-button"
+      type="button"
+      aria-label={label}
+      title={branching ? t("chat.management.branchSession.creating") : label}
+      disabled={branching}
+      onClick={() => {
+        setBranchingMessageId(message.messageId);
+        void Promise.resolve(onBranchMessage(message)).finally(() => setBranchingMessageId(null));
+      }}
+    >
+      {branching
+        ? <LoaderCircle aria-hidden="true" className="animate-spin" size={14} />
+        : <GitBranch aria-hidden="true" size={14} />}
+    </button>;
+  }, [onBranchMessage, branchingMessageId, t]);
   useEffect(() => {
     historyFailureTracesRef.current.clear();
   }, [initialSession?.sessionCode]);
@@ -502,7 +530,7 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
     />
   );
   const chatContent = <>
-    <ChatRuntimeWindow {...props} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
+    <ChatRuntimeWindow {...props} {...(onBranchMessage ? { renderMessageActions } : {})} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
     composerTop={(props.composerTop || composerSelectors || externalStatusNotice) ? <>
       {props.composerTop}
       {composerSelectors && (

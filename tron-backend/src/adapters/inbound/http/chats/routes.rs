@@ -7,7 +7,7 @@ use axum::{
 use crate::app::AppState;
 
 use super::handler::{
-    answer_user_input, archive_session, create_session, delete_session, download_artifact,
+    answer_user_input, archive_session, branch_session, create_session, delete_session, download_artifact,
     download_session_attachment, list_messages, list_session_groups, list_user_input_requests,
     patch_session, reorder_sessions, resolve_artifact, restore_session, send_message,
     steer_message, stream_message, upload_session_attachment,
@@ -57,6 +57,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/admin/chat-sessions/delete", post(super::session_management::delete).layer(axum::extract::DefaultBodyLimit::max(16384)))
         .route("/api/v1/admin/chat-sessions/move", post(super::session_management::move_sessions).layer(axum::extract::DefaultBodyLimit::max(16384)))
         .route("/api/v1/admin/chat-sessions/{session_code}/restore", post(restore_session))
+        .route(
+            "/api/v1/chats/sessions/{session_code}/branch",
+            post(branch_session).layer(axum::extract::DefaultBodyLimit::max(8192)),
+        )
         .route("/api/v1/chats/sessions", post(create_session))
         .route("/api/v1/chats/sessions/reorder", axum::routing::put(reorder_sessions))
         .route("/api/v1/chats/sessions/{session_code}/placement", axum::routing::put(super::location::move_session))

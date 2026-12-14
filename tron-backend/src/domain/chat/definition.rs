@@ -227,6 +227,7 @@ pub enum ChatError {
     AttachmentInvalid(String),
     AttachmentNotFound,
     MessageRequired,
+    MessageNotFound,
     SessionNotFound,
     SessionMustBeArchived,
     SessionArchived,
@@ -268,6 +269,7 @@ impl Display for ChatError {
                 f.write_str("goal commands are unavailable for this execution Agent")
             }
             Self::MessageRequired => f.write_str("chat message content is required"),
+            Self::MessageNotFound => f.write_str("chat message was not found"),
             Self::SessionNotFound => f.write_str("chat session was not found"),
             Self::SessionMustBeArchived => {
                 f.write_str("only archived chat sessions can be permanently deleted")

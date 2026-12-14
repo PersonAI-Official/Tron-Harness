@@ -67,6 +67,11 @@ pub(crate) fn chat_error_response_for(error: ChatError, locale: SupportedLocale)
             "CHAT_MESSAGE_REQUIRED",
             "message content is required".to_string(),
         ),
+        ChatError::MessageNotFound => (
+            StatusCode::NOT_FOUND,
+            "CHAT_MESSAGE_NOT_FOUND",
+            "chat message was not found".to_string(),
+        ),
         ChatError::SessionNotFound => (
             StatusCode::NOT_FOUND,
             "CHAT_SESSION_NOT_FOUND",
