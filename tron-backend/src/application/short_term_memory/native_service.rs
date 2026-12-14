@@ -639,6 +639,10 @@ impl ShortTermMemoryService {
     pub fn compaction_model_config(&self, model: &AgentModelConfig) -> AgentModelConfig {
         let mut model = model.clone();
         model.temperature = Some(0.0);
+        // Summarizing is a bounded, mechanical rewrite of evidence that is already
+        // in the prompt. Provider reasoning only spends the shared output budget
+        // and can truncate the summary, so auxiliary calls stay non-reasoning.
+        model.thinking_enabled = false;
         model
     }
     pub(crate) fn model_context_budget_plan(
