@@ -228,11 +228,12 @@ impl fw::ChatModel for TronChatModel {
         // Captured before the native turn borrows `context` mutably; run-failure
         // text still follows the session locale.
         let locale = context.locale.clone();
-        let base_messages = context.messages.clone();
+        let mut base_messages = context.messages.clone();
         let base_prepared = prepared.take();
-        let base_native_messages = request.messages.clone();
+        let mut base_native_messages = request.messages.clone();
         let mut attempt_request = request;
         let mut output_limit_recoveries = 0usize;
+        let mut media_stripped_recoveries = 0usize;
         const MAX_OUTPUT_LIMIT_RECOVERIES: usize = 2;
         let (response, applied_calibration_bps) = loop {
             let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
@@ -365,6 +366,32 @@ impl fw::ChatModel for TronChatModel {
                         let mut retry_native = base_native_messages.clone();
                         retry_native.push(fw::Message::user(recovery_text));
                         attempt_request.messages = retry_native;
+                        continue;
+                    }
+                    if !overflow.load(std::sync::atomic::Ordering::Acquire)
+                        && media_stripped_recoveries == 0
+                        && is_media_rejection_error(&error, &classification)
+                        && request_has_media(&attempt_request.messages, &context.messages)
+                    {
+                        media_stripped_recoveries += 1;
+                        tracing::warn!(
+                            model = %context.model.model_code,
+                            error = %message,
+                            "model rejected media input; stripping media blocks and retrying turn with text-only notices"
+                        );
+                        let notice = "model rejected image/media input for this turn; omitted so conversation can continue".to_string();
+                        let mut stripped_native = attempt_request.messages.clone();
+                        let mut stripped_context = context.messages.as_ref().clone();
+                        strip_request_media(&mut stripped_native, &mut stripped_context, &notice);
+                        *turn = TurnStateAdapter::new(
+                            context.model.protocol,
+                            context.model.responses_stateful_enabled
+                                && !context.is_owning_assistant(),
+                        );
+                        base_messages = stripped_context.clone().into();
+                        base_native_messages = stripped_native.clone();
+                        context.messages = stripped_context.into();
+                        attempt_request.messages = stripped_native;
                         continue;
                     }
                     context.messages = base_messages;
@@ -616,6 +643,164 @@ fn is_output_limit_truncation(
         || lower.contains("\"stop_reason\":\"max_tokens\"")
         || lower.contains("\"finish_reason\":\"length\"")
         || lower.contains("\"finish_reason\":\"max_tokens\"")
+}
+
+fn is_media_rejection_error(
+    error: &crate::domain::agent::AgentError,
+    classification: &fw::ModelError,
+) -> bool {
+    match classification {
+        fw::ModelError::ContextOverflow(_)
+        | fw::ModelError::Transient(_)
+        | fw::ModelError::Indeterminate(_) => return false,
+        fw::ModelError::Provider(details) => {
+            if details.category != fw::ProviderErrorCategory::Other
+                || !matches!(
+                    details.http_status,
+                    None | Some(400) | Some(415) | Some(422)
+                )
+            {
+                return false;
+            }
+        }
+        fw::ModelError::Fatal(_) => {}
+        _ => return false,
+    }
+    let crate::domain::agent::AgentError::ModelFailure(raw) = error else {
+        return false;
+    };
+    let lower = raw.to_ascii_lowercase();
+    let mentions_media = [
+        "image",
+        "input_image",
+        "image_url",
+        "multimodal",
+        "vision",
+        "media",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle));
+    let mentions_rejection = [
+        "invalid",
+        "parameter",
+        "unsupported",
+        "dimension",
+        "width",
+        "height",
+        "aspect",
+        "pixel",
+        "format",
+        "decode",
+        "corrupt",
+        "larger than",
+        "must be",
+        "too small",
+        "too large",
+        "exceed",
+        "cannot process",
+        "could not process",
+        "unable to process",
+        "400",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle));
+    mentions_media && mentions_rejection
+}
+
+fn request_has_media(
+    native_messages: &[fw::Message],
+    context_messages: &[crate::domain::agent::AgentMessage],
+) -> bool {
+    if native_messages.iter().any(|message| {
+        message
+            .content
+            .0
+            .iter()
+            .any(|block| matches!(block, fw::ContentBlock::Media { .. }))
+    }) {
+        return true;
+    }
+    context_messages.iter().any(|message| {
+        message.has_image_parts()
+            || message.parts.iter().any(|part| {
+                matches!(
+                    part,
+                    crate::domain::agent::AgentMessagePart::ToolResult {
+                        metadata: Some(metadata),
+                        ..
+                    } if metadata.get("frameworkNativeContent").is_some_and(|content| {
+                        serde_json::from_value::<fw::Content>(content.clone()).is_ok_and(|c| {
+                            c.0.iter()
+                                .any(|block| matches!(block, fw::ContentBlock::Media { .. }))
+                        })
+                    })
+                )
+            })
+    })
+}
+
+fn strip_request_media(
+    native_messages: &mut [fw::Message],
+    context_messages: &mut [crate::domain::agent::AgentMessage],
+    notice: &str,
+) {
+    for message in native_messages {
+        for block in &mut message.content.0 {
+            if let fw::ContentBlock::Media { media } = block {
+                let text = match media
+                    .name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                {
+                    Some(name) => format!("[Media omitted ({name}): {notice}]"),
+                    None => format!("[Media omitted: {notice}]"),
+                };
+                *block = fw::ContentBlock::Text { text };
+            }
+        }
+    }
+    for message in context_messages {
+        let image_notice = format!("[Image omitted: {notice}]");
+        message.strip_images_with_notice(&image_notice);
+        if message.role != "tool" {
+            continue;
+        }
+        for part in &mut message.parts {
+            if let crate::domain::agent::AgentMessagePart::ToolResult {
+                output,
+                metadata: Some(metadata),
+                ..
+            } = part
+                && let Some(content_val) = metadata.get_mut("frameworkNativeContent")
+                && let Ok(mut native_content) =
+                    serde_json::from_value::<fw::Content>(content_val.clone())
+            {
+                let mut changed = false;
+                for block in &mut native_content.0 {
+                    if let fw::ContentBlock::Media { media } = block {
+                        let text = match media
+                            .name
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|n| !n.is_empty())
+                        {
+                            Some(name) => format!("[Media omitted ({name}): {notice}]"),
+                            None => format!("[Media omitted: {notice}]"),
+                        };
+                        *block = fw::ContentBlock::Text { text };
+                        changed = true;
+                    }
+                }
+                if changed {
+                    *output = native_content.protocol_text_without_media();
+                    if let Ok(updated) = serde_json::to_value(&native_content) {
+                        *content_val = updated;
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn provider_scope(

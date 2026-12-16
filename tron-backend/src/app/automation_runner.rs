@@ -7,7 +7,7 @@ use crate::{
         automation::{AutomationExecutionRunner, AutomationService},
         chat::{
             ChatSendError, ChatService, CreateChatSessionCommand, SendChatMessageCommand,
-            model_resolution::prepare_send_model,
+            model_resolution::prepare_send_model_with_host,
         },
         model::ModelService,
     },
@@ -114,6 +114,7 @@ impl AutomationExecutionRunner for MainAgentAutomationRunner {
             let result = run_automation_with_main_agent(
                 automation.clone(),
                 execution.clone(),
+                framework,
                 automations.clone(),
                 chats,
                 presentation,
@@ -188,6 +189,7 @@ impl From<String> for AutomationRunError {
 async fn run_automation_with_main_agent(
     automation: Automation,
     execution: AutomationExecutionRecord,
+    framework: crate::application::agent::FrameworkHost,
     automations: AutomationService,
     chats: ChatService,
     presentation: AgentAguiStreamService,
@@ -305,10 +307,11 @@ async fn run_automation_with_main_agent(
         client_capabilities: None,
         resume: Vec::new(),
     };
-    let prepared = prepare_send_model(
+    let prepared = prepare_send_model_with_host(
         &models,
         &model_providers,
         &agent_management,
+        Some(&framework),
         &session,
         &request,
         &resolved_runtime,

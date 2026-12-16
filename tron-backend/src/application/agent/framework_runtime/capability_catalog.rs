@@ -137,13 +137,49 @@ fn installed_upstream_sdk_version(
         .map(str::to_owned))
 }
 
+pub fn capability_pack_installed(root: &std::path::Path, id: &str) -> bool {
+    let versions = root.join("packs").join(id).join("versions");
+    let Ok(entries) = std::fs::read_dir(versions) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        path.file_name()
+            .is_none_or(|name| !name.to_string_lossy().starts_with('.'))
+            && path.join("manifest.json").is_file()
+    })
+}
+
+pub fn builtin_pack_plugin_ids(id: &str) -> &'static [&'static str] {
+    contents::builtin_plugins(id)
+}
+
 pub fn query_installed_capability_packs(
     root: &std::path::Path,
     locale: &str,
     include_contents: bool,
     id: Option<&str>,
 ) -> Result<Vec<CapabilityPackInfo>, String> {
-    let mut packs = capability_pack_entries(include_contents, id, locale);
+    query_installed_capability_packs_with_uninstalled(
+        root,
+        locale,
+        include_contents,
+        id,
+        &std::collections::BTreeSet::new(),
+    )
+}
+
+pub fn query_installed_capability_packs_with_uninstalled(
+    root: &std::path::Path,
+    locale: &str,
+    include_contents: bool,
+    id: Option<&str>,
+    uninstalled_builtins: &std::collections::BTreeSet<String>,
+) -> Result<Vec<CapabilityPackInfo>, String> {
+    let mut packs: Vec<CapabilityPackInfo> = capability_pack_entries(include_contents, id, locale)
+        .into_iter()
+        .filter(|pack| !uninstalled_builtins.contains(&pack.id))
+        .collect();
     // Built-in pack labels are stable resource keys resolved with the request
     // locale; installed pack metadata belongs to its provider.
     for pack in packs.iter_mut() {
@@ -311,12 +347,13 @@ pub fn builtin_pack_categories(locale: &str) -> Vec<String> {
 pub fn install_capability_pack(
     root: &std::path::Path,
     bytes: &[u8],
+    policy: eliteforge_agent_capability_runtime::InstallPolicy,
     locale: &str,
 ) -> Result<CapabilityPackInfo, String> {
-    use eliteforge_agent_capability_runtime::{CapabilityPackManager, InstallPolicy};
+    use eliteforge_agent_capability_runtime::CapabilityPackManager;
     let manager = CapabilityPackManager::new(root).map_err(|error| error.to_string())?;
     let installed = manager
-        .install_bytes(bytes, InstallPolicy::Development)
+        .install_bytes(bytes, policy)
         .map_err(|error| error.to_string())?;
     let contents = installed_contents(&installed.path, &installed.manifest, locale)?;
     Ok(CapabilityPackInfo {
@@ -573,6 +610,14 @@ pub(super) fn pack_extension_implementations(locale: &str) -> Vec<ExtensionImple
             "EliteForge",
         ),
         (
+            "tool",
+            "Tool",
+            "RemoteAccessTools",
+            "Mobile pairing, access tokens and remote listener controls",
+            eliteforge_agent_capability_official_remote_access::PACK_ID,
+            "EliteForge",
+        ),
+        (
             "observe",
             "Observe",
             "ToolAudit middleware",
@@ -637,7 +682,7 @@ pub(super) fn pack_extension_implementations(locale: &str) -> Vec<ExtensionImple
                 effective: true,
                 enabled: true,
                 configuration: match (extension_point, provider_pack_id) {
-                    ("model" | "storage" | "tool-policy", _) => ExtensionConfiguration::Required,
+                    ("model" | "storage", _) => ExtensionConfiguration::Required,
                     ("tool", "framework.local.scoped")
                     | ("observe", "tron.tool.audit")
                     | ("context", "tron.harness")
@@ -709,8 +754,9 @@ pub fn extension_implementation_catalog_with_state(
                 ExtensionConfiguration::CapabilityPack => pack_enabled,
             };
             implementation.effective = match implementation.extension_point.as_str() {
-                // These services remain installed even when optional pack contributions are omitted.
-                "model" | "storage" | "tool-policy" => true,
+                // Core model and storage services remain installed independently of optional packs.
+                "model" | "storage" => true,
+                "tool-policy" => pack_enabled,
                 "tool" => pack_enabled && extension_enabled("tool"),
                 "context" if implementation.provider_pack_id == "tron.harness" => {
                     pack_enabled && extension_enabled("context") && extension_enabled("tool")
@@ -731,7 +777,27 @@ pub fn installed_extension_implementations(
     enabled: &std::collections::BTreeMap<String, bool>,
     locale: &str,
 ) -> Result<Vec<ExtensionImplementationInfo>, String> {
-    let mut items = extension_implementation_catalog_with_state(packs, enabled, locale);
+    installed_extension_implementations_with_uninstalled(
+        root,
+        packs,
+        enabled,
+        locale,
+        &std::collections::BTreeSet::new(),
+    )
+}
+
+pub fn installed_extension_implementations_with_uninstalled(
+    root: &std::path::Path,
+    packs: &std::collections::BTreeMap<String, bool>,
+    enabled: &std::collections::BTreeMap<String, bool>,
+    locale: &str,
+    uninstalled_builtins: &std::collections::BTreeSet<String>,
+) -> Result<Vec<ExtensionImplementationInfo>, String> {
+    let mut items: Vec<ExtensionImplementationInfo> =
+        extension_implementation_catalog_with_state(packs, enabled, locale)
+            .into_iter()
+            .filter(|implementation| !uninstalled_builtins.contains(&implementation.provider_pack_id))
+            .collect();
     for (_, _, manifest) in latest_installed_manifests(root)? {
         for implementation in manifest.implementations {
             let enabled = packs.get(&manifest.id).copied().unwrap_or(false);

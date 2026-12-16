@@ -1,11 +1,12 @@
-import { Package } from "lucide-react";
+import { Package, Star } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { CapabilityLikeButton } from "./CapabilityLikeButton";
+import { useLocaleFormatters } from "@/shared/hooks/useLocaleFormatters";
 import { capabilityDescription } from "../model/capabilityDescription";
+import { formatPlatformTarget } from "../model/platformLabels";
 import type { CenterPack } from "../api/capabilityCenterApi";
 import type { CapabilityQueueItem } from "../api/capabilityQueueApi";
 
@@ -14,6 +15,7 @@ interface Props {
   busy: boolean;
   queuedItems?: Map<string, CapabilityQueueItem>;
   onDetail: (pack: CenterPack) => void;
+  onInstallBuiltin?: (pack: CenterPack) => void;
   onToggle: (pack: CenterPack) => void;
   onRemove: (pack: CenterPack) => void;
 }
@@ -22,10 +24,12 @@ export function CapabilityCenterList({
   busy,
   queuedItems,
   onDetail,
+  onInstallBuiltin,
   onToggle,
   onRemove,
 }: Props) {
   const { t } = useTranslation("pages");
+  const { formatNumber } = useLocaleFormatters();
   const location = useLocation();
   const text = (key: string) => t(`capabilityCenter.${key}`);
   return (
@@ -38,117 +42,148 @@ export function CapabilityCenterList({
         const queued = Boolean(queuedItem);
         const installQueued = queuedItem?.operation === "install";
         const installRunning = installQueued && queuedItem.status === "running";
+        const archBadge =
+          pack.platformScope === "universal" || pack.platforms.length === 0
+            ? text("universal")
+            : pack.platforms.length === 1
+            ? formatPlatformTarget(pack.platforms[0])
+            : t("capabilityCenter.platformCount", {
+                count: pack.platforms.length,
+              });
         return (
-        <li key={pack.packId} className="min-w-0">
-          <Card
-            data-settings-card
-            data-theme-part="capability-center-card"
-            className="relative isolate h-full min-w-0 gap-3 p-4"
-          >
-            {/* A stretched native link/button is a sibling of the actions, never their parent. */}
-            <Button
-              variant="ghost"
-              className="absolute inset-0 z-0 h-full w-full rounded-[inherit] p-0"
-              aria-label={t("capabilityCenter.viewPack", { name: pack.name })}
-              disabled={busy}
-              nativeButton={!pack.installedVersion}
-              render={
-                pack.installedVersion ? (
-                  <Link
-                    to={{
-                      pathname: `/settings/capability-packs/${encodeURIComponent(
-                        pack.packId
-                      )}`,
-                      search: location.search,
-                    }}
-                  />
-                ) : undefined
-              }
-              onClick={pack.installedVersion ? undefined : () => onDetail(pack)}
-            />
-            <div className="pointer-events-none relative flex min-w-0 items-start gap-3">
-              <Package
-                size={21}
-                aria-hidden="true"
-                className="mt-0.5 shrink-0 text-[var(--color-on-surface-variant)]"
-              />
-              <div className="min-w-0 flex-1 space-y-2">
-                <h2 className="line-clamp-2 break-words text-sm font-semibold leading-5">
-                  {pack.name}
-                </h2>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant="outline">
-                    {text(`sources.${pack.source}`)}
-                  </Badge>
-                  {pack.updateAvailable ? (
-                    <Badge variant="warning">{text("updatable")}</Badge>
-                  ) : pack.installedVersion ? (
-                    <Badge variant={pack.enabled ? "success" : "outline"}>
-                      {text(pack.enabled ? "enabled" : "disabled")}
+          <li key={pack.packId} className="min-w-0">
+            <Card
+              data-settings-card
+              data-theme-part="capability-center-card"
+              className="relative isolate h-full min-w-0 gap-3 p-4"
+            >
+              {/* A stretched native link/button is a sibling of the actions, never their parent. */}
+              {pack.installedVersion ? (
+                <Button
+                  variant="ghost"
+                  className="absolute inset-0 z-0 h-full w-full rounded-[inherit] p-0"
+                  aria-label={t("capabilityCenter.viewPack", { name: pack.name })}
+                  disabled={busy}
+                  nativeButton={false}
+                  render={
+                    <Link
+                      to={{
+                        pathname: `/settings/capability-packs/${encodeURIComponent(
+                          pack.packId
+                        )}`,
+                        search: location.search,
+                      }}
+                    />
+                  }
+                />
+              ) : pack.releaseId ? (
+                <Button
+                  variant="ghost"
+                  className="absolute inset-0 z-0 h-full w-full rounded-[inherit] p-0"
+                  aria-label={t("capabilityCenter.viewPack", { name: pack.name })}
+                  disabled={busy}
+                  onClick={() => onDetail(pack)}
+                />
+              ) : null}
+              <div className="pointer-events-none relative flex min-w-0 items-start gap-3">
+                <Package
+                  size={21}
+                  aria-hidden="true"
+                  className="mt-0.5 shrink-0 text-[var(--color-on-surface-variant)]"
+                />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <h2 className="line-clamp-2 break-words text-sm font-semibold leading-5">
+                    {pack.name}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="outline">
+                      {text(`sources.${pack.source}`)}
                     </Badge>
-                  ) : null}
-                  {queued && (
-                    <Badge variant="info">
-                      {text(
-                        installRunning
-                          ? "queue.installing"
-                          : "queue.queued"
-                      )}
-                    </Badge>
-                  )}
-                  {pack.category && (
-                    <span className="break-words text-xs text-[var(--color-on-surface-variant)]">
-                      {pack.category}
-                    </span>
-                  )}
+                    <Badge variant="outline">{archBadge}</Badge>
+                    {!pack.compatibleWithCurrentPlatform && (
+                      <Badge variant="warning">
+                        {text("incompatiblePlatform")}
+                      </Badge>
+                    )}
+                    {pack.updateAvailable ? (
+                      <Badge variant="warning">{text("updatable")}</Badge>
+                    ) : pack.installedVersion ? (
+                      <Badge variant={pack.enabled ? "success" : "outline"}>
+                        {text(pack.enabled ? "enabled" : "disabled")}
+                      </Badge>
+                    ) : null}
+                    {queued && (
+                      <Badge variant="info">
+                        {text(
+                          installRunning
+                            ? "queue.installing"
+                            : "queue.queued"
+                        )}
+                      </Badge>
+                    )}
+                    {pack.category && (
+                      <span className="break-words text-xs text-[var(--color-on-surface-variant)]">
+                        {pack.category}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="pointer-events-none relative min-w-0 flex-1 space-y-3">
-              <p className="line-clamp-2 min-h-12 break-words text-sm leading-6 text-[var(--color-on-surface-variant)]">
-                {pack.builtin
-                  ? capabilityDescription(
-                      t,
-                      "Pack",
-                      pack.packId,
-                      pack.description
-                    )
-                  : pack.releaseId
-                  ? pack.description
-                  : text("localDescription")}
-              </p>
-              <p className="truncate font-mono text-xs text-[var(--color-on-surface-variant)]">
-                {pack.packId}
-              </p>
-              {pack.lastError && (
-                <p className="pointer-events-auto break-words text-xs text-[var(--color-error)]" role="status">
-                  {text("packFailed")}: {pack.lastError}
+              <div className="pointer-events-none relative min-w-0 flex-1 space-y-3">
+                <p className="line-clamp-2 min-h-12 break-words text-sm leading-6 text-[var(--color-on-surface-variant)]">
+                  {pack.builtin
+                    ? capabilityDescription(
+                        t,
+                        "Pack",
+                        pack.packId,
+                        pack.description
+                      )
+                    : pack.releaseId
+                    ? pack.description
+                    : text("localDescription")}
                 </p>
-              )}
-              <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--color-on-surface-variant)]">
-                <span className="min-w-0 break-words">{pack.author}</span>
-                <span className="break-all font-mono tabular-nums">
-                  {pack.updateAvailable
-                    ? `${pack.installedVersion} → ${pack.version}`
-                    : pack.installedVersion ?? pack.version}
-                </span>
+                <p className="truncate font-mono text-xs text-[var(--color-on-surface-variant)]">
+                  {pack.packId}
+                </p>
+                {pack.lastError && (
+                  <p
+                    className="pointer-events-auto break-words text-xs text-[var(--color-error)]"
+                    role="status"
+                  >
+                    {text("packFailed")}: {pack.lastError}
+                  </p>
+                )}
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--color-on-surface-variant)]">
+                  <span className="min-w-0 break-words">{pack.author}</span>
+                  <span className="break-all font-mono tabular-nums">
+                    {pack.updateAvailable
+                      ? `${pack.installedVersion} → ${pack.version}`
+                      : pack.installedVersion ?? pack.version}
+                  </span>
+                </div>
+                {pack.updateCheckFailed && (
+                  <p className="text-xs text-[var(--color-warning)]">
+                    {text("updateUnknown")}
+                  </p>
+                )}
               </div>
-              {pack.updateCheckFailed && (
-                <p className="text-xs text-[var(--color-warning)]">
-                  {text("updateUnknown")}
-                </p>
-              )}
-            </div>
-            <div className="pointer-events-none relative mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-outline-variant)] pt-3">
-              {pack.likeCount != null ? (
-                <CapabilityLikeButton pack={pack} disabled={busy} />
-              ) : (
-                <span />
-              )}
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {pack.installedVersion && (
-                  <>
-                    {!pack.builtin && (
+              <div className="pointer-events-none relative mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-outline-variant)] pt-3">
+                {pack.stars != null ? (
+                  <span
+                    className="inline-flex items-center gap-1 text-xs tabular-nums text-[var(--color-on-surface-variant)]"
+                    aria-label={t("capabilityCenter.starsCount", {
+                      value: formatNumber(pack.stars),
+                    })}
+                  >
+                    <Star size={13} aria-hidden="true" />
+                    {formatNumber(pack.stars)}
+                  </span>
+                ) : (
+                  <span />
+                )}
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {pack.installedVersion && (
+                    <>
                       <Button
                         className="pointer-events-auto border-[var(--color-error)]/40 text-[var(--color-error)]"
                         variant="outline"
@@ -158,35 +193,63 @@ export function CapabilityCenterList({
                       >
                         {text("uninstall")}
                       </Button>
-                    )}
-                    <Button
-                      className="pointer-events-auto"
-                      variant="outline"
-                      size="sm"
-                      disabled={busy || queued}
-                      onClick={() => onToggle(pack)}
-                    >
-                      {text(pack.enabled ? "disable" : pack.lastError ? "retryEnable" : "enable")}
-                    </Button>
-                  </>
-                )}
-                {pack.releaseId &&
-                  (!pack.installedVersion || pack.updateAvailable) && (
-                    <Button
-                      className="pointer-events-auto"
-                      size="sm"
-                      disabled={busy || queued}
-                      onClick={() => onDetail(pack)}
-                    >
-                      {installQueued
-                        ? text(installRunning ? "queue.installing" : "queue.queued")
-                        : text(pack.updateAvailable ? "update" : "install")}
-                    </Button>
+                      <Button
+                        className="pointer-events-auto"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy || queued}
+                        onClick={() => onToggle(pack)}
+                      >
+                        {text(
+                          pack.enabled
+                            ? "disable"
+                            : pack.lastError
+                            ? "retryEnable"
+                            : "enable"
+                        )}
+                      </Button>
+                    </>
                   )}
+                  {!pack.installedVersion &&
+                    pack.builtin &&
+                    !pack.releaseId &&
+                    onInstallBuiltin && (
+                      <Button
+                        className="pointer-events-auto"
+                        size="sm"
+                        disabled={busy || queued}
+                        onClick={() => onInstallBuiltin(pack)}
+                      >
+                        {installQueued
+                          ? text(
+                              installRunning
+                                ? "queue.installing"
+                                : "queue.queued"
+                            )
+                          : text("install")}
+                      </Button>
+                    )}
+                  {pack.releaseId &&
+                    (!pack.installedVersion || pack.updateAvailable) && (
+                      <Button
+                        className="pointer-events-auto"
+                        size="sm"
+                        disabled={busy || queued}
+                        onClick={() => onDetail(pack)}
+                      >
+                        {installQueued
+                          ? text(
+                              installRunning
+                                ? "queue.installing"
+                                : "queue.queued"
+                            )
+                          : text(pack.updateAvailable ? "update" : "install")}
+                      </Button>
+                    )}
+                </div>
               </div>
-            </div>
-          </Card>
-        </li>
+            </Card>
+          </li>
         );
       })}
     </ul>

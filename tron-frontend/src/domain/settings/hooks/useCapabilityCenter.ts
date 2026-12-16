@@ -12,13 +12,19 @@ import {
   getCenterPage,
   installCenterRelease,
   isCenterReleaseUnavailable,
+  refreshCenterIndex,
   type CenterQuery,
   type CenterStatus,
 } from "../api/capabilityCenterApi";
 import { importCapabilityPack } from "../api/capabilityApi";
 
 export type CenterAction =
-  | { kind: "install"; releaseId: string; installedVersion: string | null }
+  | {
+      kind: "install";
+      releaseId: string;
+      installedVersion: string | null;
+      expectedSha256: string;
+    }
   | { kind: "import"; file: File };
 
 const VALID_STATUSES = new Set<CenterStatus>([
@@ -143,7 +149,11 @@ export function useCapabilityCenter() {
   const mutation = useMutation({
     mutationFn: async (action: CenterAction) => {
       if (action.kind === "install")
-        return installCenterRelease(action.releaseId, action.installedVersion);
+        return installCenterRelease(
+          action.releaseId,
+          action.installedVersion,
+          action.expectedSha256
+        );
       return importCapabilityPack(action.file);
     },
     onSuccess: (result, action) => {
@@ -198,8 +208,17 @@ export function useCapabilityCenter() {
       lock.current = false;
     }
   };
-  const refresh = () =>
-    client.invalidateQueries({ queryKey: ["capability-center"] });
+  const refresh = async () => {
+    try {
+      await refreshCenterIndex();
+    } catch (error) {
+      if (error instanceof Error) {
+        toast.error(error.message, { title: t("capabilityCenter.loadFailed") });
+      }
+    } finally {
+      await client.invalidateQueries({ queryKey: ["capability-center"] });
+    }
+  };
   return {
     query,
     filters,

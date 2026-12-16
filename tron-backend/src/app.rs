@@ -137,6 +137,7 @@ pub struct AppStateInner {
     pub resources: ResourceService,
     pub workspaces: WorkspaceService,
     pub skills: SkillRegistryService,
+    pub capability_registry: crate::application::capability::GitHubCapabilityRegistry,
     pub system_config: SystemConfigService,
     pub skins: crate::application::skin::SkinService,
     pub models: ModelService,
@@ -412,9 +413,17 @@ impl AppState {
         agent_framework
             .bind_personai(model_providers.clone())
             .expect("initial PersonAI tool credentials");
+        models.bind_framework_host(agent_framework.clone());
         skills.bind_agents(agent_management.clone());
         agent_framework.bind_agent_management(agent_management.clone());
         let capability_resources=crate::application::capability::CapabilityResources::new(crate::adapters::outbound::persistence::sqlite::capability_repository::SqliteCapabilityRepository::connect(&config.database_url).expect("capability resource storage"));
+        let capability_registry = crate::application::capability::GitHubCapabilityRegistry::new(
+            runtime_config.clone(),
+            agent_framework.pack_root().join(".registry-cache"),
+        );
+        agent_framework
+            .bind_capability_registry(capability_registry.clone())
+            .expect("capability registry binding");
         let capability_queue=crate::application::capability::CapabilityQueueService::new(crate::adapters::outbound::persistence::sqlite::capability_queue_repository::SqliteCapabilityQueueRepository::connect(&config.database_url).expect("capability queue storage"));
         agent_management.bind_capabilities(capability_resources.clone());
         mcp.bind_capabilities(capability_resources.clone());
@@ -484,7 +493,14 @@ impl AppState {
                 Some(Arc::new(
                     crate::adapters::outbound::application_directory::GitApplicationDirectoryInspector,
                 )),
-            ).with_framework_host(Some(agent_framework.clone())).with_model_router(crate::application::model_router::AgentModelRouter::new(models.clone(), model_providers.clone()).with_agent_management(agent_management.clone())),
+            ).with_framework_host(Some(agent_framework.clone())).with_model_router(
+                crate::application::model_router::AgentModelRouter::new(
+                    models.clone(),
+                    model_providers.clone(),
+                )
+                .with_agent_management(agent_management.clone())
+                .with_framework_host(agent_framework.clone()),
+            ),
         );
         agent_framework
             .bind_collaboration(&agent_collaboration_builder)
@@ -662,6 +678,7 @@ impl AppState {
             mcp,
             navigation,
             skills,
+            capability_registry,
             system_config,
             skins,
             tasks,
@@ -675,6 +692,17 @@ impl AppState {
             Arc::new(workspace_task_ops::PlatformWorkspaceTaskOps::new(&state)),
         )
         .expect("PersonAI workspace task tools should register");
+        let sync_state = state.clone();
+        state
+            .agent_framework
+            .bind_remote_access_sync(Arc::new(move || {
+                let target = sync_state.clone();
+                if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                    handle.spawn(async move {
+                        crate::application::remote_service::ensure_remote_listener(target).await;
+                    });
+                }
+            }));
         Self::install_global(&state);
         Ok(state)
     }

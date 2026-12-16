@@ -71,10 +71,9 @@ impl FrameworkHost {
                 *slot = pack;
             }
         }
-        let (state, _) = self.capability_state();
         for (id, pack) in selected {
             let manifest = read_navigation(&pack.path, &pack.manifest)?;
-            navigation.sync_pack(&id, &manifest, state.get(&id).copied().unwrap_or(false))?;
+            navigation.sync_pack(&id, &manifest, self.is_pack_active(&id))?;
         }
         Ok(())
     }

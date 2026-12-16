@@ -94,14 +94,14 @@ pub(super) fn update(
         .map(|v| v as usize)
         .unwrap_or(window.report.input_capacity)
         .min(input.budget.max_tokens);
-    let protocol_cap = eliteforge_agent_memory::ContextShareAllocation::new(
+    let protocol_cap = eliteforge_agent_official_plugin_memory::ContextShareAllocation::new(
         config.context.providers.shares.clone(),
     )
     .ok()
     .and_then(|alloc| alloc.allocate(effective_input).get("protocol").copied())
     .unwrap_or(window.report.input_capacity);
     let tool_cap = Some(protocol_cap.min(u32::MAX as usize) as u32);
-    let history_target = eliteforge_agent_memory::ratio_tokens(
+    let history_target = eliteforge_agent_official_plugin_memory::ratio_tokens(
         history_cap,
         config.context.providers.history.target_ratio_bps,
     );

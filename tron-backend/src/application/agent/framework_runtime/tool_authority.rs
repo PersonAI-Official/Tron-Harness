@@ -43,17 +43,30 @@ fn framework_a2ui_binding(extensions: &fw::Extensions, descriptor: &fw::ToolDesc
             || native_skill_descriptor(descriptor))
 }
 
+fn framework_artifact_read_binding(descriptor: &fw::ToolDescriptor) -> bool {
+    descriptor.id
+        == eliteforge_agent_capability_official_local_first::tools::DEFAULT_ARTIFACT_READ_TOOL_ID
+        && descriptor.call_name
+            == eliteforge_agent_capability_official_local_first::tools::DEFAULT_ARTIFACT_READ_CALL_NAME
+}
+
 pub(crate) fn map_authorized_descriptor(
     context: &AgentRunContext,
     descriptor: &fw::ToolDescriptor,
     extensions: &fw::Extensions,
 ) -> Result<EffectiveTool, fw::AgentError> {
-    // The stable gateway trio is host infrastructure, not a business tool:
-    // it is always visible and carries no product ACL entry.
-    if eliteforge_agent_core::is_gateway_descriptor(descriptor) {
+    // The stable gateway trio and `artifact_read` are host infrastructure, not business tools:
+    // they are always visible when tools are enabled and carry no product ACL entry.
+    if eliteforge_agent_core::is_gateway_descriptor(descriptor)
+        || framework_artifact_read_binding(descriptor)
+    {
         return Ok(EffectiveTool {
             tool_name: descriptor.call_name.clone(),
-            domain_code: None,
+            domain_code: if framework_artifact_read_binding(descriptor) {
+                Some("context".into())
+            } else {
+                None
+            },
             description: descriptor.description.clone(),
             input_schema: descriptor
                 .model_input_schema
@@ -237,7 +250,9 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         // The stable gateway trio is host infrastructure: assignment modes and
         // the persisted platform tool table never scope or revoke it. Inner
         // tools are still fully checked below after envelope unwrapping.
-        if eliteforge_agent_core::is_gateway_descriptor(&binding.descriptor) {
+        if eliteforge_agent_core::is_gateway_descriptor(&binding.descriptor)
+            || framework_artifact_read_binding(&binding.descriptor)
+        {
             return Ok(fw::ToolBindingAdmission::Allow);
         }
         let caller_scope = run.extensions.get::<fw::CallerInteractionScope>().is_some();
@@ -570,13 +585,20 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         &self,
         invocation: &fw::ToolInvocationContext<'_>,
     ) -> Result<fw::ToolPolicyDecision, fw::AgentError> {
-        if invocation.run.extensions.get::<fw::NonInteractive>().is_some()
+        if invocation
+            .run
+            .extensions
+            .get::<fw::NonInteractive>()
+            .is_some()
             && super::super::goal_autonomy::interaction_tool(invocation.descriptor)
         {
-            return Ok(fw::ToolPolicyDecision::Deny(t!(
-                "agent_runtime.goal.interaction_disabled",
-                locale = tron_harness_capability::run_locale(invocation.run)
-            ).into_owned()));
+            return Ok(fw::ToolPolicyDecision::Deny(
+                t!(
+                    "agent_runtime.goal.interaction_disabled",
+                    locale = tron_harness_capability::run_locale(invocation.run)
+                )
+                .into_owned(),
+            ));
         }
         if !self
             .tools_enabled
@@ -593,7 +615,9 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         // The stable gateway trio is host infrastructure: executing discovery
         // (or the defensive execute executor) never requires product tool
         // authority, mirroring the admission-side exemption.
-        if eliteforge_agent_core::is_gateway_descriptor(invocation.descriptor) {
+        if eliteforge_agent_core::is_gateway_descriptor(invocation.descriptor)
+            || framework_artifact_read_binding(invocation.descriptor)
+        {
             return Ok(fw::ToolPolicyDecision::Allow);
         }
         let host = HostExecution::from_extensions(&invocation.run.extensions)?;

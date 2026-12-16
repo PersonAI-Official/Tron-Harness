@@ -29,14 +29,12 @@ impl ChatSsePayload {
     ) -> Self {
         let event_name = event_name.into();
         if event_name == "RUN_ERROR" {
-            // Framework details can be raw transport diagnostics; localize them
-            // at the request boundary and keep the original detail in server logs.
             let code = data.get("code").and_then(Value::as_str).unwrap_or_default();
             let detail = data
                 .get("message")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            data["message"] = json!(super::super::error_messages::message(
+            data["message"] = json!(super::super::error_messages::agui_run_error_message(
                 code, detail, locale
             ));
         }
@@ -290,10 +288,11 @@ pub(crate) fn prepare_send_model(
     request: &SendChatMessageCommand,
     runtime: &ResolvedAgentRuntime,
 ) -> Result<PreparedChatModel, ChatSendError> {
-    model_resolution::prepare_send_model(
+    model_resolution::prepare_send_model_with_host(
         &state.models,
         &state.model_providers,
         &state.agent_management,
+        Some(&state.agent_framework),
         session,
         request,
         runtime,

@@ -219,7 +219,7 @@ impl ContextProvidersConfig {
         {
             return Err("protocol and every ordered block require an explicit share".into());
         }
-        eliteforge_agent_memory::ContextShareAllocation::new(self.shares.clone())
+        eliteforge_agent_official_plugin_memory::ContextShareAllocation::new(self.shares.clone())
             .map_err(|error| error.to_string())?;
         let expected_data = Self::default().data_blocks;
         if expected_data

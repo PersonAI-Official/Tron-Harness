@@ -18,10 +18,11 @@ use crate::{
 
 use super::{ChatSendError, SendChatMessageCommand};
 
-pub(crate) fn prepare_send_model(
+pub(crate) fn prepare_send_model_with_host(
     models: &ModelService,
     providers: &ModelProviderService,
     agent_management: &AgentManagementService,
+    framework_host: Option<&crate::application::agent::FrameworkHost>,
     session: &ChatSession,
     request: &SendChatMessageCommand,
     runtime: &ResolvedAgentRuntime,
@@ -45,11 +46,14 @@ pub(crate) fn prepare_send_model(
                     .as_deref()
                     .is_none_or(|code| code.trim().is_empty()))
         {
-            let router = crate::application::model_router::AgentModelRouter::new(
+            let mut router = crate::application::model_router::AgentModelRouter::new(
                 models.clone(),
                 providers.clone(),
             )
             .with_agent_management(agent_management.clone());
+            if let Some(host) = framework_host {
+                router = router.with_framework_host(host.clone());
+            }
             let (model, auto_route) = router
                 .resolve_initial(
                     &session.workspace_code,
@@ -86,11 +90,14 @@ pub(crate) fn prepare_send_model(
         ) {
             Ok(Some(config)) => {
                 if config.model_code == "PERSON_AI:ROUTE:ChatAuto" {
-                    let router = crate::application::model_router::AgentModelRouter::new(
+                    let mut router = crate::application::model_router::AgentModelRouter::new(
                         models.clone(),
                         providers.clone(),
                     )
                     .with_agent_management(agent_management.clone());
+                    if let Some(host) = framework_host {
+                        router = router.with_framework_host(host.clone());
+                    }
                     let (model, auto_route) = router
                         .resolve_initial(
                             &session.workspace_code,

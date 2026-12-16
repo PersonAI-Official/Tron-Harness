@@ -41,7 +41,13 @@ impl fw::ChatModel for ExternalGoalModel {
         let prompt = request
             .messages
             .iter()
-            .map(|message| format!("{:?}:\n{}", message.role, message.content.protocol_text()))
+            .map(|message| {
+                format!(
+                    "{:?}:\n{}",
+                    message.role,
+                    message.content.protocol_text_without_media()
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n\n");
         let mut message = crate::domain::agent::AgentMessage::user(prompt);

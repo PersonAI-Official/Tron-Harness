@@ -290,11 +290,11 @@ impl AgentRunContext {
     pub(crate) fn memory_scope(
         &self,
         session: &str,
-    ) -> Result<eliteforge_agent_memory::MemoryScope, eliteforge_agent_core::MemoryError> {
+    ) -> Result<eliteforge_agent_official_plugin_memory::MemoryScope, eliteforge_agent_core::MemoryError> {
         if self.workspace_code.is_empty() {
-            eliteforge_agent_memory::MemoryScope::platform(session)
+            eliteforge_agent_official_plugin_memory::MemoryScope::platform(session)
         } else {
-            eliteforge_agent_memory::MemoryScope::new(&self.workspace_code, session)
+            eliteforge_agent_official_plugin_memory::MemoryScope::new(&self.workspace_code, session)
         }
     }
 

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::domain::{
-    agent::{AgentMessage, AgentRunContext, EffectiveTool},
+    agent::{AgentMessage, AgentMessagePart, AgentRunContext, EffectiveTool},
     short_term_memory::ShortTermMemoryError,
 };
 
@@ -42,7 +42,8 @@ pub(super) fn prepare_snapshot(
     let mut unique_blobs = BTreeMap::<String, PreparedBlob>::new();
     let mut message_refs = Vec::with_capacity(messages.len());
     for message in messages {
-        let hash = collect_blob("message", message, &mut unique_blobs)?;
+        let sanitized = sanitize_snapshot_message(message);
+        let hash = collect_blob("message", &sanitized, &mut unique_blobs)?;
         message_refs.push(hash);
     }
     let mut tool_refs = Vec::with_capacity(tools.len());
@@ -62,6 +63,62 @@ pub(super) fn prepare_snapshot(
         payload,
         blobs: unique_blobs.into_values().collect(),
     })
+}
+
+fn json_has_media_blocks(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(json_has_media_blocks),
+        Value::Object(map) => {
+            map.get("type").and_then(Value::as_str) == Some("media")
+                || map.values().any(json_has_media_blocks)
+        }
+        _ => false,
+    }
+}
+
+fn sanitize_snapshot_message(message: &AgentMessage) -> AgentMessage {
+    let mut cloned = message.clone();
+    for part in &mut cloned.parts {
+        match part {
+            AgentMessagePart::Image { data, .. } => {
+                if !fw::MediaSource::is_public_url_str(data) {
+                    *data = "[omitted]".into();
+                }
+            }
+            AgentMessagePart::ToolResult {
+                metadata: Some(meta),
+                ..
+            } => {
+                if let Some(native_content) = meta.get_mut("frameworkNativeContent")
+                    && json_has_media_blocks(native_content)
+                    && let Ok(content) =
+                        serde_json::from_value::<fw::Content>(native_content.clone())
+                    && let Ok(sanitized) = serde_json::to_value(content.for_presentation())
+                {
+                    *native_content = sanitized;
+                }
+                if let Some(native_result) = meta.get_mut("frameworkNativeResult")
+                    && json_has_media_blocks(native_result)
+                    && let Ok(Some(mut tr)) = serde_json::from_value::<Option<fw::ToolResultMetadata>>(
+                        native_result.clone(),
+                    )
+                    && let Some(structured) = tr.structured.take()
+                {
+                    tr.structured = fw::ToolOutput {
+                        structured: Some(structured),
+                        ..fw::ToolOutput::default()
+                    }
+                    .for_presentation()
+                    .structured;
+                    if let Ok(sanitized) = serde_json::to_value(Some(tr)) {
+                        *native_result = sanitized;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    cloned
 }
 
 fn collect_blob(

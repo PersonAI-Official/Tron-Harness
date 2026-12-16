@@ -5,7 +5,7 @@ use serde_yaml::Value;
 
 use super::{SystemConfigError, SystemConfigItem};
 
-const REMOVED_CONFIG_SECTIONS: &[&str] = &["auth"];
+const REMOVED_CONFIG_SECTIONS: &[&str] = &["auth", "mineru", "ragRetrieval"];
 // Internal schema-tracking metadata preserved on disk, never edited via UI.
 const INTERNAL_METADATA_PATHS: &[&str] = &["configVersion"];
 // Removed settings have no runtime consumer and must not reappear from old YAML.
@@ -14,10 +14,6 @@ const REMOVED_CONFIG_PATHS: &[&str] = &[
     "resource.limits.maxDepth",
     "resource.limits.maxValidationErrors",
     "resource.limits.maxBinaries",
-    "mineru.parseEndpoint",
-    "mineru.backend",
-    "mineru.parseMethod",
-    "mineru.returnContentList",
 ];
 
 pub(super) fn parse_yaml(content: &str, path: &Path) -> Result<Value, SystemConfigError> {
@@ -118,14 +114,12 @@ fn effect(path: &str, runtime_bound: bool) -> &'static str {
 fn effect_reason(path: &str, runtime_bound: bool) -> &'static str {
     match effect(path, runtime_bound) {
         "hotUpdate" if path.starts_with("shortTermMemory.") => "nextMemoryOperation",
-        "hotUpdate" if path.starts_with("mineru.") => "newParsingTask",
         "hotUpdate" if path == "terminalWorkingDirectory" => "newTerminal",
         "hotUpdate" => "nextOperation",
         "migration" if path == "variableCrypto.keyBase64" => "encryptedData",
         "migration" => "storedData",
         _ if path.starts_with("httpClients.") => "httpPool",
         _ if path.starts_with("eventBus.") => "eventQueues",
-        _ if path.starts_with("mineru.ingestion.") => "workerCount",
         _ if path.starts_with("systemAgents.") => "agentRegistry",
         _ if path.starts_with("remoteAccess.") => "listener",
         _ if matches!(path, "bindAddress" | "port") => "listener",
@@ -167,9 +161,15 @@ fn is_environment_overridden(path: &str) -> bool {
         "graphStoragePath" => Some("TRON_BACKEND_GRAPH_STORAGE_PATH"),
         "frontendDistDir" => Some("TRON_BACKEND_FRONTEND_DIST_DIR"),
         "terminalWorkingDirectory" => Some("TRON_TERMINAL_WORKING_DIRECTORY"),
+        "capabilityCenter.registryUrl" => Some("TRON_CAPABILITY_REGISTRY_URL"),
+        "capabilityCenter.mirrorBaseUrl" => Some("TRON_CAPABILITY_MIRROR_URL"),
         _ => None,
     };
-    variable.is_some_and(|name| std::env::var_os(name).is_some())
+    variable.is_some_and(|name| {
+        std::env::var(name)
+            .ok()
+            .is_some_and(|value| !value.trim().is_empty())
+    })
 }
 
 fn collect_leaf_paths(value: &Value, prefix: &str, paths: &mut Vec<String>) {
@@ -186,12 +186,7 @@ fn collect_leaf_paths(value: &Value, prefix: &str, paths: &mut Vec<String>) {
                 collect_leaf_paths(value, &path, paths);
             }
         }
-        Value::Sequence(_)
-            if matches!(
-                prefix,
-                "shortTermMemory.context.providers.order" | "mineru.nodes"
-            ) =>
-        {
+        Value::Sequence(_) if prefix == "shortTermMemory.context.providers.order" => {
             paths.push(prefix.to_owned());
         }
         Value::Sequence(sequence) => {
@@ -395,42 +390,21 @@ pub(super) fn effective_context_value(
     ] {
         set_value_at_path(&mut value, field, projected)?;
     }
-    let mineru = AppConfig::effective_mineru(content, path)
+    let capability_center = AppConfig::effective_capability_center(content, path)
         .map_err(|e| SystemConfigError::InvalidYaml(e.to_string()))?;
     for (field, projected) in [
-        ("mineru.ocrMode", json!(mineru.ocr_mode)),
-        ("mineru.parserProfile", json!(mineru.parser_profile)),
         (
-            "mineru.expectedParserVersion",
-            json!(mineru.expected_parser_version),
-        ),
-        ("mineru.nodes", json!(mineru.nodes)),
-        ("mineru.ingestion", json!(mineru.ingestion)),
-        ("mineru.enabled", json!(mineru.enabled)),
-        ("mineru.baseUrl", json!(mineru.base_url)),
-        (
-            "mineru.visualContextEnabled",
-            json!(mineru.visual_context_enabled),
+            "capabilityCenter.registryUrl",
+            json!(capability_center.registry_url),
         ),
         (
-            "mineru.imageDescription.enabled",
-            json!(mineru.image_description.enabled),
+            "capabilityCenter.mirrorBaseUrl",
+            json!(capability_center.mirror_base_url),
         ),
         (
-            "mineru.imageDescription.modelCode",
-            json!(mineru.image_description.model_code),
+            "capabilityCenter.indexTtlSeconds",
+            json!(capability_center.index_ttl_seconds),
         ),
-        (
-            "mineru.imageDescription.maxImagesPerDocument",
-            json!(mineru.image_description.max_images_per_document),
-        ),
-        (
-            "mineru.imageDescription.timeoutSeconds",
-            json!(mineru.image_description.timeout_seconds),
-        ),
-        ("mineru.defaultTier", json!(mineru.default_tier)),
-        ("mineru.timeoutSeconds", json!(mineru.timeout_seconds)),
-        ("mineru.maxBytes", json!(mineru.max_bytes)),
     ] {
         set_value_at_path(&mut value, field, projected)?;
     }

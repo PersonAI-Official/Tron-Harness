@@ -1,19 +1,9 @@
 use super::*;
-use eliteforge_agent_capability_official_personai::{PERSONAI_PROVIDER, PersonAiAutoRouter};
+use eliteforge_agent_capability_official_personai::PERSONAI_PROVIDER;
 use eliteforge_agent_core as fw;
 
 pub(super) fn default_auto_routers() -> fw::AutoRouters {
-    let policy = Arc::new(PersonAiAutoRouter::default());
-    fw::AutoRouters {
-        chat: Some(policy.clone()),
-        text_generation: Some(Arc::new(
-            eliteforge_agent_capability_official_personai::PersonAiTextGenerationAutoRouter,
-        )),
-        embedding: Some(policy.clone()),
-        multimodal_embedding: Some(policy.clone()),
-        rerank: Some(policy),
-        ..Default::default()
-    }
+    eliteforge_agent_official_plugin_auto_routing::AutoRoutingPlugin::default_routers()
 }
 
 impl ModelProviderService {
@@ -21,6 +11,9 @@ impl ModelProviderService {
         &self,
         workspace: &str,
     ) -> Result<Vec<fw::AutoRouteCandidate>, ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Ok(Vec::new());
+        }
         let available = self
             .list_temporary_text_select_options(workspace)?
             .into_iter()
@@ -126,6 +119,15 @@ impl ModelProviderService {
         workspace: &str,
         multimodal: bool,
     ) -> Result<RuntimeModelConfig, ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Err(ModelProviderError::InvalidSelection(
+                tron_i18n::Message::new(if multimodal {
+                    "tron.model_provider.multimodal_embedding_no_candidates"
+                } else {
+                    "tron.model_provider.text_embedding_no_candidates"
+                }),
+            ));
+        }
         let candidates = self.connection.call(move |connection| {
             let mut statement = connection.prepare("SELECT model_code,dimension,tags_json FROM provider_multimedia_catalog_models WHERE provider_code='PersonAi' AND media_type=6 AND status='Available' AND length(trim(model_code))>0 ORDER BY model_code").map_err(|_| ModelProviderError::Storage)?;
             let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<usize>>(1)?, row.get::<_, String>(2)?))).map_err(|_| ModelProviderError::Storage)?;
@@ -173,6 +175,11 @@ impl ModelProviderService {
         &self,
         workspace: &str,
     ) -> Result<RuntimeModelConfig, ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Err(ModelProviderError::InvalidSelection(
+                tron_i18n::Message::new("tron.model_provider.invalid_selection"),
+            ));
+        }
         let candidates = self.connection.call(
             |connection| {
                 let mut statement = connection
@@ -221,6 +228,9 @@ impl ModelProviderService {
         &self,
         workspace: &str,
     ) -> Result<Vec<ProviderModelSelectOption>, ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Ok(vec![]);
+        }
         let workspace = workspace.to_owned();
         self.connection.call(
             move |connection| {

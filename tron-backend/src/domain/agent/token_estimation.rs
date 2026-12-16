@@ -24,6 +24,9 @@ pub const TOOL_CALL_FRAMING_TOKENS: usize = 8;
 /// (e.g. remote URLs or unknown/corrupt binary headers).
 pub const DEFAULT_IMAGE_FALLBACK_TOKENS: usize = 1_500;
 
+/// Minimum width and height in pixels accepted by vision model providers.
+pub const MIN_MODEL_IMAGE_DIMENSION_PX: u32 = 10;
+
 /// Claude image token upper bound: `min(4784, ceil(w/28) * ceil(h/28))`.
 const CLAUDE_IMAGE_MAX_TOKENS: u128 = 4_784;
 
@@ -193,6 +196,82 @@ pub fn parse_image_dimensions_from_base64(raw: &str) -> Option<(u32, u32)> {
         return None;
     }
     parse_image_dimensions_from_bytes(&head)
+}
+
+/// Validates whether an image input can safely be sent to a multimodal model.
+/// Rejects empty, malformed, unsupported-MIME, non-image, or undersized (< 10x10px) payloads
+/// before they reach upstream APIs or poison persistent session history.
+pub fn validate_model_image_input(mime_type: &str, data: &str) -> Result<(), String> {
+    let trimmed = data.trim();
+    if trimmed.is_empty() {
+        return Err("image payload is empty".into());
+    }
+    let lower_mime = mime_type.trim().to_ascii_lowercase();
+    let (inline_mime, payload) = if let Some(rest) = trimmed.strip_prefix("data:") {
+        let Some((meta, encoded)) = rest.split_once(',') else {
+            return Err("image data URL is malformed".into());
+        };
+        let header_mime = meta
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        (Some(header_mime), encoded.trim())
+    } else {
+        (None, trimmed)
+    };
+    let effective_mime = if !lower_mime.is_empty() {
+        lower_mime.as_str()
+    } else {
+        inline_mime.as_deref().unwrap_or("")
+    };
+    if !effective_mime.is_empty() && !effective_mime.starts_with("image/") {
+        return Err(format!(
+            "unsupported media MIME type '{effective_mime}' for image input"
+        ));
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        return Ok(());
+    }
+    if !effective_mime.is_empty()
+        && !matches!(
+            effective_mime,
+            "image/png" | "image/jpeg" | "image/jpg" | "image/webp" | "image/gif"
+        )
+    {
+        return Err(format!(
+            "unsupported image MIME type '{effective_mime}' (only PNG/JPEG/WebP/GIF are supported)"
+        ));
+    }
+    if payload.is_empty() {
+        return Err("image base64 payload is empty".into());
+    }
+    let Some(head) = decode_base64_prefix(payload, 36) else {
+        return Err("image payload is not valid base64".into());
+    };
+    let is_png = head.len() >= 24 && head.starts_with(b"\x89PNG\r\n\x1a\n");
+    let is_gif = head.len() >= 10 && (head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a"));
+    let is_webp = head.len() >= 30 && head.starts_with(b"RIFF") && &head[8..12] == b"WEBP";
+    let is_jpeg = head.len() >= 3 && head[0] == 0xFF && head[1] == 0xD8 && head[2] == 0xFF;
+    if !is_png && !is_gif && !is_webp && !is_jpeg {
+        return Err(
+            "image header is corrupt or unsupported (only PNG/JPEG/WebP/GIF are supported)".into(),
+        );
+    }
+    if let Some((width, height)) = parse_image_dimensions_from_base64(trimmed) {
+        if width < MIN_MODEL_IMAGE_DIMENSION_PX || height < MIN_MODEL_IMAGE_DIMENSION_PX {
+            return Err(format!(
+                "image dimensions {width}x{height}px are below minimum {MIN_MODEL_IMAGE_DIMENSION_PX}x{MIN_MODEL_IMAGE_DIMENSION_PX}px"
+            ));
+        }
+        return Ok(());
+    }
+    if is_jpeg && decode_base64_prefix(payload, 524_288).is_some_and(|bytes| bytes.len() >= 524_288)
+    {
+        return Ok(());
+    }
+    Err("image dimensions could not be decoded from payload".into())
 }
 
 fn decode_base64_prefix(payload: &str, max_decoded_bytes: usize) -> Option<Vec<u8>> {

@@ -19,7 +19,6 @@ pub const CAPABILITY_QUEUE_ERROR_LIMIT: usize = 500;
 /// Application error codes shared with the direct uninstall endpoint. These are
 /// persisted with a failed uninstall so the UI can offer the force flow after an
 /// immediate attempt, and remain visible in the operation log.
-pub const CAPABILITY_UNINSTALL_BUNDLED: &str = "101031001";
 pub const CAPABILITY_UNINSTALL_REFERENCED: &str = "101031002";
 pub const CAPABILITY_UNINSTALL_INCOMPLETE: &str = "101031003";
 pub const CAPABILITY_UNINSTALL_BUSY: &str = "101031004";
@@ -75,8 +74,8 @@ pub struct CapabilityQueueItem {
     pub release_id: Option<String>,
     /// Optimistic installed version check; only meaningful for install.
     pub expected_installed_version: Option<String>,
-    /// User who initiated the capability center install; only meaningful for install.
-    pub user_code: Option<String>,
+    /// Pinned archive SHA-256 reviewed by the user; only meaningful for install.
+    pub expected_sha256: Option<String>,
     pub locale: String,
     pub created_at: i64,
     pub status: CapabilityQueueStatus,

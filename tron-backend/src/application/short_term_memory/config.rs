@@ -1,4 +1,4 @@
-pub use eliteforge_agent_memory::{
+pub use eliteforge_agent_official_plugin_memory::{
     ContextBlockBudgetConfig, ContextBlockBudgets, ModelContextBudgetPlan,
 };
 use serde::Serialize;

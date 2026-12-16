@@ -118,6 +118,22 @@ async fn builtin_metadata() -> Result<&'static CatalogEntries, String> {
                         .catalog_metadata()
                         .unwrap_or_default(),
                 ),
+                (
+                    builtin_packs::WEB_PLUGIN_ID.into(),
+                    builtin_packs::web_catalog_metadata(),
+                ),
+                (
+                    builtin_packs::MEDIA_PLUGIN_ID.into(),
+                    builtin_packs::media_catalog_metadata(),
+                ),
+                (
+                    builtin_packs::PERSONAI_PLUGIN_ID.into(),
+                    builtin_packs::personai_catalog_metadata(),
+                ),
+                (
+                    eliteforge_agent_capability_official_remote_access::TOOL_PROVIDER_ID.into(),
+                    super::super::host_remote_access::catalog_metadata(),
+                ),
             ]);
             let packs = super::super::capability_catalog::capability_pack_catalog();
             let mut entries = Vec::new();
@@ -168,7 +184,17 @@ impl FrameworkHost {
                 metadata.generation,
             )
         };
-        let mut entries = builtin_metadata().await?.clone();
+        let mut entries = builtin_metadata()
+            .await?
+            .iter()
+            .filter(|(_, source)| {
+                source
+                    .pack_id
+                    .as_deref()
+                    .is_none_or(|id| !Self::builtin_pack(id) || self.is_pack_installed(id))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
         let mut issues = imported.issues;
         let bundled =
             crate::application::agent::BusinessToolCatalog::list_tools(None, None, "en-US");
@@ -243,21 +269,20 @@ impl FrameworkHost {
                 self.record_pack_failure(pack_id, issue.message.clone(), true);
             }
         }
-        let (state, _) = self.capability_state();
         let owned = records
             .into_iter()
             .filter_map(|record| {
-                record.source.pack_id.map(|pack_id| {
-                    let available = state
-                        .get(&pack_id)
-                        .copied()
-                        .unwrap_or(!installed.contains(&pack_id));
-                    crate::application::capability::CapabilityResource {
+                record.source.pack_id.and_then(|pack_id| {
+                    if Self::builtin_pack(&pack_id) && !self.is_pack_installed(&pack_id) {
+                        return None;
+                    }
+                    let available = self.is_pack_active(&pack_id);
+                    Some(crate::application::capability::CapabilityResource {
                         pack_id,
                         kind: "tool".into(),
                         code: record.tool_code,
                         available,
-                    }
+                    })
                 })
             })
             .collect::<Vec<_>>();

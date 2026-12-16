@@ -11,6 +11,7 @@ eliteforge-agent-official-plugin-connector-github = { path = "../../eliteforge-a
 eliteforge-agent-official-plugin-connector-gitlab = { path = "../../eliteforge-agent-framework/crates/plugin/connector/eliteforge-agent-official-plugin-connector-gitlab" }
 eliteforge-agent-official-plugin-connector-gitee = { path = "../../eliteforge-agent-framework/crates/plugin/connector/eliteforge-agent-official-plugin-connector-gitee" }
 eliteforge-agent-capability-official-auto-routing = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-auto-routing" }
+eliteforge-agent-official-plugin-auto-routing = { path = "../../eliteforge-agent-framework/crates/plugin/model/eliteforge-agent-official-plugin-auto-routing" }
 eliteforge-agent-capability-official-personai = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-personai" }
 eliteforge-agent-official-plugin-tools-web = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-web" }
 eliteforge-agent-official-plugin-tools-media = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-media" }
@@ -25,7 +26,7 @@ eliteforge-agent-official-plugin-a2ui = { path = "../../eliteforge-agent-framewo
 eliteforge-agent-official-plugin-skills = { path = "../../eliteforge-agent-framework/crates/plugin/skill/eliteforge-agent-official-plugin-skills" }
 eliteforge-agent-plugin-core = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-plugin-core" }
 eliteforge-agent-official-plugin-agui = { path = "../../eliteforge-agent-framework/crates/plugin/protocol/eliteforge-agent-official-plugin-agui" }
-eliteforge-agent-memory = { path = "../../eliteforge-agent-framework/crates/plugin/memory/eliteforge-agent-memory" }
+eliteforge-agent-official-plugin-memory = { path = "../../eliteforge-agent-framework/crates/plugin/memory/eliteforge-agent-official-plugin-memory" }
 eliteforge-agent-official-plugin-model-http = { path = "../../eliteforge-agent-framework/crates/plugin/model/eliteforge-agent-official-plugin-model-http" }
 eliteforge-agent-official-plugin-tools-human = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-human" }
 eliteforge-agent-capability-official-local-first = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-local-first", default-features = false, features = ["external"] }

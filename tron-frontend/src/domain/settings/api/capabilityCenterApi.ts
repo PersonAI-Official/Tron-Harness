@@ -6,6 +6,15 @@ export type CenterStatus =
   | "updatable"
   | "enabled"
   | "disabled";
+
+export type PlatformScope = "universal" | "platform_specific";
+
+export interface PlatformTarget {
+  os: string;
+  arch: string;
+  platformKey: string;
+}
+
 export interface CenterQuery {
   current: number;
   size: number;
@@ -14,6 +23,7 @@ export interface CenterQuery {
   source: string;
   status: CenterStatus;
 }
+
 export interface CenterPack {
   packId: string;
   releaseId: string | null;
@@ -31,9 +41,13 @@ export interface CenterPack {
   updateCheckFailed: boolean;
   fileSize: number | null;
   downloads: number | null;
-  likeCount: number | null;
-  liked: boolean | null;
+  stars: number | null;
+  repoUrl: string | null;
+  platformScope: PlatformScope;
+  platforms: PlatformTarget[];
+  compatibleWithCurrentPlatform: boolean;
 }
+
 export interface CenterPage {
   current: number;
   size: number;
@@ -41,6 +55,7 @@ export interface CenterPage {
   records: CenterPack[];
   updateCheckIncomplete: boolean;
 }
+
 export interface CenterDetail {
   pack: CenterPack;
   manifest: {
@@ -51,18 +66,63 @@ export interface CenterDetail {
   readme: string | null;
   releaseNotes: string | null;
   signingKeyId: string | null;
+  sha256: string;
   installable: boolean;
   installBlockReason: string | null;
 }
+
 export interface CenterVersions {
   current: number;
   size: number;
   total: number;
   records: { releaseId: string; version: string }[];
 }
+
+export interface CenterSettings {
+  revision: string;
+  registryUrl: string;
+  mirrorBaseUrl: string;
+  indexTtlSeconds: number;
+  defaultRegistryUrl: string;
+  registryUrlOverriddenByEnv: boolean;
+  mirrorBaseUrlOverriddenByEnv: boolean;
+}
+
+export interface UpdateCenterSettingsPayload {
+  revision?: string;
+  registryUrl: string;
+  mirrorBaseUrl: string;
+  indexTtlSeconds: number;
+}
+
+export interface GithubReleaseAsset {
+  releaseId: string;
+  assetName: string;
+  fileSize: number | null;
+  recommended: boolean;
+}
+
+export interface GithubReleaseTag {
+  tag: string;
+  version: string;
+  prerelease: boolean;
+  publishedAt: string | null;
+}
+
+export interface GithubRepoInspection {
+  repo: string;
+  repoUrl: string;
+  description: string | null;
+  stars: number | null;
+  selectedTag: string;
+  tags: GithubReleaseTag[];
+  assets: GithubReleaseAsset[];
+}
+
 export function isCenterReleaseUnavailable(error: unknown) {
   return isApiError(error) && error.code === "101038004";
 }
+
 export function getCenterPage(query: CenterQuery, signal?: AbortSignal) {
   return requestApi<CenterPage>("GET /api/v1/capabilities/center", {
     signal,
@@ -74,18 +134,61 @@ export function getCenterPage(query: CenterQuery, signal?: AbortSignal) {
     },
   });
 }
+
 export function getCenterCategories(signal?: AbortSignal) {
   return requestApi<{ categories: string[] }>(
     "GET /api/v1/capabilities/center/categories",
     { signal }
   );
 }
+
+export function refreshCenterIndex() {
+  return requestApi<{
+    generatedAt: string | null;
+    packCount: number;
+    stale: boolean;
+  }>("POST /api/v1/capabilities/center/refresh");
+}
+
+export function getCenterSettings(signal?: AbortSignal) {
+  return requestApi<CenterSettings>(
+    "GET /api/v1/capabilities/center/settings",
+    { signal }
+  );
+}
+
+export function updateCenterSettings(payload: UpdateCenterSettingsPayload) {
+  return requestApi<{
+    revision: string;
+    registryUrl: string;
+    mirrorBaseUrl: string;
+    indexTtlSeconds: number;
+  }>("PUT /api/v1/capabilities/center/settings", {
+    body: payload,
+  });
+}
+
+export function inspectGithubRepo(
+  repo: string,
+  tag?: string,
+  signal?: AbortSignal
+) {
+  return requestApi<GithubRepoInspection>(
+    "POST /api/v1/capabilities/center/github/inspect",
+    {
+      body: { repo, tag: tag || undefined },
+      signal,
+    }
+  );
+}
+
 export function getCenterDetail(id: string, signal?: AbortSignal) {
   return requestApi<CenterDetail>(
     "GET /api/v1/capabilities/center/releases/{id}",
     { pathParams: { id }, signal }
   );
 }
+
 export function getCenterVersions(
   id: string,
   current: number,
@@ -96,9 +199,11 @@ export function getCenterVersions(
     { pathParams: { id }, queryParams: { current, size: 20 }, signal }
   );
 }
+
 export async function installCenterRelease(
   id: string,
-  expectedInstalledVersion: string | null
+  expectedInstalledVersion: string | null,
+  expectedSha256: string
 ) {
   const result = await requestApi<{
     packId: string;
@@ -108,22 +213,10 @@ export async function installCenterRelease(
     status?: "pending" | "succeeded" | "failed";
   }>("POST /api/v1/capabilities/center/releases/{id}/install", {
     pathParams: { id },
-    body: { expectedInstalledVersion },
+    body: { expectedInstalledVersion, expectedSha256 },
   });
   if (result.status !== "pending") {
     window.dispatchEvent(new Event("tron:navigation-updated"));
   }
   return result;
-}
-
-export interface CenterLikeState {
-  packId: string;
-  likeCount: number;
-  liked: boolean;
-}
-export function setCenterLike(packId: string, liked: boolean) {
-  return requestApi<CenterLikeState>(
-    "PUT /api/v1/capabilities/center/packs/{id}/like",
-    { pathParams: { id: packId }, body: { liked } }
-  );
 }

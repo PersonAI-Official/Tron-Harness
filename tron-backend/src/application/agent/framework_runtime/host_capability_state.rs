@@ -1,9 +1,15 @@
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 struct CapabilityState {
     packs: BTreeMap<String, bool>,
     extensions: BTreeMap<String, bool>,
+    #[serde(default)]
+    uninstalled_builtins: BTreeSet<String>,
     #[serde(default)]
     configurations: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
@@ -38,15 +44,21 @@ pub(super) fn persist_pack_configuration(
     }
     write_state(path, &state)
 }
+
 pub(super) fn load_capability_state(
     path: &Path,
-) -> (BTreeMap<String, bool>, BTreeMap<String, bool>) {
+) -> (
+    BTreeMap<String, bool>,
+    BTreeMap<String, bool>,
+    BTreeSet<String>,
+) {
     fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<CapabilityState>(&bytes).ok())
-        .map(|state| (state.packs, state.extensions))
+        .map(|state| (state.packs, state.extensions, state.uninstalled_builtins))
         .unwrap_or_default()
 }
+
 pub(super) fn persist_capability_state(
     path: &Path,
     packs: &BTreeMap<String, bool>,
@@ -56,6 +68,24 @@ pub(super) fn persist_capability_state(
     let state = CapabilityState {
         packs: packs.clone(),
         extensions: extensions.clone(),
+        uninstalled_builtins: previous.uninstalled_builtins,
+        configurations: previous.configurations,
+        failures: previous.failures,
+    };
+    write_state(path, &state)
+}
+
+pub(super) fn persist_capability_state_with_uninstalled(
+    path: &Path,
+    packs: &BTreeMap<String, bool>,
+    extensions: &BTreeMap<String, bool>,
+    uninstalled_builtins: &BTreeSet<String>,
+) -> Result<(), String> {
+    let previous = read_state(path)?;
+    let state = CapabilityState {
+        packs: packs.clone(),
+        extensions: extensions.clone(),
+        uninstalled_builtins: uninstalled_builtins.clone(),
         configurations: previous.configurations,
         failures: previous.failures,
     };

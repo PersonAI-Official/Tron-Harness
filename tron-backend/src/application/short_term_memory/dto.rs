@@ -67,7 +67,7 @@ pub struct PreparedModelContext {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreparedContextSources {
-    pub revision: eliteforge_agent_memory::MemoryRevision,
+    pub revision: eliteforge_agent_official_plugin_memory::MemoryRevision,
     pub prefix: Vec<AgentMessage>,
     pub checkpoint: Vec<AgentMessage>,
     pub working: Vec<AgentMessage>,

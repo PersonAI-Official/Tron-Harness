@@ -5,6 +5,9 @@ impl ModelProviderService {
         &self,
         provider_code: ModelProviderCode,
     ) -> Result<ProviderSyncRunView, ModelProviderError> {
+        if provider_code == ModelProviderCode::PersonAi && !self.is_personai_pack_active() {
+            return Err(ModelProviderError::ConnectionNotReady);
+        }
         let now = now_millis();
         let sync_run_code = sync_run_code(now);
         {
@@ -113,6 +116,9 @@ Ok(()) },||ModelProviderError::Storage)?
     }
 
     pub async fn refresh_due_connections(&self) {
+        if !self.is_personai_pack_active() {
+            return;
+        }
         let should_refresh = self
             .get_connection(ModelProviderCode::PersonAi)
             .ok()
@@ -132,6 +138,9 @@ Ok(()) },||ModelProviderError::Storage)?
     }
 
     pub async fn sync_all_due_connections(&self) {
+        if !self.is_personai_pack_active() {
+            return;
+        }
         self.refresh_due_connections().await;
         let connection = self.get_connection(ModelProviderCode::PersonAi);
         if connection.is_ok_and(|view| {

@@ -22,11 +22,8 @@ impl FrameworkHost {
         if runtime.runtime_type == AgentRuntimeType::React {
             return self.internal_agent(workspace, code).await;
         }
-        let (packs, extensions) = self.capability_state();
-        if !packs
-            .get("framework.external-agent")
-            .copied()
-            .unwrap_or(true)
+        let (_, extensions) = self.capability_state();
+        if !self.is_pack_active("framework.external-agent")
             || !extensions.get("runtime").copied().unwrap_or(true)
         {
             return Err(failure("external runtime is disabled"));

@@ -125,17 +125,18 @@ impl ModelService {
                 });
             }
         }
-        let connected = self
-            .providers
-            .list_connections()
-            .map_err(provider_error)?
-            .iter()
-            .any(|p| {
-                matches!(
-                    p.status,
-                    ProviderConnectionStatus::Connected | ProviderConnectionStatus::Degraded
-                )
-            });
+        let connected = self.providers.is_personai_pack_active()
+            && self
+                .providers
+                .list_connections()
+                .map_err(provider_error)?
+                .iter()
+                .any(|p| {
+                    matches!(
+                        p.status,
+                        ProviderConnectionStatus::Connected | ProviderConnectionStatus::Degraded
+                    )
+                });
         if connected {
             for model in self
                 .providers
@@ -322,11 +323,10 @@ impl ModelService {
             .providers
             .list_configured_providers()
             .map_err(|_| AutomaticRoutingSettingsError::Storage)?;
-        if sources
-            .provider_ids
-            .iter()
-            .any(|id| id != "PersonAi" && !providers.iter().any(|p| &p.provider_id == id))
-            || sources.model_codes.iter().any(|id| {
+        if sources.provider_ids.iter().any(|id| {
+            (id != "PersonAi" || !self.providers.is_personai_pack_active())
+                && !providers.iter().any(|p| &p.provider_id == id)
+        }) || sources.model_codes.iter().any(|id| {
                 !catalog
                     .iter()
                     .any(|m| (&m.model_code == id || &m.binding_id == id) && m.eligible_for(kind))
@@ -386,16 +386,13 @@ impl ModelService {
             .iter()
             .map(AutomaticRouteModel::candidate)
             .collect::<Vec<_>>();
-        let policy = Arc::new(eliteforge_agent_capability_official_auto_routing::StableAutoRouter);
-        let routers = fw::AutoRouters {
-            chat: Some(policy.clone()),
-            text_generation: Some(policy.clone()),
-            embedding: Some(policy.clone()),
-            multimodal_embedding: Some(policy.clone()),
-            rerank: Some(policy.clone()),
-            multimodal_rerank: Some(policy),
-            ..Default::default()
-        };
+        let routers = self
+            .framework_host
+            .get()
+            .and_then(|host| host.current_auto_routers())
+            .unwrap_or_else(
+                eliteforge_agent_official_plugin_auto_routing::AutoRoutingPlugin::default_routers,
+            );
         let operation = match kind {
             AutoRouterKind::Chat | AutoRouterKind::TextGeneration => fw::ModelOperation::Chat,
             AutoRouterKind::Embedding => fw::ModelOperation::Embedding,

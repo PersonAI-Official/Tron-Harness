@@ -173,13 +173,7 @@ pub(crate) fn read_pages(
 }
 impl FrameworkHost {
     pub fn capability_page_catalog(&self, pack_id: &str) -> Result<Vec<PackPage>, String> {
-        if !self
-            .capability_state()
-            .0
-            .get(pack_id)
-            .copied()
-            .unwrap_or(false)
-        {
+        if !self.is_pack_active(pack_id) {
             return Err("capability page is unavailable".into());
         }
         let manager =
@@ -196,13 +190,7 @@ impl FrameworkHost {
     }
 
     pub fn capability_page(&self, pack_id: &str, page_id: &str) -> Result<PageBundle, String> {
-        if !self
-            .capability_state()
-            .0
-            .get(pack_id)
-            .copied()
-            .unwrap_or(false)
-        {
+        if !self.is_pack_active(pack_id) {
             return Err("capability page is unavailable".into());
         }
         let manager =

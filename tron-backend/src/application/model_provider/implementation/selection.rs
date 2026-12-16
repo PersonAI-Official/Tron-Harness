@@ -27,6 +27,9 @@ impl ModelProviderService {
         allowed: &[String],
         reasoning_effort: Option<crate::domain::reasoning::ReasoningEffort>,
     ) -> Result<Vec<(String, ModelSelection, AgentModelConfig)>, ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Ok(vec![]);
+        }
         let allowed = allowed.to_vec();
         self.connection.call(
             move |connection| {
@@ -98,6 +101,9 @@ impl ModelProviderService {
         workspace_code: &str,
         high_quality_only: bool,
     ) -> Result<Vec<ProviderModelSelectOption>, ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Ok(Vec::new());
+        }
         let this = self.clone();
         let worker_workspace_code = workspace_code.to_owned();
         this.connection.clone().call(
@@ -236,6 +242,9 @@ impl ModelProviderService {
         reasoning_effort: Option<crate::domain::reasoning::ReasoningEffort>,
         high_quality_only: bool,
     ) -> Result<Option<AgentModelConfig>, ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Ok(None);
+        }
         let this = self.clone();
         let worker_workspace_code = workspace_code.to_owned();
         let worker_selection = selection.map(ToOwned::to_owned);
@@ -395,6 +404,9 @@ impl ModelProviderService {
         workspace_code: &str,
         model_code: Option<&str>,
     ) -> Result<Option<RuntimeModelConfig>, ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Ok(None);
+        }
         let requested = model_code.map(str::trim).filter(|value| !value.is_empty());
         if let Some(logical_code) =
             requested.and_then(|value| value.strip_prefix(PERSON_AI_EMBEDDING_PREFIX))
@@ -467,6 +479,9 @@ impl ModelProviderService {
         workspace_code: &str,
         model_code: Option<&str>,
     ) -> Result<Option<RuntimeModelConfig>, ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Ok(None);
+        }
         let requested = model_code.map(str::trim).filter(|code| !code.is_empty());
         if let Some(id) = requested.and_then(|code| code.strip_prefix(PERSON_AI_RERANK_PREFIX)) {
             self.require_active_connection(ModelProviderCode::PersonAi)?;

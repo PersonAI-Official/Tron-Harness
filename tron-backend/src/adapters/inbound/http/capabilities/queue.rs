@@ -117,6 +117,7 @@ enum CapabilityOperationRequest {
     Enable,
     Disable,
     Uninstall,
+    Install,
 }
 
 impl From<CapabilityOperationRequest> for CapabilityQueueOperation {
@@ -125,6 +126,7 @@ impl From<CapabilityOperationRequest> for CapabilityQueueOperation {
             CapabilityOperationRequest::Enable => Self::Enable,
             CapabilityOperationRequest::Disable => Self::Disable,
             CapabilityOperationRequest::Uninstall => Self::Uninstall,
+            CapabilityOperationRequest::Install => Self::Install,
         }
     }
 }
@@ -181,14 +183,24 @@ async fn enqueue_capability_operation(
     let is_builtin = crate::application::agent::capability_pack_catalog()
         .iter()
         .any(|pack| pack.id == pack_id);
-    if operation == CapabilityQueueOperation::Uninstall && is_builtin {
-        return failure(
-            StatusCode::CONFLICT,
-            "CAPABILITY_PACK_BUNDLED",
-            tron_i18n::t!("capabilities.uninstall_bundled", locale = &auth.locale).into_owned(),
-        );
-    }
-    if let Err(response) = ensure_pack_available(&state, pack_id, &auth.locale).await {
+    if operation == CapabilityQueueOperation::Install {
+        if !is_builtin {
+            return failure(
+                StatusCode::BAD_REQUEST,
+                "CAPABILITY_REQUEST_INVALID",
+                tron_i18n::t!("capabilities.center.invalid_request", locale = &auth.locale)
+                    .into_owned(),
+            );
+        }
+        if state.agent_framework.is_pack_installed(pack_id) {
+            return failure(
+                StatusCode::CONFLICT,
+                "CAPABILITY_PACK_ALREADY_INSTALLED",
+                tron_i18n::t!("capabilities.center.not_newer", locale = &auth.locale)
+                    .into_owned(),
+            );
+        }
+    } else if let Err(response) = ensure_pack_available(&state, pack_id, &auth.locale).await {
         return response;
     }
     let force = request.force && operation == CapabilityQueueOperation::Uninstall;

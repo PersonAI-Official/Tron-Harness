@@ -638,10 +638,14 @@ export function ChatSessionOverviewPanel({
         >
           <div className="space-y-1">
             {backgroundTasks.map((item) => (
-              <div key={item.key} className="group flex items-center gap-2 rounded-md bg-[var(--color-surface-container)]/45 px-2 py-1.5">
+              <div
+                key={item.key}
+                onClick={item.open}
+                className="group flex cursor-pointer items-center gap-2 rounded-md bg-[var(--color-surface-container)]/45 px-2 py-1.5 transition hover:bg-[var(--color-hover-surface)]/70"
+              >
                 <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" />
-                <button type="button" onClick={item.open} className="min-w-0 flex-1 truncate text-left font-mono text-[11px] text-[var(--color-on-surface)]" title={item.label}>{item.label}</button>
-                <button type="button" disabled={item.stopping} onClick={() => void item.stop()} className={cn("inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[10px] font-medium text-destructive transition hover:bg-destructive/10 disabled:opacity-50", !item.stopping && HOVER_REVEAL_CLASS)}>
+                <button type="button" onClick={(e) => { e.stopPropagation(); item.open(); }} className="min-w-0 flex-1 truncate text-left font-mono text-[11px] text-[var(--color-on-surface)]" title={item.label}>{item.label}</button>
+                <button type="button" disabled={item.stopping} onClick={(e) => { e.stopPropagation(); void item.stop(); }} className={cn("inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[10px] font-medium text-destructive transition hover:bg-destructive/10 disabled:opacity-50", !item.stopping && HOVER_REVEAL_CLASS)}>
                   <Square className="size-2.5 fill-current" aria-hidden="true" />
                   <span>{t("chat.management.backgroundCommands.stop")}</span>
                 </button>

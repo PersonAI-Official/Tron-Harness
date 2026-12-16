@@ -14,7 +14,21 @@ export function useCreateChatTab(workspaceCode: string, projectCode?: string, di
     if (projectCode) params.set("projectCode", projectCode);
     if (targetDirectoryCode) params.set("directoryCode", targetDirectoryCode);
     const path = `/chats?${params}`;
-    const tabId = useTabStore.getState().addTab({
+    const tabStore = useTabStore.getState();
+    const existingDraftTab = tabStore.tabs.find((tab) => tab.activeNav?.startsWith("chat-draft:"));
+    if (existingDraftTab) {
+      tabStore.updateTab(existingDraftTab.id, {
+        title: t("chatSidebar.newChat"),
+        titleTranslationKey: "shell:chatSidebar.newChat",
+        path,
+        activeNav: `chat-draft:${draftCode}`,
+        initialChatMessage,
+      });
+      tabStore.setActiveTab(existingDraftTab.id);
+      navigate(path);
+      return;
+    }
+    const tabId = tabStore.addTab({
       title: t("chatSidebar.newChat"),
       titleTranslationKey: "shell:chatSidebar.newChat",
       path,
@@ -22,7 +36,7 @@ export function useCreateChatTab(workspaceCode: string, projectCode?: string, di
       activeNav: `chat-draft:${draftCode}`,
       initialChatMessage,
     });
-    useTabStore.getState().setActiveTab(tabId);
+    tabStore.setActiveTab(tabId);
     navigate(path);
   }
   return {

@@ -20,7 +20,12 @@ pub(crate) fn user_prompt_message(
             metadata: Some(attachment_context_metadata(attachment)),
         });
         if let Some((mime_type, data)) = image_part_from_attachment(attachment) {
-            parts.push(AgentMessagePart::Image { mime_type, data });
+            match crate::domain::agent::validate_model_image_input(&mime_type, &data) {
+                Ok(()) => parts.push(AgentMessagePart::Image { mime_type, data }),
+                Err(reason) => parts.push(AgentMessagePart::Text {
+                    text: format!("[Attached image omitted: {reason}.]"),
+                }),
+            }
         }
     }
     AgentMessage::new("user", parts)

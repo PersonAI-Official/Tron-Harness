@@ -991,16 +991,19 @@ interface QueryStatus {
   retry?: () => void;
 }
 
-function BackgroundCommandLog({ sessionCode, taskId, terminalId, visible }: { sessionCode: string; taskId: string; terminalId: string; visible: boolean }) {
+function BackgroundCommandLog({ sessionCode, taskId, terminalId, commandText, visible }: { sessionCode: string; taskId: string; terminalId: string; commandText?: string; visible: boolean }) {
   const [output, setOutput] = useState("");
   const cursorsRef = useRef({ stdout: 0, stderr: 0 });
   const taskKeyRef = useRef("");
   const [done, setDone] = useState(false);
   const [exitCode, setExitCode] = useState<number | null>(null);
-  const [detaching, setDetaching] = useState(false);
-  const [detached, setDetached] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [cachedCommandText, setCachedCommandText] = useState(commandText ?? "");
   const outputRef = useRef<HTMLPreElement>(null);
   const followRef = useRef(true);
+  useEffect(() => {
+    if (commandText) setCachedCommandText(commandText);
+  }, [commandText]);
   useEffect(() => {
     const taskKey = `${sessionCode}:${taskId}:${terminalId}`;
     if (taskKeyRef.current !== taskKey) {
@@ -1010,7 +1013,8 @@ function BackgroundCommandLog({ sessionCode, taskId, terminalId, visible }: { se
       setOutput("");
       setDone(false);
       setExitCode(null);
-      setDetached(false);
+      setCopied(false);
+      setCachedCommandText(commandText ?? "");
     }
     if (!taskId || !visible) return;
     let cancelled = false;
@@ -1035,13 +1039,40 @@ function BackgroundCommandLog({ sessionCode, taskId, terminalId, visible }: { se
     void poll();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
   }, [sessionCode, taskId, terminalId, visible]);
-  const detach = async () => {
-    setDetaching(true);
-    try { await requestApi(`POST /api/v1/chats/sessions/${encodeURIComponent(sessionCode)}/commands/${encodeURIComponent(taskId)}/detach`); setDetached(true); }
-    finally { setDetaching(false); }
-  };
   if (terminalId) return <AgentTerminalTab sessionCode={sessionCode} terminalId={terminalId} visible={visible} compact />;
-  return <section className="flex h-full min-h-0 flex-col"><header className="flex items-center justify-between gap-2 px-3 py-1"><span className="text-xs">{done ? `已结束${exitCode == null ? "" : ` · 退出码 ${exitCode}`}` : "运行中"}</span><button type="button" disabled={done || detaching || detached} onClick={() => void detach()} className="rounded px-2 py-1 text-xs disabled:opacity-50">{detached ? "常驻运行中" : "转为常驻"}</button></header><AnsiCommandOutput text={output} outputRef={outputRef} done={done} onScroll={(element) => { followRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24; }} /></section>;
+  const displayCommandText = commandText || cachedCommandText;
+  const handleCopy = () => {
+    if (!displayCommandText) return;
+    void navigator.clipboard.writeText(displayCommandText);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <section className="flex h-full min-h-0 flex-col">
+      <header className="flex flex-col gap-2 border-b border-[var(--color-outline-variant)]/40 bg-[var(--color-surface-container)]/50 px-3.5 py-2.5">
+        {displayCommandText ? (
+          <div className="flex items-start gap-1.5 font-mono text-xs text-[var(--color-on-surface)]">
+            <span className="select-none text-[var(--color-on-surface-variant)]">$</span>
+            <span className="min-w-0 flex-1 whitespace-pre-wrap break-all leading-relaxed">{displayCommandText}</span>
+          </div>
+        ) : null}
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-on-surface-variant)]">
+            <span className={cn("size-1.5 rounded-full", done ? (exitCode === 0 || exitCode == null ? "bg-[var(--color-outline)]" : "bg-[var(--color-error)]") : "animate-pulse bg-emerald-500")} aria-hidden="true" />
+            {done ? `已结束${exitCode == null ? "" : ` · 退出码 ${exitCode}`}` : "运行中"}
+          </span>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-[var(--color-on-surface-variant)] transition hover:bg-[var(--color-hover-surface)] hover:text-[var(--color-on-surface)]"
+          >
+            {copied ? "已复制" : "复制"}
+          </button>
+        </div>
+      </header>
+      <AnsiCommandOutput text={output} outputRef={outputRef} done={done} onScroll={(element) => { followRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24; }} />
+    </section>
+  );
 }
 
 function AnsiCommandOutput({ text, outputRef, done, onScroll }: { text: string; outputRef: React.RefObject<HTMLPreElement | null>; done: boolean; onScroll: (element: HTMLPreElement) => void }) {
@@ -1054,7 +1085,14 @@ function AnsiCommandOutput({ text, outputRef, done, onScroll }: { text: string; 
       return colors[code] ? `<span style="color:${colors[code]}">` : "";
     });
   }, [text]);
-  return <><header className="flex items-center justify-end gap-2 px-3 py-1"><button type="button" onClick={() => void navigator.clipboard.writeText(text.replace(/\u001b\[[0-9;]*m/g, ""))} className="rounded px-2 py-1 text-xs">复制</button></header><pre ref={outputRef} onScroll={(event) => onScroll(event.currentTarget)} className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap p-3 font-mono text-xs" dangerouslySetInnerHTML={{ __html: html || (done ? "" : "Waiting for output…") }} /></>;
+  return (
+    <pre
+      ref={outputRef}
+      onScroll={(event) => onScroll(event.currentTarget)}
+      className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-3.5 py-3 font-mono text-xs leading-relaxed text-[var(--color-on-surface)]"
+      dangerouslySetInnerHTML={{ __html: html || (done ? "" : `<span class="text-[var(--color-on-surface-variant)]">Waiting for output…</span>`) }}
+    />
+  );
 }
 
 interface ChatRightPanelSnapshot {
@@ -3029,16 +3067,17 @@ export function ChatManagementPage() {
     openRightSidebar();
   }, [activeSession, openRightSidebar, scopeTabId, tabPanelRegistry]);
   const [selectedBackgroundCommands, setSelectedBackgroundCommands] = useState<Record<string, { sessionCode: string; taskId: string; source?: "command" | "terminal" }>>({});
+  const pendingCommandTabSessionRef = useRef<string | null>(null);
   const panelId = panelTabId(scopeTabId, useTabStore.getState().workspaceCode);
   const commandLogVisible = Boolean(tabVisible && contextPanelOpen && tabPanelRegistry.getRightPanelActiveKey(panelId) === "commands");
   useEffect(() => {
     const onOpen = (event: Event) => {
       const detail = (event as CustomEvent<{ sessionCode: string; taskId: string; source?: "command" | "terminal" }>).detail;
       if (!detail?.sessionCode || !detail.taskId) return;
+      pendingCommandTabSessionRef.current = detail.sessionCode;
       setSelectedBackgroundCommands((current) => ({ ...current, [detail.sessionCode]: detail }));
       const panelId = panelTabId(scopeTabId, useTabStore.getState().workspaceCode);
       useFileTabsStore.getState().setActiveFileTab(null, panelId);
-      tabPanelRegistry.setRightPanelActiveKey(panelId, "commands");
       openRightSidebar();
     };
     window.addEventListener("tron:open-background-command", onOpen);
@@ -3056,10 +3095,11 @@ export function ChatManagementPage() {
     }
     if (selectedBackgroundCommands[snapshot.session.sessionCode]) {
       const command = selectedBackgroundCommands[snapshot.session.sessionCode];
-      tabs.push({ key: "commands", label: t("chat.overview.backgroundTasks"), closable: true, children: <BackgroundCommandLog sessionCode={snapshot.session.sessionCode} taskId={command.source !== "terminal" ? command.taskId : ""} terminalId={command.source === "terminal" ? command.taskId : ""} visible={commandLogVisible} /> });
+      const matchedCommand = runtimeProcesses.commands.find((item) => item.taskId === command.taskId);
+      tabs.push({ key: "commands", label: t("chat.overview.backgroundTasks"), closable: true, children: <BackgroundCommandLog sessionCode={snapshot.session.sessionCode} taskId={command.source !== "terminal" ? command.taskId : ""} terminalId={command.source === "terminal" ? command.taskId : ""} commandText={matchedCommand?.command} visible={commandLogVisible} /> });
     }
     return tabs;
-  }, [activeSession?.sessionCode, handleCreateCompactionForRightPanel, rightPanelSnapshots, selectedAgent?.kind, subagents, subagentSelection, workRailLabels, historyLabels, selectedBackgroundCommands, commandLogVisible, t]);
+  }, [activeSession?.sessionCode, handleCreateCompactionForRightPanel, rightPanelSnapshots, selectedAgent?.kind, subagents, subagentSelection, workRailLabels, historyLabels, selectedBackgroundCommands, runtimeProcesses.commands, commandLogVisible, t]);
   const downloadPendingAttachment = useCallback(
     (attachment: ChatMessageAttachment) => {
       const file = draftResources.file(attachment);
@@ -3190,6 +3230,14 @@ export function ChatManagementPage() {
     rightPanelLabel: t("chat.shortTermMemory.shortTermMemoryTab"),
     topbarActions: overviewTopbarActions,
   });
+
+  useEffect(() => {
+    if (!pendingCommandTabSessionRef.current || pendingCommandTabSessionRef.current !== activeSession?.sessionCode) return;
+    if (!rightPanelTabs.some((tab) => tab.key === "commands")) return;
+    pendingCommandTabSessionRef.current = null;
+    const targetPanelId = panelTabId(scopeTabId, useTabStore.getState().workspaceCode);
+    tabPanelRegistry.setRightPanelActiveKey(targetPanelId, "commands");
+  }, [activeSession?.sessionCode, rightPanelTabs, scopeTabId, selectedBackgroundCommands, tabPanelRegistry]);
 
   const ensureSystemAgentModels = useCallback(async (agentCode: string, force: boolean) => {
     if (!activeWorkspaceCode) return;

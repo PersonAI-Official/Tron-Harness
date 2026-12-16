@@ -544,6 +544,7 @@ impl AgentManagementService {
             super::tool_catalog::localize_plugin_display(tool);
         }
         if let Some(capabilities) = self.capabilities.get() {
+            records.retain(|tool| capabilities.is_installed("tool", &tool.tool_code));
             for tool in &mut records {
                 if !capabilities.available("tool", &tool.tool_code) {
                     tool.availability_state = crate::domain::agent::ToolAvailabilityState::Disabled;

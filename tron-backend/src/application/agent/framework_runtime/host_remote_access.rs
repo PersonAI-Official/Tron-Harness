@@ -24,6 +24,15 @@ pub(crate) fn capability_pack() -> fw::CapabilityPackBuilder<()> {
         ))
 }
 
+pub(crate) fn catalog_metadata() -> Vec<fw::ToolCatalogEntry> {
+    use eliteforge_agent_capability_official_remote_access as remote;
+    let capability = remote::RemoteAccessCapability::new(Arc::new(TronRemoteAccessHost));
+    fw::ToolProvider::catalog_metadata(&PlatformCategorizedTools {
+        inner: capability.tool_provider(),
+    })
+    .unwrap_or_default()
+}
+
 /// Declares Tron's platform category on every tool leased by the wrapped pack.
 struct PlatformCategorizedTools {
     inner: Arc<dyn fw::ToolProvider>,

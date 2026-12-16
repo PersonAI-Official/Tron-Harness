@@ -1,6 +1,6 @@
+mod capability_center;
 mod error;
 mod file;
-mod mineru;
 mod model_invocation;
 mod parsing;
 mod paths;
@@ -15,10 +15,13 @@ use crate::{
     application::short_term_memory::ShortTermMemoryConfig, shared::event_bus::EventBusConfig,
 };
 
-pub use self::error::ConfigError;
-pub use self::mineru::{
-    ImageDescriptionConfig, KnowledgeIngestionConfig, MineruConfig, MineruNode,
+pub(crate) use self::capability_center::is_forbidden_ip_host;
+pub use self::capability_center::{
+    CapabilityCenterConfig, DEFAULT_CAPABILITY_INDEX_TTL_SECONDS, DEFAULT_CAPABILITY_REGISTRY_URL,
+    MAX_CAPABILITY_INDEX_TTL_SECONDS, MIN_CAPABILITY_INDEX_TTL_SECONDS, validate_mirror_base_url,
+    validate_registry_url,
 };
+pub use self::error::ConfigError;
 use self::parsing::env_port_override;
 use self::paths::{
     default_application_config_path_from_home, default_database_url_from_home,
@@ -62,12 +65,12 @@ pub struct AppConfig {
     pub system_agents: SystemAgentConfig,
     pub variable_crypto: VariableCryptoConfig,
     pub http_clients: HttpClientProfilesConfig,
-    pub mineru: MineruConfig,
     pub model_invocation: ModelInvocationConfig,
     pub short_term_memory: ShortTermMemoryConfig,
     pub event_bus: EventBusConfig,
     pub navigation: NavigationConfig,
     pub remote_access: RemoteAccessConfig,
+    pub capability_center: CapabilityCenterConfig,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -155,12 +158,12 @@ impl AppConfig {
             },
             variable_crypto: VariableCryptoConfig::default(),
             http_clients: HttpClientProfilesConfig::default_profiles(),
-            mineru: MineruConfig::default(),
             model_invocation: ModelInvocationConfig::default(),
             short_term_memory: ShortTermMemoryConfig::default(),
             event_bus: EventBusConfig::default(),
             navigation: NavigationConfig { max_depth: 16 },
             remote_access: RemoteAccessConfig::default(),
+            capability_center: CapabilityCenterConfig::default(),
         }
     }
 
@@ -189,6 +192,24 @@ impl AppConfig {
         {
             self.terminal_working_directory = normalize_storage_path(value);
         }
+        if let Ok(value) = std::env::var("TRON_CAPABILITY_REGISTRY_URL")
+            && !value.trim().is_empty()
+        {
+            self.capability_center.registry_url = value.trim().to_owned();
+        }
+        if let Ok(value) = std::env::var("TRON_CAPABILITY_MIRROR_URL") {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                self.capability_center.mirror_base_url =
+                    trimmed.trim_end_matches('/').to_owned();
+            }
+        }
+        self.capability_center
+            .validate()
+            .map_err(|value| ConfigError::InvalidConfigValue {
+                key: "capabilityCenter".into(),
+                value,
+            })?;
         Ok(())
     }
 

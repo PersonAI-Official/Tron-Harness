@@ -14,11 +14,13 @@ impl FrameworkHost {
         }
         let parsed: eliteforge_agent_capability_runtime::CapabilityPackManifest =
             serde_json::from_value(manifest.clone()).map_err(|e| e.to_string())?;
-        let all = crate::application::agent::query_installed_capability_packs(
+        let uninstalled = self.uninstalled_builtin_packs();
+        let all = crate::application::agent::query_installed_capability_packs_with_uninstalled(
             &self.0.pack_root,
             "en-US",
             false,
             None,
+            &uninstalled,
         )?;
         let current = all.iter().find(|p| p.id == parsed.id);
         if current.map(|p| p.version.as_str()) != expected_version {
@@ -44,11 +46,16 @@ impl FrameworkHost {
         Ok(())
     }
 
-    pub(super) async fn validate_pack_import(&self, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    pub(super) async fn validate_pack_import(
+        &self,
+        bytes: Vec<u8>,
+        policy: eliteforge_agent_capability_runtime::InstallPolicy,
+        probe_backend: bool,
+    ) -> Result<Vec<u8>, String> {
         let host = self.clone();
         let runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
-            use eliteforge_agent_capability_runtime::{CapabilityPackManager, InstallPolicy};
+            use eliteforge_agent_capability_runtime::CapabilityPackManager;
             let staging = tempfile::tempdir().map_err(|e| e.to_string())?;
             // Validate signed archives against the same host trust store as installation.
             let keys = host.0.pack_root.join("trusted-keys.json");
@@ -58,7 +65,7 @@ impl FrameworkHost {
             }
             let manager = CapabilityPackManager::new(staging.path()).map_err(|e| e.to_string())?;
             let installed = manager
-                .install_bytes(&bytes, InstallPolicy::Development)
+                .install_bytes(&bytes, policy)
                 .map_err(|e| e.to_string())?;
             let id = &installed.manifest.id;
             let contribution =
@@ -136,9 +143,9 @@ impl FrameworkHost {
                 }
             }
             // Validate the native identity/protocol before committing files or
-            // disabling an existing version. Always release the staged process
-            // and version lock before the temporary directory is removed.
-            if installed.manifest.backend.is_some() {
+            // disabling an existing version, but never execute untrusted native
+            // binaries when importing a disabled pack.
+            if probe_backend && installed.manifest.backend.is_some() {
                 let (configuration_version, configuration) =
                     host.pack_runtime_configuration(&installed.manifest.id)?;
                 let instance = eliteforge_agent_capability_runtime::BackendInstance::new(

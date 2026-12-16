@@ -81,11 +81,8 @@ impl FrameworkHost {
         )
         .await
         .map_err(|e| AgentInvocationError::RuntimeFailed(e.to_string()))?;
-        let (packs, extensions) = self.capability_state();
-        if !packs
-            .get("framework.external-agent")
-            .copied()
-            .unwrap_or(true)
+        let (_, extensions) = self.capability_state();
+        if !self.is_pack_active("framework.external-agent")
             || !extensions.get("runtime").copied().unwrap_or(true)
         {
             return Err(AgentInvocationError::RuntimeFailed(

@@ -44,8 +44,6 @@ pub enum ModelProviderError {
     AuthenticationRequired,
     Unauthorized,
     DeviceUnbound,
-    CapabilityReleaseUnavailable,
-    CapabilityPackUnavailable,
     Remote(String),
     Storage,
 }
@@ -79,8 +77,6 @@ impl std::fmt::Display for ModelProviderError {
                 formatter.write_str("Person-AI access token was rejected (HTTP 401)")
             }
             Self::DeviceUnbound => formatter.write_str("Person-AI device was unbound; login again"),
-            Self::CapabilityPackUnavailable => formatter.write_str("Capability pack was withdrawn or does not exist"),
-            Self::CapabilityReleaseUnavailable => formatter.write_str("Capability release was withdrawn or does not exist"),
             Self::Remote(message) => formatter.write_str(message),
             Self::Storage => formatter.write_str("model provider storage failed"),
         }
@@ -122,10 +118,6 @@ impl ModelProviderError {
             }
             Self::Unauthorized => Message::new("tron.model_provider.unauthorized"),
             Self::DeviceUnbound => Message::new("tron.model_provider.device_unbound"),
-            Self::CapabilityPackUnavailable => Message::new("tron.capability.pack_unavailable"),
-            Self::CapabilityReleaseUnavailable => {
-                Message::new("tron.capability.release_unavailable")
-            }
             Self::Remote(detail) => {
                 Message::new("tron.model_provider.remote_failed").arg("detail", detail.clone())
             }

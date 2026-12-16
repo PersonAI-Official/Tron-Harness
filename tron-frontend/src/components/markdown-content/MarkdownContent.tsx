@@ -1,14 +1,87 @@
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useTranslation } from "react-i18next";
 
 import { cn } from "@/shared/lib/utils";
+
+const ALLOWED_EXTERNAL_IMAGE_HOSTS = new Set([
+  "raw.githubusercontent.com",
+  "user-images.githubusercontent.com",
+  "camo.githubusercontent.com",
+  "private-user-images.githubusercontent.com",
+  "avatars.githubusercontent.com",
+  "github.com",
+]);
+
+function safeExternalLinkHref(href?: string): string | null {
+  if (!href) return null;
+  try {
+    const parsed = new URL(href);
+    if (parsed.protocol === "https:" || parsed.protocol === "mailto:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function safeExternalImageSrc(src?: string): string | null {
+  if (!src) return null;
+  try {
+    const parsed = new URL(src);
+    if (
+      parsed.protocol === "https:" &&
+      ALLOWED_EXTERNAL_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())
+    ) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+const UNTRUSTED_EXTERNAL_COMPONENTS: Components = {
+  a: ({ href, children }) => {
+    const safeHref = safeExternalLinkHref(href);
+    if (!safeHref) {
+      return <span>{children}</span>;
+    }
+    return (
+      <a href={safeHref} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
+  },
+  img: ({ src, alt }) => {
+    const safeSrc = safeExternalImageSrc(src);
+    if (!safeSrc) {
+      return alt ? (
+        <span className="text-xs text-[var(--color-on-surface-variant)]">
+          [{alt}]
+        </span>
+      ) : null;
+    }
+    return (
+      <img
+        src={safeSrc}
+        alt={alt ?? ""}
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        className="my-2 max-w-full rounded"
+      />
+    );
+  },
+};
 
 interface MarkdownContentProps {
   ariaLabel?: string;
   className?: string;
   content?: string | null;
   emptyMessage?: string;
+  /** Restrict links and images when rendering untrusted external Markdown (e.g. GitHub READMEs). */
+  untrustedExternal?: boolean;
 }
 
 export function MarkdownContent({
@@ -16,6 +89,7 @@ export function MarkdownContent({
   className,
   content,
   emptyMessage,
+  untrustedExternal = false,
 }: MarkdownContentProps) {
   const { t } = useTranslation("common");
   const value = content?.trim();
@@ -62,7 +136,12 @@ export function MarkdownContent({
         className,
       )}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={
+          untrustedExternal ? UNTRUSTED_EXTERNAL_COMPONENTS : undefined
+        }
+      >
         {value}
       </ReactMarkdown>
     </div>

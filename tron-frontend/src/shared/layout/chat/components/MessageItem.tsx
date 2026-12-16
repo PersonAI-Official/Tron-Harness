@@ -22,7 +22,7 @@ import { SidebarDropIndicator, useSidebarSortableItem } from "../hooks/useSideba
 import Item from "./Item";
 
 const MessageItem = ({
-  active, onRemovePin, onTogglePin, pinned, session, dragScope, siblingCodes, onReorder,
+  active, onNavigate, onRemovePin, onTogglePin, pinned, session, dragScope, siblingCodes, onReorder,
 }: {
   active: boolean;
   onNavigate: (path: string) => void;
@@ -49,7 +49,7 @@ const MessageItem = ({
   const [renaming, setRenaming] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
-  const { rowRef, running, awaitingInput } = useSessionActivity(
+  const { rowRef, running, awaitingInput, hasBackgroundTasks } = useSessionActivity(
     session, menuOpen || deleteOpen || moveOpen,
   );
   const [locationPending, setLocationPending] = useState(false);
@@ -203,6 +203,11 @@ const MessageItem = ({
 
   const contextMenuItemClassName = "gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
+  const openSessionTab = () => {
+    if (session.workspaceCode && useTabStore.getState().workspaceCode !== session.workspaceCode) return;
+    useTabStore.getState().addTab({ title: session.title, path: sessionPath, closable: true, activeNav: `chat-session:${session.sessionCode}` });
+  };
+
   return (
     <>
       <ContextMenu onOpenChange={setMenuOpen}>
@@ -210,8 +215,14 @@ const MessageItem = ({
           <div ref={rowRef} className={cn("relative", isDragging && "opacity-50")} {...dropContainerProps}>
             <SidebarDropIndicator edge={dropEdge} />
             <Item
-              className={cn("group/session relative flex h-auto min-h-11 min-w-0 items-center py-2 pl-3", active && "bg-sidebar-accent text-sidebar-accent-foreground")}
+              className={cn("group/session relative flex h-auto min-h-11 min-w-0 cursor-pointer items-center py-2 pl-3", active && "bg-sidebar-accent text-sidebar-accent-foreground")}
               {...dragHandleProps}
+              onClick={(event) => {
+                if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                if ((event.target as HTMLElement).closest("a, button, [data-no-drag='true']")) return;
+                openSessionTab();
+                onNavigate(sessionPath);
+              }}
               left={
                 <Link
                   to={sessionPath}
@@ -220,9 +231,7 @@ const MessageItem = ({
                   className="flex min-w-0 flex-1 items-center gap-1.5 text-base"
                   onClick={(event) => {
                     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                    if (session.workspaceCode && useTabStore.getState().workspaceCode !== session.workspaceCode) return;
-                    const path = sessionPath;
-                    useTabStore.getState().addTab({ title: session.title, path, closable: true, activeNav: `chat-session:${session.sessionCode}` });
+                    openSessionTab();
                   }}
                 >
                   {pinned ? <Pin size={12} className="shrink-0 opacity-70" aria-label={t("shell:chatSidebar.session.pinned")} /> : null}
@@ -237,7 +246,7 @@ const MessageItem = ({
                       />
                       <TooltipContent>{t("shell:chatSidebar.session.awaitingInput")}</TooltipContent>
                     </Tooltip>
-                  ) : running ? <LoaderCircle aria-label={t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" /> : null}
+                  ) : running ? <LoaderCircle aria-label={t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" /> : hasBackgroundTasks ? <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" /> : null}
                   <span className="min-w-0 line-clamp-2 break-words leading-snug" style={{ fontSize: "var(--tron-session-title-size, 1rem)" }}>{session.title}</span>
                 </Link>
               }

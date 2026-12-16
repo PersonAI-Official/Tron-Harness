@@ -78,15 +78,3 @@ pub async fn output(
     let item = state.agent_framework.command_tasks().read_output(&session, &task_id, query.stdout_cursor, query.stderr_cursor, 32 * 1024).map_err(|_| unavailable(SupportedLocale::from_raw(&auth.locale)))?;
     Ok(Json(ApiResponse::protocol_success(item)))
 }
-
-pub async fn detach(
-    State(state): State<AppState>,
-    auth: RequestAuthContext,
-    Path((session, task_id)): Path<(String, String)>,
-) -> Result<Json<ApiResponse<EmptyData>>, Response> {
-    ensure_session(&state, &session)?;
-    state.agent_framework.command_tasks().detach(&session, &task_id)
-        .map_err(|_| unavailable(SupportedLocale::from_raw(&auth.locale)))?;
-    state.agent_framework.detach_command(&session, &task_id);
-    Ok(Json(ApiResponse::protocol_success(EmptyData {})))
-}

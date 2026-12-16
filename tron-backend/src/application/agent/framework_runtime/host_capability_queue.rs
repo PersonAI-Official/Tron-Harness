@@ -2,10 +2,9 @@ use super::FrameworkHost;
 use crate::application::assistant::NotificationInput;
 use crate::application::capability::{
     CAPABILITY_CENTER_INSTALL_INCOMPLETE, CAPABILITY_QUEUE_ERROR_LIMIT,
-    CAPABILITY_QUEUE_NAME_LIMIT, CAPABILITY_UNINSTALL_BUNDLED, CAPABILITY_UNINSTALL_BUSY,
-    CAPABILITY_UNINSTALL_INCOMPLETE, CAPABILITY_UNINSTALL_REFERENCED, CapabilityEnqueueRecord,
-    CapabilityOperationRecord, CapabilityQueueItem, CapabilityQueueOperation,
-    CapabilityQueueOutcome, CapabilityQueueStatus,
+    CAPABILITY_QUEUE_NAME_LIMIT, CAPABILITY_UNINSTALL_BUSY, CAPABILITY_UNINSTALL_INCOMPLETE,
+    CAPABILITY_UNINSTALL_REFERENCED, CapabilityEnqueueRecord, CapabilityOperationRecord,
+    CapabilityQueueItem, CapabilityQueueOperation, CapabilityQueueOutcome, CapabilityQueueStatus,
 };
 
 const BUSY_MESSAGES: [&str; 3] = [
@@ -48,8 +47,17 @@ enum PreparedInstall {
     Ready {
         bytes: Vec<u8>,
         manifest: serde_json::Value,
+        expected_signing_key_id: Option<String>,
     },
     WaitingForIdle,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StagedDownloadMetadata {
+    manifest: serde_json::Value,
+    #[serde(default)]
+    expected_signing_key_id: Option<String>,
 }
 
 fn is_busy_message(error: &str) -> bool {
@@ -57,6 +65,25 @@ fn is_busy_message(error: &str) -> bool {
 }
 
 impl FrameworkHost {
+    pub(crate) fn bind_capability_registry(
+        &self,
+        registry: crate::application::capability::GitHubCapabilityRegistry,
+    ) -> Result<(), String> {
+        self.0
+            .capability_registry
+            .set(registry)
+            .map_err(|_| "capability registry is already bound".to_string())
+    }
+
+    fn capability_registry(
+        &self,
+    ) -> Result<&crate::application::capability::GitHubCapabilityRegistry, String> {
+        self.0
+            .capability_registry
+            .get()
+            .ok_or_else(|| "capability registry is unavailable".to_string())
+    }
+
     pub(crate) fn bind_capability_queue(
         &self,
         service: crate::application::capability::CapabilityQueueService,
@@ -142,7 +169,7 @@ impl FrameworkHost {
             force: operation == CapabilityQueueOperation::Uninstall && force,
             release_id: None,
             expected_installed_version: None,
-            user_code: None,
+            expected_sha256: None,
             locale: locale.to_owned(),
             created_at: chrono::Utc::now().timestamp_millis(),
             status: CapabilityQueueStatus::Queued,
@@ -158,7 +185,7 @@ impl FrameworkHost {
         pack_name: &str,
         release_id: &str,
         expected_installed_version: Option<String>,
-        user_code: &str,
+        expected_sha256: &str,
         locale: &str,
     ) -> Result<(CapabilityQueueItem, bool), CapabilityQueueEnqueueError> {
         let item = CapabilityQueueItem {
@@ -169,7 +196,7 @@ impl FrameworkHost {
             force: false,
             release_id: Some(release_id.to_owned()),
             expected_installed_version,
-            user_code: Some(user_code.to_owned()),
+            expected_sha256: Some(expected_sha256.to_ascii_lowercase()),
             locale: locale.to_owned(),
             created_at: chrono::Utc::now().timestamp_millis(),
             status: CapabilityQueueStatus::Queued,
@@ -229,17 +256,30 @@ impl FrameworkHost {
     async fn read_staged_download(
         &self,
         item_id: &str,
-    ) -> Result<Option<(Vec<u8>, serde_json::Value)>, String> {
+        expected_sha256: &str,
+    ) -> Result<Option<(Vec<u8>, serde_json::Value, Option<String>)>, String> {
         let (zip_path, manifest_path) = self.staged_download_paths(item_id);
+        let expected_sha = expected_sha256.to_ascii_lowercase();
         tokio::task::spawn_blocking(move || {
+            use sha2::{Digest, Sha256};
             if !zip_path.exists() || !manifest_path.exists() {
                 return Ok(None);
             }
             let bytes = std::fs::read(&zip_path).map_err(|e| e.to_string())?;
+            let actual_sha = hex::encode(Sha256::digest(&bytes));
+            if actual_sha != expected_sha {
+                let _ = std::fs::remove_file(&zip_path);
+                let _ = std::fs::remove_file(&manifest_path);
+                return Ok(None);
+            }
             let manifest_bytes = std::fs::read(&manifest_path).map_err(|e| e.to_string())?;
-            let manifest: serde_json::Value =
+            let metadata: StagedDownloadMetadata =
                 serde_json::from_slice(&manifest_bytes).map_err(|e| e.to_string())?;
-            Ok(Some((bytes, manifest)))
+            Ok(Some((
+                bytes,
+                metadata.manifest,
+                metadata.expected_signing_key_id,
+            )))
         })
         .await
         .map_err(|e| e.to_string())?
@@ -250,19 +290,33 @@ impl FrameworkHost {
         item_id: &str,
         bytes: &[u8],
         manifest: &serde_json::Value,
+        expected_signing_key_id: Option<&str>,
     ) -> Result<(), String> {
         let dir = self.capability_downloads_dir();
         let (zip_path, manifest_path) = self.staged_download_paths(item_id);
         let bytes = bytes.to_vec();
-        let manifest_bytes = serde_json::to_vec(manifest).map_err(|e| e.to_string())?;
+        let metadata = StagedDownloadMetadata {
+            manifest: manifest.clone(),
+            expected_signing_key_id: expected_signing_key_id.map(str::to_owned),
+        };
+        let manifest_bytes = serde_json::to_vec(&metadata).map_err(|e| e.to_string())?;
         tokio::task::spawn_blocking(move || {
+            use std::io::Write;
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let zip_tmp = zip_path.with_extension("zip.tmp");
-            let manifest_tmp = manifest_path.with_extension("json.tmp");
-            std::fs::write(&zip_tmp, &bytes).map_err(|e| e.to_string())?;
-            std::fs::write(&manifest_tmp, &manifest_bytes).map_err(|e| e.to_string())?;
-            std::fs::rename(&manifest_tmp, &manifest_path).map_err(|e| e.to_string())?;
-            std::fs::rename(&zip_tmp, &zip_path).map_err(|e| e.to_string())?;
+            let mut manifest_tmp =
+                tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
+            manifest_tmp
+                .write_all(&manifest_bytes)
+                .map_err(|e| e.to_string())?;
+            manifest_tmp
+                .persist(&manifest_path)
+                .map_err(|e| e.error.to_string())?;
+
+            let mut zip_tmp = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
+            zip_tmp.write_all(&bytes).map_err(|e| e.to_string())?;
+            zip_tmp
+                .persist(&zip_path)
+                .map_err(|e| e.error.to_string())?;
             Ok::<_, String>(())
         })
         .await
@@ -273,11 +327,28 @@ impl FrameworkHost {
         &self,
         item: &CapabilityQueueItem,
     ) -> Result<PreparedInstall, String> {
-        if let Some((bytes, manifest)) = self.read_staged_download(&item.id).await? {
+        let expected_sha256 = item
+            .expected_sha256
+            .as_deref()
+            .filter(|sha| crate::application::capability::github_registry::is_hex_sha256(sha))
+            .ok_or_else(|| {
+                tron_i18n::t!(
+                    "capabilities.center.invalid_request",
+                    locale = item.locale.as_str()
+                )
+                .into_owned()
+            })?;
+        if let Some((bytes, manifest, expected_signing_key_id)) =
+            self.read_staged_download(&item.id, expected_sha256).await?
+        {
             if self.ensure_external_idle().is_err() {
                 return Ok(PreparedInstall::WaitingForIdle);
             }
-            return Ok(PreparedInstall::Ready { bytes, manifest });
+            return Ok(PreparedInstall::Ready {
+                bytes,
+                manifest,
+                expected_signing_key_id,
+            });
         }
         let release_id = item.release_id.as_deref().ok_or_else(|| {
             tron_i18n::t!(
@@ -286,24 +357,37 @@ impl FrameworkHost {
             )
             .into_owned()
         })?;
-        let user_code = item.user_code.as_deref().ok_or_else(|| {
-            tron_i18n::t!(
-                "capabilities.center.invalid_request",
-                locale = item.locale.as_str()
-            )
-            .into_owned()
-        })?;
-        let providers = self.personai_providers().ok_or_else(|| {
+        let registry = self.capability_registry().map_err(|_| {
             tron_i18n::t!(
                 "capabilities.queue.unavailable",
                 locale = item.locale.as_str()
             )
             .into_owned()
         })?;
-        let detail = providers
-            .capability_center_detail(user_code, release_id)
+        let detail = registry
+            .resolve_release_with_expected_sha256(release_id, &item.locale, Some(expected_sha256))
             .await
-            .map_err(|e| e.localized_message(&item.locale))?;
+            .map_err(|e| match e {
+                crate::application::capability::error::CapabilityCenterError::IntegrityMismatch(
+                    _,
+                ) => tron_i18n::t!(
+                    "capabilities.center.release_changed",
+                    locale = item.locale.as_str()
+                )
+                .into_owned(),
+                other => other.localized_message(&item.locale),
+            })?;
+        if detail
+            .expected_sha256
+            .as_deref()
+            .is_none_or(|sha| !sha.eq_ignore_ascii_case(expected_sha256))
+        {
+            return Err(tron_i18n::t!(
+                "capabilities.center.release_changed",
+                locale = item.locale.as_str()
+            )
+            .into_owned());
+        }
         let local = crate::application::capability::center::installed(self, &item.locale)
             .await
             .map_err(|e| e.localized_message(&item.locale))?;
@@ -316,7 +400,7 @@ impl FrameworkHost {
         }
         if local
             .iter()
-            .find(|p| p.id == detail.summary.pack_id)
+            .find(|p| p.id == detail.pack_id)
             .map(|p| &p.version)
             != item.expected_installed_version.as_ref()
         {
@@ -326,18 +410,35 @@ impl FrameworkHost {
             )
             .into_owned());
         }
-        let bytes = providers
-            .capability_center_download(user_code, &detail)
+        let bytes = registry
+            .download_release(&detail)
             .await
             .map_err(|e| e.localized_message(&item.locale))?;
+        {
+            use sha2::{Digest, Sha256};
+            let actual_sha = hex::encode(Sha256::digest(&bytes));
+            if !actual_sha.eq_ignore_ascii_case(expected_sha256) {
+                return Err(tron_i18n::t!(
+                    "capabilities.center.release_changed",
+                    locale = item.locale.as_str()
+                )
+                .into_owned());
+            }
+        }
         if self.ensure_external_idle().is_err() {
-            self.write_staged_download(&item.id, &bytes, &detail.manifest)
-                .await?;
+            self.write_staged_download(
+                &item.id,
+                &bytes,
+                &detail.manifest_value,
+                detail.signing_key_id.as_deref(),
+            )
+            .await?;
             return Ok(PreparedInstall::WaitingForIdle);
         }
         Ok(PreparedInstall::Ready {
             bytes,
-            manifest: detail.manifest,
+            manifest: detail.manifest_value,
+            expected_signing_key_id: detail.signing_key_id,
         })
     }
 
@@ -345,12 +446,30 @@ impl FrameworkHost {
         &self,
         item: &CapabilityQueueItem,
     ) -> Result<Option<bool>, String> {
+        if Self::builtin_pack(&item.pack_id) && item.release_id.is_none() {
+            if self.ensure_external_idle().is_err() {
+                return Ok(None);
+            }
+            let pack = self
+                .install_builtin_pack(&item.pack_id, &item.locale)
+                .await?;
+            return Ok(Some(pack.effective));
+        }
         match self.prepare_capability_install(item).await? {
             PreparedInstall::WaitingForIdle => Ok(None),
-            PreparedInstall::Ready { bytes, manifest } => {
+            PreparedInstall::Ready {
+                bytes,
+                manifest,
+                expected_signing_key_id,
+            } => {
                 if self.ensure_external_idle().is_err() {
-                    self.write_staged_download(&item.id, &bytes, &manifest)
-                        .await?;
+                    self.write_staged_download(
+                        &item.id,
+                        &bytes,
+                        &manifest,
+                        expected_signing_key_id.as_deref(),
+                    )
+                    .await?;
                     return Ok(None);
                 }
                 let pack = self
@@ -358,6 +477,7 @@ impl FrameworkHost {
                         bytes,
                         manifest,
                         item.expected_installed_version.clone(),
+                        expected_signing_key_id,
                         &item.locale,
                     )
                     .await?;
@@ -515,16 +635,24 @@ impl FrameworkHost {
     async fn capability_queue_preflight(&self, item: &CapabilityQueueItem) -> Option<QueueFailure> {
         if item.operation == CapabilityQueueOperation::Install {
             if Self::builtin_pack(&item.pack_id) {
-                return Some(QueueFailure {
-                    message: tron_i18n::t!(
-                        "capabilities.center.builtin",
-                        locale = item.locale.as_str()
-                    )
-                    .into_owned(),
-                    code: Some(CAPABILITY_CENTER_INSTALL_INCOMPLETE.into()),
-                });
+                if item.release_id.is_some() {
+                    return Some(QueueFailure {
+                        message: tron_i18n::t!(
+                            "capabilities.center.builtin",
+                            locale = item.locale.as_str()
+                        )
+                        .into_owned(),
+                        code: Some(CAPABILITY_CENTER_INSTALL_INCOMPLETE.into()),
+                    });
+                }
+                return None;
             }
-            if item.release_id.is_none() || item.user_code.is_none() {
+            if item.release_id.is_none()
+                || item
+                    .expected_sha256
+                    .as_deref()
+                    .is_none_or(|sha| !crate::application::capability::github_registry::is_hex_sha256(sha))
+            {
                 return Some(QueueFailure {
                     message: tron_i18n::t!(
                         "capabilities.center.invalid_request",
@@ -536,18 +664,16 @@ impl FrameworkHost {
             }
             return None;
         }
-        let is_builtin = crate::application::agent::capability_pack_catalog()
-            .iter()
-            .any(|pack| pack.id == item.pack_id);
-        if is_builtin {
-            if item.operation == CapabilityQueueOperation::Uninstall {
+        if Self::builtin_pack(&item.pack_id) {
+            if !self.is_pack_installed(&item.pack_id) {
                 return Some(QueueFailure {
                     message: tron_i18n::t!(
-                        "capabilities.uninstall_bundled",
-                        locale = item.locale.as_str()
-                    )
-                    .into_owned(),
-                    code: Some(CAPABILITY_UNINSTALL_BUNDLED.into()),
+                        "capabilities.queue.pack_missing",
+                        locale = item.locale.as_str(),
+                        name = item.pack_name.as_str()
+                    ),
+                    code: (item.operation == CapabilityQueueOperation::Uninstall)
+                        .then(|| CAPABILITY_UNINSTALL_INCOMPLETE.to_string()),
                 });
             }
             return None;
@@ -555,12 +681,14 @@ impl FrameworkHost {
         let root = self.0.pack_root.clone();
         let pack_id = item.pack_id.clone();
         let locale = item.locale.clone();
+        let uninstalled = self.uninstalled_builtin_packs();
         let installed = tokio::task::spawn_blocking(move || {
-            crate::application::agent::query_installed_capability_packs(
+            crate::application::agent::query_installed_capability_packs_with_uninstalled(
                 &root,
                 &locale,
                 false,
                 Some(&pack_id),
+                &uninstalled,
             )
             .map(|packs| !packs.is_empty())
         })
@@ -612,12 +740,7 @@ impl FrameworkHost {
             return (error.to_owned(), None);
         }
         let locale = item.locale.as_str();
-        if error.contains("bundled") {
-            (
-                tron_i18n::t!("capabilities.uninstall_bundled", locale = locale).into_owned(),
-                Some(CAPABILITY_UNINSTALL_BUNDLED.into()),
-            )
-        } else if error.contains("referenced by a durable run") {
+        if error.contains("referenced by a durable run") {
             (
                 tron_i18n::t!("capabilities.uninstall_referenced", locale = locale).into_owned(),
                 Some(CAPABILITY_UNINSTALL_REFERENCED.into()),

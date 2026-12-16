@@ -226,7 +226,8 @@ impl PlatformAssistantExecutor {
                 self.state.models.clone(),
                 self.state.model_providers.clone(),
             )
-            .with_agent_management(self.state.agent_management.clone());
+            .with_agent_management(self.state.agent_management.clone())
+            .with_framework_host(self.state.agent_framework.clone());
             let runner = crate::application::assistant_memory::AssistantMemoryRunner::new(
                 self.state.assistant_memory.clone(),
                 self.state.agent_framework.clone(),
@@ -338,7 +339,8 @@ impl PlatformAssistantExecutor {
             self.state.models.clone(),
             self.state.model_providers.clone(),
         )
-        .with_agent_management(self.state.agent_management.clone());
+        .with_agent_management(self.state.agent_management.clone())
+        .with_framework_host(self.state.agent_framework.clone());
         let (model, route) = router
             .resolve_initial("", &session.session_code, &event.assistant_code, None)
             .map_err(AssistantError::Runtime)?;

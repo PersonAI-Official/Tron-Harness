@@ -1321,6 +1321,7 @@ name = "eliteforge-agent-capability-official-auto-routing"
 version = "1.0.13"
 dependencies = [
  "eliteforge-agent-core",
+ "eliteforge-agent-official-plugin-auto-routing",
 ]
 
 [[package]]
@@ -1334,6 +1335,7 @@ dependencies = [
 name = "eliteforge-agent-capability-official-local-first"
 version = "1.0.13"
 dependencies = [
+ "eliteforge-agent-context",
  "eliteforge-agent-core",
  "eliteforge-agent-official-plugin-agent-external",
  "eliteforge-agent-official-plugin-tools-agents",
@@ -1349,9 +1351,9 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "crab-serverapi 0.4.0 (git+https://gitee.com/person-ai/person-ai-index-rust-sdk.git?rev=d29d8ad)",
- "eliteforge-agent-capability-official-auto-routing",
  "eliteforge-agent-core",
  "eliteforge-agent-framework",
+ "eliteforge-agent-official-plugin-auto-routing",
  "eliteforge-agent-official-plugin-tools-discovery",
  "futures",
  "reqwest 0.12.28",
@@ -1499,19 +1501,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "eliteforge-agent-memory"
-version = "1.0.13"
-dependencies = [
- "async-trait",
- "eliteforge-agent-context",
- "eliteforge-agent-core",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
-]
-
-[[package]]
 name = "eliteforge-agent-model-protocols"
 version = "1.0.13"
 dependencies = [
@@ -1566,6 +1555,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "eliteforge-agent-official-plugin-auto-routing"
+version = "1.0.13"
+dependencies = [
+ "async-trait",
+ "eliteforge-agent-core",
+]
+
+[[package]]
 name = "eliteforge-agent-official-plugin-connector-gitee"
 version = "1.0.13"
 dependencies = [
@@ -1606,6 +1603,19 @@ dependencies = [
  "eliteforge-agent-framework",
  "serde",
  "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "eliteforge-agent-official-plugin-memory"
+version = "1.0.13"
+dependencies = [
+ "async-trait",
+ "eliteforge-agent-context",
+ "eliteforge-agent-core",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "tokio",
 ]
 
@@ -6299,13 +6309,14 @@ dependencies = [
  "eliteforge-agent-connector",
  "eliteforge-agent-core",
  "eliteforge-agent-framework",
- "eliteforge-agent-memory",
  "eliteforge-agent-official-plugin-a2ui",
  "eliteforge-agent-official-plugin-agui",
+ "eliteforge-agent-official-plugin-auto-routing",
  "eliteforge-agent-official-plugin-connector-gitee",
  "eliteforge-agent-official-plugin-connector-github",
  "eliteforge-agent-official-plugin-connector-gitlab",
  "eliteforge-agent-official-plugin-goal",
+ "eliteforge-agent-official-plugin-memory",
  "eliteforge-agent-official-plugin-model-http",
  "eliteforge-agent-official-plugin-otel",
  "eliteforge-agent-official-plugin-otel-collector",

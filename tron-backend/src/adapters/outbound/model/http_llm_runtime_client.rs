@@ -18,7 +18,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 pub struct HttpLlmRuntimeClient {
     models: Arc<HttpModelClient>,
     auto_routers: fw::AutoRouters,
-    provider_rotation: Arc<eliteforge_agent_capability_official_auto_routing::RoundRobinAutoRouter>,
+    provider_rotation: Arc<eliteforge_agent_official_plugin_auto_routing::RoundRobinAutoRouter>,
     prompts: Option<crate::application::prompt::PromptService>,
 }
 impl HttpLlmRuntimeClient {
@@ -53,12 +53,7 @@ impl HttpLlmRuntimeClient {
     }
 }
 fn default_auto_routers() -> fw::AutoRouters {
-    let policy = Arc::new(eliteforge_agent_capability_official_personai::PersonAiAutoRouter::default());
-    fw::AutoRouters {
-        embedding: Some(policy.clone()),
-        rerank: Some(policy),
-        ..Default::default()
-    }
+    eliteforge_agent_official_plugin_auto_routing::AutoRoutingPlugin::default_routers()
 }
 pub(crate) fn runtime_to_agent_model_config(config: &RuntimeModelConfig) -> AgentModelConfig {
     AgentModelConfig {

@@ -87,9 +87,11 @@ mod host_summary;
 mod host_working_directory;
 #[path = "long_term_memory.rs"]
 mod long_term_memory;
-#[path = "host_remote_tools.rs"]
-pub(super) mod remote_tools;
-use capability_state::{load_capability_state, persist_capability_state};
+#[path = "host_builtin_packs.rs"]
+pub(super) mod builtin_packs;
+use capability_state::{
+    load_capability_state, persist_capability_state, persist_capability_state_with_uninstalled,
+};
 
 #[derive(Clone)]
 pub struct FrameworkHost(Arc<Host>);
@@ -118,13 +120,15 @@ struct Host {
         std::sync::RwLock<Option<crate::application::system_config::BackendRuntimeConfig>>,
     model_client: std::sync::RwLock<Option<Arc<dyn crate::application::agent::ModelClient>>>,
     token_calibrations: crate::domain::agent::TokenCalibrationStore,
-    personai: remote_tools::PersonAiState,
+    personai: builtin_packs::PersonAiState,
+    remote_access_sync: OnceCell<Arc<dyn Fn() + Send + Sync>>,
     path: PathBuf,
     state_path: PathBuf,
     pack_root: PathBuf,
     pack_failures: std::sync::RwLock<BTreeMap<String, host_pack_isolation::PackFailure>>,
     capability_state: std::sync::RwLock<BTreeMap<String, bool>>,
     extension_state: std::sync::RwLock<BTreeMap<String, bool>>,
+    uninstalled_builtins: std::sync::RwLock<std::collections::BTreeSet<String>>,
     config_lock: tokio::sync::Mutex<()>,
     pty: eliteforge_agent_capability_official_local_first::tools::PtyService,
     command_tasks: eliteforge_agent_capability_official_local_first::tools::CommandTaskService,
@@ -145,6 +149,7 @@ struct Host {
     skill_registry: OnceCell<crate::application::skill::SkillRegistryService>,
     prompt_service: OnceCell<crate::application::prompt::PromptService>,
     capability_resources: OnceCell<crate::application::capability::CapabilityResources>,
+    capability_registry: OnceCell<crate::application::capability::GitHubCapabilityRegistry>,
     capability_queue: OnceCell<crate::application::capability::CapabilityQueueService>,
     capability_queue_lock: tokio::sync::Mutex<()>,
     capability_queue_running: std::sync::Mutex<Option<String>>,
@@ -491,9 +496,7 @@ impl FrameworkHost {
         self.0.command_completions.write().unwrap_or_else(|p| p.into_inner()).insert(session.to_owned(), service);
     }
 
-    pub fn detach_command(&self, session: &str, task_id: &str) {
-        if let Some(service) = self.0.command_completions.read().unwrap_or_else(|p| p.into_inner()).get(session) { service.detach(task_id); }
-    }
+
 
     pub async fn stop_session_commands(&self, session: &str) {
         let tasks = self.command_tasks();
@@ -509,6 +512,15 @@ impl FrameworkHost {
     pub async fn stop_session_command_tasks(&self, session: &str) {
         // Ending or stopping a run must leave detached services alive.
         self.command_tasks().stop_run_owned(session).await;
+        self.0.command_completions.write().unwrap_or_else(|p| p.into_inner()).remove(session);
+    }
+
+    /// Stop all running command tasks for a session, including detached services.
+    pub async fn stop_all_session_command_tasks(&self, session: &str) {
+        let tasks = self.command_tasks().list_running(session);
+        for task in tasks {
+            let _ = self.command_tasks().stop(session, &task.task_id).await;
+        }
         self.0.command_completions.write().unwrap_or_else(|p| p.into_inner()).remove(session);
     }
 
@@ -591,6 +603,75 @@ impl FrameworkHost {
         (packs, self.0.extension_state.read().unwrap().clone())
     }
 
+    pub fn current_auto_routers(&self) -> Option<fw::AutoRouters> {
+        let framework = self.0.framework.get()?;
+        let registry = framework.services().ok()?;
+        Some(fw::AutoRouters::from_registry(&registry))
+    }
+
+    pub fn uninstalled_builtin_packs(&self) -> std::collections::BTreeSet<String> {
+        self.0.uninstalled_builtins.read().unwrap().clone()
+    }
+
+    pub fn is_pack_installed(&self, id: &str) -> bool {
+        if Self::builtin_pack(id) {
+            return !self.0.uninstalled_builtins.read().unwrap().contains(id);
+        }
+        crate::application::agent::capability_pack_installed(&self.0.pack_root, id)
+    }
+
+    pub fn is_pack_active(&self, id: &str) -> bool {
+        if Self::builtin_pack(id) {
+            return !self.0.uninstalled_builtins.read().unwrap().contains(id)
+                && self
+                    .0
+                    .capability_state
+                    .read()
+                    .unwrap()
+                    .get(id)
+                    .copied()
+                    .unwrap_or(true)
+                && !self.pack_unavailable(id);
+        }
+        self.0
+            .capability_state
+            .read()
+            .unwrap()
+            .get(id)
+            .copied()
+            .unwrap_or(false)
+            && !self.pack_unavailable(id)
+            && self.is_pack_installed(id)
+    }
+
+    pub fn bind_remote_access_sync(&self, sync: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.0.remote_access_sync.set(sync);
+    }
+
+    pub(super) fn sync_personai_active_flag(&self) {
+        let active = self.is_pack_active(builtin_packs::PERSONAI_PACK_ID);
+        if let Some(providers) = self.personai_providers() {
+            providers.set_personai_pack_active(active);
+        }
+    }
+
+    async fn sync_pack_runtime_hooks(&self, id: &str, active: bool) {
+        if id == builtin_packs::PERSONAI_PACK_ID {
+            self.sync_personai_active_flag();
+            if active {
+                if let Some(providers) = self.personai_providers() {
+                    providers.wake_heartbeat();
+                }
+            } else {
+                let _ = self.close_personai_tools().await;
+            }
+        } else if id == eliteforge_agent_capability_official_remote_access::PACK_ID {
+            if let Some(sync) = self.0.remote_access_sync.get() {
+                sync();
+            }
+        }
+    }
+
     pub fn pack_root(&self) -> &Path {
         &self.0.pack_root
     }
@@ -629,7 +710,7 @@ impl FrameworkHost {
         bytes: Vec<u8>,
         locale: &str,
     ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
-        self.import_pack_checked(bytes, None, false, locale.to_owned())
+        self.import_pack_checked(bytes, None, None, false, locale.to_owned())
             .await
     }
     pub async fn import_center_pack(
@@ -637,11 +718,13 @@ impl FrameworkHost {
         bytes: Vec<u8>,
         manifest: serde_json::Value,
         expected_version: Option<String>,
+        expected_signing_key_id: Option<String>,
         locale: &str,
     ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
         self.import_pack_checked(
             bytes,
             Some((manifest, expected_version)),
+            expected_signing_key_id,
             true,
             locale.to_owned(),
         )
@@ -651,6 +734,7 @@ impl FrameworkHost {
         &self,
         bytes: Vec<u8>,
         expected: Option<(serde_json::Value, Option<String>)>,
+        expected_signing_key_id: Option<String>,
         enable_by_default: bool,
         locale: String,
     ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
@@ -672,6 +756,32 @@ impl FrameworkHost {
             if let Some((reviewed, installed_version)) = &expected {
                 self.validate_center_import(&manifest, reviewed, installed_version.as_deref())?;
             }
+            if let Some(expected_key_id) = expected_signing_key_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+            {
+                let mut sig_raw = String::new();
+                archive
+                    .by_name("signature.json")
+                    .map_err(|_| {
+                        format!("Archive is missing signature.json required for signing key `{expected_key_id}`")
+                    })?
+                    .take(64 * 1024)
+                    .read_to_string(&mut sig_raw)
+                    .map_err(|e| e.to_string())?;
+                let sig_json: serde_json::Value =
+                    serde_json::from_str(&sig_raw).map_err(|e| e.to_string())?;
+                let actual_key_id = sig_json
+                    .get("key_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                if actual_key_id != expected_key_id {
+                    return Err(format!(
+                        "Archive signing key `{actual_key_id}` does not match reviewed signing key `{expected_key_id}`"
+                    ));
+                }
+            }
             manifest
                 .get("id")
                 .and_then(|v| v.as_str())
@@ -681,8 +791,16 @@ impl FrameworkHost {
         if Self::builtin_pack(&package_id) {
             return Err("bundled capability package ids cannot be imported".into());
         }
+        let policy = if expected_signing_key_id
+            .as_deref()
+            .is_some_and(|k| !k.trim().is_empty())
+        {
+            eliteforge_agent_capability_runtime::InstallPolicy::Signed
+        } else {
+            eliteforge_agent_capability_runtime::InstallPolicy::Development
+        };
         let result = self
-            .commit_pack_import(&package_id, bytes, enable_by_default, locale)
+            .commit_pack_import(&package_id, bytes, policy, enable_by_default, locale)
             .await;
         if let Err(error) = &result {
             self.record_pack_failure(&package_id, error.clone(), false);
@@ -694,11 +812,10 @@ impl FrameworkHost {
         &self,
         package_id: &str,
         bytes: Vec<u8>,
+        policy: eliteforge_agent_capability_runtime::InstallPolicy,
         enable_by_default: bool,
         locale: String,
     ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
-        let bytes = self.validate_pack_import(bytes).await?;
-        self.check_pack_references(&package_id).await?;
         let manager =
             eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
                 .map_err(|e| e.to_string())?;
@@ -718,6 +835,10 @@ impl FrameworkHost {
                     .get(package_id)
                     .copied()
                     .unwrap_or(true));
+        let bytes = self
+            .validate_pack_import(bytes, policy, enable_after_install)
+            .await?;
+        self.check_pack_references(package_id).await?;
         // A new disabled pack stays unloaded: adding its files must not close the
         // conversations' current assembly. Replacements or packs enabled on
         // install must release old locks and rebuild the framework catalog.
@@ -726,13 +847,13 @@ impl FrameworkHost {
         }
         for version in &previous {
             manager
-                .check_remove(&package_id, &version.manifest.version)
+                .check_remove(package_id, &version.manifest.version)
                 .map_err(|e| e.to_string())?;
         }
         self.invalidate_tool_metadata();
         let root = self.0.pack_root.clone();
         let mut pack = tokio::task::spawn_blocking(move || {
-            crate::application::agent::install_capability_pack(&root, &bytes, &locale)
+            crate::application::agent::install_capability_pack(&root, &bytes, policy, &locale)
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -796,31 +917,17 @@ impl FrameworkHost {
     }
 
     async fn set_pack_enabled_locked(&self, id: &str, enabled: bool) -> Result<(), String> {
-        // Enabling or disabling only changes the Agent selection; package files
-        // and durable pins stay untouched, so a pending run can still resume.
         self.ensure_external_idle()?;
-        // A persisted switch is not proof that native plugins are ready. Fail
-        // before changing resources when an imported backend cannot initialize.
-        if enabled {
-            if self.pack_unavailable(id)
-                || (!Self::builtin_pack(id)
-                    && self.0.framework.get().is_some()
-                    && !self.0.installed_packs.read().unwrap().contains_key(id))
-            {
-                self.invalidate_environment().await?;
-                self.clear_pack_failure(id);
-            }
-            self.framework().await.map_err(|e| e.to_string())?;
-            if self.pack_unavailable(id) {
-                return Err(self.pack_errors().remove(id).unwrap_or_default());
-            }
-            self.clear_pack_failure(id);
+        if !self.is_pack_installed(id) {
+            return Err("capability pack is not installed".into());
         }
-        let mut packs = self.0.capability_state.read().unwrap().clone();
+        let previous_packs = self.0.capability_state.read().unwrap().clone();
+        let previous_enabled = self.is_pack_active(id);
         let extensions = self.0.extension_state.read().unwrap().clone();
+        let mut packs = previous_packs.clone();
         packs.insert(id.into(), enabled);
-        if let Some(f) = self.0.framework.get() {
-            self.main_selection(&f, &packs, &extensions)?;
+        if enabled {
+            self.clear_pack_failure(id);
         }
         let agents = if let Some(m) = self.0.agent_management.get() {
             m.persist_internal_agent_defaults()
@@ -833,53 +940,225 @@ impl FrameworkHost {
         } else {
             vec![]
         };
+        // Rebuild the Framework container so disabling a pack unloads every
+        // plugin, service, extension implementation, and backend process it owns.
+        self.invalidate_environment().await?;
         let result = async {
+            *self.0.capability_state.write().unwrap() = packs.clone();
+            self.sync_pack_runtime_hooks(id, enabled).await;
             if let Some(navigation) = self.0.navigation.get() {
                 navigation.set_pack_enabled(id, enabled)?;
             }
             if let Some(resources) = self.0.capability_resources.get() {
                 resources.transition(id, enabled, &agents)?;
             }
-            // Both durable configuration and native Agent selections must succeed.
             persist_capability_state(&self.0.state_path, &packs, &extensions)?;
-            for agent in self.initialized_internal_agents() {
-                let selection = self.main_selection(&agent.framework(), &packs, &extensions)?;
-                agent
-                    .reconfigure(agent.framework().agent(selection))
-                    .await
-                    .map_err(|e| e.to_string())?;
+            self.invalidate_tool_metadata();
+            self.reconcile_capability_resources()?;
+            self.framework().await.map_err(|e| e.to_string())?;
+            if enabled && self.pack_unavailable(id) {
+                return Err(self.pack_errors().remove(id).unwrap_or_default());
             }
             Ok::<(), String>(())
         }
         .await;
         if let Err(error) = result {
-            packs.insert(id.into(), false);
+            let rollback = if enabled { false } else { previous_enabled };
+            packs.insert(id.into(), rollback);
+            *self.0.capability_state.write().unwrap() = packs.clone();
+            self.sync_pack_runtime_hooks(id, rollback).await;
             if let Some(navigation) = self.0.navigation.get() {
-                let _ = navigation.set_pack_enabled(id, false);
+                let _ = navigation.set_pack_enabled(id, rollback);
             }
             if let Some(resources) = self.0.capability_resources.get() {
-                let _ = resources.transition(id, false, &agents);
+                let _ = resources.transition(id, rollback, &agents);
             }
             let _ = persist_capability_state(&self.0.state_path, &packs, &extensions);
-            *self.0.capability_state.write().unwrap() = packs;
+            self.invalidate_tool_metadata();
+            let _ = self.invalidate_environment().await;
+            let _ = self.reconcile_capability_resources();
+            let _ = self.framework().await;
             return Err(error);
         }
-        *self.0.capability_state.write().unwrap() = packs;
         Ok(())
     }
+
+    pub async fn install_builtin_pack(
+        &self,
+        id: &str,
+        locale: &str,
+    ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
+        let _guard = self.0.config_lock.lock().await;
+        if !Self::builtin_pack(id) {
+            return Err("invalid builtin capability pack".into());
+        }
+        if self.is_pack_installed(id) {
+            return Err("capability pack is already installed".into());
+        }
+        self.ensure_external_idle()?;
+        let agents = if let Some(m) = self.0.agent_management.get() {
+            m.persist_internal_agent_defaults()
+                .map_err(|e| format!("{e:?}"))?;
+            m.list_platform_internal_agents()
+                .map_err(|e| format!("{e:?}"))?
+                .into_iter()
+                .map(|a| a.agent_code)
+                .collect::<Vec<_>>()
+        } else {
+            vec![]
+        };
+        let previous_packs = self.0.capability_state.read().unwrap().clone();
+        let previous_uninstalled = self.0.uninstalled_builtins.read().unwrap().clone();
+        let previous_active = self.is_pack_active(id);
+        let extensions = self.0.extension_state.read().unwrap().clone();
+        let mut packs = previous_packs.clone();
+        let mut uninstalled = previous_uninstalled.clone();
+        uninstalled.remove(id);
+        packs.insert(id.to_owned(), true);
+        self.invalidate_environment().await?;
+        let result = async {
+            *self.0.uninstalled_builtins.write().unwrap() = uninstalled.clone();
+            *self.0.capability_state.write().unwrap() = packs.clone();
+            self.clear_pack_failure(id);
+            self.sync_pack_runtime_hooks(id, true).await;
+            persist_capability_state_with_uninstalled(
+                &self.0.state_path,
+                &packs,
+                &extensions,
+                &uninstalled,
+            )?;
+            if let Some(navigation) = self.0.navigation.get() {
+                navigation.set_pack_enabled(id, true)?;
+            }
+            if let Some(resources) = self.0.capability_resources.get() {
+                resources.transition(id, true, &agents)?;
+            }
+            self.invalidate_tool_metadata();
+            self.reconcile_capability_resources()?;
+            self.framework().await.map_err(|e| e.to_string())?;
+            if self.pack_unavailable(id) {
+                return Err(self.pack_errors().remove(id).unwrap_or_default());
+            }
+            let mut info = crate::application::agent::query_installed_capability_packs_with_uninstalled(
+                &self.0.pack_root,
+                locale,
+                false,
+                Some(id),
+                &uninstalled,
+            )?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| "capability pack is not installed".to_string())?;
+            info.effective = self.is_pack_active(id);
+            Ok::<_, String>(info)
+        }
+        .await;
+        if let Err(error) = result {
+            *self.0.uninstalled_builtins.write().unwrap() = previous_uninstalled.clone();
+            *self.0.capability_state.write().unwrap() = previous_packs.clone();
+            self.sync_pack_runtime_hooks(id, previous_active).await;
+            if let Some(navigation) = self.0.navigation.get() {
+                let _ = navigation.set_pack_enabled(id, previous_active);
+            }
+            if let Some(resources) = self.0.capability_resources.get() {
+                let _ = resources.transition(id, previous_active, &agents);
+                if previous_uninstalled.contains(id) {
+                    let _ = resources.remove(id);
+                }
+            }
+            let _ = persist_capability_state_with_uninstalled(
+                &self.0.state_path,
+                &previous_packs,
+                &extensions,
+                &previous_uninstalled,
+            );
+            self.invalidate_tool_metadata();
+            let _ = self.invalidate_environment().await;
+            let _ = self.reconcile_capability_resources();
+            let _ = self.framework().await;
+            return Err(error);
+        }
+        result
+    }
+
     /// Remove every installed version of `id`. Without `force`, a resumable run
     /// still pinned to the package blocks removal; `force` releases those pins
     /// first so the package can always be removed on explicit request.
     pub async fn uninstall_pack(&self, id: &str, force: bool) -> Result<(), String> {
         let _guard = self.0.config_lock.lock().await;
-        if Self::builtin_pack(id) {
-            return Err("bundled capability packs cannot be uninstalled".into());
+        if !self.is_pack_installed(id) {
+            return Err("capability pack is not installed".into());
         }
         if force {
             self.ensure_external_idle()?;
             self.release_pack_pins(id)?;
         } else {
             self.check_pack_references(id).await?;
+        }
+        if Self::builtin_pack(id) {
+            self.invalidate_environment().await?;
+            let mut packs = self.0.capability_state.read().unwrap().clone();
+            let extensions = self.0.extension_state.read().unwrap().clone();
+            let mut uninstalled = self.0.uninstalled_builtins.read().unwrap().clone();
+            packs.remove(id);
+            uninstalled.insert(id.to_owned());
+            persist_capability_state_with_uninstalled(
+                &self.0.state_path,
+                &packs,
+                &extensions,
+                &uninstalled,
+            )?;
+            *self.0.capability_state.write().unwrap() = packs.clone();
+            *self.0.uninstalled_builtins.write().unwrap() = uninstalled.clone();
+            self.sync_pack_runtime_hooks(id, false).await;
+            if let Some(navigation) = self.0.navigation.get() {
+                if let Err(error) = navigation.set_pack_enabled(id, false) {
+                    tracing::warn!(%error, pack = id, "capability navigation could not be disabled");
+                }
+            }
+            if let Some(resources) = self.0.capability_resources.get() {
+                if let Err(error) = resources.transition(id, false, &[]) {
+                    tracing::warn!(%error, pack = id, "capability resources could not be disabled");
+                }
+                if let Err(error) = resources.remove(id) {
+                    tracing::warn!(%error, pack = id, "capability resources could not be removed");
+                }
+            }
+            let owner_plugins: std::collections::HashSet<String> =
+                crate::application::agent::builtin_pack_plugin_ids(id)
+                    .iter()
+                    .copied()
+                    .map(str::to_owned)
+                    .collect();
+            if let Some(management) = self.0.agent_management.get() {
+                if let Err(error) = management.forget_pack_tools(
+                    id,
+                    &owner_plugins,
+                    &std::collections::HashSet::new(),
+                ) {
+                    tracing::warn!(%error, pack = id, "capability tools could not be pruned");
+                }
+            }
+            if let Some(navigation) = self.0.navigation.get() {
+                if let Err(error) = navigation.remove_pack(id) {
+                    tracing::warn!(%error, pack = id, "capability navigation could not be removed");
+                }
+            }
+            self.0.skills.write().unwrap().remove(id);
+            self.0
+                .tool_catalog_issues
+                .write()
+                .unwrap()
+                .retain(|issue| issue.pack_id.as_deref() != Some(id));
+            self.purge_pack_artifacts(id);
+            self.invalidate_tool_metadata();
+            if let Err(error) = self.reconcile_capability_resources() {
+                tracing::error!(%error, pack = id, "capability resources failed to reconcile after uninstall");
+            }
+            capability_state::persist_pack_configuration(&self.0.state_path, id, None)?;
+            self.clear_pack_failure(id);
+            let _ = self.framework().await;
+            return Ok(());
         }
         let manager =
             eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
@@ -1178,10 +1457,11 @@ impl FrameworkHost {
         let path = path.into();
         let state_path = path.with_extension("capabilities.json");
         let pack_root = path.with_extension("capability-packs");
-        let (packs, extensions) = load_capability_state(&state_path);
+        let (packs, extensions, uninstalled_builtins) = load_capability_state(&state_path);
         let failures = capability_state::load_pack_failures(&state_path);
         Self(Arc::new(Host {
             personai: Default::default(),
+            remote_access_sync: OnceCell::new(),
             runtime_config: Default::default(),
             model_client: Default::default(),
             token_calibrations: Default::default(),
@@ -1191,6 +1471,7 @@ impl FrameworkHost {
             pack_failures: std::sync::RwLock::new(failures),
             capability_state: std::sync::RwLock::new(packs),
             extension_state: std::sync::RwLock::new(extensions),
+            uninstalled_builtins: std::sync::RwLock::new(uninstalled_builtins),
             config_lock: tokio::sync::Mutex::new(()),
             framework: RuntimeCell::new(),
             storage: OnceCell::new(),
@@ -1207,6 +1488,7 @@ impl FrameworkHost {
             skill_registry: OnceCell::new(),
             prompt_service: OnceCell::new(),
             capability_resources: OnceCell::new(),
+            capability_registry: OnceCell::new(),
             capability_queue: OnceCell::new(),
             capability_queue_lock: tokio::sync::Mutex::new(()),
             capability_queue_running: std::sync::Mutex::new(None),
@@ -1251,6 +1533,7 @@ impl FrameworkHost {
         let path = directory.path().join("framework.sqlite3");
         Ok(Self(Arc::new(Host {
             personai: Default::default(),
+            remote_access_sync: OnceCell::new(),
             runtime_config: Default::default(),
             model_client: Default::default(),
             token_calibrations: Default::default(),
@@ -1260,6 +1543,7 @@ impl FrameworkHost {
             path,
             capability_state: std::sync::RwLock::new(BTreeMap::new()),
             extension_state: std::sync::RwLock::new(BTreeMap::new()),
+            uninstalled_builtins: std::sync::RwLock::new(Default::default()),
             config_lock: tokio::sync::Mutex::new(()),
             framework: RuntimeCell::new(),
             storage: OnceCell::new(),
@@ -1276,6 +1560,7 @@ impl FrameworkHost {
             skill_registry: OnceCell::new(),
             prompt_service: OnceCell::new(),
             capability_resources: OnceCell::new(),
+            capability_registry: OnceCell::new(),
             capability_queue: OnceCell::new(),
             capability_queue_lock: tokio::sync::Mutex::new(()),
             capability_queue_running: std::sync::Mutex::new(None),

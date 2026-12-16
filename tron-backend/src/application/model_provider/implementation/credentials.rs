@@ -48,6 +48,9 @@ impl ModelProviderService {
         &self,
         provider_code: ModelProviderCode,
     ) -> Result<(), ModelProviderError> {
+        if provider_code == ModelProviderCode::PersonAi && !self.is_personai_pack_active() {
+            return Err(ModelProviderError::ConnectionNotReady);
+        }
         let this = self.clone();
         let worker_provider_code = provider_code.clone();
         this.connection.clone().call(
@@ -74,6 +77,9 @@ impl ModelProviderService {
         &self,
         provider_code: ModelProviderCode,
     ) -> Result<ProviderCredentials, ModelProviderError> {
+        if provider_code == ModelProviderCode::PersonAi && !self.is_personai_pack_active() {
+            return Err(ModelProviderError::ConnectionNotReady);
+        }
         let row = {
             let this = self.clone();
             let worker_provider_code = provider_code.clone();

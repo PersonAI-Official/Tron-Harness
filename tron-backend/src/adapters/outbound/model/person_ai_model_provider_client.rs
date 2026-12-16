@@ -43,6 +43,11 @@ impl sdk::ModelTransportFactory for PersonAiModelProviderClient {
         request: &fw::EmbeddingRequest,
     ) -> Result<serde_json::Value, fw::ModelError> {
         if self.providers.is_person_ai_config(&config.model_code) {
+            if !self.providers.is_personai_pack_active() {
+                return Err(fw::ModelError::Fatal(
+                    "PersonAI capability pack is disabled or uninstalled".into(),
+                ));
+            }
             eliteforge_agent_capability_official_personai::personai_embedding_request_body(
                 &config.model_name,
                 request,
@@ -56,6 +61,11 @@ impl sdk::ModelTransportFactory for PersonAiModelProviderClient {
         config: &sdk::AgentModelConfig,
     ) -> Result<Option<String>, fw::ModelError> {
         if self.providers.is_person_ai_config(&config.model_code) {
+            if !self.providers.is_personai_pack_active() {
+                return Err(fw::ModelError::Fatal(
+                    "PersonAI capability pack is disabled or uninstalled".into(),
+                ));
+            }
             self.providers.sdk_model_authorization_scope().map(Some)
         } else {
             self.fallback.authorization_scope(config)
@@ -71,6 +81,11 @@ impl sdk::ModelTransportFactory for PersonAiModelProviderClient {
         config: &sdk::AgentModelConfig,
     ) -> Result<Arc<dyn sdk::ModelTransport>, fw::ModelError> {
         if self.providers.is_person_ai_config(&config.model_code) {
+            if !self.providers.is_personai_pack_active() {
+                return Err(fw::ModelError::Fatal(
+                    "PersonAI capability pack is disabled or uninstalled".into(),
+                ));
+            }
             self.providers
                 .sdk_model_transport(&crate::domain::agent::AgentModelConfig::from(config))
                 .await
@@ -84,6 +99,9 @@ impl sdk::ModelTransportFactory for PersonAiModelProviderClient {
         error: &fw::ModelError,
     ) -> Result<bool, fw::ModelError> {
         if self.providers.is_person_ai_config(&config.model_code) {
+            if !self.providers.is_personai_pack_active() {
+                return Ok(false);
+            }
             self.providers.sdk_recover_model_authentication(error).await
         } else {
             Ok(false)

@@ -7,7 +7,7 @@ use crate::{
         assistant::workspace_tasks::{WorkspaceTaskAnswer, WorkspaceTaskOps},
         chat::{
             ChatResumeEntry, CreateChatSessionCommand, SendChatMessageCommand,
-            model_resolution::prepare_send_model,
+            model_resolution::prepare_send_model_with_host,
         },
         task::TaskService,
     },
@@ -523,10 +523,11 @@ async fn dispatch_workspace_task_run(
         .agent_management
         .resolve_workspace_agent_runtime(&session.workspace_code, Some(effective_agent_code))
         .map_err(|error| format!("Agent runtime resolution failed: {error:?}"))?;
-    let prepared_model = prepare_send_model(
+    let prepared_model = prepare_send_model_with_host(
         &state.models,
         &state.model_providers,
         &state.agent_management,
+        Some(&state.agent_framework),
         session,
         &request,
         &resolved_runtime,

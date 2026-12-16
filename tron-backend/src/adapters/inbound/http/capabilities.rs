@@ -1,6 +1,9 @@
 use crate::{
     app::AppState,
-    application::agent::{installed_extension_implementations, query_installed_capability_packs},
+    application::agent::{
+        installed_extension_implementations_with_uninstalled,
+        query_installed_capability_packs_with_uninstalled,
+    },
     response::ApiResponse,
 };
 use axum::{
@@ -146,14 +149,15 @@ async fn list_capability_packs(
             .get(axum::http::header::ACCEPT_LANGUAGE)
             .and_then(|value| value.to_str().ok()),
     );
-    let (packs, _) = state.agent_framework.capability_state();
+    let uninstalled = state.agent_framework.uninstalled_builtin_packs();
     let root = state.agent_framework.pack_root().to_path_buf();
     let records = tokio::task::spawn_blocking(move || {
-        query_installed_capability_packs(
+        query_installed_capability_packs_with_uninstalled(
             &root,
             &locale,
             query.include_contents,
             query.id.as_deref(),
+            &uninstalled,
         )
     })
     .await;
@@ -164,18 +168,22 @@ async fn list_capability_packs(
             error.to_string(),
         ),
         Ok(result) => match result {
-            Ok(records) => Json(ApiResponse::success(
-                records
-                    .into_iter()
-                    .map(|mut pack| {
-                        pack.effective = packs.get(&pack.id).copied().unwrap_or(pack.effective);
-                        pack.last_error =
-                            state.agent_framework.pack_errors().get(&pack.id).cloned();
-                        pack
-                    })
-                    .collect::<Vec<_>>(),
-            ))
-            .into_response(),
+            Ok(records) => {
+                let errors = state.agent_framework.pack_errors();
+                Json(ApiResponse::success(
+                    records
+                        .into_iter()
+                        .map(|mut pack| {
+                            if pack.kind == "capability" {
+                                pack.effective = state.agent_framework.is_pack_active(&pack.id);
+                            }
+                            pack.last_error = errors.get(&pack.id).cloned();
+                            pack
+                        })
+                        .collect::<Vec<_>>(),
+                ))
+                .into_response()
+            }
             Err(error) => failure(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "CAPABILITY_LIST_FAILED",
@@ -199,11 +207,13 @@ async fn list_extension_implementations(
 
 async fn list_extension_implementations_for(state: AppState, locale: &str) -> Response {
     let (packs, extensions) = state.agent_framework.capability_state();
-    match installed_extension_implementations(
+    let uninstalled = state.agent_framework.uninstalled_builtin_packs();
+    match installed_extension_implementations_with_uninstalled(
         state.agent_framework.pack_root(),
         &packs,
         &extensions,
         locale,
+        &uninstalled,
     ) {
         Ok(records) => Json(ApiResponse::success(records)).into_response(),
         Err(error) => failure(
@@ -222,11 +232,18 @@ struct EnabledRequest {
 /// package that is neither built in nor installed. Keeping one check means the
 /// queued path cannot enqueue a target that the direct path would refuse.
 async fn ensure_pack_available(state: &AppState, id: &str, locale: &str) -> Result<(), Response> {
+    if state.agent_framework.is_pack_installed(id) {
+        return Ok(());
+    }
     if crate::application::agent::capability_pack_catalog()
         .iter()
         .any(|pack| pack.id == id)
     {
-        return Ok(());
+        return Err(failure(
+            StatusCode::NOT_FOUND,
+            "CAPABILITY_PACK_NOT_FOUND",
+            tron_i18n::t!("capabilities.pack_not_installed", locale = locale).into_owned(),
+        ));
     }
     let root = state.agent_framework.pack_root().to_path_buf();
     let package = id.to_owned();
@@ -406,9 +423,7 @@ async fn uninstall_pack(
         }))
         .into_response(),
         Err(error) => {
-            let (code, message_key) = if error.contains("bundled") {
-                ("101031001", "capabilities.uninstall_bundled")
-            } else if error.contains("referenced by a durable run") {
+            let (code, message_key) = if error.contains("referenced by a durable run") {
                 // Resumable runs can be abandoned on explicit request; the UI
                 // confirms once more before repeating the delete with `force`.
                 ("101031002", "capabilities.uninstall_referenced")

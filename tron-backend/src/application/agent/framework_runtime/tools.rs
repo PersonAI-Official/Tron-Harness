@@ -84,6 +84,9 @@ pub(crate) fn native_tool_whitelist(
     ids: impl IntoIterator<Item = String>,
 ) -> fw::NativeToolWhitelist {
     let mut whitelist = fw::NativeToolWhitelist::new();
+    whitelist.insert(
+        eliteforge_agent_capability_official_local_first::tools::DEFAULT_ARTIFACT_READ_TOOL_ID,
+    );
     for id in ids {
         whitelist.insert(id);
     }
@@ -666,7 +669,7 @@ impl fw::ToolResultProcessor for ToolAudit {
                     format!("tool `{}` is not allowed", invocation.call.call_name)
                 }));
         }
-        let output = result.content.protocol_text();
+        let output = result.content.protocol_text_without_media();
         if result.is_error {
             state.last_tool_failure = Some(format!("{}: {}", invocation.call.call_name, output));
         }

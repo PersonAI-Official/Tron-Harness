@@ -14,7 +14,7 @@ import { useSystemConfig } from "@/domain/settings/hooks/useSystemConfig";
 import { settingHighlightParam } from "@/domain/settings/hooks/useSettingHighlight";
 import type { SystemConfigValue } from "@/domain/settings/model/SystemConfig";
 import { systemConfigHelp } from "../model/systemConfigHelp";
-import { defaultExternalAgentCommand, externalAgentCommandDefaults, isRetrievalThreshold, retrievalThresholdError, userSystemConfigGroups } from "../model/userSystemConfig";
+import { defaultExternalAgentCommand, externalAgentCommandDefaults, userSystemConfigGroups } from "../model/userSystemConfig";
 
 function NumericConfigInput({ label, value, disabled, onChange, draftValue, onDraftChange, invalid, describedBy, placeholder }: {
   label: string; value: SystemConfigValue; disabled: boolean;
@@ -72,9 +72,7 @@ export function SystemConfigTable() {
   }, [document]);
   const dirtyItems = groups.flatMap(({ items }) => items).filter((item) => Object.hasOwn(changes, item.path));
 
-  const hasInvalidThreshold = dirtyItems.some((item) => retrievalThresholdError(
-    item.path, numericDrafts[item.path] ?? (changes[item.path] == null ? "" : String(changes[item.path])),
-  ) !== null);
+  const hasInvalidThreshold = false;
 
   function update(path: string, value: SystemConfigValue) {
     setChanges((current) => ({ ...current, [path]: value }));
@@ -137,7 +135,7 @@ export function SystemConfigTable() {
           {Boolean(error) && !loading && <p className="rounded-lg bg-[var(--color-error-container)] p-3 text-sm text-[var(--color-on-error-container)]">{error instanceof Error ? error.message : t("settingsGeneral.systemConfig.messages.loadFailed")}</p>}
 
           {!loading && groups.map(({ id: group, items }) => (
-            <section data-setting-id={`general.system-config.${group}`} className="mt-6 overflow-hidden border-t border-[var(--color-outline-variant)] pt-4 first:mt-0 first:border-t-0 first:pt-0" key={group}>
+            <section data-setting-id={`general.system-config.${group}`} className="mt-4 overflow-hidden first:mt-0" key={group}>
               <h3>
                 <button
                   aria-controls={`system-config-group-${group}`}
@@ -153,7 +151,7 @@ export function SystemConfigTable() {
                   </span>
                 </button>
               </h3>
-              {expandedGroups.has(group) && <div className="divide-y divide-[var(--color-outline-variant)]" id={`system-config-group-${group}`}>
+              {expandedGroups.has(group) && <div id={`system-config-group-${group}`}>
                 {group === "systemAgents" && <div className="flex justify-end px-4 py-2">
                   <Button variant="outline" disabled={saving} onClick={() => setChanges((current) => ({ ...current, ...externalAgentCommandDefaults }))}>
                     {t("settingsGeneral.systemConfig.actions.restoreAgentDefaults")}
@@ -165,8 +163,8 @@ export function SystemConfigTable() {
                   const fieldKey = item.path.replaceAll(".", "_");
                   const label = t(`settingsGeneral.systemConfig.fields.${fieldKey}`);
                   const defaultCommand = defaultExternalAgentCommand(item.path);
-                  const threshold = isRetrievalThreshold(item.path);
-                  const fieldError = retrievalThresholdError(item.path, numericDrafts[item.path] ?? (value == null ? "" : String(value)));
+                  const threshold = false;
+                  const fieldError = null;
                   const errorId = `system-config-error-${item.path.replaceAll(".", "-")}`;
                   return (
                     <div data-setting-id={`general.system-config.${group}.${fieldKey}`} className="grid gap-3 px-4 py-3 lg:grid-cols-[minmax(300px,1fr)_minmax(260px,1.5fr)] lg:items-center" key={item.path}>
@@ -195,7 +193,6 @@ export function SystemConfigTable() {
                             invalid={Boolean(fieldError)} describedBy={fieldError ? errorId : undefined}
                             placeholder={threshold ? t("settingsGeneral.systemConfig.thresholdPlaceholder") : undefined}
                             onChange={(next) => update(item.path, next)} />
-                          {fieldError && <p id={errorId} role="alert" className="text-sm text-destructive">{t(`settingsGeneral.systemConfig.validation.${fieldError}`)}</p>}
                         </div>
                       ) : (
                         <div className="space-y-1">

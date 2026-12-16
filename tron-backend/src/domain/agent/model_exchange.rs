@@ -560,16 +560,43 @@ pub(crate) fn responses_input_item_json(message: &AgentMessage) -> Value {
 }
 
 fn responses_message_content(message: &AgentMessage) -> Value {
-    let image_parts = message
-        .parts
-        .iter()
-        .filter_map(responses_image_content_part)
-        .collect::<Vec<_>>();
+    let mut image_parts = Vec::new();
+    let mut omitted_notes = Vec::new();
+    for part in &message.parts {
+        let AgentMessagePart::Image { mime_type, data } = part else {
+            continue;
+        };
+        match super::validate_model_image_input(mime_type, data) {
+            Ok(()) => {
+                let image_url = if data.starts_with("http://")
+                    || data.starts_with("https://")
+                    || data.starts_with("data:")
+                {
+                    data.clone()
+                } else {
+                    format!("data:{mime_type};base64,{data}")
+                };
+                image_parts.push(json!({
+                    "type": "input_image",
+                    "image_url": image_url,
+                }));
+            }
+            Err(reason) => {
+                omitted_notes.push(format!("[Image input omitted: {reason}.]"));
+            }
+        }
+    }
+    let mut text = message.plain_text_content();
+    if !omitted_notes.is_empty() {
+        if !text.trim().is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&omitted_notes.join("\n"));
+    }
     if message.role != "user" || image_parts.is_empty() {
-        return json!(message.plain_text_content());
+        return json!(text);
     }
     let mut content = Vec::new();
-    let text = message.plain_text_content();
     if !text.trim().is_empty() {
         content.push(json!({
             "type": "input_text",
@@ -578,16 +605,6 @@ fn responses_message_content(message: &AgentMessage) -> Value {
     }
     content.extend(image_parts);
     Value::Array(content)
-}
-
-fn responses_image_content_part(part: &AgentMessagePart) -> Option<Value> {
-    let AgentMessagePart::Image { mime_type, data } = part else {
-        return None;
-    };
-    Some(json!({
-        "type": "input_image",
-        "image_url": format!("data:{mime_type};base64,{data}"),
-    }))
 }
 
 fn tool_result_part(part: &AgentMessagePart) -> Option<(Option<&str>, &str)> {

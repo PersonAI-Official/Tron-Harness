@@ -190,11 +190,25 @@ async fn status(State(state): State<AppState>, _local: LocalOnly) -> Response {
     no_store(Json(ApiResponse::success(status_snapshot(&state))).into_response())
 }
 
+fn remote_pack_active(state: &AppState) -> bool {
+    state
+        .agent_framework
+        .is_pack_active(eliteforge_agent_capability_official_remote_access::PACK_ID)
+}
+
 async fn update_settings(
     State(state): State<AppState>,
     _local: LocalOnly,
     Json(request): Json<UpdateRemoteAccessRequest>,
 ) -> Response {
+    if request.enabled && !remote_pack_active(&state) {
+        return remote_error(
+            StatusCode::CONFLICT,
+            "REMOTE_ACCESS_CAPABILITY_DISABLED",
+            "tron.remote_access.service_unavailable",
+            None,
+        );
+    }
     let public_base_url = match request.public_base_url.as_deref() {
         Some(value) => match normalize_public_base_url(value) {
             Ok(value) => Some(value),
@@ -293,6 +307,14 @@ async fn update_settings(
 }
 
 async fn rotate_token(State(state): State<AppState>, _local: LocalOnly) -> Response {
+    if !remote_pack_active(&state) {
+        return remote_error(
+            StatusCode::CONFLICT,
+            "REMOTE_ACCESS_CAPABILITY_DISABLED",
+            "tron.remote_access.service_unavailable",
+            None,
+        );
+    }
     let configured = configured_config(&state);
     let mut next = configured.clone();
     next.token = generate_token();
@@ -312,6 +334,14 @@ async fn identity(State(state): State<AppState>) -> Response {
 }
 
 async fn session(State(state): State<AppState>, request: Request) -> Response {
+    if !remote_pack_active(&state) {
+        return remote_error(
+            StatusCode::CONFLICT,
+            "REMOTE_ACCESS_CAPABILITY_DISABLED",
+            "tron.remote_access.service_unavailable",
+            Some(&request),
+        );
+    }
     let mut config = configured_config(&state);
     config.node_id = ensure_node_id(&state, &config);
     if !config.enabled {
@@ -465,6 +495,14 @@ async fn gate_remote_request(
     if !remote {
         return next.run(request).await;
     }
+    if !remote_pack_active(&state) {
+        return remote_error(
+            StatusCode::CONFLICT,
+            "REMOTE_ACCESS_CAPABILITY_DISABLED",
+            "tron.remote_access.service_unavailable",
+            Some(&request),
+        );
+    }
     let config = state
         .remote_access
         .read()
@@ -526,7 +564,25 @@ async fn gate_remote_request(
             Some(&request),
         );
     }
+    if is_local_only_remote_route(request.method(), path) {
+        return remote_error(
+            StatusCode::FORBIDDEN,
+            "REMOTE_ACCESS_LOCAL_ONLY",
+            "tron.remote_access.local_only",
+            Some(&request),
+        );
+    }
     next.run(request).await
+}
+
+fn is_local_only_remote_route(method: &axum::http::Method, path: &str) -> bool {
+    let normalized = path.trim_end_matches('/');
+    (*method == axum::http::Method::PUT && normalized == "/api/v1/capabilities/center/settings")
+        || (*method == axum::http::Method::POST
+            && (normalized == "/api/v1/capabilities/center/github/inspect"
+                || normalized == "/api/v1/capabilities/packs/import"
+                || (normalized.starts_with("/api/v1/capabilities/center/releases/")
+                    && normalized.ends_with("/install"))))
 }
 
 fn status_snapshot(state: &AppState) -> RemoteAccessStatusResponse {
@@ -541,10 +597,11 @@ fn status_snapshot(state: &AppState) -> RemoteAccessStatusResponse {
     let port = advertised_port(state, &configured);
     let base_url = resolve_base_url(&configured, lan.as_ref(), port);
     let machine_name = resolve_machine_name(&configured);
-    let listener_active = state.remote_access_active();
-    let restart_required = configured.enabled && !listener_active;
+    let listener_active = remote_pack_active(state) && state.remote_access_active();
+    let effective_enabled = configured.enabled && remote_pack_active(state);
+    let restart_required = effective_enabled && !listener_active;
     RemoteAccessStatusResponse {
-        enabled: configured.enabled,
+        enabled: effective_enabled,
         active: listener_active && runtime.enabled,
         restart_required,
         token: configured.token.clone(),
@@ -553,7 +610,7 @@ fn status_snapshot(state: &AppState) -> RemoteAccessStatusResponse {
         computer_name: resolve_computer_name(),
         public_base_url: configured.public_base_url.clone(),
         base_url: base_url.clone(),
-        pairing_uri: if configured.enabled && configured.has_token() {
+        pairing_uri: if effective_enabled && configured.has_token() {
             pairing_uri(&configured, &node_id, &base_url, &machine_name)
         } else {
             String::new()
@@ -1065,6 +1122,9 @@ pub(crate) fn agent_pairing() -> Result<serde_json::Value, String> {
 pub(crate) fn agent_rotate_token() -> Result<serde_json::Value, String> {
     let state =
         crate::app::AppState::global().ok_or_else(|| "remote access is not ready".to_owned())?;
+    if !remote_pack_active(state) {
+        return Err("Remote access capability pack is disabled or uninstalled".to_owned());
+    }
     let configured = configured_config(state);
     let mut next = configured.clone();
     next.token = generate_token();
@@ -1080,6 +1140,9 @@ pub(crate) fn agent_rotate_token() -> Result<serde_json::Value, String> {
 pub(crate) fn agent_set_enabled(enabled: bool) -> Result<serde_json::Value, String> {
     let state =
         crate::app::AppState::global().ok_or_else(|| "remote access is not ready".to_owned())?;
+    if enabled && !remote_pack_active(state) {
+        return Err("Remote access capability pack is disabled or uninstalled".to_owned());
+    }
     let configured = configured_config(state);
     let mut next = configured.clone();
     next.enabled = enabled;

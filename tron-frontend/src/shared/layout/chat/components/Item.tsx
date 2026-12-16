@@ -5,7 +5,6 @@ interface ItemProps extends React.HTMLAttributes<HTMLDivElement> {
   left?: React.ReactNode;
   right?: React.ReactNode;
   className?: string;
-  onClick?: () => void;
 }
 
 const Item = ({ left, right, className, onClick, ...rest }: ItemProps) => {

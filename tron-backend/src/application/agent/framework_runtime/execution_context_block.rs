@@ -560,9 +560,26 @@ impl fw::ContextReducer for InlineHistoryReduction {
             ..*input
         };
 
-        let mut messages = self
+        let mut messages = match self
             .run_projection(&adjusted, &run, self.recent_turns)
-            .await?;
+            .await
+        {
+            Ok(messages) => messages,
+            Err(error)
+                if matches!(
+                    error.primary(),
+                    fw::AgentError::Context(fw::ContextError::BudgetExceeded(_))
+                ) =>
+            {
+                let fallback = fw::ContextReductionInput {
+                    run: &run,
+                    limits: &self.limits,
+                    ..*input
+                };
+                return self.run_unsplit_reduction(&fallback, &run).await;
+            }
+            Err(error) => return Err(error),
+        };
         if input.compression.is_some()
             && self.recent_turns > 1
             && messages == input.block.messages
@@ -574,7 +591,23 @@ impl fw::ContextReducer for InlineHistoryReduction {
                 .count()
                 >= 2
         {
-            messages = self.run_projection(&adjusted, &run, 1).await?;
+            messages = match self.run_projection(&adjusted, &run, 1).await {
+                Ok(messages) => messages,
+                Err(error)
+                    if matches!(
+                        error.primary(),
+                        fw::AgentError::Context(fw::ContextError::BudgetExceeded(_))
+                    ) =>
+                {
+                    let fallback = fw::ContextReductionInput {
+                        run: &run,
+                        limits: &self.limits,
+                        ..*input
+                    };
+                    self.run_unsplit_reduction(&fallback, &run).await?
+                }
+                Err(error) => return Err(error),
+            };
         }
         Ok(messages)
     }
@@ -598,6 +631,24 @@ impl InlineHistoryReduction {
                 }
                 Ok(Some(projected)) => return Ok(projected.into_messages()),
                 Ok(None) => return Ok(input.block.messages.clone()),
+                Err(error) => return Err(error),
+            }
+        }
+        unreachable!()
+    }
+
+    async fn run_unsplit_reduction(
+        &self,
+        input: &fw::ContextReductionInput<'_>,
+        run: &fw::RunContext,
+    ) -> Result<Vec<fw::Message>, fw::AgentError> {
+        for attempt in 0..2 {
+            let result = self.inner.reduce(input).await;
+            match result {
+                Err(ref error) if attempt == 0 && retry_compaction_transport(error) => {
+                    run.check_cancelled()?;
+                }
+                Ok(messages) => return Ok(messages),
                 Err(error) => return Err(error),
             }
         }

@@ -67,9 +67,10 @@ pub use run::{
 };
 pub use token_estimation::{
     DEFAULT_IMAGE_FALLBACK_TOKENS, ImageTokenModelFamily, MESSAGE_FRAMING_TOKENS,
-    TOOL_CALL_FRAMING_TOKENS, TokenCalibration, TokenCalibrationStore,
-    estimate_agent_message_tokens, estimate_base64_image_tokens, estimate_image_bytes_tokens,
-    estimate_json_text_tokens, estimate_json_value_tokens, estimate_text_tokens,
+    MIN_MODEL_IMAGE_DIMENSION_PX, TOOL_CALL_FRAMING_TOKENS, TokenCalibration,
+    TokenCalibrationStore, estimate_agent_message_tokens, estimate_base64_image_tokens,
+    estimate_image_bytes_tokens, estimate_json_text_tokens, estimate_json_value_tokens,
+    estimate_text_tokens, validate_model_image_input,
 };
 pub use tool::{
     InProcessTool, Tool, ToolError, ToolExecutionControl, ToolExecutionFuture, ToolExecutionResult,

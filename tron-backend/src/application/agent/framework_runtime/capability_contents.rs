@@ -206,22 +206,7 @@ pub(super) fn builtin_contents(id: &str, locale: &str) -> Vec<CapabilityContentI
                 )
             }),
     );
-    let plugins: &[&str] = match id {
-        "framework.external-agent" => &["framework.external-agent", "framework.loop"],
-        "framework.local.scoped" => &["framework.pty.service", "framework.local.scoped.tools"],
-        "framework.tool-pack.agent-collaboration" => &["tools.agents"],
-        "framework.a2ui" => &["agent.a2ui"],
-        "framework.personai" => &["capability.personai"],
-        "framework.web" => &["framework.web.tools"],
-        "framework.media" => &["framework.media.tools"],
-        "tron.harness" => &[
-            "tron.harness.tools",
-            "tron.harness.tool-permissions",
-            "framework.context-assembler",
-        ],
-        "framework.remote-access" => &["framework.remote-access.tools"],
-        _ => &[],
-    };
+    let plugins = builtin_plugins(id);
     let resources: &[(&str, &str)] = match id {
         "framework.a2ui" => &[
             (
@@ -246,12 +231,7 @@ pub(super) fn builtin_contents(id: &str, locale: &str) -> Vec<CapabilityContentI
             ("PersonAiConnection", "Account-bound PersonAI connection"),
             ("PersonAiServices", "PersonAI API clients"),
             ("PersonAiModels", "PersonAI model catalog"),
-            ("PersonAiModelSync", "Account-bound model synchronization"),
-            ("ModelRuntimeService", "PersonAI model runtime"),
-            (
-                "ModelCatalogRefreshService",
-                "PersonAI model catalog synchronization",
-            ),
+            ("PersonAiAutoRouter", "PersonAI quality-aware automatic routing"),
         ],
         _ => &[],
     };
@@ -295,16 +275,21 @@ fn plugin_content(id: &str, contents: &[CapabilityContentInfo]) -> CapabilityCon
             &["A2uiService", "A2UI Guidance", "a2ui-interface"],
         ),
         "capability.personai" => (
-            "Provide account-bound PersonAI tools, clients and model services",
+            "Provide account-bound PersonAI tools and quality-aware routing",
             &[
                 "PersonAiToolProvider",
                 "PersonAiConnection",
                 "PersonAiServices",
                 "PersonAiModels",
-                "PersonAiModelSync",
-                "ModelRuntimeService",
-                "ModelCatalogRefreshService",
             ],
+        ),
+        "capability.personai.auto-routers" => (
+            "Provide PersonAI quality-tier filtering and routing policies",
+            &["PersonAiAutoRouter", "PersonAiTextGenerationAutoRouter"],
+        ),
+        "framework.remote-access.tools" => (
+            "Manage mobile pairing, access tokens, and remote listener status",
+            &["RemoteAccessTools"],
         ),
         "framework.tools.discovery" => (
             "Discover and execute available tools on demand",
@@ -370,6 +355,7 @@ fn plugin_name_key(id: &str) -> Option<&'static str> {
         "tools.agents" => "agent_runtime.capability.plugin.agent_collaboration_tools",
         "agent.a2ui" => "agent_runtime.capability.plugin.a2ui_interfaces",
         "capability.personai" => "agent_runtime.capability.plugin.personai_services",
+        "capability.personai.auto-routers" => "agent_runtime.capability.plugin.personai_services",
         "framework.tools.discovery" => "agent_runtime.capability.plugin.tool_discovery",
         "framework.web.tools" => "agent_runtime.capability.plugin.web_tools",
         "framework.media.tools" => "agent_runtime.capability.plugin.media_tools",
@@ -378,6 +364,25 @@ fn plugin_name_key(id: &str) -> Option<&'static str> {
         "framework.context-assembler" => "agent_runtime.capability.plugin.context_assembly",
         _ => return None,
     })
+}
+
+pub(super) fn builtin_plugins(id: &str) -> &'static [&'static str] {
+    match id {
+        "framework.external-agent" => &["framework.external-agent", "framework.loop"],
+        "framework.local.scoped" => &["framework.pty.service", "framework.local.scoped.tools"],
+        "framework.tool-pack.agent-collaboration" => &["tools.agents"],
+        "framework.a2ui" => &["agent.a2ui"],
+        "framework.personai" => &["capability.personai", "capability.personai.auto-routers"],
+        "framework.web" => &["framework.web.tools"],
+        "framework.media" => &["framework.media.tools"],
+        "tron.harness" => &[
+            "tron.harness.tools",
+            "tron.harness.tool-permissions",
+            "framework.context-assembler",
+        ],
+        "framework.remote-access" => &["framework.remote-access.tools"],
+        _ => &[],
+    }
 }
 
 pub(super) fn plugin_display_name(id: &str, locale: &str) -> Option<String> {

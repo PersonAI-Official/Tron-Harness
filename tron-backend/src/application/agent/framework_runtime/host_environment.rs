@@ -11,30 +11,37 @@ impl FrameworkHost {
         let Some(skills) = self.0.skill_registry.get() else {
             return Ok(());
         };
-        let (state, _) = self.capability_state();
         let mut sources: Vec<(String, Vec<fw::CapabilitySkillSource>)> = Vec::new();
-        let harness =
-            tron_harness_capability::TronHarness::new(Arc::new(HarnessTools), []).capability_pack();
-        sources.push((
-            "tron.harness".into(),
-            fw::CapabilityPack::registry_skill_sources(&harness),
-        ));
-        let remote_access = super::super::host_remote_access::capability_pack();
-        sources.push((
-            eliteforge_agent_capability_official_remote_access::PACK_ID.into(),
-            fw::CapabilityPack::registry_skill_sources(&remote_access),
-        ));
-        let development = eliteforge_agent_capability_official_development::capability_pack();
-        sources.push((
-            eliteforge_agent_capability_official_development::PACK_ID.into(),
-            fw::CapabilityPack::registry_skill_sources(&development),
-        ));
-        let a2ui =
-            eliteforge_agent_official_plugin_a2ui::A2uiPack::new().map_err(|e| e.to_string())?;
-        sources.push((
-            "framework.a2ui".into(),
-            fw::CapabilityPack::registry_skill_sources(&a2ui),
-        ));
+        if self.is_pack_installed("tron.harness") {
+            let harness = tron_harness_capability::TronHarness::new(Arc::new(HarnessTools), [])
+                .capability_pack();
+            sources.push((
+                "tron.harness".into(),
+                fw::CapabilityPack::registry_skill_sources(&harness),
+            ));
+        }
+        if self.is_pack_installed(eliteforge_agent_capability_official_remote_access::PACK_ID) {
+            let remote_access = super::super::host_remote_access::capability_pack();
+            sources.push((
+                eliteforge_agent_capability_official_remote_access::PACK_ID.into(),
+                fw::CapabilityPack::registry_skill_sources(&remote_access),
+            ));
+        }
+        if self.is_pack_installed(eliteforge_agent_capability_official_development::PACK_ID) {
+            let development = eliteforge_agent_capability_official_development::capability_pack();
+            sources.push((
+                eliteforge_agent_capability_official_development::PACK_ID.into(),
+                fw::CapabilityPack::registry_skill_sources(&development),
+            ));
+        }
+        if self.is_pack_installed("framework.a2ui") {
+            let a2ui = eliteforge_agent_official_plugin_a2ui::A2uiPack::new()
+                .map_err(|e| e.to_string())?;
+            sources.push((
+                "framework.a2ui".into(),
+                fw::CapabilityPack::registry_skill_sources(&a2ui),
+            ));
+        }
         let manager =
             eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
                 .map_err(|e| e.to_string())?;
@@ -90,7 +97,7 @@ impl FrameworkHost {
             if let (Some(_mcp), Some(_resources)) =
                 (self.0.mcp.get(), self.0.capability_resources.get())
             {
-                let active = state.get(&pack.manifest.id).copied().unwrap_or(false);
+                let active = self.is_pack_active(&pack.manifest.id);
                 for declaration in &pack.manifest.mcp {
                     if existing_mcp.contains(&declaration.id)
                         && !mcp_ownership.contains_key(&declaration.id)
@@ -175,7 +182,7 @@ impl FrameworkHost {
         let mut desired = Vec::new();
         let mut embedded_packs = std::collections::BTreeSet::new();
         for (id, items) in sources {
-            let active = state.get(&id).copied().unwrap_or(Self::builtin_pack(&id));
+            let active = self.is_pack_active(&id);
             let mut directories = Vec::new();
             for source in items {
                 let directory = match source {
@@ -211,21 +218,34 @@ impl FrameworkHost {
             // This reconciliation runs in the background without a request
             // locale; only tool codes are consumed, so use the product default.
             let listing_locale = tron_i18n::DEFAULT_LOCALE.as_str();
-            let tools = self
-                .0
-                .agent_management
-                .get()
-                .map(|management| management.list_tools(None, None, listing_locale))
-                .unwrap_or_else(|| {
-                    crate::application::agent::BusinessToolCatalog::list_tools(
-                        None,
-                        None,
-                        listing_locale,
-                    )
-                });
+            let mut tools = crate::application::agent::BusinessToolCatalog::list_tools(
+                None,
+                None,
+                listing_locale,
+            );
+            if let Some(management) = self.0.agent_management.get() {
+                let mut seen = tools
+                    .iter()
+                    .map(|tool| tool.tool_code.clone())
+                    .collect::<std::collections::HashSet<_>>();
+                for tool in management.list_tools(None, None, listing_locale) {
+                    if seen.insert(tool.tool_code.clone()) {
+                        tools.push(tool);
+                    }
+                }
+            }
             let mut owned = Vec::new();
+            let mut uninstalled_tools = std::collections::BTreeSet::new();
             for pack in super::super::capability_catalog::capability_pack_catalog() {
-                let available = state.get(&pack.id).copied().unwrap_or(true);
+                if !self.is_pack_installed(&pack.id) {
+                    for item in pack.contents.iter().filter(|c| c.kind == "Tool") {
+                        for tool in tools.iter().filter(|t| t.tool_name == item.name) {
+                            uninstalled_tools.insert(("tool".into(), tool.tool_code.clone()));
+                        }
+                    }
+                    continue;
+                }
+                let available = self.is_pack_active(&pack.id);
                 for item in pack.contents.iter().filter(|c| c.kind == "Tool") {
                     if let Some(tool) = tools.iter().find(|t| t.tool_name == item.name) {
                         owned.push(CapabilityResource {
@@ -237,6 +257,7 @@ impl FrameworkHost {
                     }
                 }
             }
+            resources.set_uninstalled(uninstalled_tools);
             for skill in registry_skills {
                 if let Some(pack_id) = skill.provider_pack_id {
                     owned.push(CapabilityResource {
@@ -540,9 +561,18 @@ impl FrameworkHost {
     }
     pub(super) async fn framework_builder(
         &self,
-        _packs: &BTreeMap<String, bool>,
+        packs: &BTreeMap<String, bool>,
         _extensions: &BTreeMap<String, bool>,
     ) -> Result<FrameworkBuilder, String> {
+        let uninstalled = self.0.uninstalled_builtins.read().unwrap().clone();
+        let pack_active = |id: &str| {
+            !uninstalled.contains(id)
+                && packs
+                    .get(id)
+                    .copied()
+                    .unwrap_or_else(|| Self::builtin_pack(id))
+                && !self.pack_unavailable(id)
+        };
         let mut builder = Framework::builder()
             .plugin(
                 self.telemetry()
@@ -554,6 +584,8 @@ impl FrameworkHost {
             .plugin(
                 eliteforge_agent_official_plugin_agui::AgUiPlugin::new(
                     eliteforge_agent_official_plugin_agui::AgUiOptions {
+                        capacity: 1024,
+                        max_event_bytes: 4 * 1024 * 1024,
                         include_error_details: true,
                         ..Default::default()
                     },
@@ -561,6 +593,13 @@ impl FrameworkHost {
                 .map_err(|error| error.to_string())?,
             )
             .plugin(self.storage().await.map_err(|e| e.to_string())?.plugin())
+            // Always enable automatic tool output offloading (`64 KiB` text, `0` inline Base64 media)
+            // plus lazy `MediaHydrator` and `artifact_read` using the host LocalStorage artifact root.
+            .capability_pack(
+                eliteforge_agent_capability_official_local_first::tools::tool_output_offload_pack(
+                    Default::default(),
+                ),
+            )
             // Stable gateway: every other provider's bindings become wrapped
             // inventory so `request.tools` stays the three base entries plus
             // the run's native whitelist and provider prompt caches survive.
@@ -568,9 +607,6 @@ impl FrameworkHost {
             .plugin(fw::AgentLoopPlugin::named(
                 "tron.continuation-loop",
                 eliteforge_agent_framework::ContinuationLoop,
-            ))
-            .capability_pack(eliteforge_agent_capability_official_local_first::external::external_agent_pack(
-                super::super::external::HostExternalAgent,
             ))
             .plugin(eliteforge_agent_official_plugin_goal::GoalPlugin)
             .plugin(eliteforge_agent_official_plugin_react::ReactPlugin)
@@ -588,10 +624,10 @@ impl FrameworkHost {
                 )
                 .map_err(|error| error.to_string())?,
             ))
-            .plugin(fw::ToolProviderPlugin::new(
-                "tron.remote.tools",
-                remote_tools::RemoteTools(Arc::downgrade(&self.0)),
-            ))
+            // Default provider-neutral auto-routing policies via standard plugin extension points.
+            // Enabled capability packs installed below may register overriding extensions and fall
+            // back cleanly to these defaults when disabled or uninstalled.
+            .plugin(eliteforge_agent_official_plugin_auto_routing::AutoRoutingPlugin::default())
             .plugin(fw::ToolProviderPlugin::new(
                 "tron.connector.tools",
                 connector_tools::HostConnectorTools(Arc::downgrade(&self.0)),
@@ -608,18 +644,40 @@ impl FrameworkHost {
             .plugin(fw::ToolMiddlewarePlugin::new(
                 "tron.harness.audit",
                 OptionalToolAudit(self.0.observe_enabled.clone()),
-            ))
-            .capability_pack(
-                eliteforge_agent_capability_official_local_first::tools::scoped_local_tools_pack_with_commands(
-                    Arc::new(LocalScope),
-                    self.pty(),
-                    self.command_tasks(),
-                ),
-            )
-            .capability_pack(eliteforge_agent_capability_official_local_first::tools::agent_collaboration_pack())
-            .capability_pack(eliteforge_agent_capability_official_development::capability_pack())
-            .capability_pack(super::super::host_remote_access::capability_pack())
-            .capability_pack(
+            ));
+        let mut installed = BTreeMap::new();
+        if pack_active("framework.external-agent") {
+            let pack =
+                eliteforge_agent_capability_official_local_first::external::external_agent_pack(
+                    super::super::external::HostExternalAgent,
+                );
+            builder = builder.capability_pack(pack);
+        }
+        if pack_active("framework.local.scoped") {
+            let pack = eliteforge_agent_capability_official_local_first::tools::scoped_local_tools_pack_with_commands(
+                Arc::new(LocalScope),
+                self.pty(),
+                self.command_tasks(),
+            );
+            builder = builder.capability_pack(pack);
+        }
+        if pack_active(
+            eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK,
+        ) {
+            let pack =
+                eliteforge_agent_capability_official_local_first::tools::agent_collaboration_pack();
+            builder = builder.capability_pack(pack);
+        }
+        if pack_active(eliteforge_agent_capability_official_development::PACK_ID) {
+            let pack = eliteforge_agent_capability_official_development::capability_pack();
+            builder = builder.capability_pack(pack);
+        }
+        if pack_active(eliteforge_agent_capability_official_remote_access::PACK_ID) {
+            let pack = super::super::host_remote_access::capability_pack();
+            builder = builder.capability_pack(pack);
+        }
+        if pack_active(tron_harness_capability::PACK_ID) {
+            let harness_pack =
                 tron_harness_capability::TronHarness::new(Arc::new(HarnessTools), [])
                     .with_tool_policy(tron_harness_capability::TronToolPolicy(Arc::new(
                         super::super::tools::PlatformPermissionSource(
@@ -627,16 +685,30 @@ impl FrameworkHost {
                         ),
                     )))
                     .with_context_preparation(TronContext, 32)
-                    .capability_pack(),
-            )
-            .capability_pack(tron_harness_capability::artifact_delivery_pack(
+                    .capability_pack();
+            let delivery_pack = tron_harness_capability::artifact_delivery_pack(
                 tron_harness_capability::ArtifactDeliveryConfig::default(),
-            ));
-        {
-            builder = builder.capability_pack(
-                eliteforge_agent_official_plugin_a2ui::A2uiPack::new()
-                    .map_err(|e| e.to_string())?,
             );
+            builder = builder
+                .capability_pack(harness_pack)
+                .capability_pack(delivery_pack);
+        }
+        if pack_active(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID) {
+            let pack = eliteforge_agent_official_plugin_a2ui::A2uiPack::new()
+                .map_err(|e| e.to_string())?;
+            builder = builder.capability_pack(pack);
+        }
+        if pack_active(builtin_packs::WEB_PACK_ID) {
+            let pack = builtin_packs::web_capability_pack();
+            builder = builder.capability_pack(pack);
+        }
+        if pack_active(builtin_packs::MEDIA_PACK_ID) {
+            let pack = builtin_packs::media_capability_pack();
+            builder = builder.capability_pack(pack);
+        }
+        if pack_active(builtin_packs::PERSONAI_PACK_ID) {
+            let pack = builtin_packs::personai_capability_pack(Arc::downgrade(&self.0));
+            builder = builder.capability_pack(pack);
         }
         if let Some(skills) = self.0.skill_registry.get() {
             builder = builder.plugin(eliteforge_agent_official_plugin_skills::SkillsPlugin::new(
@@ -646,7 +718,6 @@ impl FrameworkHost {
         let manager =
             eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
                 .map_err(|error| error.to_string())?;
-        let mut installed = BTreeMap::new();
         let packages = manager
             .installed()
             .map_err(|e| e.to_string())?
@@ -654,7 +725,10 @@ impl FrameworkHost {
             .map(|p| p.manifest.id)
             .collect::<std::collections::BTreeSet<_>>();
         for package in &packages {
-            if Self::builtin_pack(package) || self.pack_unavailable(package) {
+            if Self::builtin_pack(package)
+                || self.pack_unavailable(package)
+                || !pack_active(package)
+            {
                 continue;
             }
             let candidate = (|| -> Result<_, String> {
@@ -722,11 +796,13 @@ impl FrameworkHost {
     ) -> Result<AgentSelection, String> {
         let registry = framework.services().map_err(|e| e.to_string())?;
         let enabled = |point: &str| extensions.get(point).copied().unwrap_or(true);
+        let uninstalled = self.0.uninstalled_builtins.read().unwrap().clone();
         let pack_enabled = |id: &str| {
-            packs
-                .get(id)
-                .copied()
-                .unwrap_or_else(|| Self::builtin_pack(id))
+            !uninstalled.contains(id)
+                && packs
+                    .get(id)
+                    .copied()
+                    .unwrap_or_else(|| Self::builtin_pack(id))
                 && !self.pack_unavailable(id)
         };
         if pack_enabled(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID)
@@ -742,6 +818,7 @@ impl FrameworkHost {
         for (id, active) in packs {
             if *active
                 && !Self::builtin_pack(id)
+                && !uninstalled.contains(id)
                 && !self.pack_unavailable(id)
                 && !installed.contains_key(id)
             {
@@ -767,7 +844,11 @@ impl FrameworkHost {
         };
         Ok(AgentSelection {
             agent_loop: Some("official.loop.react".into()),
-            external_agent: Some("framework.external-agent".into()),
+            external_agent: registry
+                .providers::<fw::ExternalAgentService>()
+                .into_iter()
+                .next()
+                .map(str::to_owned),
             model_strategy: one(registry.providers::<fw::ModelStrategyService>())?,
             context_assembler: Some(
                 if pack_enabled("tron.harness") && enabled("context") && enabled("tool") {
@@ -782,10 +863,15 @@ impl FrameworkHost {
                     .providers::<fw::ToolProviderService>()
                     .into_iter()
                     .filter(|id| {
-                        // Gateway infrastructure follows the tool extension,
+                        // Gateway & artifact-read infrastructure follows the tool extension,
                         // independently of capability-pack switches.
                         if *id == "framework.tools.discovery" {
                             return Self::gateway_enabled_for(extensions);
+                        }
+                        if *id
+                            == eliteforge_agent_capability_official_local_first::tools::TOOL_OUTPUT_OFFLOAD_PLUGIN_ID
+                        {
+                            return enabled("tool");
                         }
                         selected(id)
                             && enabled("tool")
@@ -800,6 +886,16 @@ impl FrameworkHost {
                                 ))
                             && (*id != "framework.local.scoped.tools"
                                 || pack_enabled("framework.local.scoped"))
+                            && (*id != eliteforge_agent_capability_official_remote_access::TOOL_PROVIDER_ID
+                                || pack_enabled(
+                                    eliteforge_agent_capability_official_remote_access::PACK_ID,
+                                ))
+                            && (*id != builtin_packs::PERSONAI_PLUGIN_ID
+                                || pack_enabled(builtin_packs::PERSONAI_PACK_ID))
+                            && (*id != builtin_packs::WEB_PLUGIN_ID
+                                || pack_enabled(builtin_packs::WEB_PACK_ID))
+                            && (*id != builtin_packs::MEDIA_PLUGIN_ID
+                                || pack_enabled(builtin_packs::MEDIA_PACK_ID))
                     })
                     .map(str::to_owned)
                     .collect(),
@@ -928,20 +1024,25 @@ impl FrameworkHost {
         let manager =
             eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
                 .map_err(|e| fw::AgentError::InvalidConfiguration(e.to_string()))?;
-        let mut installed_skills = BTreeMap::from([(
-            tron_harness_capability::PACK_ID.to_owned(),
-            tron_harness_capability::skill_names()
-                .into_iter()
-                .map(str::to_owned)
-                .collect::<Vec<_>>(),
-        )]);
-        installed_skills.insert(
-            eliteforge_agent_capability_official_development::PACK_ID.to_owned(),
-            eliteforge_agent_capability_official_development::skill_names()
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        );
+        let mut installed_skills = BTreeMap::new();
+        if self.is_pack_active(tron_harness_capability::PACK_ID) {
+            installed_skills.insert(
+                tron_harness_capability::PACK_ID.to_owned(),
+                tron_harness_capability::skill_names()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+            );
+        }
+        if self.is_pack_active(eliteforge_agent_capability_official_development::PACK_ID) {
+            installed_skills.insert(
+                eliteforge_agent_capability_official_development::PACK_ID.to_owned(),
+                eliteforge_agent_capability_official_development::skill_names()
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            );
+        }
         let packages = manager
             .installed()
             .map_err(|e| fw::AgentError::InvalidConfiguration(e.to_string()))?
@@ -949,7 +1050,7 @@ impl FrameworkHost {
             .map(|p| p.manifest.id)
             .collect::<std::collections::BTreeSet<_>>();
         for id in &packages {
-            if Self::builtin_pack(id) || self.pack_unavailable(id) {
+            if Self::builtin_pack(id) || self.pack_unavailable(id) || !self.is_pack_active(id) {
                 continue;
             }
             let discovery = async {

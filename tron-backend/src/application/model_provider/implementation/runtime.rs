@@ -21,6 +21,9 @@ impl ModelProviderService {
         &self,
         workspace: &str,
     ) -> Result<Option<RuntimeModelConfig>, ModelError> {
+        if !self.is_personai_pack_active() {
+            return Ok(None);
+        }
         let before = self
             .sdk_model_authorization_scope()
             .map_err(|e| ModelError::RuntimeResolutionFailed(e.to_string()))?;
@@ -97,6 +100,9 @@ impl ModelProviderService {
         workspace: &str,
         model: &str,
     ) -> Result<Option<RuntimeModelConfig>, ModelError> {
+        if !self.is_personai_pack_active() {
+            return Ok(None);
+        }
         // A concrete High-quality model makes description cache lineage stable. No silent Auto fallback.
         if !model.starts_with("PERSON_AI:FIXED:High:") {
             return Ok(None);

@@ -4,7 +4,7 @@
 -- Support asynchronous capability center install/update items in the durable queue.
 ALTER TABLE capability_queue_items ADD COLUMN release_id TEXT;
 ALTER TABLE capability_queue_items ADD COLUMN expected_installed_version TEXT;
-ALTER TABLE capability_queue_items ADD COLUMN user_code TEXT;
+ALTER TABLE capability_queue_items ADD COLUMN expected_sha256 TEXT;
 
 -- tron:migration:0026_remove_skill_rag
 -- Remove retired skill RAG index state table and diagnostics.

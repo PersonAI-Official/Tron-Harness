@@ -33,8 +33,10 @@ pub(crate) fn native_request_for_model(
             pending_tool_media.clear();
             messages.push(followup);
         }
-        messages
-            .push(crate::application::agent::framework_runtime::decode_native_message(message)?);
+        let mut decoded =
+            crate::application::agent::framework_runtime::decode_native_message(message)?;
+        decoded.sanitize_invalid_images();
+        messages.push(decoded);
         if message.role == fw::Role::Tool {
             for block in &message.content.0 {
                 if let fw::ContentBlock::Media { media } = block {
@@ -74,6 +76,16 @@ pub(crate) fn error(error: fw::AgentError) -> String {
         _ => error.to_string(),
     }
 }
+fn sanitized_sdk_request(request: &ModelRequest) -> sdk::ModelRequest {
+    let mut sanitized = request.clone();
+    for message in &mut sanitized.messages {
+        if message.has_image_parts() {
+            message.sanitize_invalid_images();
+        }
+    }
+    sdk::ModelRequest::from(&sanitized)
+}
+
 pub(crate) fn limits(
     config: &AgentModelConfig,
     timeouts: &crate::config::ModelInvocationTimeouts,
@@ -171,7 +183,7 @@ impl HttpModelClient {
         parent: Option<&fw::RunContext>,
     ) -> eliteforge_agent_framework::ObservedModelResult<ModelResponse> {
         let prepared = self.chat_binding(config).and_then(|(client, reference)| {
-            let mut input = sdk::request_to_framework(sdk::ModelRequest::from(request))?;
+            let mut input = sdk::request_to_framework(sanitized_sdk_request(request))?;
             input.options.temperature = config.temperature;
             input.options.top_p = config.top_p;
             input.options.max_output_tokens = config.max_tokens.filter(|v| *v > 0);
@@ -391,7 +403,7 @@ impl ModelClient for HttpModelClient {
                 .await
                 .map_err(|e| sdk::encode_model_error(&e))?;
             let response = sdk::HttpProtocolClient::new(transport)
-                .generate(&sdk_config(config)?, &sdk::ModelRequest::from(request))
+                .generate(&sdk_config(config)?, &sanitized_sdk_request(request))
                 .await
                 .map_err(|e| sdk::encode_model_error(&e))?;
             Ok(crate::domain::agent::ModelResponse::from(response))
@@ -412,7 +424,7 @@ impl ModelClient for HttpModelClient {
             let response = sdk::HttpProtocolClient::new(transport)
                 .generate_stream(
                     &sdk_config(config)?,
-                    &sdk::ModelRequest::from(request),
+                    &sanitized_sdk_request(request),
                     Arc::new(move |event| {
                         sink(crate::domain::agent::ModelStreamEvent::from(event));
                     }),
@@ -468,5 +480,76 @@ impl sdk::ModelTransportFactory for HttpModelProviderClient {
             sdk::HttpModelTransport::new(self.client.clone(), &config.base_url, &config.api_key)
                 .with_headers(&config.request_headers)?,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
+    fn minimal_valid_png_base64() -> String {
+        let mut png = Vec::new();
+        // 16x16 valid PNG header + IHDR + minimal payload via image crate or raw bytes
+        // Standard PNG signature + IHDR chunk for 32x32 RGB
+        png.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(b"IHDR");
+        ihdr.extend_from_slice(&32u32.to_be_bytes());
+        ihdr.extend_from_slice(&32u32.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        png.extend_from_slice(&13u32.to_be_bytes());
+        png.extend_from_slice(&ihdr);
+        png.extend_from_slice(&[0u8; 4]);
+        // Pad with extra bytes so leaking base64 into tool output would be unmistakable.
+        png.extend_from_slice(&vec![0x5Au8; 8192]);
+        STANDARD.encode(png)
+    }
+
+    #[test]
+    fn native_request_for_model_does_not_leak_base64_into_tool_text_output() {
+        let b64 = minimal_valid_png_base64();
+        let tool_msg = fw::Message::tool(
+            "call_01_read_img",
+            fw::Content(vec![
+                fw::ContentBlock::Text {
+                    text: "{\"results\":[{\"index\":0,\"status\":\"Completed\"}]}".into(),
+                },
+                fw::ContentBlock::Media {
+                    media: fw::MediaContent {
+                        mime_type: "image/png".into(),
+                        source: fw::MediaSource::Base64(b64.clone()),
+                        name: Some("probe/gen.png".into()),
+                        estimated_tokens: Some(100),
+                    },
+                },
+            ]),
+        );
+        let admitted = fw::ChatRequest {
+            options: fw::GenerationOptions::default(),
+            messages: vec![fw::Message::user("read gen.png"), tool_msg],
+            tools: Vec::new(),
+            extensions: fw::Extensions::default(),
+        };
+        let wire = native_request_for_model(&admitted, true).expect("wire request");
+        assert_eq!(wire.messages.len(), 3);
+        let tool_wire = &wire.messages[1];
+        assert_eq!(tool_wire.role, "tool");
+        let tool_output = tool_wire.first_tool_output().unwrap_or_default();
+        assert!(
+            !tool_output.contains(&b64),
+            "raw base64 leaked into tool message text output"
+        );
+        assert!(tool_output.contains("[Media attachment: probe/gen.png (image/png)]"));
+
+        let followup = &wire.messages[2];
+        assert_eq!(followup.role, "user");
+        assert!(
+            followup
+                .parts
+                .iter()
+                .any(|part| matches!(part, sdk::AgentMessagePart::Image { mime_type, data } if mime_type == "image/png" && data == &b64)),
+            "expected image to be carried in multimodal user follow-up message"
+        );
     }
 }

@@ -715,7 +715,7 @@ impl ShortTermMemoryService {
         };
         if let Some(memory) = &context.short_term_memory {
             prepared.sources = Some(PreparedContextSources {
-                revision: eliteforge_agent_memory::MemoryRevision {
+                revision: eliteforge_agent_official_plugin_memory::MemoryRevision {
                     scope: context
                         .memory_scope(&memory.session_code)
                         .map_err(|_| ShortTermMemoryError::StorageFailure)?,
@@ -908,10 +908,10 @@ impl ShortTermMemoryService {
                 .map_err(|_| ShortTermMemoryError::StorageFailure)?
                 .store,
             database: self.host.shared_database().await.map_err(error)?,
-            options: eliteforge_agent_memory::CompressionOptions {
+            options: eliteforge_agent_official_plugin_memory::CompressionOptions {
                 max_input_tokens: self.model_context_budget_plan(model).effective_input_budget
                     as usize,
-                max_summary_bytes: eliteforge_agent_memory::summary_byte_guard(
+                max_summary_bytes: eliteforge_agent_official_plugin_memory::summary_byte_guard(
                     summary_budget_tokens,
                 ),
                 max_model_calls: 16,
@@ -921,7 +921,6 @@ impl ShortTermMemoryService {
         };
         let selection = eliteforge_agent_framework::AgentSelection {
             agent_loop: Some("tron.summary-loop".into()),
-            external_agent: Some("framework.external-agent".into()),
             context_assembler: Some("tron.driver.context".into()),
             tool_policies: Some(vec![]),
             tool_providers: Some(vec![]),

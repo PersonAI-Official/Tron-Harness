@@ -54,7 +54,10 @@ pub async fn archive_session(
     Path(session_code): Path<String>,
 ) -> Response {
     match state.chats.archive_session(&session_code) {
-        Ok(session) => Json(ApiResponse::success(session)).into_response(),
+        Ok(session) => {
+            state.agent_framework.stop_all_session_command_tasks(&session_code).await;
+            Json(ApiResponse::success(session)).into_response()
+        }
         Err(error) => chat_error_response(error),
     }
 }
@@ -64,13 +67,17 @@ pub async fn delete_session(
     _auth: RequestAuthContext,
     Path(session_code): Path<String>,
 ) -> Response {
+    let code = session_code.clone();
     match tokio::task::spawn_blocking({
         let chats = state.chats.clone();
         move || chats.delete_session(&session_code)
     })
     .await
     {
-        Ok(Ok(_)) => Json(ApiResponse::protocol_success(EmptyData {})).into_response(),
+        Ok(Ok(_)) => {
+            state.agent_framework.stop_all_session_command_tasks(&code).await;
+            Json(ApiResponse::protocol_success(EmptyData {})).into_response()
+        }
         Ok(Err(error)) => chat_error_response(error),
         Err(_) => chat_error_response(ChatError::StorageFailure),
     }

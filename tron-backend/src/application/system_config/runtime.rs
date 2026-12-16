@@ -20,49 +20,22 @@ impl BackendRuntimeConfig {
 }
 
 pub(super) fn supports_hot_update(path: &str) -> bool {
-    path.starts_with("ragRetrieval.")
-        || path.starts_with("modelInvocation.")
+    path.starts_with("modelInvocation.")
         || path.starts_with("shortTermMemory.")
-        || path.starts_with("mineru.imageDescription.")
+        || path.starts_with("capabilityCenter.")
         || matches!(
             path,
-            "mineru.visualContextEnabled"
-                | "navigation.maxDepth"
+            "navigation.maxDepth"
                 | "terminalWorkingDirectory"
                 | "resource.limits.attributesMaxBytes"
                 | "resource.limits.maxBinaryBytes"
                 | "resource.limits.maxCommitBytes"
                 | "resource.limits.maxBinaryNameLength"
-                | "mineru.ingestion.pollMs"
-                | "mineru.ingestion.leaseMs"
-                | "mineru.ingestion.maxAttempts"
-                | "mineru.ingestion.retryBackoffMs"
-                | "mineru.ingestion.embeddingResourceGroup"
-                | "mineru.ingestion.embeddingResourceGroupCapacity"
-        )
-        || matches!(
-            path,
-            "mineru.enabled"
-                | "mineru.baseUrl"
-                | "mineru.nodes"
-                | "mineru.timeoutSeconds"
-                | "mineru.maxBytes"
-                | "mineru.ocrMode"
-                | "mineru.defaultTier"
-                | "mineru.parserProfile"
-                | "mineru.expectedParserVersion"
         )
 }
 
 pub(super) fn apply_hot_settings(current: &mut AppConfig, next: AppConfig, paths: &[String]) {
     let changed = |prefix: &str| paths.iter().any(|path| path.starts_with(prefix));
-    if changed("mineru.") {
-        let parse_capacity = current.mineru.ingestion.parse_capacity;
-        let embedding_capacity = current.mineru.ingestion.embedding_capacity;
-        current.mineru = next.mineru;
-        current.mineru.ingestion.parse_capacity = parse_capacity;
-        current.mineru.ingestion.embedding_capacity = embedding_capacity;
-    }
     if changed("modelInvocation.") {
         current.model_invocation = next.model_invocation;
     }
@@ -81,5 +54,8 @@ pub(super) fn apply_hot_settings(current: &mut AppConfig, next: AppConfig, paths
     }
     if changed("terminalWorkingDirectory") {
         current.terminal_working_directory = next.terminal_working_directory;
+    }
+    if changed("capabilityCenter.") {
+        current.capability_center = next.capability_center;
     }
 }

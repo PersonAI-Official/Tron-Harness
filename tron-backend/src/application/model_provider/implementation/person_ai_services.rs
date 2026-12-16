@@ -16,6 +16,11 @@ impl ModelProviderService {
         audio: Vec<u8>,
         sources: &crate::domain::model::AutoRouteSources,
     ) -> Result<String, ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Err(ModelProviderError::InvalidSelection(
+                tron_i18n::Message::new("tron.model_provider.invalid_selection"),
+            ));
+        }
         let (context, base) = self.person_ai_profile_session(user).await?;
         // The upstream WebSocket endpoint chooses from its active STT pool and does
         // not accept model_id. A restricted selection is valid only when that
@@ -86,6 +91,9 @@ impl ModelProviderService {
         &self,
         user: &str,
     ) -> Result<(AuthorizedClientContext, String), ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Err(ModelProviderError::ConnectionNotReady);
+        }
         self.person_ai_profile_session(user).await
     }
 
@@ -104,7 +112,8 @@ impl ModelProviderService {
             .as_deref()
             .and_then(|value| self.decrypt_credentials(value).ok())
             .ok_or(ModelProviderError::AuthenticationRequired)?;
-        if user != self.local_profile_id || active.person_ai_user_id.is_none()
+        if user != self.local_profile_id
+            || active.person_ai_user_id.is_none()
             || current.token != credentials.token
             || current.client_id != credentials.client_id
         {
@@ -197,10 +206,6 @@ impl ModelProviderError {
             }
             Self::InvalidSelection(_) => ("101026003", "tron.personAi.invalid_request"),
             Self::Storage => ("101026005", "tron.personAi.storage_failed"),
-            Self::CapabilityPackUnavailable => ("101038005", "tron.capability.pack_unavailable"),
-            Self::CapabilityReleaseUnavailable => {
-                ("101038004", "tron.capability.release_unavailable")
-            }
             _ => ("101026004", "tron.personAi.request_failed"),
         };
         PersonAiServiceErrorDescriptor { code, message_key }

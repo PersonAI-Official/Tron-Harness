@@ -1,16 +1,21 @@
 use crate::{
-    application::{model::ModelService, model_provider::ModelProviderService},
+    application::{
+        agent::FrameworkHost,
+        model::ModelService,
+        model_provider::ModelProviderService,
+    },
     domain::{
         agent::{AgentModelConfig, AutoModelCandidate, AutoModelRouteContext},
         model_provider::ModelSelection,
         reasoning::ReasoningEffort,
     },
 };
-use eliteforge_agent_capability_official_personai::{
-    PERSONAI_PROVIDER, PERSONAI_QUALITY, PersonAiAutoRouter,
-};
 use eliteforge_agent_core as fw;
+use eliteforge_agent_official_plugin_auto_routing::{NeutralChatAutoRouter, recovery_candidates};
 use std::sync::Arc;
+
+const PERSONAI_QUALITY_KEY: &str = "personai.quality";
+const PERSONAI_PROVIDER_KEY: &str = "personai.provider";
 
 #[derive(Debug, Clone)]
 struct Candidate {
@@ -25,7 +30,9 @@ struct Candidate {
 pub struct ChatAutoModelRouter {
     models: ModelService,
     providers: ModelProviderService,
-    router: Arc<dyn fw::ChatAutoRouter>,
+    host: Option<FrameworkHost>,
+    default_router: Arc<dyn fw::ChatAutoRouter>,
+    custom_router: Option<Arc<dyn fw::ChatAutoRouter>>,
 }
 
 impl ChatAutoModelRouter {
@@ -33,16 +40,35 @@ impl ChatAutoModelRouter {
         Self {
             models,
             providers,
-            router: Arc::new(PersonAiAutoRouter {
+            host: None,
+            default_router: Arc::new(NeutralChatAutoRouter {
                 prefer_responses: true,
                 ..Default::default()
             }),
+            custom_router: None,
         }
     }
 
     pub fn with_router(mut self, router: Arc<dyn fw::ChatAutoRouter>) -> Self {
-        self.router = router;
+        self.custom_router = Some(router);
         self
+    }
+
+    pub fn with_framework_host(mut self, host: FrameworkHost) -> Self {
+        self.host = Some(host);
+        self
+    }
+
+    fn active_router(&self) -> Arc<dyn fw::ChatAutoRouter> {
+        self.custom_router
+            .clone()
+            .or_else(|| {
+                self.host
+                    .as_ref()
+                    .and_then(|host| host.current_auto_routers())
+                    .and_then(|routers| routers.chat)
+            })
+            .unwrap_or_else(|| self.default_router.clone())
     }
 
     pub fn resolve_initial(
@@ -99,7 +125,7 @@ impl ChatAutoModelRouter {
             source: Some(Arc::new(
                 crate::application::model_router::TronAutoRouteDataSource(available.clone()),
             )),
-            chat: Some(self.router.clone()),
+            chat: Some(self.active_router()),
             ..Default::default()
         };
         let selected = routers
@@ -281,7 +307,7 @@ impl ChatAutoModelRouter {
         candidates.retain(|candidate| sources.contains(&candidate.config.model_code));
         candidates.retain(|candidate| allowed.is_empty() || allowed.contains(&candidate.code));
         let filtered = self
-            .router
+            .active_router()
             .candidates(&candidates.iter().map(route_candidate).collect::<Vec<_>>());
         let filtered = filtered
             .into_iter()
@@ -315,7 +341,7 @@ fn order_authorized_candidates(
         .find(|(candidate, _)| candidate.config.identity() == current.identity())
         .map(|(_, candidate)| candidate.model.clone())
         .unwrap_or_else(|| fw::ModelRef::new("tron.chat", ""));
-    let ordered = PersonAiAutoRouter::recovery_candidates(
+    let ordered = recovery_candidates(
         &data,
         &current_ref,
         current.context_window_tokens.unwrap_or_default() as usize,
@@ -343,10 +369,10 @@ fn route_candidate(candidate: &Candidate) -> fw::AutoRouteCandidate {
     .into();
     data.context_window_tokens = candidate.config.context_window_tokens.map(|v| v as usize);
     data.metadata
-        .insert(PERSONAI_PROVIDER.into(), candidate.provider.into());
+        .insert(PERSONAI_PROVIDER_KEY.into(), candidate.provider.into());
     if let Some(quality) = candidate.selection.quality_type {
         data.metadata
-            .insert(PERSONAI_QUALITY.into(), quality.storage_value().into());
+            .insert(PERSONAI_QUALITY_KEY.into(), quality.storage_value().into());
     }
     data
 }

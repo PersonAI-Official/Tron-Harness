@@ -1,9 +1,17 @@
-//! Join the published catalog to this profile's installed runtime, before paging local filters.
+//! Join the GitHub registry catalog to this profile's installed runtime, before paging local filters.
 use crate::application::{
-    agent::{CapabilityPackInfo, FrameworkHost, query_installed_capability_packs},
-    model_provider::{ModelProviderError, ModelProviderService},
+    agent::{
+        CapabilityPackInfo, FrameworkHost, query_installed_capability_packs_with_uninstalled,
+    },
+    capability::{
+        error::CapabilityCenterError,
+        github_registry::{
+            GitHubCapabilityRegistry, PlatformScope, PlatformTarget, RegistryPack,
+            ResolvedReleaseDetail, current_host_platform, derive_platform_metadata,
+            is_compatible_with_host,
+        },
+    },
 };
-use crab_serverapi::capability::{CapabilityDetail, CapabilityQuery, CapabilitySummary};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
@@ -45,36 +53,90 @@ pub struct CenterPack {
     pub update_check_failed: bool,
     pub file_size: Option<u64>,
     pub downloads: Option<u64>,
-    pub like_count: Option<u64>,
-    pub liked: Option<bool>,
+    pub stars: Option<u64>,
+    pub repo_url: Option<String>,
+    pub platform_scope: PlatformScope,
+    pub platforms: Vec<PlatformTarget>,
+    pub compatible_with_current_platform: bool,
 }
 
 impl CenterPack {
-    pub fn from_release(release: CapabilitySummary, local: Option<&CapabilityPackInfo>) -> Self {
+    pub fn from_registry_pack(
+        pack: &RegistryPack,
+        local: Option<&CapabilityPackInfo>,
+        last_error: Option<String>,
+    ) -> Self {
+        let latest = &pack.releases[0];
         let update_available =
-            local.is_some_and(|pack| !pack.builtin && newer(&release.version, &pack.version));
+            local.is_some_and(|p| !p.builtin && newer(&latest.version, &p.version));
+        let compatible = is_compatible_with_host(
+            latest.platform_scope,
+            &latest.platforms,
+            latest.parsed_manifest.as_ref(),
+        );
         Self {
-            pack_id: release.pack_id,
-            release_id: Some(release.id),
-            name: release.name,
-            description: release.description,
-            author: release.author,
-            version: release.version,
-            source: release.source,
-            category: Some(release.category),
+            pack_id: pack.pack_id.clone(),
+            release_id: Some(latest.release_id.clone()),
+            name: pack.name.clone(),
+            description: pack.description.clone(),
+            author: pack.author.clone(),
+            version: latest.version.clone(),
+            source: pack.source.clone(),
+            category: pack.category.clone(),
+            installed_version: local.map(|p| p.version.clone()),
+            enabled: local.is_some_and(|p| p.effective),
+            last_error: last_error.or_else(|| local.and_then(|p| p.last_error.clone())),
+            builtin: local.is_some_and(|p| p.builtin),
+            update_available,
+            update_check_failed: false,
+            file_size: Some(latest.file_size),
+            downloads: latest.downloads,
+            stars: pack.stars,
+            repo_url: Some(pack.repo_url.clone()),
+            platform_scope: latest.platform_scope,
+            platforms: latest.platforms.clone(),
+            compatible_with_current_platform: compatible,
+        }
+    }
+
+    pub fn from_resolved_detail(
+        detail: &ResolvedReleaseDetail,
+        local: Option<&CapabilityPackInfo>,
+    ) -> Self {
+        let update_available =
+            local.is_some_and(|p| !p.builtin && newer(&detail.version, &p.version));
+        Self {
+            pack_id: detail.pack_id.clone(),
+            release_id: Some(detail.release_id.clone()),
+            name: detail.name.clone(),
+            description: detail.description.clone(),
+            author: detail.author.clone(),
+            version: detail.version.clone(),
+            source: detail.source.clone(),
+            category: detail.category.clone(),
             installed_version: local.map(|p| p.version.clone()),
             enabled: local.is_some_and(|p| p.effective),
             last_error: local.and_then(|p| p.last_error.clone()),
             builtin: local.is_some_and(|p| p.builtin),
             update_available,
             update_check_failed: false,
-            file_size: Some(release.file_size),
-            downloads: Some(release.download_count),
-            like_count: Some(release.like_count),
-            liked: Some(release.liked),
+            file_size: Some(detail.file_size),
+            downloads: detail.downloads,
+            stars: detail.stars,
+            repo_url: Some(detail.repo_url.clone()),
+            platform_scope: detail.platform_scope,
+            platforms: detail.platforms.clone(),
+            compatible_with_current_platform: detail.compatible_with_current_platform,
         }
     }
-    fn local(pack: CapabilityPackInfo, failed: bool) -> Self {
+
+    fn local(
+        pack: CapabilityPackInfo,
+        failed: bool,
+        platform_scope: PlatformScope,
+        platforms: Vec<PlatformTarget>,
+        compatible: bool,
+    ) -> Self {
         let builtin = pack.builtin;
         Self {
             pack_id: pack.id,
@@ -93,8 +155,37 @@ impl CenterPack {
             update_check_failed: failed,
             file_size: None,
             downloads: None,
-            like_count: None,
-            liked: None,
+            stars: None,
+            repo_url: None,
+            platform_scope,
+            platforms,
+            compatible_with_current_platform: compatible,
+        }
+    }
+
+    fn uninstalled_builtin(pack: CapabilityPackInfo) -> Self {
+        Self {
+            pack_id: pack.id,
+            release_id: None,
+            name: pack.name,
+            description: pack.description,
+            author: pack.provider,
+            version: pack.version,
+            source: "official".into(),
+            category: pack.category,
+            installed_version: None,
+            enabled: false,
+            last_error: None,
+            builtin: true,
+            update_available: false,
+            update_check_failed: false,
+            file_size: None,
+            downloads: None,
+            stars: None,
+            repo_url: None,
+            platform_scope: PlatformScope::Universal,
+            platforms: vec![],
+            compatible_with_current_platform: true,
         }
     }
 }
@@ -112,32 +203,58 @@ pub fn newer(remote: &str, local: &str) -> bool {
 pub async fn installed(
     host: &FrameworkHost,
     locale: &str,
-) -> Result<Vec<CapabilityPackInfo>, ModelProviderError> {
+) -> Result<Vec<CapabilityPackInfo>, CapabilityCenterError> {
     let root = host.pack_root().to_path_buf();
     let locale = locale.to_owned();
-    let (enabled, _) = host.capability_state();
+    let uninstalled = host.uninstalled_builtin_packs();
     let errors = host.pack_errors();
     let mut records = tokio::task::spawn_blocking(move || {
-        query_installed_capability_packs(&root, &locale, false, None)
+        query_installed_capability_packs_with_uninstalled(&root, &locale, false, None, &uninstalled)
     })
     .await
-    .map_err(|e| ModelProviderError::Remote(e.to_string()))?
-    .map_err(ModelProviderError::Remote)?;
+    .map_err(|_| CapabilityCenterError::StorageFailed)?
+    .map_err(|_| CapabilityCenterError::StorageFailed)?;
     records.retain(|p| p.kind == "capability");
     for pack in &mut records {
-        pack.effective = enabled.get(&pack.id).copied().unwrap_or(pack.effective);
+        pack.effective = host.is_pack_active(&pack.id);
         pack.last_error = errors.get(&pack.id).cloned();
     }
     Ok(records)
 }
 
-pub async fn page(
-    provider: &ModelProviderService,
+async fn local_pack_platform(
     host: &FrameworkHost,
-    user: &str,
+    pack: &CapabilityPackInfo,
+) -> (PlatformScope, Vec<PlatformTarget>, bool) {
+    if pack.builtin {
+        return (PlatformScope::Universal, vec![], true);
+    }
+    let versions_dir = host.pack_root().join("packs").join(&pack.id).join("versions");
+    let manifest_path = versions_dir.join(&pack.version).join("manifest.json");
+    let pack_id = pack.id.clone();
+    tokio::task::spawn_blocking(move || {
+        if let Ok(bytes) = std::fs::read(manifest_path)
+            && let Ok(manifest) = serde_json::from_slice::<
+                eliteforge_agent_capability_runtime::CapabilityPackManifest,
+            >(&bytes)
+            && let Ok((scope, platforms)) =
+                derive_platform_metadata(&pack_id, None, None, &manifest)
+        {
+            let compatible = is_compatible_with_host(scope, &platforms, Some(&manifest));
+            return (scope, platforms, compatible);
+        }
+        (PlatformScope::Universal, vec![], true)
+    })
+    .await
+    .unwrap_or((PlatformScope::Universal, vec![], true))
+}
+
+pub async fn page(
+    registry: &GitHubCapabilityRegistry,
+    host: &FrameworkHost,
     locale: &str,
     query: CenterQuery,
-) -> Result<(Vec<CenterPack>, u64, bool), ModelProviderError> {
+) -> Result<(Vec<CenterPack>, u64, bool), CapabilityCenterError> {
     if !(1..=1_000_000).contains(&query.current)
         || !(1..=100).contains(&query.size)
         || query
@@ -145,75 +262,101 @@ pub async fn page(
             .as_ref()
             .is_some_and(|s| !matches!(s.as_str(), "official" | "third_party"))
     {
-        return Err(ModelProviderError::InvalidSelection(
-            tron_i18n::Message::new("tron.model_provider.capability_center_query_invalid"),
+        return Err(CapabilityCenterError::InvalidRequest(
+            tron_i18n::Message::new("capabilities.center.invalid_request"),
         ));
     }
+
     let local = installed(host, locale).await?;
     let errors = host.pack_errors();
-    if query.status == CenterStatus::All {
-        let result = provider
-            .capability_center_page(
-                user,
-                &CapabilityQuery {
-                    keyword: query.keyword,
-                    source: query.source,
-                    category: query.category,
-                    ..CapabilityQuery::of(query.current, query.size)
-                },
-            )
-            .await?;
-        return Ok((
-            result
-                .records
-                .into_iter()
-                .map(|r| {
-                    let pack = local.iter().find(|p| p.id == r.pack_id);
-                    let mut record = CenterPack::from_release(r, pack);
-                    record.last_error = errors.get(&record.pack_id).cloned();
-                    record
-                })
-                .collect(),
-            result.total,
-            false,
-        ));
-    }
-    // Resolve each installed ID, not just releases visible on the current market page.
-    // Bounded concurrency avoids a request burst for large local installations.
+    let index_result = registry.get_index(false).await;
+    let (remote_packs, mut incomplete) = match index_result {
+        Ok(outcome) => (Some(outcome.index.packs), outcome.stale),
+        Err(error) => {
+            if query.status == CenterStatus::All || query.status == CenterStatus::Updatable {
+                return Err(error);
+            }
+            (None, true)
+        }
+    };
+
     let mut records = Vec::new();
-    let mut tasks = tokio::task::JoinSet::new();
-    for pack in local {
-        if (query.status == CenterStatus::Enabled && !pack.effective)
-            || (query.status == CenterStatus::Disabled && pack.effective)
-        {
-            continue;
-        }
-        if pack.builtin {
-            records.push(CenterPack::local(pack, false));
-            continue;
-        }
-        let provider = provider.clone();
-        let user = user.to_owned();
-        tasks.spawn(async move {
-            let result = provider
-                .capability_center_page(
-                    &user,
-                    &CapabilityQuery {
-                        pack_id: Some(pack.id.clone()),
-                        ..CapabilityQuery::of(1, 1)
-                    },
+    match query.status {
+        CenterStatus::All => {
+            let remote = remote_packs.unwrap_or_default();
+            for pack in &remote {
+                let local_pack = local.iter().find(|p| p.id == pack.pack_id);
+                records.push(CenterPack::from_registry_pack(
+                    pack,
+                    local_pack,
+                    errors.get(&pack.pack_id).cloned(),
+                ));
+            }
+            let uninstalled = host.uninstalled_builtin_packs();
+            let dir = host.pack_root().to_path_buf();
+            let loc = locale.to_owned();
+            if let Ok(Ok(all_builtins)) = tokio::task::spawn_blocking(move || {
+                crate::application::agent::query_installed_capability_packs(
+                    &dir, &loc, false, None,
                 )
-                .await;
-            (pack, result)
-        });
-        if tasks.len() >= 6 {
-            records.push(resolve_local(tasks.join_next().await, query.status)?);
+            })
+            .await
+            {
+                for pack in all_builtins {
+                    if !pack.builtin
+                        || !uninstalled.contains(&pack.id)
+                        || records.iter().any(|r| r.pack_id == pack.id)
+                    {
+                        continue;
+                    }
+                    records.push(CenterPack::uninstalled_builtin(pack));
+                }
+            }
+        }
+        CenterStatus::Installed
+        | CenterStatus::Updatable
+        | CenterStatus::Enabled
+        | CenterStatus::Disabled => {
+            let remote = remote_packs.unwrap_or_default();
+            for pack in local {
+                if (query.status == CenterStatus::Enabled && !pack.effective)
+                    || (query.status == CenterStatus::Disabled && pack.effective)
+                {
+                    continue;
+                }
+                if pack.builtin {
+                    records.push(CenterPack::local(
+                        pack,
+                        false,
+                        PlatformScope::Universal,
+                        vec![],
+                        true,
+                    ));
+                    continue;
+                }
+                if let Some(remote_pack) = remote.iter().find(|r| r.pack_id == pack.id) {
+                    records.push(CenterPack::from_registry_pack(
+                        remote_pack,
+                        Some(&pack),
+                        errors.get(&pack.id).cloned(),
+                    ));
+                } else {
+                    let (scope, platforms, compatible) = local_pack_platform(host, &pack).await;
+                    records.push(CenterPack::local(
+                        pack,
+                        incomplete,
+                        scope,
+                        platforms,
+                        compatible,
+                    ));
+                }
+            }
+            if query.status != CenterStatus::Updatable {
+                incomplete &= records.iter().any(|r| r.update_check_failed);
+            }
         }
     }
-    while !tasks.is_empty() {
-        records.push(resolve_local(tasks.join_next().await, query.status)?);
-    }
-    let incomplete = records.iter().any(|r| r.update_check_failed);
+
     let keyword = query.keyword.unwrap_or_default().trim().to_lowercase();
     records.retain(|r| {
         (query.status != CenterStatus::Updatable || r.update_available)
@@ -227,50 +370,81 @@ pub async fn page(
                     .to_lowercase()
                     .contains(&keyword))
     });
+
     records.sort_by(|a, b| {
         b.update_available
             .cmp(&a.update_available)
+            .then_with(|| {
+                b.compatible_with_current_platform
+                    .cmp(&a.compatible_with_current_platform)
+            })
+            .then_with(|| b.stars.unwrap_or(0).cmp(&a.stars.unwrap_or(0)))
             .then_with(|| a.name.cmp(&b.name))
             .then_with(|| a.pack_id.cmp(&b.pack_id))
     });
+
     let total = records.len() as u64;
-    Ok((
-        records
-            .into_iter()
-            .skip(((query.current - 1) * query.size) as usize)
-            .take(query.size as usize)
-            .collect(),
-        total,
-        incomplete,
-    ))
+    let paged = records
+        .into_iter()
+        .skip(((query.current - 1) * query.size) as usize)
+        .take(query.size as usize)
+        .collect();
+    Ok((paged, total, incomplete))
 }
 
-type LocalLookup = Option<
-    Result<
-        (
-            CapabilityPackInfo,
-            Result<crab_serverapi::capability::CapabilityPage, ModelProviderError>,
-        ),
-        tokio::task::JoinError,
-    >,
->;
-fn resolve_local(
-    result: LocalLookup,
-    status: CenterStatus,
-) -> Result<CenterPack, ModelProviderError> {
-    let (pack, remote) = result
-        .ok_or(ModelProviderError::Storage)?
-        .map_err(|e| ModelProviderError::Remote(e.to_string()))?;
-    match remote {
-        Ok(page) => Ok(page
-            .records
-            .into_iter()
-            .next()
-            .map(|r| CenterPack::from_release(r, Some(&pack)))
-            .unwrap_or_else(|| CenterPack::local(pack, false))),
-        Err(error) if status == CenterStatus::Updatable => Err(error),
-        Err(_) => Ok(CenterPack::local(pack, true)),
+pub async fn categories(
+    registry: &GitHubCapabilityRegistry,
+    locale: &str,
+) -> Result<Vec<String>, CapabilityCenterError> {
+    let mut categories = Vec::new();
+    if let Ok(outcome) = registry.get_index(false).await {
+        for category in outcome.index.categories {
+            if !categories.contains(&category) {
+                categories.push(category);
+            }
+        }
+        for pack in outcome.index.packs {
+            if let Some(category) = pack.category
+                && !categories.contains(&category)
+            {
+                categories.push(category);
+            }
+        }
     }
+    for builtin in
+        crate::application::agent::framework_runtime::builtin_pack_categories(locale)
+    {
+        if !categories.contains(&builtin) {
+            categories.push(builtin);
+        }
+    }
+    Ok(categories)
+}
+
+pub async fn versions(
+    registry: &GitHubCapabilityRegistry,
+    pack_id: &str,
+    current: u64,
+    size: u64,
+) -> Result<(Vec<(String, String)>, u64), CapabilityCenterError> {
+    if !(1..=1_000_000).contains(&current) || !(1..=100).contains(&size) {
+        return Err(CapabilityCenterError::InvalidRequest(
+            tron_i18n::Message::new("capabilities.center.invalid_request"),
+        ));
+    }
+    let outcome = registry.get_index(false).await?;
+    let Some(pack) = outcome.index.packs.iter().find(|p| p.pack_id == pack_id) else {
+        return Ok((vec![], 0));
+    };
+    let total = pack.releases.len() as u64;
+    let records = pack
+        .releases
+        .iter()
+        .skip(((current - 1) * size) as usize)
+        .take(size as usize)
+        .map(|r| (r.release_id.clone(), r.version.clone()))
+        .collect();
+    Ok((records, total))
 }
 
 pub enum InstallBlock {
@@ -309,18 +483,14 @@ pub fn install_block_message(block: InstallBlock, locale: &str) -> String {
 }
 
 pub fn validate_release(
-    detail: &CapabilityDetail,
+    detail: &ResolvedReleaseDetail,
     local: &[CapabilityPackInfo],
 ) -> Result<(), InstallBlock> {
-    let manifest: eliteforge_agent_capability_runtime::CapabilityPackManifest =
-        serde_json::from_value(detail.manifest.clone())
-            .map_err(|e| InstallBlock::Manifest(e.to_string()))?;
+    let manifest = &detail.manifest;
     manifest
         .validate()
         .map_err(|e| InstallBlock::Manifest(e.to_string()))?;
-    if manifest.id != detail.summary.pack_id
-        || manifest.version.to_string() != detail.summary.version
-    {
+    if manifest.id != detail.pack_id || manifest.version.to_string() != detail.version {
         return Err(InstallBlock::Identity);
     }
     for dependency in &manifest.dependencies {
@@ -334,18 +504,18 @@ pub fn validate_release(
             )));
         }
     }
-    if let Some(backend) = &manifest.backend {
-        let target = eliteforge_agent_capability_runtime::platform_key();
-        // Use the native runtime target key, not the product host OS.
-        if !backend.executables.contains_key(&target) {
-            return Err(InstallBlock::Platform(target));
-        }
+    if !is_compatible_with_host(detail.platform_scope, &detail.platforms, Some(manifest)) {
+        let host = current_host_platform();
+        return Err(InstallBlock::Platform(format!(
+            "{} ({})",
+            host.platform_key, host.os
+        )));
     }
     if let Some(pack) = local.iter().find(|p| p.id == manifest.id) {
         if pack.builtin {
             return Err(InstallBlock::Builtin);
         }
-        if !newer(&detail.summary.version, &pack.version) {
+        if !newer(&detail.version, &pack.version) {
             return Err(InstallBlock::NotNewer);
         }
     }

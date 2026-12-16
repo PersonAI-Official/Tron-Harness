@@ -54,14 +54,7 @@ pub async fn state(
     if let Err(error) = app.chats.get_session(&session) {
         return super::error_mapper::chat_error_response(error);
     }
-    if !app
-        .agent_framework
-        .capability_state()
-        .0
-        .get(a2ui::A2UI_PACK_ID)
-        .copied()
-        .unwrap_or(true)
-    {
+    if !app.agent_framework.is_pack_active(a2ui::A2UI_PACK_ID) {
         return Json(ApiResponse::success(StateResponse {
             session_id: session,
             revision: 0,
@@ -92,8 +85,8 @@ pub async fn action(
     if let Err(e) = app.chats.ensure_session_writable(&session) {
         return super::error_mapper::chat_error_response(e);
     }
-    let (packs, extensions) = app.agent_framework.capability_state();
-    if !packs.get(a2ui::A2UI_PACK_ID).copied().unwrap_or(true)
+    let (_, extensions) = app.agent_framework.capability_state();
+    if !app.agent_framework.is_pack_active(a2ui::A2UI_PACK_ID)
         || !extensions.get("tool").copied().unwrap_or(true)
     {
         return error(fw::AgentError::State(fw::StateError::NotFound), locale);

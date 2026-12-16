@@ -9,7 +9,7 @@ use crate::{
 use async_trait::async_trait;
 use eliteforge_agent_core as fw;
 use eliteforge_agent_core::ContextAssembler;
-use eliteforge_agent_memory as memory;
+use eliteforge_agent_official_plugin_memory as memory;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 

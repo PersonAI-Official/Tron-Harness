@@ -157,12 +157,7 @@ impl FrameworkHost {
             self.0
                 .tools_enabled
                 .load(std::sync::atomic::Ordering::Acquire)
-                && self
-                    .capability_state()
-                    .0
-                    .get(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID)
-                    .copied()
-                    .unwrap_or(true)
+                && self.is_pack_active(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID)
         });
         let key = fw::ConversationKey::new(&session);
         let snapshot = agent.conversation(&key).await.map_err(map_error)?;

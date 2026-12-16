@@ -229,30 +229,63 @@ impl AgentMessage {
         if items.is_empty() {
             return None;
         }
-        let labels = items
-            .iter()
-            .filter_map(|(name, _, _)| {
-                name.as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_owned)
-            })
-            .collect::<Vec<_>>();
         let mut parts = Vec::new();
         if supports_image {
-            let text = if labels.is_empty() {
-                "[Tool returned image evidence]".to_string()
-            } else {
-                format!("[Tool returned image evidence]\n{}", labels.join("\n"))
-            };
-            parts.push(AgentMessagePart::Text { text });
-            for (_, mime_type, data) in items {
-                parts.push(AgentMessagePart::Image {
-                    mime_type: mime_type.clone(),
-                    data: data.clone(),
+            let mut valid_labels = Vec::new();
+            let mut valid_images = Vec::new();
+            let mut omitted_notes = Vec::new();
+            for (name, mime_type, data) in items {
+                let label = name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty());
+                match super::validate_model_image_input(mime_type, data) {
+                    Ok(()) => {
+                        if let Some(label) = label {
+                            valid_labels.push(label.to_owned());
+                        }
+                        valid_images.push((mime_type.clone(), data.clone()));
+                    }
+                    Err(reason) => {
+                        let note = match label {
+                            Some(label) => format!(
+                                "[Tool returned image evidence omitted ({label}): {reason}.]"
+                            ),
+                            None => format!("[Tool returned image evidence omitted: {reason}.]"),
+                        };
+                        omitted_notes.push(note);
+                    }
+                }
+            }
+            if !valid_images.is_empty() {
+                let text = if valid_labels.is_empty() {
+                    "[Tool returned image evidence]".to_string()
+                } else {
+                    format!(
+                        "[Tool returned image evidence]\n{}",
+                        valid_labels.join("\n")
+                    )
+                };
+                parts.push(AgentMessagePart::Text { text });
+                for (mime_type, data) in valid_images {
+                    parts.push(AgentMessagePart::Image { mime_type, data });
+                }
+            }
+            if !omitted_notes.is_empty() {
+                parts.push(AgentMessagePart::Text {
+                    text: omitted_notes.join("\n"),
                 });
             }
         } else {
+            let labels = items
+                .iter()
+                .filter_map(|(name, _, _)| {
+                    name.as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_owned)
+                })
+                .collect::<Vec<_>>();
             let text = if labels.is_empty() {
                 "[Tool returned image evidence, omitted because the active model does not support image input.]".to_string()
             } else {
@@ -263,7 +296,36 @@ impl AgentMessage {
             };
             parts.push(AgentMessagePart::Text { text });
         }
-        Some(Self::new("user", parts))
+        (!parts.is_empty()).then(|| Self::new("user", parts))
+    }
+
+    /// Replaces any invalid or undersized image parts with descriptive text notices
+    /// so historical/malformed media never permanently blocks model requests.
+    pub fn sanitize_invalid_images(&mut self) {
+        for part in &mut self.parts {
+            if let AgentMessagePart::Image { mime_type, data } = part
+                && let Err(reason) = super::validate_model_image_input(mime_type, data)
+            {
+                *part = AgentMessagePart::Text {
+                    text: format!("[Image input omitted: {reason}.]"),
+                };
+            }
+        }
+    }
+
+    /// Strips all image parts from this message after an upstream provider rejected
+    /// media input, preserving a text notice for model continuity.
+    pub fn strip_images_with_notice(&mut self, notice: &str) -> bool {
+        let mut stripped = false;
+        for part in &mut self.parts {
+            if matches!(part, AgentMessagePart::Image { .. }) {
+                stripped = true;
+                *part = AgentMessagePart::Text {
+                    text: notice.to_string(),
+                };
+            }
+        }
+        stripped
     }
 
     fn text(role: impl Into<String>, content: impl Into<String>) -> Self {

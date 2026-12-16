@@ -368,11 +368,23 @@ async fn start_chat_run(
                     ChatStreamCompletion::Success(result)
                 }
             },
-            Err(error) => {
-                let code = chat_send_error_code(&error).to_string();
-                let message = chat_send_error_message(&error, stream_locale);
-                ChatStreamCompletion::Error { code, message }
-            }
+            Err(error) => match &error {
+                ChatSendError::Agent(
+                    agent_error @ (crate::application::agent::AgentInvocationError::ModelFailed(_)
+                    | crate::application::agent::AgentInvocationError::ToolFailed(_)
+                    | crate::application::agent::AgentInvocationError::RuntimeFailed(_)
+                    | crate::application::agent::AgentInvocationError::RuntimeNotStarted(_)
+                    | crate::application::agent::AgentInvocationError::EmptyFinalOutput(_)),
+                ) if !agent_error.message().trim().is_empty() => ChatStreamCompletion::Error {
+                    code: "AGENT_RUN_FAILED".to_string(),
+                    message: agent_error.message(),
+                },
+                _ => {
+                    let code = chat_send_error_code(&error).to_string();
+                    let message = chat_send_error_message(&error, stream_locale);
+                    ChatStreamCompletion::Error { code, message }
+                }
+            },
         };
         let mut done_payload = completion.payload(&session_code_for_task, &run_code_for_task, stream_locale);
         if let Some(id)=a2ui_action_id {

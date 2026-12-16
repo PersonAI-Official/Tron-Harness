@@ -71,13 +71,19 @@ pub struct RuntimeModelEndpoint {
 pub struct ModelService {
     providers: crate::application::model_provider::ModelProviderService,
     speech_sessions: speech_sessions::SpeechSessions,
+    framework_host: Arc<std::sync::OnceLock<crate::application::agent::FrameworkHost>>,
 }
 impl ModelService {
     pub fn new(providers: crate::application::model_provider::ModelProviderService) -> Self {
         Self {
             providers,
             speech_sessions: speech_sessions::SpeechSessions::default(),
+            framework_host: Arc::new(std::sync::OnceLock::new()),
         }
+    }
+
+    pub fn bind_framework_host(&self, host: crate::application::agent::FrameworkHost) {
+        let _ = self.framework_host.set(host);
     }
 
     pub(crate) fn providers(&self) -> &crate::application::model_provider::ModelProviderService {

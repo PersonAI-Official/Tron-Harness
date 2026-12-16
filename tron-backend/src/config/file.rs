@@ -8,9 +8,11 @@ use std::{
 };
 
 use super::{
-    AppConfig, ConfigError, HttpClientProfileConfig, HttpClientProfilesConfig, RemoteAccessConfig,
-    SystemAgentConfig, mineru::MineruFileConfig, paths::default_application_config_path_from_home,
-    paths::normalize_storage_path, resource::ResourceFileConfig, variable_crypto,
+    AppConfig, CapabilityCenterConfig, ConfigError, HttpClientProfileConfig,
+    HttpClientProfilesConfig, RemoteAccessConfig, SystemAgentConfig,
+    capability_center::CapabilityCenterFileConfig,
+    paths::default_application_config_path_from_home, paths::normalize_storage_path,
+    resource::ResourceFileConfig, variable_crypto,
 };
 
 #[path = "file_event_bus.rs"]
@@ -121,15 +123,15 @@ impl AppConfig {
         Ok(config.short_term_memory)
     }
 
-    pub(crate) fn effective_mineru(
+    pub(crate) fn effective_capability_center(
         content: &str,
         path: &Path,
-    ) -> Result<super::MineruConfig, ConfigError> {
+    ) -> Result<CapabilityCenterConfig, ConfigError> {
         let file_config = AppConfigFile::from_content(content, path)?;
         let mut config = Self::runtime_defaults();
         config.apply_file_overrides(file_config)?;
         config.apply_env_overrides()?;
-        Ok(config.mineru)
+        Ok(config.capability_center)
     }
     pub fn validate_yaml(content: &str, path: impl AsRef<Path>) -> Result<(), ConfigError> {
         Self::effective_config(content, path.as_ref()).map(|_| ())
@@ -193,15 +195,6 @@ impl AppConfig {
                 key: "modelInvocation".into(),
                 value,
             })?;
-        if let Some(value) = overrides.mineru {
-            self.mineru.apply_overrides(value);
-        }
-        self.mineru
-            .validate()
-            .map_err(|value| ConfigError::InvalidConfigValue {
-                key: "mineru".into(),
-                value,
-            })?;
         if let Some(value) = overrides.short_term_memory {
             self.short_term_memory.apply_overrides(value);
         }
@@ -221,6 +214,15 @@ impl AppConfig {
         {
             self.navigation.max_depth = max_depth;
         }
+        if let Some(value) = overrides.capability_center {
+            self.capability_center.apply_overrides(value);
+        }
+        self.capability_center
+            .validate()
+            .map_err(|value| ConfigError::InvalidConfigValue {
+                key: "capabilityCenter".into(),
+                value,
+            })?;
         if self.navigation.max_depth == 0 {
             return Err(ConfigError::InvalidConfigValue {
                 key: "navigation.maxDepth".into(),
@@ -425,11 +427,11 @@ struct AppConfigFile {
     remote_access: Option<RemoteAccessConfig>,
     variable_crypto: Option<variable_crypto::VariableCryptoFileConfig>,
     http_clients: Option<HttpClientProfilesFileConfig>,
-    mineru: Option<MineruFileConfig>,
     model_invocation: Option<super::model_invocation::ModelInvocationFileConfig>,
     short_term_memory: Option<ShortTermMemoryFileConfig>,
     event_bus: Option<EventBusFileConfig>,
     navigation: Option<NavigationFileConfig>,
+    capability_center: Option<CapabilityCenterFileConfig>,
 }
 
 #[derive(Debug, Deserialize, Default)]

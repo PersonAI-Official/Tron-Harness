@@ -79,7 +79,7 @@ export function SettingsGeneralPage() {
           </Field>
           </div>
 
-          <div data-setting-id="general.agui-work-replay.reasoning" className="flex items-center justify-between gap-4 border-t border-[var(--color-outline-variant)] py-4">
+          <div data-setting-id="general.agui-work-replay.reasoning" className="flex items-center justify-between gap-4 py-2">
             <span className="min-w-0 space-y-1">
               <span className="flex items-center gap-1 text-sm font-medium text-[var(--color-on-surface)]">
                 {pageT("settingsGeneral.aguiWorkReplay.showReasoningCards")}
@@ -93,7 +93,7 @@ export function SettingsGeneralPage() {
             />
           </div>
 
-          <fieldset data-setting-id="general.agui-work-replay.enter-mode" className="space-y-2 border-t border-[var(--color-outline-variant)] py-4">
+          <fieldset data-setting-id="general.agui-work-replay.enter-mode" className="space-y-2 py-2">
             <legend className="sr-only">{pageT("settingsGeneral.aguiWorkReplay.runningEnterSubmitMode")}</legend>
             <div className="flex items-center gap-1 text-sm font-medium text-[var(--color-on-surface)]">
               {pageT("settingsGeneral.aguiWorkReplay.runningEnterSubmitMode")}

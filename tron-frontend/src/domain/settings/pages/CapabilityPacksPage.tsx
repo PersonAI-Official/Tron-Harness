@@ -1,11 +1,13 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  GitBranch,
   History,
   ListChecks,
   LoaderCircle,
   PackageSearch,
   RefreshCw,
+  Settings2,
   Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,7 +24,9 @@ import {
   CapabilityExecutionQueueDialog,
   CapabilityOperationLogDialog,
 } from "../components/CapabilityQueueDialogs";
+import { CapabilityCenterSettingsDialog } from "../components/CapabilityCenterSettingsDialog";
 import { CapabilityReleaseDialog } from "../components/CapabilityReleaseDialog";
+import { GithubInstallDialog } from "../components/GithubInstallDialog";
 import type { CenterPack, CenterStatus } from "../api/capabilityCenterApi";
 
 /** Backend `uninstall_pack` code for a package still pinned by unfinished runs. */
@@ -49,6 +53,8 @@ export function CapabilityPacksPage() {
   const [pendingImport, setPendingImport] = useState<File | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const [githubOpen, setGithubOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const busy = mutation.isPending || queue.pending;
   const data = page.data;
@@ -115,6 +121,15 @@ export function CapabilityPacksPage() {
             variant="outline"
             size="sm"
             disabled={busy}
+            onClick={() => setGithubOpen(true)}
+          >
+            <GitBranch size={14} aria-hidden="true" />
+            {text("installFromGithub")}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
             onClick={() => input.current?.click()}
           >
             <Upload size={14} aria-hidden="true" />
@@ -128,6 +143,15 @@ export function CapabilityPacksPage() {
           >
             <RefreshCw size={14} aria-hidden="true" />
             {text("refresh")}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings2 size={14} aria-hidden="true" />
+            {text("settingsButton")}
           </Button>
         </div>
       </div>
@@ -266,6 +290,9 @@ export function CapabilityPacksPage() {
               busy={busy}
               queuedItems={queue.pendingItemsByPack}
               onDetail={openDetail}
+              onInstallBuiltin={(pack) => {
+                void queue.installBuiltin(pack).catch(() => {});
+              }}
               onToggle={(pack) => queue.toggle(pack)}
               onRemove={(pack) => {
                 mutation.reset();
@@ -310,22 +337,34 @@ export function CapabilityPacksPage() {
       </div>
       {selected && (
         <CapabilityReleaseDialog
-          key={selected.packId}
+          key={`${selected.packId}:${selected.releaseId ?? ""}`}
           pack={selected}
           busy={busy}
-          queued={queue.pendingPackIds.has(selected.packId)}
+          queuedPackIds={queue.pendingPackIds}
           error={mutation.error}
           onReviewChange={() => mutation.reset()}
           onClose={() => setSelected(null)}
-          onInstall={(releaseId, installedVersion) => {
-            void execute({ kind: "install", releaseId, installedVersion }).then(
-              ({ ok }) => {
-                if (ok) setSelected(null);
-              }
-            );
+          onInstall={(releaseId, installedVersion, expectedSha256) => {
+            void execute({
+              kind: "install",
+              releaseId,
+              installedVersion,
+              expectedSha256,
+            }).then(({ ok }) => {
+              if (ok) setSelected(null);
+            });
           }}
         />
       )}
+      <GithubInstallDialog
+        open={githubOpen}
+        onOpenChange={setGithubOpen}
+        onReviewPack={openDetail}
+      />
+      <CapabilityCenterSettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+      />
       <ConfirmDialog
         open={!!remove}
         title={text("uninstallTitle")}

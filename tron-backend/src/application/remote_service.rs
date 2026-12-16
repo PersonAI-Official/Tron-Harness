@@ -239,7 +239,10 @@ pub async fn ensure_remote_listener(state: AppState) {
     };
     let mut slot = listener_slot().lock().await;
     let status = service.status().await;
-    if !status.enabled {
+    let pack_active = state
+        .agent_framework
+        .is_pack_active(eliteforge_agent_capability_official_remote_access::PACK_ID);
+    if !status.enabled || !pack_active {
         if let Some(task) = slot.task.take() {
             task.abort();
         }

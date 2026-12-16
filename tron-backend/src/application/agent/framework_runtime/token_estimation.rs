@@ -55,7 +55,9 @@ impl TronTokenEstimator {
             fw::MediaSource::Base64(data) => {
                 estimate_base64_image_tokens(&media.mime_type, data, self.image_family)
             }
-            fw::MediaSource::Url(_) => DEFAULT_IMAGE_FALLBACK_TOKENS,
+            fw::MediaSource::Url(_) => media
+                .estimated_tokens
+                .unwrap_or(DEFAULT_IMAGE_FALLBACK_TOKENS),
         }
     }
 
@@ -176,5 +178,60 @@ impl fw::TokenEstimator for TronTokenEstimator {
         let payload = crate::application::agent::tool_schema_payload(self.protocol, &native);
         let raw = self.json_tokens(&payload)?;
         Ok(self.calibrate(raw))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eliteforge_agent_core::TokenEstimator;
+
+    #[tokio::test]
+    async fn tool_message_with_large_base64_image_is_priced_as_image_not_text() {
+        let config = AgentModelConfig {
+            model_code: "test/vision".into(),
+            protocol: AgentModelProtocol::ChatCompletions,
+            base_url: "https://example.invalid".into(),
+            api_path: None,
+            api_key: String::new(),
+            request_headers: Default::default(),
+            model_name: "deepseek/deepseek-v4.1-flash-1017".into(),
+            thinking_enabled: false,
+            supports_developer_role: false,
+            supports_image_input: true,
+            reasoning_effort: None,
+            responses_stateful_enabled: false,
+            temperature: None,
+            max_tokens: None,
+            context_window_tokens: Some(1_048_576),
+            top_p: None,
+            max_retries: None,
+        };
+        let estimator = TronTokenEstimator::new(&config);
+        let large_base64 = "A".repeat(1_000_000);
+        let message = fw::Message::tool(
+            "call_read_image",
+            fw::Content(vec![
+                fw::ContentBlock::Text {
+                    text: "{\"results\":[{\"index\":0,\"status\":\"Completed\"}]}".into(),
+                },
+                fw::ContentBlock::Media {
+                    media: fw::MediaContent {
+                        mime_type: "image/png".into(),
+                        source: fw::MediaSource::Base64(large_base64),
+                        name: Some("probe/gen.png".into()),
+                        estimated_tokens: Some(1229),
+                    },
+                },
+            ]),
+        );
+        let tokens = estimator
+            .message(&fw::ModelRef::new("conn", "model"), &message)
+            .await
+            .expect("estimate tool message");
+        assert!(
+            tokens < 5_000,
+            "expected image tool result to be priced as media + small metadata text, got {tokens} tokens"
+        );
     }
 }

@@ -63,6 +63,9 @@ impl FrameworkHost {
         if let Err(error) = capability_state::persist_pack_failures(&self.0.state_path, snapshot) {
             tracing::error!(%error, pack = id, "failed to persist capability package failure");
         }
+        if id == super::builtin_packs::PERSONAI_PACK_ID {
+            self.sync_personai_active_flag();
+        }
     }
 
     pub(super) fn clear_pack_failure(&self, id: &str) {
@@ -73,6 +76,9 @@ impl FrameworkHost {
         };
         if let Err(error) = capability_state::persist_pack_failures(&self.0.state_path, snapshot) {
             tracing::error!(%error, pack = id, "failed to clear capability package failure");
+        }
+        if id == super::builtin_packs::PERSONAI_PACK_ID {
+            self.sync_personai_active_flag();
         }
     }
 

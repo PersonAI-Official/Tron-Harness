@@ -69,25 +69,38 @@ pub(super) fn task_mutation_schema(create: bool) -> Value {
     } else {
         json!(["taskCode"])
     };
+    let mut properties = json!({
+        "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+        "parentTaskCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.parentTaskCode" },
+        "title": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.title" },
+        "dueAt": { "type": ["integer", "null"], "minimum": 0, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.dueAt" },
+        "description": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.description" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "extra_high"], "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.priority" },
+        "taskType": { "type": "string", "enum": ["general", "feature", "bug"], "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.taskType" },
+        "sourceType": { "type": "string", "enum": ["internal", "github", "gitlab"], "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.sourceType" },
+        "sourceUrl": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.sourceUrl" },
+        "assigneeUserCodes": { "type": "array", "items": { "type": "string" }, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.assigneeUserCodes" },
+        "agentCodes": { "type": "array", "items": { "type": "string" }, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.agentCodes" }
+    });
+    if !create {
+        let map = properties.as_object_mut().expect("object");
+        map.insert(
+            "taskCode".into(),
+            json!({ "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.taskCode" }),
+        );
+        map.insert(
+            "status".into(),
+            json!({ "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.status" }),
+        );
+        map.insert(
+            "progress".into(),
+            json!({ "type": "integer", "minimum": 0, "maximum": 100, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.progress" }),
+        );
+    }
     json!({
         "type": "object",
         "required": required,
-        "properties": {
-            "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
-            "taskCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.taskCode" },
-            "parentTaskCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.parentTaskCode" },
-            "title": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.title" },
-            "dueAt": { "type": ["integer", "null"], "minimum": 0, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.dueAt" },
-            "description": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.description" },
-            "priority": { "type": "string", "enum": ["low", "medium", "high", "extra_high"], "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.priority" },
-            "taskType": { "type": "string", "enum": ["general", "feature", "bug"], "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.taskType" },
-            "sourceType": { "type": "string", "enum": ["internal", "github", "gitlab"], "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.sourceType" },
-            "sourceUrl": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.sourceUrl" },
-            "assigneeUserCodes": { "type": "array", "items": { "type": "string" }, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.assigneeUserCodes" },
-            "agentCodes": { "type": "array", "items": { "type": "string" }, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.agentCodes" },
-            "status": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.status" },
-            "progress": { "type": "integer", "minimum": 0, "maximum": 100, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.progress" }
-        },
+        "properties": properties,
         "additionalProperties": false
     })
 }

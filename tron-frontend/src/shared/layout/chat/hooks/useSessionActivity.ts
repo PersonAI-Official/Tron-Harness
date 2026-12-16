@@ -57,10 +57,24 @@ export function useSessionActivity(session: ChatSession, actionOpen: boolean) {
     retry: false,
   });
 
+  const backgroundTasksQuery = useQuery({
+    queryKey: ["sidebar-session-background-tasks", sessionCode],
+    queryFn: async ({ signal }) => {
+      const items = await requestApi<unknown[]>(`/api/v1/chats/sessions/${encodeURIComponent(sessionCode)}/commands`, { signal });
+      return Array.isArray(items) && items.length > 0;
+    },
+    enabled,
+    refetchOnWindowFocus: true,
+    refetchInterval: 5000,
+    staleTime: 0,
+    retry: false,
+  });
+
   return {
     rowRef,
     running: query.data ?? false,
     awaitingInput: pending.data ?? (lastRunStatus === "AWAITING_USER_INPUT"),
+    hasBackgroundTasks: Boolean(backgroundTasksQuery.data),
   };
 }
 

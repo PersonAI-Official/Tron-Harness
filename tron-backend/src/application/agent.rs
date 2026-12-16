@@ -17,11 +17,12 @@ pub use execution_context::{
 pub use framework_runtime::{
     AssistantThreadCatalogItem, CapabilityPackInfo, CapabilityQueueEnqueueError,
     CapabilityQueueSnapshot, ExtensionImplementationInfo, FrameworkHost, SubagentRecord,
-    SubagentView, ThreadFeedback, ThreadFeedbackSink, capability_pack_catalog,
-    capability_pack_catalog_with_state, extension_implementation_catalog,
-    extension_implementation_catalog_with_state, install_capability_pack,
-    installed_capability_packs, installed_extension_implementations,
-    query_installed_capability_packs,
+    SubagentView, ThreadFeedback, ThreadFeedbackSink, builtin_pack_plugin_ids,
+    capability_pack_catalog, capability_pack_catalog_with_state, capability_pack_installed,
+    extension_implementation_catalog, extension_implementation_catalog_with_state,
+    install_capability_pack, installed_capability_packs, installed_extension_implementations,
+    installed_extension_implementations_with_uninstalled, query_installed_capability_packs,
+    query_installed_capability_packs_with_uninstalled,
 };
 mod history;
 mod invocation;

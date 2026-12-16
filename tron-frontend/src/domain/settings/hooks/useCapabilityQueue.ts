@@ -68,6 +68,8 @@ export function useCapabilityQueue() {
         const notice =
           input.operation === "uninstall"
             ? "uninstalledNotice"
+            : input.operation === "install"
+            ? "installedNotice"
             : input.operation === "enable"
             ? "enabledNotice"
             : "disabledNotice";
@@ -130,10 +132,15 @@ export function useCapabilityQueue() {
       enqueue(pack, "uninstall", force),
     [enqueue]
   );
+  const installBuiltin = useCallback(
+    (pack: Pick<CenterPack, "packId" | "name">) => enqueue(pack, "install"),
+    [enqueue]
+  );
   return {
     query,
     toggle,
     uninstall,
+    installBuiltin,
     pending: mutation.isPending,
     pendingPackIds,
     pendingItemsByPack,

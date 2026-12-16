@@ -1,14 +1,16 @@
 //! Stable ownership for capability package resources.
 pub mod center;
 pub mod error;
+pub mod github_registry;
 pub mod queue;
+pub use github_registry::GitHubCapabilityRegistry;
 pub use queue::{
     CAPABILITY_CENTER_INSTALL_INCOMPLETE, CAPABILITY_OPERATION_LOG_LIMIT,
     CAPABILITY_QUEUE_ERROR_LIMIT, CAPABILITY_QUEUE_LIMIT, CAPABILITY_QUEUE_NAME_LIMIT,
-    CAPABILITY_UNINSTALL_BUNDLED, CAPABILITY_UNINSTALL_BUSY, CAPABILITY_UNINSTALL_INCOMPLETE,
-    CAPABILITY_UNINSTALL_REFERENCED, CapabilityEnqueueRecord, CapabilityOperationRecord,
-    CapabilityQueueItem, CapabilityQueueOperation, CapabilityQueueOutcome,
-    CapabilityQueueRepository, CapabilityQueueService, CapabilityQueueStatus,
+    CAPABILITY_UNINSTALL_BUSY, CAPABILITY_UNINSTALL_INCOMPLETE, CAPABILITY_UNINSTALL_REFERENCED,
+    CapabilityEnqueueRecord, CapabilityOperationRecord, CapabilityQueueItem,
+    CapabilityQueueOperation, CapabilityQueueOutcome, CapabilityQueueRepository,
+    CapabilityQueueService, CapabilityQueueStatus,
 };
 use std::sync::{Arc, Mutex};
 #[derive(Clone, Debug)]
@@ -57,6 +59,7 @@ pub struct CapabilityResources(
     Arc<Mutex<ResourceState>>,
     Arc<Mutex<()>>,
     Arc<Mutex<std::collections::BTreeSet<String>>>,
+    Arc<Mutex<std::collections::BTreeSet<(String, String)>>>,
 );
 impl CapabilityResources {
     pub fn new(repo: impl CapabilityResourceRepository + 'static) -> Self {
@@ -68,7 +71,18 @@ impl CapabilityResources {
             })),
             Arc::new(Mutex::new(())),
             Default::default(),
+            Default::default(),
         )
+    }
+    pub fn set_uninstalled(&self, resources: std::collections::BTreeSet<(String, String)>) {
+        *self.3.lock().unwrap() = resources;
+    }
+    pub fn is_installed(&self, kind: &str, code: &str) -> bool {
+        !self
+            .3
+            .lock()
+            .unwrap()
+            .contains(&(kind.to_owned(), code.to_owned()))
     }
     pub fn assignment_guard(&self) -> std::sync::MutexGuard<'_, ()> {
         self.1.lock().unwrap()
@@ -141,7 +155,9 @@ impl CapabilityResources {
     }
 
     pub fn available(&self, kind: &str, code: &str) -> bool {
-        self.resource(kind, code)
-            .is_ok_and(|r| r.is_none_or(|r| r.available))
+        self.is_installed(kind, code)
+            && self
+                .resource(kind, code)
+                .is_ok_and(|r| r.is_none_or(|r| r.available))
     }
 }

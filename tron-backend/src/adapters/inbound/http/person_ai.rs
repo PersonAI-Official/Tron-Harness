@@ -18,9 +18,6 @@ impl IntoResponse for PersonAiApiError {
     fn into_response(self) -> Response {
         let descriptor = self.0.person_ai_service_descriptor();
         let status = match descriptor.message_key {
-            "tron.capability.pack_unavailable" | "tron.capability.release_unavailable" => {
-                StatusCode::NOT_FOUND
-            }
             "tron.personAi.device_unbound" | "tron.personAi.auth_required" => {
                 StatusCode::UNAUTHORIZED
             }

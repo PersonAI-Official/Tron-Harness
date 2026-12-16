@@ -47,6 +47,7 @@ impl ModelProviderService {
             device_id,
             cipher,
             adapters: Arc::new(adapters),
+            personai_pack_active: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         })
     }
 
@@ -86,6 +87,9 @@ impl ModelProviderService {
     }
 
     pub async fn heartbeat_active_profile(&self) -> Result<(), ModelProviderError> {
+        if !self.is_personai_pack_active() {
+            return Err(ModelProviderError::ConnectionNotReady);
+        }
         let credentials = self.active_credentials(ModelProviderCode::PersonAi).await?;
         let account = AccountClient::new(credentials.server_base_url.clone())
             .map_err(|_| ModelProviderError::InvalidServerBaseUrl)?;
@@ -106,15 +110,16 @@ impl ModelProviderService {
         let service = self.clone();
         handle.spawn(async move {
             loop {
-                if !service
-                    .get_connection(ModelProviderCode::PersonAi)
-                    .is_ok_and(|c| {
-                        matches!(
-                            c.status,
-                            ProviderConnectionStatus::Connected
-                                | ProviderConnectionStatus::Degraded
-                        )
-                    })
+                if !service.is_personai_pack_active()
+                    || !service
+                        .get_connection(ModelProviderCode::PersonAi)
+                        .is_ok_and(|c| {
+                            matches!(
+                                c.status,
+                                ProviderConnectionStatus::Connected
+                                    | ProviderConnectionStatus::Degraded
+                            )
+                        })
                 {
                     service.heartbeat.notified().await;
                     continue;

@@ -180,10 +180,6 @@ tron.model_provider.chat_route_shape:
   en: "A PersonAI chat route must be ChatAuto without modelCode."
   zh-CN: "PersonAI 对话路由必须为 ChatAuto，且不能同时指定 modelCode。"
 
-tron.model_provider.capability_center_query_invalid:
-  en: "The capability center page or filter parameters are invalid."
-  zh-CN: "能力中心分页或筛选参数无效。"
-
 tron.model_provider.transcription_pool_locked:
   en: "PersonAI transcription cannot restrict its active speech model pool."
   zh-CN: "PersonAI 语音转写无法限定其当前语音模型池。"

@@ -51,12 +51,10 @@ fn failure(error: impl std::fmt::Display) -> fw::AgentError {
 }
 
 fn enabled(host: &FrameworkHost) -> bool {
-    let (packs, extensions) = host.capability_state();
-    packs
-        .get(eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK)
-        .copied()
-        .unwrap_or(true)
-        && extensions.get("tool").copied().unwrap_or(true)
+    let (_, extensions) = host.capability_state();
+    host.is_pack_active(
+        eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK,
+    ) && extensions.get("tool").copied().unwrap_or(true)
 }
 
 pub(super) fn authorize_tools(host: &FrameworkHost, context: &mut AgentRunContext) {

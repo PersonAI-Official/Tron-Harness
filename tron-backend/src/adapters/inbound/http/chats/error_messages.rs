@@ -5,23 +5,8 @@ use tron_i18n::t;
 // and never enter the user-facing message. Display text lives in locales/chat.yml
 // under `error.chat.*`.
 pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> String {
-    if let Some(message) = crate::shared::i18n_message::MessageText::decode(detail) {
-        return message.render(locale.as_str());
-    }
-    if detail.starts_with("framework.") || detail.starts_with("plugin.") {
-        let translated = tron_i18n::translate(locale.as_str(), detail).into_owned();
-        if !translated.contains("%{") {
-            return translated;
-        }
-    }
-    if let Some(message) = context_budget_message(detail, locale) {
+    if let Some(message) = known_detail_message(detail, locale) {
         return message;
-    }
-    if let Some(message) = external_agent_rejection_message(detail, locale) {
-        return message;
-    }
-    if is_incomplete_model_transport(detail) {
-        return t!("error.chat.model_transport_incomplete", locale = locale).into_owned();
     }
     let translated = match code {
         "CHAT_ATTACHMENT_TOO_LARGE" => t!("error.chat.attachment_too_large", locale = locale),
@@ -207,6 +192,7 @@ pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> Stri
             )
         }
         "CHAT_SESSION_DELETE_FAILED" => t!("error.chat.session_delete_failed", locale = locale),
+        c if c.starts_with("AGUI_") => t!("agents.agui.replay_incomplete", locale = locale),
         // Artifact codes keep their historical generic fallback (the concrete
         // diagnostic stays in `detail`); unknown codes do the same.
         _ => {
@@ -218,6 +204,41 @@ pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> Stri
         tracing::debug!(code, detail, "chat error diagnostic");
     }
     translated.into_owned()
+}
+
+/// Preserve raw framework/model diagnostics on native `AGENT_RUN_FAILED` SSE frames
+/// so live failure notices render the same expandable error details as persisted history.
+pub(crate) fn agui_run_error_message(code: &str, detail: &str, locale: SupportedLocale) -> String {
+    if let Some(message) = known_detail_message(detail, locale) {
+        return message;
+    }
+    if code == "AGENT_RUN_FAILED" && !detail.trim().is_empty() {
+        tracing::debug!(code, detail, "chat agui run error diagnostic");
+        return detail.to_owned();
+    }
+    message(code, detail, locale)
+}
+
+fn known_detail_message(detail: &str, locale: SupportedLocale) -> Option<String> {
+    if let Some(message) = crate::shared::i18n_message::MessageText::decode(detail) {
+        return Some(message.render(locale.as_str()));
+    }
+    if detail.starts_with("framework.") || detail.starts_with("plugin.") {
+        let translated = tron_i18n::translate(locale.as_str(), detail).into_owned();
+        if !translated.contains("%{") {
+            return Some(translated);
+        }
+    }
+    if let Some(message) = context_budget_message(detail, locale) {
+        return Some(message);
+    }
+    if let Some(message) = external_agent_rejection_message(detail, locale) {
+        return Some(message);
+    }
+    if is_incomplete_model_transport(detail) {
+        return Some(t!("error.chat.model_transport_incomplete", locale = locale).into_owned());
+    }
+    None
 }
 
 fn external_agent_rejection_message(detail: &str, locale: SupportedLocale) -> Option<String> {

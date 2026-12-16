@@ -7,7 +7,7 @@ import {
 const storageKey = "tron.aguiWorkReplayPreferences";
 const changedEventName = "tron.aguiWorkReplayPreferences.changed";
 
-export const defaultAguiWorkReplayTurnLimit = 5;
+export const defaultAguiWorkReplayTurnLimit = 1;
 export const minimumAguiWorkReplayTurnLimit = 1;
 export const maximumAguiWorkReplayTurnLimit = 20;
 

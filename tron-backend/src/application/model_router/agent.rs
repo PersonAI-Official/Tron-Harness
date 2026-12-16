@@ -19,6 +19,14 @@ impl AgentModelRouter {
         self.inner = self.inner.with_router(router);
         self
     }
+
+    pub fn with_framework_host(
+        mut self,
+        host: crate::application::agent::FrameworkHost,
+    ) -> Self {
+        self.inner = self.inner.with_framework_host(host);
+        self
+    }
     pub fn new(models: ModelService, providers: ModelProviderService) -> Self {
         Self {
             inner: ChatAutoModelRouter::new(models, providers),

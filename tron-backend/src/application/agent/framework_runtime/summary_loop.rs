@@ -1,6 +1,6 @@
 //! The product authorizes the source; Framework owns execution and summarization.
 use eliteforge_agent_core as fw;
-use eliteforge_agent_memory::{CompressionOptions, MemoryCompactor, SummaryStore};
+use eliteforge_agent_official_plugin_memory::{CompressionOptions, MemoryCompactor, SummaryStore};
 use eliteforge_agent_official_plugin_storage_local::SqliteDatabase;
 use std::sync::Arc;
 #[derive(Clone)]

@@ -178,7 +178,7 @@ pub(super) async fn update(
     Json(request): Json<UpdateContextLayoutRequest>,
 ) -> Result<Json<ApiResponse<ContextLayoutVo>>, LayoutError> {
     // Validate the unmodified request. Never normalize invalid totals while saving.
-    eliteforge_agent_memory::ContextShareAllocation::new(request.shares.clone())
+    eliteforge_agent_official_plugin_memory::ContextShareAllocation::new(request.shares.clone())
         .map_err(|_| LayoutError::invalid_total(&headers))?;
     let current = state.short_term_memory.framework_context_config();
     let contributors = state

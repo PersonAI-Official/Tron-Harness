@@ -582,6 +582,10 @@ capabilities.center.version_changed:
   en: "Installed version changed; refresh and review again"
   zh-CN: "本地版本已变化，请刷新后重新确认"
 
+capabilities.center.release_changed:
+  en: "Release archive digest changed since review; refresh and review again"
+  zh-CN: "目标版本归档校验和在确认后发生变化，请刷新并重新审核后再安装"
+
 capabilities.center.install_incomplete:
   en: "Capability installation did not complete"
   zh-CN: "能力包安装未完成"
@@ -613,6 +617,38 @@ capabilities.center.builtin:
 capabilities.center.not_newer:
   en: "The same or a newer version is already installed"
   zh-CN: "已安装相同或更高版本"
+
+capabilities.center.remote_failed:
+  en: "Could not reach GitHub registry: %{detail}"
+  zh-CN: "连接 GitHub 索引仓失败：%{detail}"
+
+capabilities.center.integrity_failed:
+  en: "Capability archive verification failed: %{detail}"
+  zh-CN: "能力包归档校验失败：%{detail}"
+
+capabilities.center.storage_failed:
+  en: "Capability center storage is unavailable"
+  zh-CN: "能力中心本地存储不可用"
+
+capabilities.center.invalid_github_repo:
+  en: "Enter a valid GitHub repository (owner/repo or https://github.com/owner/repo)"
+  zh-CN: "请输入有效的 GitHub 仓库地址（owner/repo 或 https://github.com/owner/repo）"
+
+capabilities.center.no_release_assets:
+  en: "No installable .zip capability archive was found in this GitHub repository's releases"
+  zh-CN: "该 GitHub 仓库的 Release 中未找到可安装的 .zip 能力包归档"
+
+capabilities.center.settings_invalid:
+  en: "Invalid capability center settings"
+  zh-CN: "能力中心设置无效"
+
+capabilities.center.settings_conflict:
+  en: "Configuration file changed on disk; reopen settings and try again"
+  zh-CN: "配置文件已被外部修改，请重新打开设置后再试"
+
+capabilities.center.settings_save_failed:
+  en: "Failed to save capability center settings"
+  zh-CN: "保存能力中心设置失败"
 
 capabilities.center.builtin_category.core_tools:
   en: "Core Tools"

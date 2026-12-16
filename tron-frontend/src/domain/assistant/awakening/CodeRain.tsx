@@ -319,7 +319,7 @@ export function CodeRain({
     const draw = (now: number) => {
       frame = 0;
       if (document.hidden) return;
-      const minInterval = windowFocused ? 1000 / 30 - 1 : 1000 / 12 - 1;
+      const minInterval = windowFocused ? 1000 / 60 - 1 : 1000 / 30 - 1;
       if (last && now - last < minInterval) {
         frame = requestAnimationFrame(draw);
         return;

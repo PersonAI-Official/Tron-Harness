@@ -253,8 +253,8 @@ impl ProtocolBuffer {
     }
 }
 
-const MAX_PROTOCOL_BUFFER_BYTES: usize = 8 * 1024 * 1024;
-const MAX_PROTOCOL_BUFFER_FRAMES: usize = 8192;
+const MAX_PROTOCOL_BUFFER_BYTES: usize = 32 * 1024 * 1024;
+const MAX_PROTOCOL_BUFFER_FRAMES: usize = 32768;
 const MAX_OVERSIZED_DROP_HISTORY: usize = 64;
 
 pub(crate) struct AgentAguiStreamWatch {

@@ -32,18 +32,31 @@ pub(super) fn encode(message: &AgentMessage) -> Result<Message, String> {
     for part in &message.parts {
         let block = match part {
             AgentMessagePart::Text { text } => ContentBlock::Text { text: text.clone() },
-            AgentMessagePart::Image { mime_type, data } => ContentBlock::Media {
-                media: MediaContent {
-                    mime_type: mime_type.clone(),
-                    source: MediaSource::Base64(data.clone()),
-                    name: None,
-                    estimated_tokens: Some(crate::domain::agent::estimate_base64_image_tokens(
-                        mime_type,
-                        data,
-                        crate::domain::agent::ImageTokenModelFamily::Generic,
-                    )),
-                },
-            },
+            AgentMessagePart::Image { mime_type, data } => {
+                let (source, estimated_tokens) = if MediaSource::is_public_url_str(data) {
+                    (
+                        MediaSource::Url(data.clone()),
+                        crate::domain::agent::DEFAULT_IMAGE_FALLBACK_TOKENS,
+                    )
+                } else {
+                    (
+                        MediaSource::Base64(data.clone()),
+                        crate::domain::agent::estimate_base64_image_tokens(
+                            mime_type,
+                            data,
+                            crate::domain::agent::ImageTokenModelFamily::Generic,
+                        ),
+                    )
+                };
+                ContentBlock::Media {
+                    media: MediaContent {
+                        mime_type: mime_type.clone(),
+                        source,
+                        name: None,
+                        estimated_tokens: Some(estimated_tokens),
+                    },
+                }
+            }
             AgentMessagePart::ToolCall {
                 call_id,
                 tool_name,
@@ -213,7 +226,7 @@ pub(crate) fn decode(message: &Message) -> Result<AgentMessage, String> {
         parts = vec![AgentMessagePart::ToolResult {
             call_id: message.tool_call_id.clone(),
             tool_name: "framework".into(),
-            output: message.content.protocol_text(),
+            output: message.content.protocol_text_without_media(),
             externalized: message
                 .tool_result
                 .as_ref()

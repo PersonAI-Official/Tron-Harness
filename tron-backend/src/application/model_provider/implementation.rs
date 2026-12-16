@@ -23,7 +23,6 @@ use serde_json::Value;
 
 use url::Url;
 
-mod capability_center;
 mod chat_auto_routes;
 mod configured_providers;
 pub use configured_providers::{
@@ -76,6 +75,19 @@ pub struct ModelProviderService {
     device_id: String,
     cipher: Arc<dyn VariableCipher>,
     adapters: Arc<HashMap<ModelProviderCode, Arc<dyn ModelProviderAdapter>>>,
+    personai_pack_active: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ModelProviderService {
+    pub fn set_personai_pack_active(&self, active: bool) {
+        self.personai_pack_active
+            .store(active, std::sync::atomic::Ordering::Release);
+    }
+
+    pub fn is_personai_pack_active(&self) -> bool {
+        self.personai_pack_active
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
 }
 
 #[derive(Debug, Clone)]
