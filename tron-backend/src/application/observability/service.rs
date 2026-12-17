@@ -86,12 +86,6 @@ pub struct TraceSort {
     pub field: TraceSortField,
     pub direction: TraceSortDirection,
 }
-#[derive(Clone, Copy, Debug, Deserialize, utoipa::ToSchema)]
-pub enum TraceCategory {
-    Page,
-    Agent,
-}
-
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TraceAgentOption {
@@ -109,7 +103,6 @@ pub struct TraceFilters {
 #[derive(Clone, Debug)]
 pub struct TraceQuery {
     pub filters: TraceFilters,
-    pub category: Option<TraceCategory>,
     pub sorts: Vec<TraceSort>,
     pub sort_by: TraceSortField,
     pub sort_direction: TraceSortDirection,

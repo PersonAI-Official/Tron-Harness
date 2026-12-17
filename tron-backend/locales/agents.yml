@@ -229,6 +229,10 @@ tron.assistant.runtime_failed:
   en: "PersonAI execution failed; inspect its work history"
   zh-CN: "PersonAI 运行失败，请查看工作记录"
 
+tron.assistant.model_required:
+  en: "Configure a model provider and an available chat model before starting PersonAI"
+  zh-CN: "请先配置模型供应商并启用可用对话模型后再启动 PersonAI"
+
 # --- Task execution ---
 tron.task.not_found:
   en: "Task was not found"
@@ -739,6 +743,10 @@ automations.archived_invalid:
 automations.storage_failed:
   en: "automation storage operation failed"
   zh-CN: "自动化存储操作失败"
+
+automations.execution_running:
+  en: "a running automation execution cannot be deleted"
+  zh-CN: "运行中的自动化执行记录不能删除"
 
 # --- Provider auto-route labels (model select options) ---
 models.route.chat_auto:

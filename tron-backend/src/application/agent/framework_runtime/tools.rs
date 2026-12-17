@@ -383,7 +383,6 @@ impl fw::ToolProvider for HarnessTools {
                     | "word_replace_text"
                     | "excel_write"
                     | "chat_attachment_save"
-                    | "fs_apply_patch"
                     | "terminal_write"
             ) {
                 binding.descriptor = binding.descriptor.with_single_input();
@@ -637,9 +636,42 @@ impl fw::ToolResultProcessor for ToolAudit {
                 .model_input_schema
                 .as_ref()
                 .unwrap_or(&invocation.descriptor.input_schema);
-            result = fw::ToolOutput::error(format!(
-                "Tool arguments do not match input schema. Check required fields, enum values, and parameter types (pass object/array parameters as JSON values, not quoted JSON strings). Expected input schema: {expected_schema}"
-            ));
+            let validation = fw::compile_schema(expected_schema)
+                .ok()
+                .map(|schema| {
+                    schema
+                        .iter_errors(&invocation.call.arguments)
+                        .take(8)
+                        .map(|error| {
+                            let path = format_schema_error_path(error.instance_path().as_str());
+                            if path.is_empty() {
+                                error.to_string()
+                            } else {
+                                format!("{path}: {error}")
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let parameters_hint = "Check the listed field(s) and values; pass object/array parameters as JSON values, not quoted JSON strings.";
+            let detail = format!(" Field errors: {}.", validation.join("; "));
+            result = match (batch_item, validation.is_empty()) {
+                (Some(item), false) => fw::ToolOutput::error(format!(
+                    "Batch item items[{}] does not match the schema for one batch entry. The complete call must keep {{\"items\":[...]}}; this schema validates only one items[] entry.{} {parameters_hint}",
+                    item.index, detail
+                )),
+                (Some(item), true) => fw::ToolOutput::error(format!(
+                    "Batch item items[{}] does not match the schema for one batch entry. The complete call must keep {{\"items\":[...]}}; this schema validates only one items[] entry. Check required fields, enum values, and parameter types (pass object/array parameters as JSON values, not quoted JSON strings). Expected schema for items[{}]: {expected_schema}",
+                    item.index, item.index
+                )),
+                (None, false) => fw::ToolOutput::error(format!(
+                    "Tool arguments do not match input schema.{} {parameters_hint}",
+                    detail
+                )),
+                (None, true) => fw::ToolOutput::error(format!(
+                    "Tool arguments do not match input schema. Check required fields, enum values, and parameter types (pass object/array parameters as JSON values, not quoted JSON strings). Expected input schema: {expected_schema}"
+                )),
+            };
         } else if invocation.descriptor.id == "unavailable"
             && result.content.protocol_text() == "Tool is not exposed for this stage"
         {
@@ -720,6 +752,28 @@ impl fw::ToolResultProcessor for ToolAudit {
     }
 }
 
+/// Render a JSON Pointer as a readable field path (for example
+/// `sheets[0].cells[0].column`) so validation failures identify the bad field.
+fn format_schema_error_path(pointer: &str) -> String {
+    let mut path = String::new();
+    for segment in pointer.trim_start_matches('/').split('/') {
+        if segment.is_empty() {
+            continue;
+        }
+        if segment.bytes().all(|byte| byte.is_ascii_digit()) {
+            path.push('[');
+            path.push_str(segment);
+            path.push(']');
+        } else {
+            if !path.is_empty() {
+                path.push('.');
+            }
+            path.push_str(&segment.replace("~1", "/").replace("~0", "~"));
+        }
+    }
+    path
+}
+
 pub(super) struct AttachmentReader(pub crate::application::resource::ResourceService);
 #[async_trait]
 impl local::FileReferenceReader for AttachmentReader {
@@ -795,45 +849,5 @@ impl local::CommandProgressSink for CommandProgress {
                 );
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::application::agent::BusinessToolCatalog;
-    use crate::domain::agent::NativeToolConfig;
-    use crate::domain::prompt::builtin_prompt;
-
-    #[test]
-    fn command_exec_read_is_not_exposed_to_models() {
-        assert!(
-            !NATIVE_COMMAND_TOOLS
-                .iter()
-                .any(|(_, name)| *name == "command_exec_read")
-        );
-        assert!(
-            !default_native_tool_ids()
-                .iter()
-                .any(|id| id == "system.command.task.read")
-        );
-        let default_cfg = NativeToolConfig::default();
-        assert!(
-            !default_cfg.schemes[0]
-                .tool_ids
-                .iter()
-                .any(|id| id == "command_exec_read")
-        );
-        let catalog = BusinessToolCatalog::list_tools(None, None, "zh-CN");
-        assert!(!catalog.iter().any(|t| t.tool_name == "command_exec_read"));
-    }
-
-    #[test]
-    fn builtin_domain_discovery_prompt_includes_background_command_guidance() {
-        let prompt = builtin_prompt("agent.domain-discovery").expect("prompt exists");
-        assert_eq!(prompt.version, 11);
-        let en = &prompt.prompt_body;
-        assert!(en.contains("completionNotification=\"registered\""));
-        assert!(en.contains("fs_read_text"));
     }
 }

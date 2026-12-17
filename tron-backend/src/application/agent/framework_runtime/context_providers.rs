@@ -19,8 +19,14 @@ mod agent_directory_context;
 mod execution_context_block;
 #[path = "page_context.rs"]
 mod page_context;
+#[path = "session_plan_context.rs"]
+mod session_plan_context;
 #[path = "topic_context.rs"]
 mod topic_context;
+
+/// At most this share (out of 10,000) is borrowed from conversation history
+/// for the session plan block while it is part of the layout.
+const SESSION_PLAN_SHARE_CAP: u32 = 2500;
 
 pub(super) async fn assemble(
     input: &fw::ContextAssemblyInput<'_>,
@@ -90,18 +96,27 @@ pub(super) async fn assemble(
     if input.run.extensions.get::<fw::NonInteractive>().is_some() {
         instructions.push(fw::Message::system(super::goal_autonomy::guidance()?));
     }
-    // Plan mode is a run-local host decision, so its guidance joins the seed
-    // instructions instead of the editable developer prompt catalog.
+    // Plan mode is a run-local host decision. Its guidance and format are
+    // managed prompts when the host resolved them for this run: a key missing
+    // from an existing `ManagedDeveloperPrompts` map means the user disabled
+    // that prompt, so only fall back to the bundled text when the extension
+    // itself is absent (standalone hosts).
     if input
         .run
         .extensions
         .get::<tron_harness_capability::TronPlanMode>()
         .is_some()
     {
-        if let Some(guidance) =
-            crate::domain::prompt::builtin_prompt_text("agent.plan-mode-guidance")
-        {
-            let message = fw::Message::system(guidance.trim());
+        let managed = input.run.extensions.get::<fw::ManagedDeveloperPrompts>();
+        for key in ["agent.plan-mode-guidance", "agent.plan-format"] {
+            let text = match managed.as_ref() {
+                Some(prompts) => prompts.0.get(key).map(String::as_str),
+                None => crate::domain::prompt::builtin_prompt_text(key),
+            };
+            let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) else {
+                continue;
+            };
+            let message = fw::Message::system(text);
             if !instructions.contains(&message) {
                 instructions.push(message);
             }
@@ -138,6 +153,10 @@ pub(super) async fn assemble(
         .join("\n");
     let mut history = input.history.clone();
     let page_snapshot = page_context::project_value(&mut history)?;
+    let session_plan = input
+        .run
+        .extensions
+        .get::<crate::domain::chat::SessionPlanContextData>();
     let effective_input = input
         .budget
         .max_tokens
@@ -150,6 +169,9 @@ pub(super) async fn assemble(
     let mut source_order = config.context.providers.order.clone();
     if !source_order.iter().any(|id| id == "topic_memo") {
         source_order.push("topic_memo".into());
+    }
+    if session_plan.is_some() && !source_order.iter().any(|id| id == "session_plan") {
+        source_order.push("session_plan".into());
     }
     if let Some(services) = input.run.extensions.get::<fw::ScopedAgentServices>() {
         for source in services
@@ -176,6 +198,24 @@ pub(super) async fn assemble(
         }
         if let Some(topic) = shares.get_mut("topic_memo") {
             *topic += extra;
+        }
+    }
+    if session_plan.is_some() && !config.context.providers.shares.contains_key("session_plan") {
+        // `effective_shares` already funds a newly ordered block with one unit
+        // taken from history. Grow that to the capped plan share without
+        // changing the total allocation.
+        let target = shares
+            .get("current_session_history")
+            .copied()
+            .unwrap_or(0)
+            .min(SESSION_PLAN_SHARE_CAP)
+            .max(1);
+        let borrowed = target.saturating_sub(1);
+        if let Some(history) = shares.get_mut("current_session_history") {
+            *history = history.saturating_sub(borrowed);
+        }
+        if let Some(plan) = shares.get_mut("session_plan") {
+            *plan = target;
         }
     }
     let quotas = memory::ContextShareAllocation::new(shares)?.allocate(effective_input);
@@ -219,6 +259,11 @@ pub(super) async fn assemble(
         project_code: context.execution_scope.project_code.clone(),
         user_code: context.user_code.clone(),
     }));
+    if let Some(data) = session_plan.as_ref() {
+        contributors.push(Arc::new(session_plan_context::SessionPlanContributor {
+            data: Some(data.as_ref().clone()),
+        }));
+    }
     contributors.push(Arc::new(
         execution_context_block::ProjectInstructionsContributor {
             instructions: (!project_instructions_text.is_empty())
@@ -297,6 +342,15 @@ pub(super) async fn assemble(
         "topic_memo".into(),
         fw::ContextBlockConfig::new("topic_memo", fw::BlockBudget::tokens(quota("topic_memo"))),
     );
+    if session_plan.is_some() {
+        configs.insert(
+            "session_plan".into(),
+            fw::ContextBlockConfig::new(
+                "session_plan",
+                fw::BlockBudget::tokens(quota("session_plan")),
+            ),
+        );
+    }
     configs.insert(
         "project_instructions".into(),
         fw::ContextBlockConfig::new(
@@ -441,6 +495,19 @@ pub(super) async fn assemble(
     let mut order = config.context.providers.order.clone();
     if !order.iter().any(|id| id == "topic_memo") {
         order.push("topic_memo".into());
+    }
+    if session_plan.is_some() && !order.iter().any(|id| id == "session_plan") {
+        let position = order
+            .iter()
+            .position(|id| id == "project_instructions")
+            .or_else(|| {
+                order
+                    .iter()
+                    .position(|id| id == "topic_memo")
+                    .map(|index| index + 1)
+            })
+            .unwrap_or(order.len());
+        order.insert(position, "session_plan".into());
     }
     for (_, id) in plugin_order {
         if !order.contains(&id) {

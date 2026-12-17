@@ -26,7 +26,6 @@ pub struct QueryTracesRequest {
     pub agent_code: Option<String>,
     #[serde(default)]
     pub keyword_aliases: Vec<String>,
-    pub category: Option<crate::application::observability::TraceCategory>,
     #[serde(default)]
     pub sorts: Vec<TraceSort>,
     #[serde(default)]
@@ -53,10 +52,6 @@ pub struct GetMetricsRequest {
 }
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/api/v1/observability/browser-spans",
-            post(record_browser_span),
-        )
         .route("/api/v1/observability/logs/query", post(query_logs))
         .route("/api/v1/observability/traces/query", post(query_traces))
         .route("/api/v1/observability/traces/{trace_id}", get(get_trace))
@@ -138,7 +133,6 @@ pub async fn query_traces(
                 agent_code: q.agent_code.filter(|v| !v.is_empty()),
                 keyword_aliases: aliases,
             },
-            category: Some(crate::application::observability::TraceCategory::Agent),
             sorts: q.sorts,
             sort_by: q.sort_by,
             sort_direction: q.sort_direction,
@@ -159,11 +153,7 @@ pub async fn query_traces(
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        if matches!(
-            q.category,
-            Some(crate::application::observability::TraceCategory::Agent)
-        ) && !extra_workspaces.is_empty()
-        {
+        if !extra_workspaces.is_empty() {
             let name_service = state.agent_management.clone();
             names.extend(
                 tokio::task::spawn_blocking(move || {
@@ -192,15 +182,8 @@ pub async fn query_traces(
             })
             .collect::<std::collections::BTreeMap<_, _>>();
         for trace in &mut page.records {
-            if matches!(
-                q.category,
-                Some(crate::application::observability::TraceCategory::Agent)
-            ) {
-                if let Some(name) =
-                    names.get(&(trace.workspace_code.clone(), trace.trigger.clone()))
-                {
-                    trace.trigger = name.clone();
-                }
+            if let Some(name) = names.get(&(trace.workspace_code.clone(), trace.trigger.clone())) {
+                trace.trigger = name.clone();
             }
             trace.session_name = titles
                 .get(&(trace.workspace_code.clone(), trace.session_code.clone()))
@@ -373,7 +356,6 @@ pub async fn get_metrics(
             .await?
             .metrics(TraceQuery {
                 filters: Default::default(),
-                category: None,
                 sorts: Vec::new(),
                 sort_by: TraceSortField::default(),
                 sort_direction: TraceSortDirection::default(),
@@ -556,21 +538,6 @@ pub async fn query_logs(
     .map_err(|e| ObservabilityApiError(e, auth.locale))
 }
 
-#[derive(Clone, Copy, Deserialize, utoipa::ToSchema)]
-enum BrowserSpanKind {
-    Page,
-    Resource,
-    Request,
-}
-
-#[derive(Clone, Copy, Deserialize, utoipa::ToSchema)]
-enum BrowserRequestFailure {
-    Cancelled,
-    Timeout,
-    Network,
-    Http,
-}
-
 fn ignored_polling_log_path(path: &str) -> bool {
     path.starts_with("/api/v1/observability/")
         || (path.starts_with("/api/v1/agents/agui/streams/")
@@ -580,7 +547,8 @@ fn ignored_polling_log_path(path: &str) -> bool {
                 || path.ends_with("/user-input-requests")
                 || path.ends_with("/subagents")
                 || path.contains("/subagents/")
-                || path.ends_with("/history/query")))
+                || path.ends_with("/history/query")
+                || path.ends_with("/usage-summary")))
         || matches!(
             path,
             "/api/v1/health"
@@ -593,45 +561,6 @@ fn ignored_polling_log_path(path: &str) -> bool {
                 | "/api/v1/profiles/events"
                 | "/api/v1/system/skins/events"
         )
-}
-
-/// Record completed application API requests without credentials, query strings or polling noise.
-#[allow(dead_code)]
-#[derive(Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BrowserSpanRequest {
-    kind: BrowserSpanKind,
-    phase: Option<String>,
-    trace_id: String,
-    span_id: String,
-    parent_span_id: Option<String>,
-    started_at: i64,
-    ended_at: i64,
-    method: String,
-    path: String,
-    status: u16,
-    failure: Option<BrowserRequestFailure>,
-}
-
-#[derive(Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BrowserSpansRequest {
-    spans: Vec<BrowserSpanRequest>,
-}
-
-#[utoipa::path(post, path="/api/v1/observability/browser-spans", tag="Observability",
-    request_body=BrowserSpansRequest, responses((status=200,body=ApiResponse<EmptyData>),(status=400,body=ApiResponse<EmptyData>)))]
-pub async fn record_browser_span(
-    State(_state): State<AppState>,
-    auth: RequestAuthContext,
-    request: Result<Json<BrowserSpansRequest>, axum::extract::rejection::JsonRejection>,
-) -> Result<Json<ApiResponse<EmptyData>>, ObservabilityApiError> {
-    let invalid = || ObservabilityApiError(ObservabilityError::InvalidQuery, auth.locale.clone());
-    let Json(batch) = request.map_err(|_| invalid())?;
-    if batch.spans.is_empty() || batch.spans.len() > 100 {
-        return Err(invalid());
-    }
-    Ok(Json(ApiResponse::protocol_success(EmptyData {})))
 }
 
 pub async fn log_application_request(

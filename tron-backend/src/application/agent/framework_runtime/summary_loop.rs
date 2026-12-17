@@ -63,8 +63,7 @@ impl fw::AgentLoop for SummaryLoop {
             let prior=lifecycle.read_context(&run.session_id,"tron.session-summary-view").await?;
             lifecycle.write_context(&run.session_id,"tron.session-summary-view",prior.map(|(revision,_)|revision),projection.clone()).await?;
             projection["usage"]=serde_json::to_value(&result.usage).map_err(|e|fw::StateError::Backend(e.to_string()))?;
-            let mut event=fw::SessionEvent::new(&run.session_id,"tron.session-summary-view",projection.clone());event.run_id=Some(run.run_id);
-            lifecycle.append_event(event).await?;
+            // The context key is the only record of the summary view.
             Ok(projection)
         }).await?;
         Ok(fw::RunResult {

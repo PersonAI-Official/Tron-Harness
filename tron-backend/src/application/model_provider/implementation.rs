@@ -56,11 +56,24 @@ const PERSON_AI_DEFAULT_SERVER_BASE_URL: &str = "https://personai.chat/person-ai
 const PERSON_AI_CLIENT_NAME: &str = "Tron";
 const PERSON_AI_PRODUCT_CODE: &str = "tron";
 const PERSON_AI_PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Preview builds use the `0.x` version line. PersonAI enforces a minimum
+/// `X-Product-Version`, so a `0.x` preview version is rejected by the gateway
+/// even though it contains the current provider integration. Report a
+/// compatible product version for those builds instead.
+const PERSON_AI_NIGHTLY_PRODUCT_VERSION: &str = "1.2.0";
 const PROVIDER_RUNTIME_PREFIX: &str = "PERSON_AI:";
 const PERSON_AI_RERANK_PREFIX: &str = "PERSON_AI:RERANK:";
 const PERSON_AI_EMBEDDING_PREFIX: &str = "PERSON_AI:EMBEDDING:";
 const TOKEN_REFRESH_LEAD_MILLIS: i64 = 7 * 24 * 60 * 60 * 1000;
 const MAX_PROVIDER_SYNC_RUNS: i64 = 10;
+
+fn person_ai_product_version() -> &'static str {
+    if PERSON_AI_PRODUCT_VERSION.starts_with("0.") {
+        PERSON_AI_NIGHTLY_PRODUCT_VERSION
+    } else {
+        PERSON_AI_PRODUCT_VERSION
+    }
+}
 
 #[derive(Clone)]
 pub struct ModelProviderService {

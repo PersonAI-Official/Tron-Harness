@@ -96,13 +96,23 @@ impl PromptRepository for SqlitePromptRepositorySql<'_> {
     }
 
     fn delete_prompt(&mut self, prompt_code: &str) -> Result<bool, PromptError> {
-        self.connection
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        // 旧外键 `prompt_parameters/prompt_variables.prompt_code → prompts(prompt_code) ON DELETE CASCADE`
+        // 的显式实现：子表先于父表删除。
+        transaction
+            .execute("DELETE FROM prompt_variables WHERE prompt_code = ?1", params![prompt_code])
+            .map_err(storage_error)?;
+        transaction
+            .execute("DELETE FROM prompt_parameters WHERE prompt_code = ?1", params![prompt_code])
+            .map_err(storage_error)?;
+        let removed = transaction
             .execute(
                 "DELETE FROM prompts WHERE prompt_code = ?1",
                 params![prompt_code],
             )
-            .map(|count| count > 0)
-            .map_err(storage_error)
+            .map_err(storage_error)?;
+        transaction.commit().map_err(storage_error)?;
+        Ok(removed > 0)
     }
 }
 

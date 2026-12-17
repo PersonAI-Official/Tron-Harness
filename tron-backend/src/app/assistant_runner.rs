@@ -23,6 +23,52 @@ fn memory_execution_error(
     }
 }
 
+pub(crate) fn assistant_has_available_models(
+    state: &AppState,
+    assistant_code: &str,
+) -> Result<bool, AssistantError> {
+    let router = crate::application::model_router::AgentModelRouter::new(
+        state.models.clone(),
+        state.model_providers.clone(),
+    )
+    .with_agent_management(state.agent_management.clone())
+    .with_framework_host(state.agent_framework.clone());
+    router
+        .has_available_models("", assistant_code)
+        .map_err(AssistantError::Runtime)
+}
+
+/// The due assistants that also have a model; nothing else is scheduled.
+fn available_assistant_codes(
+    state: &AppState,
+    due_codes: &[String],
+) -> Result<Vec<String>, AssistantError> {
+    let assistants = state.assistants.list()?;
+    let mut available = Vec::new();
+    for assistant in assistants {
+        if assistant.enabled
+            && due_codes.contains(&assistant.assistant_code)
+            && assistant_has_available_models(state, &assistant.assistant_code)?
+        {
+            available.push(assistant.assistant_code);
+        }
+    }
+    Ok(available)
+}
+
+fn model_unavailable_summary(event: &AssistantEvent) -> String {
+    let locale = crate::shared::locale::SupportedLocale::from_raw(
+        event.payload["locale"].as_str().unwrap_or("zh-CN"),
+    )
+    .as_str()
+    .to_owned();
+    t!(
+        "agent_runtime.assistant.model_unavailable_skipped",
+        locale = &locale
+    )
+    .into_owned()
+}
+
 pub(super) struct PlatformAssistantExecutor {
     pub state: AppState,
 }
@@ -34,10 +80,19 @@ impl PlatformAssistantExecutor {
 #[async_trait::async_trait]
 impl AssistantExecutor for PlatformAssistantExecutor {
     fn is_ready(&self) -> Result<bool, AssistantError> {
-        self.state
+        let has_profile = self
+            .state
             .profiles
             .active()
             .map(|profile| profile.is_some())
+            .map_err(|error| AssistantError::Runtime(error.to_string()))?;
+        if !has_profile {
+            return Ok(false);
+        }
+        self.state
+            .models
+            .chat_readiness()
+            .map(|readiness| readiness.auto_chat_ready)
             .map_err(|error| AssistantError::Runtime(error.to_string()))
     }
 
@@ -45,6 +100,19 @@ impl AssistantExecutor for PlatformAssistantExecutor {
         &self,
         event: &mut AssistantEvent,
     ) -> Result<EventPreparation, AssistantError> {
+        if !assistant_has_available_models(&self.state, &event.assistant_code)? {
+            let summary = model_unavailable_summary(event);
+            return Ok(if matches!(
+                event.source,
+                AssistantEventSource::Heartbeat
+                    | AssistantEventSource::MemoryBatch
+                    | AssistantEventSource::TaskReminder
+            ) {
+                EventPreparation::Skip { summary }
+            } else {
+                EventPreparation::Fail { reason: summary }
+            });
+        }
         if event.source != AssistantEventSource::Heartbeat {
             return Ok(EventPreparation::Proceed);
         }
@@ -207,6 +275,20 @@ impl PlatformAssistantExecutor {
         event: AssistantEvent,
         session: AssistantSession,
     ) -> Result<AssistantExecutionOutcome, AssistantError> {
+        if !assistant_has_available_models(&self.state, &event.assistant_code)? {
+            if matches!(
+                event.source,
+                AssistantEventSource::Heartbeat
+                    | AssistantEventSource::MemoryBatch
+                    | AssistantEventSource::TaskReminder
+            ) {
+                return Ok(AssistantExecutionOutcome {
+                    summary: model_unavailable_summary(&event),
+                    awaiting_input: false,
+                });
+            }
+            return Err(AssistantError::ModelRequired);
+        }
         let assistant = self.state.assistants.get(&event.assistant_code)?;
         if assistant.kind == AssistantKind::Memory
             && event.payload.get("businessNotice").is_none()
@@ -343,7 +425,7 @@ impl PlatformAssistantExecutor {
         .with_framework_host(self.state.agent_framework.clone());
         let (model, route) = router
             .resolve_initial("", &session.session_code, &event.assistant_code, None)
-            .map_err(AssistantError::Runtime)?;
+            .map_err(|error| AssistantError::Runtime(error.to_string()))?;
         // The transcript records the input, while live event data and fixed
         // operating instructions belong to their configured contributors.
         let prompt = if event.source == AssistantEventSource::UserMessage {
@@ -522,17 +604,43 @@ pub(super) fn start(state: AppState) {
             }
         }
     });
-    let heartbeat_assistants = state.assistants.clone();
+    let heartbeat_state = state.clone();
     state
         .automations
         .register_builtin_interval(
             crate::application::automation::BuiltinScheduleTarget::AssistantHeartbeat,
             std::time::Duration::from_secs(2),
             Arc::new(move || {
-                if let Err(error) =
-                    heartbeat_assistants.schedule_heartbeats(chrono::Utc::now().timestamp_millis())
+                // Model availability costs several queries per assistant, so
+                // it is resolved only for assistants whose heartbeat is due.
+                let due = match heartbeat_state
+                    .assistants
+                    .due_heartbeat_codes(chrono::Utc::now().timestamp_millis())
                 {
-                    tracing::error!("PersonAI heartbeat scheduling: {error}");
+                    Ok(due) => due,
+                    Err(error) => {
+                        tracing::error!("PersonAI heartbeat due check: {error}");
+                        return;
+                    }
+                };
+                if due.is_empty() {
+                    return;
+                }
+                match available_assistant_codes(&heartbeat_state, &due) {
+                    Ok(available_codes) => {
+                        if available_codes.is_empty() {
+                            return;
+                        }
+                        if let Err(error) = heartbeat_state.assistants.schedule_heartbeats_for(
+                            chrono::Utc::now().timestamp_millis(),
+                            &available_codes,
+                        ) {
+                            tracing::error!("PersonAI heartbeat scheduling: {error}");
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!("PersonAI heartbeat availability check: {error}");
+                    }
                 }
             }),
         )
@@ -562,7 +670,9 @@ pub(super) fn start(state: AppState) {
                         let Some(owner) = task.owner_assistant_code.clone() else {
                             continue;
                         };
-                        if !state.assistants.get(&owner).is_ok_and(|d| d.enabled) {
+                        if !state.assistants.get(&owner).is_ok_and(|d| d.enabled)
+                            || !assistant_has_available_models(&state, &owner).unwrap_or(false)
+                        {
                             continue;
                         }
                         if state

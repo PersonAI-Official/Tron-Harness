@@ -247,6 +247,14 @@ const HOST_BLOCKS: &[HostBlock] = &[
         compression: CompressionSource::Keep,
     },
     HostBlock {
+        id: "session_plan",
+        text: ContextBlockTextKeys {
+            display_name: "agent_runtime.context.block.session_plan.name",
+            description: "agent_runtime.context.block.session_plan.description",
+        },
+        compression: CompressionSource::Keep,
+    },
+    HostBlock {
         id: "project_instructions",
         text: ContextBlockTextKeys {
             display_name: "agent_runtime.context.block.project_instructions.name",

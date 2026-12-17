@@ -60,32 +60,29 @@ impl AgentRunContextBuilder {
                 .as_ref()
                 .is_some_and(|owner| owner.kind == "ASSISTANT" && owner.code == agent_code)
             {
-                // All tools is the platform-wide catalog, including workspace
-                // tools. Their own scope and permission checks still apply.
-                if policy.tool_assignment_mode
-                    != crate::domain::agent::ToolAssignmentMode::AllPlatformTools
-                {
-                    let aliases = effective_tool_records
-                        .iter()
-                        .filter_map(|tool| {
-                            crate::application::agent::assistant_tool_replacement(&tool.tool_code)
-                        })
-                        .map(str::to_owned)
-                        .collect::<Vec<_>>();
-                    effective_tool_records.retain(|tool| {
-                        !crate::application::agent::tool_catalog::assistant_workspace_tool(tool)
-                    });
-                    effective_tool_records.extend(
-                        self.management
-                            .tools_by_codes(&aliases, locale)
-                            .into_iter()
-                            .filter(|tool| {
-                                tool.availability_state == ToolAvailabilityState::Available
-                            }),
-                    );
-                    let mut seen = HashSet::new();
-                    effective_tool_records.retain(|tool| seen.insert(tool.tool_code.clone()));
-                }
+                // Workspace-scoped tools are rejected for the owning assistant, so
+                // every assignment mode runs the same replacement: drop them and
+                // expose the assistant-scoped aliases instead.
+                let aliases = effective_tool_records
+                    .iter()
+                    .filter_map(|tool| {
+                        crate::application::agent::assistant_tool_replacement(&tool.tool_code)
+                    })
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                effective_tool_records.retain(|tool| {
+                    !crate::application::agent::tool_catalog::assistant_workspace_tool(tool)
+                });
+                effective_tool_records.extend(
+                    self.management
+                        .tools_by_codes(&aliases, locale)
+                        .into_iter()
+                        .filter(|tool| {
+                            tool.availability_state == ToolAvailabilityState::Available
+                        }),
+                );
+                let mut seen = HashSet::new();
+                effective_tool_records.retain(|tool| seen.insert(tool.tool_code.clone()));
             } else {
                 effective_tool_records.retain(|tool| {
                     !tool

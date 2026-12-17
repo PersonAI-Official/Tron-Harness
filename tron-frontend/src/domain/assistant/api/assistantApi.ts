@@ -1,4 +1,5 @@
 import { normalizeWorkspaceInternalAgentRecord, type WorkspaceInternalAgentRecordApi } from "@/domain/agent/api/agentManagementApi";
+import type { ChatUsageSummary } from "@/domain/chat/api/chatApi";
 import { requestApi } from "@/shared/api/httpClient";
 import { normalizeChatSession, type ChatSession } from "@tron/chat-core";
 
@@ -6,7 +7,8 @@ export interface Assistant {
   description?: string;
   assistantCode: string; name: string; rolePrompt: string;
   avatarId: string; candidateModelCodes: string[];
-  enabled: boolean; heartbeatMinutes: number; memoryAutoApprove: boolean;
+  enabled: boolean; available: boolean; effectiveEnabled: boolean;
+  heartbeatMinutes: number; memoryAutoApprove: boolean;
   kind: "Main" | "Memory" | "Custom"; isMain: boolean;
   createdAt: number; updatedAt: number;
 }
@@ -44,6 +46,8 @@ export const listAssistantEvents = (assistantCode: string, signal?: AbortSignal)
 export interface AssistantThread { sessionCode: string; title: string | null; status: string; latestRunCode: string | null; }
 export const listAssistantThreads = (assistantCode: string, signal?: AbortSignal) => requestApi<AssistantThread[]>("GET /api/v1/assistants/{assistantCode}/threads", { pathParams: { assistantCode }, signal });
 export const getAssistantThreadHistory = (assistantCode: string, sessionCode: string, query: import("@personai/agent-ui-chat-core").HistoryQuery, signal?: AbortSignal) => requestApi<import("@personai/agent-ui-chat-core").SessionHistory>("POST /api/v1/assistants/{assistantCode}/threads/{sessionCode}/history/query", { pathParams: { assistantCode, sessionCode }, body: { size: query.limit, cursor: query.cursor }, signal });
+/** Aggregated usage of every committed model step of a thread; `null` when no step reported usage. */
+export const getAssistantThreadUsageSummary = (assistantCode: string, sessionCode: string, signal?: AbortSignal) => requestApi<ChatUsageSummary | null>("GET /api/v1/assistants/{assistantCode}/threads/{sessionCode}/usage-summary", { pathParams: { assistantCode, sessionCode }, signal });
 
 /** PersonAI definitions are independent and intentionally absent from ordinary Agent lists. */
 export const getAssistantResources = (assistantCode: string, signal?: AbortSignal) => requestApi<WorkspaceInternalAgentRecordApi>("GET /api/v1/assistants/{assistantCode}", { pathParams: { assistantCode }, signal }).then(record => normalizeWorkspaceInternalAgentRecord({ ...record, description: record.description ?? "", platformDefined: true }));

@@ -3,6 +3,7 @@ use std::{collections::BTreeSet, fs, path::Path};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
+    adapters::outbound::persistence::sqlite::in_lists::InList,
     application::workspace::{WorkspacePurgeOutcome, WorkspaceReadRepository, WorkspaceRepository},
     domain::workspace::{
         Workspace, WorkspaceError, WorkspaceStatus, workspace_status_from_storage,
@@ -201,31 +202,27 @@ fn delete_workspace_subtree(
     if workspace_codes.is_empty() {
         return Ok(WorkspacePurgeOutcome::default());
     }
-    let scope =
-        serde_json::to_string(workspace_codes).map_err(|_| WorkspaceError::StorageFailure)?;
+    let scope = InList::new(1, workspace_codes.iter().map(String::as_str));
+    let codes = scope.placeholders();
     let tx =
         crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(
             connection,
             rusqlite::TransactionBehavior::Immediate,
         )
         .map_err(storage_error)?;
-    // Every row owned by the subtree disappears in this transaction, so
-    // self-references and NO ACTION constraints can be checked at commit time.
-    tx.execute_batch("PRAGMA defer_foreign_keys = ON;")
-        .map_err(storage_error)?;
 
     let storage_locators = {
         let mut statement = tx
-            .prepare(
+            .prepare(&format!(
                 "SELECT storage_locator FROM resource_files
-                 WHERE workspace_code IN (SELECT value FROM json_each(?1))
+                 WHERE workspace_code IN ({codes})
                  UNION
                  SELECT storage_locator FROM resource_chat_session_attachments
-                 WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-            )
+                 WHERE workspace_code IN ({codes})",
+            ))
             .map_err(storage_error)?;
         statement
-            .query_map([&scope], |row| row.get::<_, String>(0))
+            .query_map(scope.params(), |row| row.get::<_, String>(0))
             .map_err(storage_error)?
             .collect::<Result<BTreeSet<_>, _>>()
             .map_err(storage_error)?
@@ -235,209 +232,268 @@ fn delete_workspace_subtree(
 
     // Task-owned relations first, then tasks.
     tx.execute(
-        "DELETE FROM assistant_work_changes
-         WHERE task_code IN (
-             SELECT task_code FROM tasks WHERE workspace_code IN (SELECT value FROM json_each(?1))
-         )
-            OR json_extract(record_json, '$.sessionCode') IN (
-             SELECT session_id FROM workspace_session_links WHERE workspace_code IN (SELECT value FROM json_each(?1))
-         )",
-        [&scope],
+        &format!(
+            "DELETE FROM assistant_work_changes
+             WHERE task_code IN (
+                 SELECT task_code FROM tasks WHERE workspace_code IN ({codes})
+             )
+                OR session_code IN (
+                 SELECT session_id FROM workspace_session_links WHERE workspace_code IN ({codes})
+             )",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM task_agent_links
-         WHERE task_code IN (SELECT task_code FROM tasks WHERE workspace_code IN (SELECT value FROM json_each(?1)))",
-        [&scope],
+        &format!(
+            "DELETE FROM task_agent_links
+             WHERE task_code IN (SELECT task_code FROM tasks WHERE workspace_code IN ({codes}))",
+        ),
+        scope.params(),
+    )
+    .map_err(storage_error)?;
+    // 旧外键 `task_execution_records.task_code → tasks(task_code) ON DELETE CASCADE` 的显式实现：
+    // 执行记录先于任务删除。
+    tx.execute(
+        &format!(
+            "DELETE FROM task_execution_records
+             WHERE task_code IN (SELECT task_code FROM tasks WHERE workspace_code IN ({codes}))",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM tasks WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM tasks WHERE workspace_code IN ({codes})"),
+        scope.params(),
     )
     .map_err(storage_error)?;
 
     // Projects own topics.
     tx.execute(
-        "DELETE FROM topic_memos
-         WHERE project_code IN (SELECT project_code FROM projects WHERE workspace_code IN (SELECT value FROM json_each(?1)))",
-        [&scope],
+        &format!(
+            "DELETE FROM topic_memos
+             WHERE project_code IN (SELECT project_code FROM projects WHERE workspace_code IN ({codes}))",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM topic_references
-         WHERE project_code IN (SELECT project_code FROM projects WHERE workspace_code IN (SELECT value FROM json_each(?1)))",
-        [&scope],
+        &format!(
+            "DELETE FROM topic_references
+             WHERE project_code IN (SELECT project_code FROM projects WHERE workspace_code IN ({codes}))",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM projects WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM projects WHERE workspace_code IN ({codes})"),
+        scope.params(),
     )
     .map_err(storage_error)?;
 
     tx.execute(
-        "DELETE FROM automation_execution_records WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM automation_execution_records WHERE workspace_code IN ({codes})",),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM automations WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM automations WHERE workspace_code IN ({codes})"),
+        scope.params(),
     )
     .map_err(storage_error)?;
 
     // Business projections of workspace conversations. Message history and
     // artifacts are removed by the session purger before this transaction.
     tx.execute(
-        "DELETE FROM chat_session_auto_model_routes WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM chat_session_auto_model_routes WHERE workspace_code IN ({codes})",),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM provider_model_run_snapshots WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM provider_model_run_snapshots WHERE workspace_code IN ({codes})",),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM collaboration_thread_feedback
-         WHERE session_id IN (SELECT session_id FROM collaboration_threads WHERE workspace_code IN (SELECT value FROM json_each(?1)))",
-        [&scope],
+        &format!(
+            "DELETE FROM collaboration_thread_feedback
+             WHERE session_id IN (SELECT session_id FROM collaboration_threads WHERE workspace_code IN ({codes}))",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM collaboration_threads WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM collaboration_threads WHERE workspace_code IN ({codes})",),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM assistant_events
-         WHERE EXISTS (
-             SELECT 1 FROM assistant_sessions s
-             WHERE s.session_code IN (
+        &format!(
+            "DELETE FROM assistant_events
+             WHERE EXISTS (
+                 SELECT 1 FROM assistant_sessions s
+                 WHERE s.session_code IN (
+                     SELECT session_id FROM workspace_session_links
+                     WHERE workspace_code IN ({codes})
+                 )
+                   AND (assistant_events.session_code = s.session_code
+                        OR assistant_events.event_id = s.correlation_key)
+             )",
+        ),
+        scope.params(),
+    )
+    .map_err(storage_error)?;
+    tx.execute(
+        &format!(
+            "DELETE FROM assistant_sessions
+             WHERE session_code IN (
                  SELECT session_id FROM workspace_session_links
-                 WHERE workspace_code IN (SELECT value FROM json_each(?1))
+                 WHERE workspace_code IN ({codes})
+             )",
+        ),
+        scope.params(),
+    )
+    .map_err(storage_error)?;
+    // 短期记忆快照、内容寻址 blob 与外部会话导入按会话归属。会话清理器通常已逐会话删除它们；
+    // 这里在同一事务内按 `workspace_session_links` 兜底，且只删除已不被任何快照引用的 blob。
+    tx.execute(
+        &format!(
+            "DELETE FROM context_snapshots
+             WHERE session_id IN (
+                 SELECT session_id FROM workspace_session_links WHERE workspace_code IN ({codes})
+             )",
+        ),
+        scope.params(),
+    )
+    .map_err(storage_error)?;
+    tx.execute(
+        &format!(
+            "DELETE FROM context_snapshot_blobs
+             WHERE session_code IN (
+                 SELECT session_id FROM workspace_session_links WHERE workspace_code IN ({codes})
              )
-               AND (assistant_events.session_code = s.session_code
-                    OR assistant_events.event_id = s.correlation_key)
-         )",
-        [&scope],
+               AND NOT EXISTS (
+                 SELECT 1 FROM context_snapshots s WHERE s.session_id = context_snapshot_blobs.session_code
+             )",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM assistant_sessions
-         WHERE session_code IN (
-             SELECT session_id FROM workspace_session_links
-             WHERE workspace_code IN (SELECT value FROM json_each(?1))
-         )",
-        [&scope],
+        &format!(
+            "DELETE FROM external_session_imports
+             WHERE tron_session_code IN (
+                 SELECT session_id FROM workspace_session_links WHERE workspace_code IN ({codes})
+             )",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM workspace_session_links WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
-
-    tx.execute(
-        "DELETE FROM knowledge_base_derived_resources WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
-    tx.execute(
-        "DELETE FROM knowledge_base_resource_privacy WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
-    tx.execute(
-        "DELETE FROM resource_chat_session_attachments WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
-    tx.execute(
-        "DELETE FROM resource_files WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
-    tx.execute(
-        "DELETE FROM resource_code_registry WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
-    )
-    .map_err(storage_error)?;
-    tx.execute(
-        "DELETE FROM rag_diagnostics WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM workspace_session_links WHERE workspace_code IN ({codes})",),
+        scope.params(),
     )
     .map_err(storage_error)?;
 
     tx.execute(
-        "DELETE FROM default_model_selections
-         WHERE workspace_code IN (SELECT value FROM json_each(?1))
-            OR scope_key IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!(
+            "DELETE FROM resource_chat_session_attachments WHERE workspace_code IN ({codes})",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM connector_connections WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM resource_files WHERE workspace_code IN ({codes})"),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM directories WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM resource_code_registry WHERE workspace_code IN ({codes})",),
+        scope.params(),
+    )
+    .map_err(storage_error)?;
+
+    // Both columns carry workspace codes; two deletes cover them without
+    // binding the list twice.
+    tx.execute(
+        &format!("DELETE FROM default_model_selections WHERE workspace_code IN ({codes})",),
+        scope.params(),
+    )
+    .map_err(storage_error)?;
+    tx.execute(
+        &format!("DELETE FROM default_model_selections WHERE scope_key IN ({codes})",),
+        scope.params(),
+    )
+    .map_err(storage_error)?;
+    tx.execute(
+        &format!("DELETE FROM connector_connections WHERE workspace_code IN ({codes})",),
+        scope.params(),
+    )
+    .map_err(storage_error)?;
+    tx.execute(
+        &format!("DELETE FROM directories WHERE workspace_code IN ({codes})"),
+        scope.params(),
     )
     .map_err(storage_error)?;
 
     tx.execute(
-        "DELETE FROM workspace_internal_agent_mcp_server_assignments WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!(
+            "DELETE FROM workspace_internal_agent_mcp_server_assignments WHERE workspace_code IN ({codes})",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM workspace_internal_agent_tool_assignments WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!(
+            "DELETE FROM workspace_internal_agent_tool_assignments WHERE workspace_code IN ({codes})",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM workspace_internal_agent_policies WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!(
+            "DELETE FROM workspace_internal_agent_policies WHERE workspace_code IN ({codes})",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM workspace_internal_agent_definitions WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!(
+            "DELETE FROM workspace_internal_agent_definitions WHERE workspace_code IN ({codes})",
+        ),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM workspace_system_agent_policies WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM workspace_system_agent_policies WHERE workspace_code IN ({codes})",),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM workspace_mcp_server_policies WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM workspace_mcp_server_policies WHERE workspace_code IN ({codes})",),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM workspace_task_flows WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM workspace_task_flows WHERE workspace_code IN ({codes})",),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM workspace_variables WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM workspace_variables WHERE workspace_code IN ({codes})",),
+        scope.params(),
     )
     .map_err(storage_error)?;
     tx.execute(
-        "DELETE FROM agent_workspace_grants WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-        [&scope],
+        &format!("DELETE FROM agent_workspace_grants WHERE workspace_code IN ({codes})",),
+        scope.params(),
     )
     .map_err(storage_error)?;
 
     let affected_workspace_count = tx
         .execute(
-            "DELETE FROM workspaces WHERE workspace_code IN (SELECT value FROM json_each(?1))",
-            [&scope],
+            &format!("DELETE FROM workspaces WHERE workspace_code IN ({codes})"),
+            scope.params(),
         )
         .map_err(storage_error)?;
     tx.commit().map_err(storage_error)?;

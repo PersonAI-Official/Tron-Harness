@@ -42,7 +42,7 @@ export function AssistantSwitcher({ assistants, value, onValueChange }: {
                 <span className="block break-words font-medium">{item.name}</span>
                 <span className="text-xs text-[var(--color-on-surface-variant)]">{role(item)}</span>
               </span>
-              <Badge variant={item.enabled ? "success" : "outline"}>{t(item.enabled ? "assistant.activated" : "assistant.paused")}</Badge>
+              <Badge variant={item.effectiveEnabled ? "success" : "outline"}>{t(!item.available ? "assistant.disabledNoModel" : item.enabled ? "assistant.activated" : "assistant.paused")}</Badge>
             </DropdownMenuRadioItem>)}
           </DropdownMenuRadioGroup>
           {assistants.length ? <DropdownMenuSeparator /> : null}
@@ -54,7 +54,7 @@ export function AssistantSwitcher({ assistants, value, onValueChange }: {
     </h1>
     {selected ? <>
       <Badge variant="outline">{role(selected)}</Badge>
-      <Badge variant={selected.enabled ? "success" : "outline"}>{t(selected.enabled ? "assistant.activated" : "assistant.paused")}</Badge>
+      <Badge variant={selected.effectiveEnabled ? "success" : "outline"}>{t(!selected.available ? "assistant.disabledNoModel" : selected.enabled ? "assistant.activated" : "assistant.paused")}</Badge>
     </> : null}
   </>;
 }

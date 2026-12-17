@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import { modelReadinessQueryKey } from "@/domain/model/hooks/useModelReadiness";
+import { notifyModelProvidersUpdated } from "@/shared/lib/shellEvents";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -27,6 +30,8 @@ export function ConfiguredProviderPage({ providerId }: { providerId?: string }) 
   const { t } = useTranslation("pages");
   const text = (key: string) => t(`configuredProviders.${key}`);
   const navigate = useNavigate();
+  const location = useLocation();
+  const queryClient = useQueryClient();
   const toast = useToast();
   const [draft, setDraft] = useState<ConfiguredProviderDraft>(emptyProviderDraft);
   const [presets, setPresets] = useState<ProviderPreset[]>([]);
@@ -87,6 +92,15 @@ export function ConfiguredProviderPage({ providerId }: { providerId?: string }) 
       const payload = providerDraftToPayload(draft);
       const record = providerId ? await updateConfiguredProvider(providerId, payload) : await createConfiguredProvider(payload);
       setDraft(configuredProviderToDraft(record));
+      notifyModelProvidersUpdated();
+      void queryClient.invalidateQueries({ queryKey: modelReadinessQueryKey });
+      const setupState = location.state as { from?: string; fromSetupGuide?: boolean } | null;
+      const hasEnabledTextModel = record.enabled && record.models.some((model) => model.enabled && model.modelType === "Text");
+      if (setupState?.fromSetupGuide && hasEnabledTextModel) {
+        toast.success(text("savedAndReady"));
+        navigate(setupState.from || "/workspace", { replace: true });
+        return;
+      }
       toast.success(text("saved"));
       navigate("/settings/model-providers", { replace: true });
     } catch (reason) {
@@ -100,6 +114,8 @@ export function ConfiguredProviderPage({ providerId }: { providerId?: string }) 
     setError("");
     try {
       await deleteConfiguredProvider(providerId);
+      notifyModelProvidersUpdated();
+      void queryClient.invalidateQueries({ queryKey: modelReadinessQueryKey });
       toast.success(text("deleted"));
       navigate("/settings/model-providers", { replace: true });
     } catch (reason) {

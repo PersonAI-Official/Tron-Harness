@@ -295,6 +295,30 @@ function createMainWindow() {
     window.setFullScreen(!window.isFullScreen());
   };
   window.webContents.on("before-input-event", onBeforeInput);
+  // A dead renderer otherwise leaves this window permanently white: Cmd+R and
+  // the File menu can only reach a live frame. Restart it with a short backoff,
+  // capped per minute so a page that crashes during boot cannot form a loop.
+  let rendererRestartStartedAt = 0;
+  let rendererRestartCount = 0;
+  window.webContents.on("render-process-gone", (_event, details) => {
+    if (isQuitting || window.isDestroyed() || details.reason === "clean-exit") return;
+    console.error(`tron-desktop: renderer exited (${details.reason}, code ${details.exitCode})`);
+    const now = Date.now();
+    if (now - rendererRestartStartedAt > 60_000) {
+      rendererRestartStartedAt = now;
+      rendererRestartCount = 0;
+    }
+    if (rendererRestartCount >= 3) {
+      console.error("tron-desktop: renderer reload limit reached; reload the window manually");
+      return;
+    }
+    rendererRestartCount += 1;
+    setTimeout(() => {
+      if (!isQuitting && !window.isDestroyed() && window.webContents.getOSProcessId() === 0) {
+        window.webContents.reload();
+      }
+    }, rendererRestartCount * 250);
+  });
   startupScene = require("./startup-scene.cjs").createStartupScene({ app, window, WebContentsView, ipcMain, nativeTheme, onBeforeInput });
 
   window.on("close", (event) => {

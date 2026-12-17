@@ -11,6 +11,16 @@ impl AgentManagementService {
             .any(|code| code.eq_ignore_ascii_case(agent_code)))
     }
 
+    fn assistant_code_set(
+        &self,
+    ) -> Result<std::collections::HashSet<String>, AgentManagementError> {
+        Ok(self
+            .repository()
+            .list_assistant_codes()?
+            .into_iter()
+            .collect())
+    }
+
     /// Fresh installations start with a main Agent using the runtime's ReAct loop.
     pub fn initialize_default_main_agent(&self) -> Result<(), AgentManagementError> {
         let mut repository = self.repository();
@@ -125,10 +135,14 @@ impl AgentManagementService {
         &self,
     ) -> Result<Vec<InternalAgentToolPolicy>, AgentManagementError> {
         let tools = self.list_tools(None, None, "en-US");
+        let assistants = self.assistant_code_set()?;
         Ok(self
             .platform_internal_agent_configs()?
             .into_iter()
-            .map(|config| platform_view(config, &tools))
+            .map(|config| {
+                let assistant = assistants.contains(&config.agent_code);
+                platform_view(config, &tools, assistant)
+            })
             .collect())
     }
 
@@ -157,7 +171,12 @@ impl AgentManagementService {
         let config = self.prepare_platform_internal_agent(command)?;
         self.repository()
             .insert_platform_internal_agent_config(&config)?;
-        Ok(platform_view(config, &self.list_tools(None, None, "en-US")))
+        let assistant = self.is_assistant_definition(&config.agent_code)?;
+        Ok(platform_view(
+            config,
+            &self.list_tools(None, None, "en-US"),
+            assistant,
+        ))
     }
 
     pub fn delete_platform_internal_agent(&self, code: &str) -> Result<(), AgentManagementError> {
@@ -211,7 +230,12 @@ impl AgentManagementService {
         restrict_desktop_assignment(&mut config);
         repository.upsert_platform_internal_agent_config(&config)?;
         drop(repository);
-        Ok(platform_view(config, &self.list_tools(None, None, "en-US")))
+        let assistant = self.is_assistant_definition(&config.agent_code)?;
+        Ok(platform_view(
+            config,
+            &self.list_tools(None, None, "en-US"),
+            assistant,
+        ))
     }
 
     pub fn update_platform_internal_agent_definition(
@@ -324,10 +348,21 @@ impl AgentManagementService {
         // Dynamic catalog lookups also lock the repository. Validate before the
         // config mutation acquires its guard, and reject the whole selection on error.
         let tools = normalize_string_codes(tools);
+        let assistant = self.is_assistant_definition(code)?;
         for tool_code in &tools {
             let tool = self
                 .tool(tool_code, "en-US")
                 .ok_or_else(|| AgentManagementError::InternalToolUnknown(tool_code.clone()))?;
+            // PersonAI assistants never run workspace-scoped tools; they have
+            // assistant_* replacements instead, so assigning the workspace tool
+            // would only produce calls that the platform always rejects.
+            if assistant
+                && crate::application::agent::tool_catalog::assistant_workspace_tool(&tool)
+            {
+                return Err(AgentManagementError::InternalToolAssignmentStale(
+                    tool_code.clone(),
+                ));
+            }
             if !crate::domain::computer_use::tool_allowed(code, &tool) {
                 return Err(AgentManagementError::InternalToolAssignmentStale(
                     tool_code.clone(),
@@ -368,10 +403,17 @@ impl AgentManagementService {
 fn platform_view(
     config: PlatformInternalAgentConfig,
     catalog: &[ToolCatalogRecord],
+    assistant: bool,
 ) -> InternalAgentToolPolicy {
     let tools = catalog
         .iter()
         .filter(|tool| {
+            // The personal assistant owns an assistant_* tool for everything it
+            // can do; workspace-scoped platform tools are never executable for it.
+            if assistant && crate::application::agent::tool_catalog::assistant_workspace_tool(tool)
+            {
+                return false;
+            }
             crate::domain::computer_use::tool_allowed(&config.agent_code, tool)
                 && config.tool_assignment_mode.selects_policy(
                     tool,

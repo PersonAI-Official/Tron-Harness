@@ -36,7 +36,13 @@ import { toastManager, useToast } from "@/components/ui/toast";
 import { MarkdownLink } from "@/components/markdown-link";
 import { DesktopBridge } from "@/shared/desktop/DesktopBridge";
 import { cn } from "@/shared/lib/utils";
-import { CHAT_SESSIONS_REMOVED_EVENT } from "@/shared/lib/shellEvents";
+import { CHAT_SESSIONS_REMOVED_EVENT, MODEL_PROVIDERS_UPDATED_EVENT } from "@/shared/lib/shellEvents";
+import { CAPABILITY_RESOURCES_CHANGED } from "@/domain/skill/api/skillApi";
+import {
+  ModelSetupGuideNotice,
+  useModelSetupNavigation,
+} from "@/domain/model/components/ModelSetupGuide";
+import { useModelReadiness } from "@/domain/model/hooks/useModelReadiness";
 import {
   branchChatSession,
   createChatSession,
@@ -86,8 +92,8 @@ import type {
   ReasoningEffort,
 } from "@/domain/model/model";
 import { reasoningEffortOptions } from "@/domain/model/constants/modelPageOptions";
-import { requestApi } from "@/shared/api/httpClient";
-import { chatApiEndpoints } from "@/domain/chat/api";
+import { isApiError, requestApi } from "@/shared/api/httpClient";
+import { approveSessionPlan, chatApiEndpoints } from "@/domain/chat/api";
 import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import { useAguiWorkReplayPreferences } from "@/domain/settings/model/aguiWorkReplayPreferences";
 import { AgentChatWindow, type AgentChatSubmitter } from "@/domain/chat/components/AgentChatWindow";
@@ -95,12 +101,18 @@ import { ChatWorkingDirectoryControl } from "@/domain/chat/components/ChatWorkin
 import { useDirectories } from "@/domain/directory/hooks/useDirectories";
 import { ChatDraftResources } from "../model/chatDraftResources";
 import { ChatExecutionModeSelector } from "../components/ChatExecutionModeSelector";
+import { ChatArtifactPreviewDialog } from "../components/ChatArtifactPreviewDialog";
 import { ChatPlanReviewCard } from "../components/ChatPlanReviewCard";
+import { ChatSessionPlanPanel } from "../components/ChatSessionPlanPanel";
 import { ChatModelEffortSelector } from "../components/ChatModelEffortSelector";
 import { useChatExecutionMode } from "../hooks/useChatExecutionMode";
+import { useSessionPlan } from "../hooks/useSessionPlan";
+import type { ChatSessionArtifactItem, ChatSessionPlanDetail } from "../model/ChatSessionPlan";
 import { useCreateChatTab } from "@/shared/layout/chat/hooks/useCreateChatTab";
 import { ContextDetailPreview, contextDetailRawValue, type ContextDetailBlock } from "@/domain/chat/components/ContextDetailPreview";
 import { useSavedContextAssembly } from "../hooks/useSavedContextAssembly";
+import { useChatHistoryUsage } from "../hooks/useChatHistoryUsage";
+import type { ChatUsageSummaryView } from "../model/chatHistoryUsage";
 import { useContextModelLabel } from "../hooks/useContextModelLabel";
 import { useChatContextRefreshInterval } from "../hooks/useChatContextRefreshInterval";
 import { contextAssemblySnapshot, type ContextAssemblySnapshot } from "../model/contextAssemblyReport";
@@ -112,7 +124,7 @@ import {
   type ChatRuntimeRunState,
   type ChatSession as RuntimeChatSession,
 } from "@tron/chat-core";
-import { contextBlockPlacements, truncateLabel, type ContextBlockPlacement } from "@personai/agent-ui-chat-core";
+import { contextBlockPlacements, truncateLabel, type ChatArtifactItem as UiChatArtifactItem, type ContextBlockPlacement } from "@personai/agent-ui-chat-core";
 import { inferChatAgentCodeFromModel } from "../model/chatAgentCode";
 import type {
   ChatAguiEvent,
@@ -300,6 +312,12 @@ function findSession(groups: ChatSessionGroup[], sessionCode: string) {
   return groups
     .flatMap((group) => group.sessions)
     .find((session) => session.sessionCode === sessionCode);
+}
+
+/** PersonAI threads are marked `__assistant:{code}`; chat routes scope them by X-Assistant-Code. */
+function assistantCodeOfSession(session: ChatSession) {
+  const source = session.sourceCode?.match(/^__assistant:(.+)$/)?.[1];
+  return source || undefined;
 }
 
 function orderSessionGroups(groups: ChatSessionGroup[]) {
@@ -1107,6 +1125,8 @@ interface ChatRightPanelSnapshot {
   latestUsageAudit?: ChatUsageAuditSnapshot | null;
   messages: ChatMessage[];
   model?: ChatModelOption | null;
+  /** A run of this session is active; its steps commit while it runs. */
+  running: boolean;
   selectedModel?: ChatModelOption | null;
   session: ChatSession;
   workspaceGoalRunning: boolean;
@@ -1166,7 +1186,12 @@ function normalizeModelSelection(model: ModelSelectOption): ModelSelection {
   };
 }
 
-function modelsForAgent(models: ModelSelectOption[], selectedAgent: ChatAgentOption | null, automaticModelLabel: string): ChatModelOption[] {
+function modelsForAgent(
+  models: ModelSelectOption[],
+  selectedAgent: ChatAgentOption | null,
+  automaticModelLabel: string,
+  autoChatReady: boolean,
+): ChatModelOption[] {
   if (!selectedAgent || selectedAgent.kind === "internal") {
     const autoSource = models.find((model) => model.modelSelection?.kind === "ProviderRoute"
       && model.modelSelection.routeCode === "ChatAuto") ?? null;
@@ -1194,11 +1219,15 @@ function modelsForAgent(models: ModelSelectOption[], selectedAgent: ChatAgentOpt
       outputCoefficient: model.outputCoefficient ?? null,
       vendor: model.vendor ?? null,
     }));
-    return [autoChatModelOption(
-      selectedAgent?.agentCode ?? mainChatAgentOption.agentCode,
-      automaticModelLabel,
-      autoSource,
-    ), ...fixedModels];
+    const hasEnabledFixed = fixedModels.some((model) => model.enabled);
+    const includeAuto = autoChatReady && (hasEnabledFixed || Boolean(autoSource?.enabled));
+    return includeAuto
+      ? [autoChatModelOption(
+        selectedAgent?.agentCode ?? mainChatAgentOption.agentCode,
+        automaticModelLabel,
+        autoSource,
+      ), ...fixedModels]
+      : fixedModels;
   }
 
   return selectedAgent.models
@@ -1751,14 +1780,24 @@ function ProviderUsagePanel({
   events,
   fallbackSessionUsage,
   usageAudit,
+  historyUsage,
 }: {
   events: TranscriptAguiEvent[];
   fallbackSessionUsage: { input: number | null; output: number | null; total: number | null };
   usageAudit: ChatUsageAuditSnapshot | null;
+  /** Committed step totals of `usage-summary`; null while unavailable, which leaves live events as the only source. */
+  historyUsage: ChatUsageSummaryView | null;
 }) {
   const { t } = useTranslation("pages");
-  const providerUsage = usageAudit?.providerUsage ?? null;
-  const sessionUsage = useMemo(() => sessionProviderUsageFromEvents(events), [events]);
+  // Session totals are the committed steps. Live audit events only stand in
+  // while nothing is committed yet: adding them would count committed steps twice.
+  const liveSessionUsage = useMemo(() => sessionProviderUsageFromEvents(events), [events]);
+  const sessionUsage = useMemo(
+    () => (historyUsage ? historyUsage.usage ?? liveSessionUsage : liveSessionUsage),
+    [historyUsage, liveSessionUsage],
+  );
+  // The current run's audit is the live value; a reloaded session shows its latest committed attempt.
+  const providerUsage = usageAudit?.providerUsage ?? historyUsage?.latestUsage ?? null;
   const sessionInput = sessionUsage?.inputTokens ?? fallbackSessionUsage.input;
   const sessionOutput = sessionUsage?.outputTokens ?? fallbackSessionUsage.output;
 
@@ -1798,6 +1837,7 @@ function ProviderUsagePanel({
 export function RightContextSidebar({
   assistantCode,
   refreshInterval,
+  running,
   events,
   latestCompactionStatus,
   latestUsageAudit,
@@ -1808,6 +1848,8 @@ export function RightContextSidebar({
 }: {
   assistantCode?: string;
   refreshInterval?: number;
+  /** A run of this session is active: the committed totals are polled and read once more when it ends. */
+  running?: boolean;
   events: TranscriptAguiEvent[];
   goal?: ChatSessionGoalView | null;
   latestCompaction?: ChatSessionCompaction | null;
@@ -1827,6 +1869,13 @@ export function RightContextSidebar({
   const usageAudit = useMemo(() => latestUsageAudit ?? latestUsageAuditFromEvents(events), [latestUsageAudit, events]);
   const liveAssembly = useMemo(() => latestContextAssemblyFromEvents(events), [events]);
   const assembly = useSavedContextAssembly(session?.sessionCode ?? "", liveAssembly.snapshot?.snapshotSequence ? liveAssembly.snapshot : null, assistantCode, refreshInterval);
+  // Reloaded sessions have no audit events; their totals come from the committed steps of `usage-summary`.
+  const history = useChatHistoryUsage(session?.sessionCode ?? "", {
+    assistantCode,
+    workspaceCode: session?.workspaceCode ?? null,
+    running,
+    refreshInterval,
+  });
   const modelLabel = useContextModelLabel(assembly.snapshot?.modelCode ?? null, session?.workspaceCode ?? "");
   const budgetBreakdown = assembly.snapshot ? normalizeContextBudgetBreakdown({
     ...assembly.snapshot.budgetBreakdown,
@@ -1837,7 +1886,7 @@ export function RightContextSidebar({
   const contextBlocks = useMemo(() => assembly.snapshot ? buildReportedContextMemoryBlocks(assembly.snapshot, (key, options) => t(key, options), blockCatalog) : [], [assembly.snapshot,t,blockCatalog]);
   return (
     <section className="space-y-3 text-sm">
-      <ProviderUsagePanel events={events} fallbackSessionUsage={usage} usageAudit={usageAudit} />
+      <ProviderUsagePanel events={events} fallbackSessionUsage={usage} historyUsage={history.view} usageAudit={usageAudit} />
       <div className="space-y-2 rounded-md border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-lowest)] p-3" data-testid="context-short-term-memory-card">
         <ContextOverviewPanel
           breakdown={budgetBreakdown}
@@ -1868,7 +1917,8 @@ export function RightContextSidebar({
 }
 
 function ChatSessionContextPanel({ snapshot, onCreateCompaction }: { snapshot: ChatRightPanelSnapshot; onCreateCompaction: () => Promise<void> | void }) {
-  return <div className="absolute inset-0 min-h-0 overflow-y-auto overscroll-y-contain"><div className="m-4"><RightContextSidebar events={snapshot.contextEvents} goal={snapshot.goal} latestCompaction={snapshot.latestCompaction} latestCompactionStatus={snapshot.latestCompactionStatus} latestRequestEstimate={snapshot.latestRequestEstimate} latestUsageAudit={snapshot.latestUsageAudit} messages={snapshot.messages} model={snapshot.model} compactionBusy={snapshot.compactionBusy} onCreateCompaction={onCreateCompaction} selectedModel={snapshot.selectedModel} session={snapshot.session} /></div></div>;
+  // PersonAI threads send X-Assistant-Code like the composer does; their usage summary comes from the assistant route.
+  return <div className="absolute inset-0 min-h-0 overflow-y-auto overscroll-y-contain"><div className="m-4"><RightContextSidebar assistantCode={assistantCodeOfSession(snapshot.session)} running={snapshot.running} events={snapshot.contextEvents} goal={snapshot.goal} latestCompaction={snapshot.latestCompaction} latestCompactionStatus={snapshot.latestCompactionStatus} latestRequestEstimate={snapshot.latestRequestEstimate} latestUsageAudit={snapshot.latestUsageAudit} messages={snapshot.messages} model={snapshot.model} compactionBusy={snapshot.compactionBusy} onCreateCompaction={onCreateCompaction} selectedModel={snapshot.selectedModel} session={snapshot.session} /></div></div>;
 }
 
 function ContextBlock({
@@ -2176,6 +2226,9 @@ export function ChatManagementPage() {
       ? firstSessionForSourceTab(sessionGroups, defaultChatSessionSourceTab)
       : undefined
   );
+  // Latest active session for async callbacks (approval may resolve after a switch).
+  const latestActiveSessionCodeRef = useRef(activeSession?.sessionCode ?? "");
+  latestActiveSessionCodeRef.current = activeSession?.sessionCode ?? "";
   const { items: workspaceDirectories } = useDirectories(activeWorkspaceCode);
   const activeDirectoryCode = activeSession
     ? (activeSession.directoryCode ?? activeSession.workingDirectoryCode ?? null)
@@ -2186,10 +2239,13 @@ export function ChatManagementPage() {
     return matched?.available ? matched.path : null;
   }, [activeDirectoryCode, workspaceDirectories]);
   const [runtimeRunState, setRuntimeRunState] = useState<ChatRuntimeRunState | null>(null);
-  // A plan-mode turn that finished is waiting for the user to confirm its plan.
-  const [planReview, setPlanReview] = useState<{ sessionCode: string } | null>(null);
-  const [planReviewApproving, setPlanReviewApproving] = useState(false);
-  const planRunRef = useRef<{ sessionId: string; planned: boolean } | null>(null);
+  const [planApproving, setPlanApproving] = useState(false);
+  const [artifactPreview, setArtifactPreview] = useState<{
+    sessionCode: string;
+    workspaceCode: string;
+    runCode: string;
+    item: UiChatArtifactItem;
+  } | null>(null);
   const { mode: executionMode, saving: savingExecutionMode, changeMode: changeExecutionMode, planMode, applyPlan } = useChatExecutionMode(
     activeSession,
     isDraft ? requestedDraftCode : "",
@@ -2200,15 +2256,21 @@ export function ChatManagementPage() {
       window.dispatchEvent(new Event("tron:chat-session-updated"));
     }),
   );
-  const currentSessionRunActive = Boolean(runtimeRunState?.active && runtimeRunState.sessionCode === activeSession?.sessionCode);
-  // The run captures its tool policy when it starts, so remember whether this
-  // turn began in plan mode before offering its plan for review.
-  const planModeRef = useRef(planMode);
-  planModeRef.current = planMode;
+  const {
+    plan: sessionPlan,
+    planLoading: sessionPlanLoading,
+    planError: sessionPlanError,
+    artifacts: sessionArtifacts,
+    artifactsLoading: sessionArtifactsLoading,
+    artifactsError: sessionArtifactsError,
+    reloadPlan: reloadSessionPlan,
+    reloadArtifacts: reloadSessionArtifacts,
+    setPlan: setSessionPlan,
+  } = useSessionPlan(activeSession?.sessionCode ?? "", activeChatDataRefreshKey);
   useEffect(() => {
-    setPlanReview(null);
-    planRunRef.current = null;
+    setArtifactPreview(null);
   }, [activeSession?.sessionCode]);
+  const currentSessionRunActive = Boolean(runtimeRunState?.active && runtimeRunState.sessionCode === activeSession?.sessionCode);
   useChatGeneratedTitle(activeSession, useStableCallback((updated: ChatSession) => {
     window.dispatchEvent(new CustomEvent("tron:chat-session-updated", {
       detail: { session: updated },
@@ -2225,8 +2287,6 @@ export function ChatManagementPage() {
     const updated: ChatSession = { ...activeSession, executionMode: "AUTO_APPROVE", planMode: false };
     setSessionGroups((current) => replaceSession(current, updated));
     setOptimisticActiveSession((current) => current?.sessionCode === updated.sessionCode ? updated : current);
-    setPlanReview(null);
-    planRunRef.current = null;
   }, [activeGoal?.goal.status, activeSession]);
   const latestCompactionStatus = useMemo<QueryStatus>(() => ({
     loading: latestCompactionState.loading,
@@ -2342,9 +2402,27 @@ export function ChatManagementPage() {
   const submitterRef = useRef<AgentChatSubmitter | null>(null);
   const attachmentFileInputRef = useRef<HTMLInputElement | null>(null);
   const selectedAgent = chatAgents.find((agent) => agent.agentCode === selectedAgentCode) ?? null;
+  const readiness = useModelReadiness().data ?? null;
+  const navigateToModelSetup = useModelSetupNavigation();
+  const autoChatReady = readiness ? readiness.autoChatReady : chatModels.some((model) => model.enabled);
   const agentScopedModels = useMemo(
-    () => modelsForAgent(chatModels, selectedAgent, t(autoModelRoutes.TEXT.labelKey)),
-    [chatModels, selectedAgent, t],
+    () => modelsForAgent(chatModels, selectedAgent, t(autoModelRoutes.TEXT.labelKey), autoChatReady),
+    [autoChatReady, chatModels, selectedAgent, t],
+  );
+  const hasEnabledInternalModel = useMemo(
+    () => selectedAgent?.kind !== "system" && agentScopedModels.some((model) => model.enabled),
+    [agentScopedModels, selectedAgent?.kind],
+  );
+  const hasAvailableSystemAgent = useMemo(
+    () => chatAgents.some((agent) => agent.kind === "system"),
+    [chatAgents],
+  );
+  const showInternalModelSetupNotice = Boolean(
+    selectedAgent?.kind !== "system"
+    && !modelsLoading
+    && !hasEnabledInternalModel
+    && readiness
+    && !readiness.chatReady,
   );
   const selectedModel = agentScopedModels.find((model) => model.optionCode === selectedModelCode) ?? null;
   const selectedModelAgentCode = inferChatAgentCodeFromModel(selectedModel, selectedAgentCode || mainChatAgentOption.agentCode);
@@ -2418,7 +2496,6 @@ export function ChatManagementPage() {
   const setPlanning = useStableCallback(async (next: boolean, code?: string) => {
     if (activeGoal?.goal.status === "ACTIVE" || activeSession?.status === "ARCHIVED" || savingExecutionMode) return false;
     if (!(await applyPlan(next, code))) return false;
-    if (!next) setPlanReview(null);
     toast.info(next ? t("chat.management.composer.planModeEntered") : t("chat.management.composer.planModeExited"));
     return true;
   });
@@ -2448,7 +2525,9 @@ export function ChatManagementPage() {
     if (!pendingPlanSend || creatingSession || savingExecutionMode) return;
     const { code, planned, input, resolve } = pendingPlanSend;
     setPendingPlanSend(null);
-    if (activeSession?.sessionCode !== code || planMode !== planned || !submitterRef.current) {
+    // Entering plan mode must wait until the saved mode is visible locally;
+    // leaving it is already persisted atomically by the plan approval call.
+    if (activeSession?.sessionCode !== code || !submitterRef.current || (planned && !planMode)) {
       resolve(false);
       return;
     }
@@ -2519,49 +2598,139 @@ export function ChatManagementPage() {
       setActiveChatDataRefreshKey((current) => current + 1);
       setShortTermMemoryRefreshKey((current) => current + 1);
     }
-    if (state.active) {
-      // Latch the mode on the first active event so a later mode change mid-run
-      // neither invents nor hides the review.
-      if (state.sessionCode && !planRunRef.current) {
-        planRunRef.current = { sessionId: state.sessionCode, planned: planModeRef.current };
-        setPlanReview(null);
-      }
-      return;
-    }
-    const run = planRunRef.current;
-    if (!run || !state.sessionCode || run.sessionId !== state.sessionCode) return;
-    planRunRef.current = null;
-    if (run.planned) setPlanReview({ sessionCode: state.sessionCode });
   });
 
   const approvePlanReview = useStableCallback(async () => {
     const session = activeSession;
-    if (!session || !planReview || planReview.sessionCode !== session.sessionCode || planReviewApproving) return;
-    setPlanReviewApproving(true);
+    if (
+      !session
+      || !sessionPlan
+      || sessionPlan.sessionCode !== session.sessionCode
+      || sessionPlan.status !== "DRAFT"
+      || planApproving
+    ) return;
+    setPlanApproving(true);
+    const followUp = t("chat.management.planReview.followUp");
     try {
-      if (!(await applyPlan(false, session.sessionCode))) return;
-      setPlanReview(null);
-      const sent = await submitAfterPlanChange(session.sessionCode, false, { content: t("chat.management.planReview.followUp") });
+      // Approval persists APPROVED and leaves plan mode atomically on the backend.
+      const approval = await approveSessionPlan(session.sessionCode, sessionPlan.revision);
+      const approvedPlan: ChatSessionPlanDetail = {
+        ...sessionPlan,
+        ...approval.plan,
+        content: sessionPlan.content,
+        status: "APPROVED",
+        approvedRevision: approval.plan.approvedRevision ?? sessionPlan.revision,
+        approvedAt: approval.plan.approvedAt ?? sessionPlan.approvedAt ?? null,
+      };
+      setSessionPlan(approvedPlan);
+
+      const approvedSession: ChatSession = {
+        ...session,
+        ...approval.session,
+        planMode: false,
+      };
+      setSessionGroups((current) => replaceSession(current, approvedSession));
+      setOptimisticActiveSession((current) => (
+        current?.sessionCode === session.sessionCode ? approvedSession : current
+      ));
+      setActiveChatDataRefreshKey((current) => current + 1);
+      window.dispatchEvent(new CustomEvent("tron:chat-session-updated", {
+        detail: { session: approvedSession },
+      }));
+
+      if (latestActiveSessionCodeRef.current !== session.sessionCode) return;
+      const sent = await submitAfterPlanChange(session.sessionCode, false, { content: followUp });
       if (sent) {
         toast.success(t("chat.management.planReview.approved"));
         return;
       }
-      // The next run reads the persisted mode, so restore plan mode before retrying.
-      if (await applyPlan(true, session.sessionCode)) {
-        setPlanReview({ sessionCode: session.sessionCode });
+      if (latestActiveSessionCodeRef.current !== session.sessionCode) return;
+      // Approval is already persisted; restore the follow-up text so it can be
+      // sent again from the composer without risking persisted plan state.
+      setComposerDraftsBySessionCode((current) => (
+        current[session.sessionCode] ? current : { ...current, [session.sessionCode]: followUp }
+      ));
+      toast.error(t("chat.management.planReview.followUpFailed"));
+    } catch (error) {
+      if (isApiError(error) && error.status === 409) {
+        toast.error(t("chat.management.planReview.versionConflict"));
+        void reloadSessionPlan();
+      } else {
+        toast.error(error instanceof Error && error.message.trim()
+          ? error.message
+          : t("chat.management.planReview.approveFailed"));
       }
-      toast.error(t("chat.management.planReview.approveFailed"));
     } finally {
-      setPlanReviewApproving(false);
+      setPlanApproving(false);
     }
   });
 
   const planReviewVisible = Boolean(activeSession)
     && planMode
-    && planReview?.sessionCode === activeSession?.sessionCode
+    && sessionPlan?.status === "DRAFT"
     && !sending
     && !savingExecutionMode
     && activeSession?.lastRunStatus !== "AWAITING_USER_INPUT";
+
+  const openArtifactPreview = useCallback((item: ChatSessionArtifactItem) => {
+    if (!activeSession) return;
+    setArtifactPreview({
+      sessionCode: activeSession.sessionCode,
+      workspaceCode: activeSession.workspaceCode || activeWorkspaceCode,
+      runCode: item.runCode,
+      item: {
+        id: item.id,
+        display: item.display,
+        description: item.description ?? undefined,
+        mediaType: item.mediaType ?? undefined,
+        byteSize: item.byteSize ?? undefined,
+        actions: item.actions ?? [],
+      },
+    });
+  }, [activeSession, activeWorkspaceCode]);
+
+  const saveArtifact = useCallback(async (item: ChatSessionArtifactItem) => {
+    if (!activeSession) return;
+    const sessionCode = activeSession.sessionCode;
+    const workspaceCode = activeSession.workspaceCode || activeWorkspaceCode;
+    const saveFailed = t("chat.artifactPreview.saveFailed", { name: item.display });
+    const desktop = window.tronDesktop;
+    if (desktop?.invoke) {
+      try {
+        const result = await desktop.invoke("artifact:save", {
+          sessionCode,
+          runCode: item.runCode,
+          itemId: item.id,
+          workspaceCode,
+        }) as { status?: string; message?: string } | null | undefined;
+        if (result?.status === "cancelled") return;
+        if (result?.status === "saved") {
+          toast.success(t("chat.artifactPreview.saveSuccess", { name: item.display }));
+          return;
+        }
+        toast.error(saveFailed);
+      } catch {
+        toast.error(saveFailed);
+      }
+      return;
+    }
+    const query = new URLSearchParams({ disposition: "attachment" });
+    if (workspaceCode) query.set("workspaceCode", workspaceCode);
+    const anchor = document.createElement("a");
+    anchor.href = `/api/v1/chats/sessions/${encodeURIComponent(sessionCode)}/artifacts/${encodeURIComponent(item.runCode)}/${encodeURIComponent(item.id)}/content?${query.toString()}`;
+    anchor.download = "";
+    anchor.rel = "noopener";
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    try {
+      anchor.click();
+      toast.success(t("chat.artifactPreview.saveSuccess", { name: item.display }));
+    } catch {
+      toast.error(saveFailed);
+    } finally {
+      anchor.remove();
+    }
+  }, [activeSession, activeWorkspaceCode, t, toast]);
 
   async function uploadAttachmentForActiveSession(
     file: File,
@@ -2756,8 +2925,10 @@ export function ChatManagementPage() {
 
   useEffect(() => {
     let active = true;
+    let requestSeq = 0;
 
     async function loadModels() {
+      const currentSeq = ++requestSeq;
       if (!activeWorkspaceCode) {
         setChatModels([]);
         setSelectedModelCode("");
@@ -2767,24 +2938,29 @@ export function ChatManagementPage() {
       setModelsLoading(true);
       try {
         const options = await fetchModelSelectOptions(activeWorkspaceCode);
-        if (!active) return;
+        if (!active || currentSeq !== requestSeq) return;
         const models = availableChatModels(options);
         setChatModels(models);
       } catch (error) {
-        if (active) {
+        if (active && currentSeq === requestSeq) {
           setChatModels([]);
           setSelectedModelCode("");
           toast.error(error instanceof Error ? error.message : t("chat.management.toasts.modelLoadFailed"), { title: t("chat.management.toasts.modelLoadFailedTitle") });
         }
       } finally {
-        if (active) setModelsLoading(false);
+        if (active && currentSeq === requestSeq) setModelsLoading(false);
       }
     }
 
-    void loadModels();
+    const refreshModels = () => { void loadModels(); };
+    refreshModels();
+    window.addEventListener(MODEL_PROVIDERS_UPDATED_EVENT, refreshModels);
+    window.addEventListener(CAPABILITY_RESOURCES_CHANGED, refreshModels);
 
     return () => {
       active = false;
+      window.removeEventListener(MODEL_PROVIDERS_UPDATED_EVENT, refreshModels);
+      window.removeEventListener(CAPABILITY_RESOURCES_CHANGED, refreshModels);
     };
   }, [activeWorkspaceCode, toast]);
 
@@ -2991,6 +3167,12 @@ export function ChatManagementPage() {
       /* optional preference */
     }
   }, []);
+  const openPlanDetail = useCallback(() => {
+    const targetPanelId = panelTabId(scopeTabId, useTabStore.getState().workspaceCode);
+    useFileTabsStore.getState().setActiveFileTab(null, targetPanelId);
+    tabPanelRegistry.setRightPanelActiveKey(targetPanelId, "plan");
+    openRightSidebar();
+  }, [openRightSidebar, scopeTabId, tabPanelRegistry]);
   const handleRuntimeProcessError = useStableCallback((message: string) => {
     toast.error(message);
   });
@@ -3021,6 +3203,7 @@ export function ChatManagementPage() {
       latestUsageAudit: null,
       messages: visibleMessages,
       model: selectedMainAgentModel,
+      running: currentSessionRunActive,
       selectedModel,
       session: activeSession,
       workspaceGoalRunning,
@@ -3034,6 +3217,7 @@ export function ChatManagementPage() {
     goalStatus,
     latestCompaction,
     latestCompactionStatus,
+    currentSessionRunActive,
     selectedMainAgentModel,
     selectedModel,
     visibleMessages,
@@ -3090,6 +3274,24 @@ export function ChatManagementPage() {
     if (selectedAgent?.kind !== "system") {
       tabs.push({ key: "context", label: t("chat.shortTermMemory.shortTermMemoryTab"), closable: false, children: <ChatSessionContextPanel snapshot={snapshot} onCreateCompaction={handleCreateCompactionForRightPanel} /> });
     }
+    tabs.push({
+      key: "plan",
+      label: t("chat.management.planArtifacts.planTab"),
+      closable: false,
+      children: (
+        <ChatSessionPlanPanel
+          key={snapshot.session.sessionCode}
+          plan={sessionPlan}
+          planLoading={sessionPlanLoading}
+          planError={sessionPlanError}
+          planMode={planMode}
+          approving={planApproving}
+          approveDisabled={!selectedModel?.enabled || creatingSession}
+          onApprovePlan={approvePlanReview}
+          onReloadPlan={reloadSessionPlan}
+        />
+      ),
+    });
     if (snapshot.session.workspaceCode && subagents.items.length > 0) {
       tabs.push({ key: "subagents", label: t("chat.subagents.title"), closable: false, children: <ChatSubagentsPanel key={snapshot.session.sessionCode} sessionCode={snapshot.session.sessionCode} workspaceCode={snapshot.session.workspaceCode} data={subagents} selectionRequest={subagentSelection} workRailLabels={workRailLabels} historyLabels={historyLabels} /> });
     }
@@ -3099,7 +3301,7 @@ export function ChatManagementPage() {
       tabs.push({ key: "commands", label: t("chat.overview.backgroundTasks"), closable: true, children: <BackgroundCommandLog sessionCode={snapshot.session.sessionCode} taskId={command.source !== "terminal" ? command.taskId : ""} terminalId={command.source === "terminal" ? command.taskId : ""} commandText={matchedCommand?.command} visible={commandLogVisible} /> });
     }
     return tabs;
-  }, [activeSession?.sessionCode, handleCreateCompactionForRightPanel, rightPanelSnapshots, selectedAgent?.kind, subagents, subagentSelection, workRailLabels, historyLabels, selectedBackgroundCommands, runtimeProcesses.commands, commandLogVisible, t]);
+  }, [activeSession?.sessionCode, approvePlanReview, creatingSession, handleCreateCompactionForRightPanel, planApproving, planMode, reloadSessionPlan, rightPanelSnapshots, selectedAgent?.kind, selectedModel?.enabled, sessionPlan, sessionPlanError, sessionPlanLoading, subagents, subagentSelection, workRailLabels, historyLabels, selectedBackgroundCommands, runtimeProcesses.commands, commandLogVisible, t]);
   const downloadPendingAttachment = useCallback(
     (attachment: ChatMessageAttachment) => {
       const file = draftResources.file(attachment);
@@ -3136,12 +3338,21 @@ export function ChatManagementPage() {
         )}
         <ChatModelEffortSelector
           defaultEffort={selectedModelDefaultReasoningEffort}
-          disabled={selectedAgent?.kind === "system" ? false : (modelsLoading || agentScopedModels.length === 0)}
+          disabled={selectedAgent?.kind === "system"
+            ? false
+            : (modelsLoading || (agentScopedModels.length === 0 && !showInternalModelSetupNotice))}
           effort={selectedReasoningEffort}
           effortOptions={selectedReasoningEffortOptions}
           emptyLabel={modelEmptyLabel}
           loading={modelsLoading || (selectedAgent?.kind === "system" && systemModelsRefreshingCode === selectedAgent.agentCode)}
           models={agentScopedModels}
+          onConfigureModels={showInternalModelSetupNotice
+            ? () => navigateToModelSetup(
+              readiness?.status === "NO_PROVIDER"
+                ? "/settings/model-providers/new"
+                : "/settings/model-providers",
+            )
+            : undefined}
           onOpenChange={handleModelSelectorOpenChange}
           onRefreshModels={selectedAgent?.kind === "system"
             ? () => { void ensureSystemAgentModels(selectedAgent.agentCode, true); }
@@ -3176,7 +3387,10 @@ export function ChatManagementPage() {
     selectedModelDefaultReasoningEffort,
     selectedReasoningEffort,
     selectedReasoningEffortOptions,
+    showInternalModelSetupNotice,
     systemModelsRefreshingCode,
+    navigateToModelSetup,
+    readiness?.status,
     t,
   ]);
   const formatAnnotationCount = useCallback(
@@ -3214,16 +3428,18 @@ export function ChatManagementPage() {
     );
   }, [activeSession, overviewOpen, runtimeProcesses.totalRunningCount, t, toggleOverviewPanel, workspaceGoalRunning]);
 
+  const handleRightPanelTabClose = useStableCallback((key: string) => {
+    if (key !== "commands" || !activeSession) return;
+    setSelectedBackgroundCommands((current) => {
+      const next = { ...current };
+      delete next[activeSession.sessionCode];
+      return next;
+    });
+  });
+
   useTabPanelConfig({
     onPageInspectionConfirm: handleInspectionConfirmForRightPanel,
-    onRightPanelTabClose: (key) => {
-      if (key !== "commands" || !activeSession) return;
-      setSelectedBackgroundCommands((current) => {
-        const next = { ...current };
-        delete next[activeSession.sessionCode];
-        return next;
-      });
-    },
+    onRightPanelTabClose: handleRightPanelTabClose,
     rightPanelTabs,
     rightPanelBrowserOnly: false,
     rightPanelDefaultFileRoot,
@@ -3529,11 +3745,20 @@ export function ChatManagementPage() {
             showAttachmentControl={false}
             showHeader={false}
             composerTop={<>
-              {planReviewVisible && <ChatPlanReviewCard
-                approving={planReviewApproving}
+              {showInternalModelSetupNotice && readiness ? (
+                <ModelSetupGuideNotice
+                  readiness={readiness}
+                  variant="composer"
+                  hasAvailableSystemAgent={hasAvailableSystemAgent}
+                />
+              ) : null}
+              {planReviewVisible && sessionPlan ? <ChatPlanReviewCard
+                plan={sessionPlan}
+                approving={planApproving}
                 approveDisabled={!selectedModel?.enabled || creatingSession}
+                onOpenDetail={openPlanDetail}
                 onApprove={() => { void approvePlanReview(); }}
-              />}
+              /> : null}
             </>}
             composerSelectors={
               <fieldset disabled={compactingSessionCode === activeSession?.sessionCode}
@@ -3573,6 +3798,17 @@ export function ChatManagementPage() {
           goal={activeGoal}
           goalBusy={goalActionSessionCode === activeSession.sessionCode || compactingSessionCode === activeSession.sessionCode}
           goalStatus={goalStatus}
+          plan={sessionPlan}
+          planLoading={sessionPlanLoading}
+          planError={sessionPlanError}
+          artifacts={sessionArtifacts}
+          artifactsLoading={sessionArtifactsLoading}
+          artifactsError={sessionArtifactsError}
+          onOpenPlanDetail={openPlanDetail}
+          onPreviewArtifact={openArtifactPreview}
+          onSaveArtifact={saveArtifact}
+          onReloadPlan={reloadSessionPlan}
+          onReloadArtifacts={reloadSessionArtifacts}
           runtimeProcesses={runtimeProcesses}
           subagents={subagents}
           onOpenSubagent={openSubagent}
@@ -3582,6 +3818,16 @@ export function ChatManagementPage() {
           onPauseGoal={handlePauseGoal}
           onResumeGoal={handleResumeGoal}
           onUpdateGoal={handleUpdateGoal}
+        />
+      ) : null}
+      {artifactPreview ? (
+        <ChatArtifactPreviewDialog
+          open
+          onOpenChange={(next) => { if (!next) setArtifactPreview(null); }}
+          sessionCode={artifactPreview.sessionCode}
+          workspaceCode={artifactPreview.workspaceCode}
+          runCode={artifactPreview.runCode}
+          item={artifactPreview.item}
         />
       ) : null}
     </div>

@@ -19,6 +19,8 @@ import {
   type Assistant,
 } from "../api/assistantApi";
 import { AssistantEditorDialog } from "./AssistantEditorDialog";
+import { ModelSetupGuideNotice } from "@/domain/model/components/ModelSetupGuide";
+import { useModelReadiness } from "@/domain/model/hooks/useModelReadiness";
 import { SurfaceCard } from "@/shared";
 import { ShieldCheck } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -28,6 +30,7 @@ export function AssistantDefinitions({ embedded = false, title, titleHelp, title
   const { t } = useTranslation("pages");
   const queryClient = useQueryClient();
   const query = useAssistants();
+  const readiness = useModelReadiness().data ?? null;
   const [editor, setEditor] = useState<Assistant | "new" | null>(null);
   const [deleting, setDeleting] = useState<Assistant | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,13 +80,20 @@ export function AssistantDefinitions({ embedded = false, title, titleHelp, title
           </Button>
         </div>
       ) : null}
+      {readiness && !readiness.autoChatReady ? (
+        <ModelSetupGuideNotice
+          readiness={readiness}
+          variant="composer"
+          mode="auto-route"
+        />
+      ) : null}
       <SurfaceCard className="min-h-28 p-3">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(128px,1fr))]">
         {query.data?.map((assistant) => (
           <div key={assistant.assistantCode} className="relative min-w-0">
             <Button variant="ghost" className="h-auto w-full flex-col gap-2 whitespace-normal rounded-xl px-2 py-3 text-center" disabled={busy} onClick={() => setEditor(assistant)}>
-              <AgentAvailabilityAvatar enabled={assistant.enabled}><AgentAvatarWithActivity
-                active={assistant.enabled}
+              <AgentAvailabilityAvatar enabled={assistant.effectiveEnabled}><AgentAvatarWithActivity
+                active={assistant.effectiveEnabled}
                 avatarId={assistant.avatarId}
                 name={assistant.name}
               /></AgentAvailabilityAvatar>

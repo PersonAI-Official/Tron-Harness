@@ -185,7 +185,7 @@ impl ProviderCredentials {
             .with_client_id(self.client_id.clone())
             .with_public_key(self.public_key.clone())
             .with_product_code(PERSON_AI_PRODUCT_CODE)
-            .with_product_version(PERSON_AI_PRODUCT_VERSION)
+            .with_product_version(person_ai_product_version())
     }
 }
 

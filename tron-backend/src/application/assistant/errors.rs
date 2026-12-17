@@ -10,6 +10,7 @@ pub fn error_descriptor(error: &AssistantError) -> ApplicationErrorDescriptor {
         AssistantError::Conflict | AssistantError::ExecutionBusy => {
             ("101018003", "tron.assistant.state_changed")
         }
+        AssistantError::ModelRequired => ("101018006", "tron.assistant.model_required"),
         AssistantError::Storage => ("101018004", "tron.assistant.storage_failed"),
         AssistantError::Runtime(_) => ("101018005", "tron.assistant.runtime_failed"),
     };

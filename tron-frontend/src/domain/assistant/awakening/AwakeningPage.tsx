@@ -6,6 +6,8 @@ import { AgentAvatar } from "@/domain/agent/components/AgentAvatarPicker";
 import { useAssistants } from "../hooks/useAssistants";
 import { Button } from "@/components/ui/button";
 import { AgentChatWindow } from "@/domain/chat/components/AgentChatWindow";
+import { ModelSetupGuideNotice } from "@/domain/model/components/ModelSetupGuide";
+import { useModelReadiness } from "@/domain/model/hooks/useModelReadiness";
 import { createInternalChatAdapter } from "@tron/chat-internal-adapter";
 import type { ChatSession, ChatRuntimeRunState, SendChatMessageInput } from "@tron/chat-core";
 import { applyCurrentLocaleHeader } from "@/i18n";
@@ -33,6 +35,8 @@ export default function AwakeningPage() {
   const [params] = useSearchParams();
   const queryClient = useQueryClient();
   const assistants = useAssistants();
+  const readiness = useModelReadiness();
+  const modelBlocked = Boolean(readiness.data && !readiness.data.autoChatReady);
   const avatarId = assistants.data?.find((d) => d.isMain)?.avatarId ?? "neo";
   const arrival = useRef(params.get("arrival") === "1");
   const insideArrival = useRef(params.get("arrival") === "inside");
@@ -107,6 +111,10 @@ export default function AwakeningPage() {
     return () => timers.forEach(clearTimeout);
   }, [navigate, reduced, playEntrance]);
   useEffect(() => {
+    if (readiness.isPending || modelBlocked) {
+      if (modelBlocked) setPhase("dialog");
+      return;
+    }
     let active = true;
     setError(null);
     if (!opening.current)
@@ -142,7 +150,7 @@ export default function AwakeningPage() {
     return () => {
       active = false;
     };
-  }, [retry]);
+  }, [retry, readiness.isPending, modelBlocked]);
   useEffect(() => {
     if (!pendingSession || !status?.assistantCode) return;
     const controller = new AbortController();
@@ -334,6 +342,16 @@ export default function AwakeningPage() {
             >
               {t("assistant.save")}
             </Button>
+          </section>
+        ) : modelBlocked && readiness.data ? (
+          <section className="awakening-chat" aria-label={t("awakening.title")}>
+            <div className="p-4">
+              <ModelSetupGuideNotice
+                readiness={readiness.data}
+                variant="composer"
+                mode="auto-route"
+              />
+            </div>
           </section>
         ) : (
           <section className="awakening-chat" aria-label={t("awakening.title")}>

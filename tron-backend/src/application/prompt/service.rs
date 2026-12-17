@@ -264,7 +264,7 @@ impl PromptService {
                         .expect("managed variables are normalized before rendering");
                     let value = managed_values.get(key).ok_or_else(|| {
                         crate::domain::prompt::PromptError::InvalidInput(format!(
-                            "managed variable must exist, be non-sensitive, and have a value: {key}"
+                            "managed variable must be an existing platform-scope, non-sensitive variable with a value: {key}"
                         ))
                     })?;
                     managed_variable_value(&variable.name, variable.variable_type, value)?
@@ -332,12 +332,12 @@ fn validate_managed_variables<'a>(
             .expect("managed variables are normalized before validation");
         if !available_keys.contains(key) {
             return Err(crate::domain::prompt::PromptError::InvalidInput(format!(
-                "managed variable must exist, be non-sensitive, and have a value: {key}"
+                "managed variable must be an existing platform-scope, non-sensitive variable with a value: {key}"
             )));
         }
         let value = values.get(key).ok_or_else(|| {
             crate::domain::prompt::PromptError::InvalidInput(format!(
-                "managed variable must exist, be non-sensitive, and have a value: {key}"
+                "managed variable must be an existing platform-scope, non-sensitive variable with a value: {key}"
             ))
         })?;
         validate_managed_variable_type(&variable.name, variable.variable_type, value)?;
@@ -385,6 +385,7 @@ fn managed_variable_validation_error(
     _: crate::domain::variable::VariableError,
 ) -> crate::domain::prompt::PromptError {
     crate::domain::prompt::PromptError::InvalidInput(
-        "managed variable must exist, be non-sensitive, and have a value".into(),
+        "managed variable must be an existing platform-scope, non-sensitive variable with a value"
+            .into(),
     )
 }

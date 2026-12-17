@@ -169,6 +169,26 @@ pub(crate) fn chat_error_response_for(error: ChatError, locale: SupportedLocale)
             "CHAT_USER_INPUT_REQUEST_NOT_FOUND",
             "chat user input request was not found".to_string(),
         ),
+        ChatError::PlanNotFound => (
+            StatusCode::NOT_FOUND,
+            "CHAT_PLAN_NOT_FOUND",
+            "session plan was not found".to_string(),
+        ),
+        ChatError::PlanRevisionConflict => (
+            StatusCode::CONFLICT,
+            "CHAT_PLAN_REVISION_CONFLICT",
+            "session plan revision changed".to_string(),
+        ),
+        ChatError::PlanContentTooLarge => (
+            StatusCode::BAD_REQUEST,
+            "CHAT_PLAN_CONTENT_TOO_LARGE",
+            "session plan content is too large".to_string(),
+        ),
+        ChatError::PlanInvalidInput(message) => (
+            StatusCode::BAD_REQUEST,
+            "CHAT_PLAN_INVALID_INPUT",
+            message,
+        ),
         ChatError::AnnotationsInvalid
         | ChatError::RequestedSkillsInvalid
         | ChatError::RequestedSkillForbidden

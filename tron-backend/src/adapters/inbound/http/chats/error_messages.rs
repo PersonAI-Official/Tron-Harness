@@ -192,6 +192,14 @@ pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> Stri
             )
         }
         "CHAT_SESSION_DELETE_FAILED" => t!("error.chat.session_delete_failed", locale = locale),
+        "CHAT_PLAN_NOT_FOUND" => t!("error.chat.plan_not_found", locale = locale),
+        "CHAT_PLAN_REVISION_CONFLICT" => {
+            t!("error.chat.plan_revision_conflict", locale = locale)
+        }
+        "CHAT_PLAN_CONTENT_TOO_LARGE" => {
+            t!("error.chat.plan_content_too_large", locale = locale)
+        }
+        "CHAT_PLAN_INVALID_INPUT" => t!("error.chat.plan_invalid_input", locale = locale),
         c if c.starts_with("AGUI_") => t!("agents.agui.replay_incomplete", locale = locale),
         // Artifact codes keep their historical generic fallback (the concrete
         // diagnostic stays in `detail`); unknown codes do the same.
@@ -201,7 +209,13 @@ pub(crate) fn message(code: &str, detail: &str, locale: SupportedLocale) -> Stri
         }
     };
     if !detail.is_empty() {
-        tracing::debug!(code, detail, "chat error diagnostic");
+        if matches!(code, "AGENT_RUNTIME_FAILED" | "AGENT_RUN_FAILED") {
+            // The translated text only asks the user to check the run logs;
+            // the cause must therefore be there at the default level.
+            tracing::warn!(code, detail, "agent run failure diagnostic");
+        } else {
+            tracing::debug!(code, detail, "chat error diagnostic");
+        }
     }
     translated.into_owned()
 }

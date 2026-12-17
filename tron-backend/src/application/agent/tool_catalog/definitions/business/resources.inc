@@ -127,9 +127,8 @@ fn tool_key_for_platform(tool_code: &'static str, suffix: &'static str) -> &'sta
 }
 
 fn resource_query_definition() -> ToolCatalogDefinition {
-    definition(
+    workspace_resource_definition(
         "resource.query",
-        "harness_resource",
         ToolOperationKind::Query,
         schema(
             "agent.toolCatalog.tools.resource.query.description",
@@ -151,9 +150,8 @@ fn resource_query_definition() -> ToolCatalogDefinition {
 }
 
 fn resource_get_definition() -> ToolCatalogDefinition {
-    definition(
+    workspace_resource_definition(
         "resource.get",
-        "harness_resource",
         ToolOperationKind::Query,
         schema(
             "agent.toolCatalog.tools.resource.get.description",
@@ -172,9 +170,8 @@ fn resource_get_definition() -> ToolCatalogDefinition {
 }
 
 fn resource_create_definition() -> ToolCatalogDefinition {
-    definition(
+    workspace_resource_definition(
         "resource.create",
-        "harness_resource",
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.resource.create.description",
@@ -207,9 +204,8 @@ fn resource_create_definition() -> ToolCatalogDefinition {
 }
 
 fn resource_update_definition() -> ToolCatalogDefinition {
-    definition(
+    workspace_resource_definition(
         "resource.update",
-        "harness_resource",
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.resource.update.description",
@@ -237,9 +233,8 @@ fn resource_update_definition() -> ToolCatalogDefinition {
 }
 
 fn resource_delete_definition() -> ToolCatalogDefinition {
-    definition(
+    workspace_resource_definition(
         "resource.delete",
-        "harness_resource",
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.resource.delete.description",
@@ -258,9 +253,8 @@ fn resource_delete_definition() -> ToolCatalogDefinition {
 }
 
 fn resource_binary_definition() -> ToolCatalogDefinition {
-    definition(
+    workspace_resource_definition(
         "resource.binary",
-        "harness_resource",
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.resource.binary.description",
@@ -284,4 +278,17 @@ fn resource_binary_definition() -> ToolCatalogDefinition {
             }),
         ),
     )
+}
+
+/// Workspace resource tools keep their historical stable tool codes, but expose
+/// an explicit `workspace_resource_*` model-facing name so they are not confused
+/// with the separate `platform_resource_*` tools.
+fn workspace_resource_definition(
+    tool_code: &'static str,
+    operation_kind: ToolOperationKind,
+    input_schema: serde_json::Value,
+) -> ToolCatalogDefinition {
+    let mut tool = definition(tool_code, "harness_resource", operation_kind, input_schema);
+    tool.tool_name = format!("workspace_{}", tool.tool_name);
+    tool
 }

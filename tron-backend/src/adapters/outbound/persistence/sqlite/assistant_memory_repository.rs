@@ -81,7 +81,7 @@ impl AssistantMemoryRepository for SqliteAssistantMemoryRepository {
             let changed=if let Some(previous)=previous {
                 tx.execute("UPDATE assistant_memory_batches SET record_json=?1,status=?2 WHERE batch_code=?3 AND record_json=?4",params![json,status,next.batch_code,previous]).map_err(storage)?
             } else {
-                tx.execute("INSERT OR IGNORE INTO assistant_memory_batches(batch_code,user_code,assistant_code,status,record_json,created_at) VALUES(?1,?2,?3,?4,?5,?6)",params![next.batch_code,next.user_code,next.assistant_code,status,json,next.created_at]).map_err(storage)?
+                tx.execute("INSERT INTO assistant_memory_batches(batch_code,user_code,assistant_code,status,record_json,created_at) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT DO NOTHING",params![next.batch_code,next.user_code,next.assistant_code,status,json,next.created_at]).map_err(storage)?
             };
             if changed!=1 { return Err(AssistantMemoryError::Conflict); }
             if commit_cursors {
@@ -129,7 +129,7 @@ impl AssistantMemoryRepository for SqliteAssistantMemoryRepository {
             let changed=if let Some(previous)=previous {
                 c.execute("UPDATE assistant_skill_candidates SET record_json=?1 WHERE candidate_code=?2 AND record_json=?3",params![json,next.candidate_code,previous]).map_err(storage)?
             } else {
-                c.execute("INSERT OR IGNORE INTO assistant_skill_candidates(candidate_code,user_code,assistant_code,batch_code,skill_name,record_json,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![next.candidate_code,next.user_code,next.assistant_code,next.batch_code,next.skill_name,json,next.created_at]).map_err(storage)?
+                c.execute("INSERT INTO assistant_skill_candidates(candidate_code,user_code,assistant_code,batch_code,skill_name,record_json,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT DO NOTHING",params![next.candidate_code,next.user_code,next.assistant_code,next.batch_code,next.skill_name,json,next.created_at]).map_err(storage)?
             };
             if changed!=1 { return Err(AssistantMemoryError::Conflict); } Ok(())
         },||storage("memory database unavailable"))

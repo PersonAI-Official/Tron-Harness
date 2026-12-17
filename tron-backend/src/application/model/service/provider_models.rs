@@ -2,12 +2,92 @@ use super::*;
 use crate::domain::{
     agent::{AgentModelConfig, AgentModelProtocol},
     model::{
-        ConfiguredModelProvider, ConfiguredProviderModel, ModelSelectOption, ModelViewSourceKind,
+        AutoRouterKind, ConfiguredModelProvider, ConfiguredProviderModel, ModelReadinessStatus,
+        ModelReadinessSummary, ModelSelectOption, ModelViewSourceKind,
     },
-    model_provider::{ModelSelection, ProviderModelQuality, ProviderRouteCode},
+    model_provider::{
+        ModelProviderCode, ModelSelection, ProviderCatalogModelStatus, ProviderCatalogModelType,
+        ProviderConnectionStatus, ProviderModelQuality, ProviderRouteCode,
+    },
 };
 
 impl ModelService {
+    pub fn chat_readiness(&self) -> Result<ModelReadinessSummary, ModelError> {
+        let configured = self
+            .providers
+            .list_configured_providers()
+            .map_err(|_| ModelError::StorageFailure)?;
+        let configured_provider_count = configured.len();
+        let enabled_configured_provider_count = configured.iter().filter(|p| p.enabled).count();
+        let configured_text_models = configured
+            .iter()
+            .filter(|provider| provider.enabled)
+            .flat_map(|provider| provider.models.iter())
+            .filter(|model| model.enabled && model.model_type.model_type() == ModelType::Text)
+            .count();
+
+        let person_ai_pack_active = self.providers.is_personai_pack_active();
+        let (person_ai_status, person_ai_text_models) = if person_ai_pack_active {
+            let connection = self
+                .providers
+                .get_connection(ModelProviderCode::PersonAi)
+                .map_err(|_| ModelError::StorageFailure)?;
+            let count = if matches!(
+                connection.status,
+                ProviderConnectionStatus::Connected | ProviderConnectionStatus::Degraded
+            ) {
+                self.providers
+                    .list_catalog_models(ModelProviderCode::PersonAi)
+                    .map_err(|_| ModelError::StorageFailure)?
+                    .into_iter()
+                    .filter(|model| {
+                        model.catalog_model_type == ProviderCatalogModelType::Chat
+                            && model.quality_type == Some(ProviderModelQuality::High)
+                            && model.status == ProviderCatalogModelStatus::Available
+                    })
+                    .count()
+            } else {
+                0
+            };
+            (Some(connection.status), count)
+        } else {
+            (None, 0)
+        };
+
+        let available_text_model_count = configured_text_models + person_ai_text_models;
+        let auto_chat_candidate_count = self.automatic_route_models(AutoRouterKind::Chat)?.len();
+        let chat_ready = available_text_model_count > 0;
+        let auto_chat_ready = auto_chat_candidate_count > 0;
+        let has_person_ai_setup = matches!(
+            person_ai_status,
+            Some(
+                ProviderConnectionStatus::Connected
+                    | ProviderConnectionStatus::Degraded
+                    | ProviderConnectionStatus::AuthRequired
+                    | ProviderConnectionStatus::PendingAuthorization
+            )
+        );
+        let status = if chat_ready {
+            ModelReadinessStatus::Ready
+        } else if configured_provider_count == 0 && !has_person_ai_setup {
+            ModelReadinessStatus::NoProvider
+        } else {
+            ModelReadinessStatus::NoAvailableModel
+        };
+
+        Ok(ModelReadinessSummary {
+            status,
+            chat_ready,
+            auto_chat_ready,
+            configured_provider_count,
+            enabled_configured_provider_count,
+            available_text_model_count,
+            auto_chat_candidate_count,
+            person_ai_pack_active,
+            person_ai_status,
+        })
+    }
+
     pub fn list_select_options(&self) -> Result<Vec<ModelSelectOption>, ModelError> {
         let providers = self
             .providers

@@ -224,13 +224,11 @@ pub fn open_sqlite_readonly(path: &Path) -> Result<Connection, String> {
     Ok(conn)
 }
 
+/// Whether an external provider database has `table`. Provider databases are
+/// always SQLite; the driver-level `PRAGMA table_info` probe reports no columns
+/// for a missing table and needs no catalog-table query.
 pub fn table_exists(conn: &Connection, table: &str) -> bool {
-    conn.query_row(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1 LIMIT 1",
-        [table],
-        |_| Ok(()),
-    )
-    .is_ok()
+    !table_columns(conn, table).is_empty()
 }
 
 pub fn table_columns(conn: &Connection, table: &str) -> HashSet<String> {

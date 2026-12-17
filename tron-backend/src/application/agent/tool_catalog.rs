@@ -33,7 +33,8 @@ pub(crate) fn assistant_tool_replacement(code: &str) -> Option<&'static str> {
 }
 
 pub(crate) fn assistant_workspace_tool(tool: &ToolCatalogRecord) -> bool {
-    tool.input_schema
+    tool.tool_code == "todo.update"
+        || tool.input_schema
         .pointer("/properties/workspaceCode")
         .is_some()
         || matches!(
@@ -82,6 +83,7 @@ pub(crate) fn builtin_category(code: &str) -> eliteforge_agent_core::ToolCategor
         "agent.collaboration" => Some("agent.toolCatalog.categories.collaboration"),
         "interaction" => Some("agent.toolCatalog.categories.interaction"),
         "execution" => Some("agent.toolCatalog.categories.execution"),
+        "context.artifacts" => Some("agent.toolCatalog.categories.context_artifacts"),
         "tron.connector.tools.platform" => Some("agent.toolCatalog.categories.connector_platform"),
         "tron.connector.tools.topic" => Some("agent.toolCatalog.categories.connector_topic"),
         _ => None,

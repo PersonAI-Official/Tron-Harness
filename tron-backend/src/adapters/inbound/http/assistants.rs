@@ -57,6 +57,10 @@ pub fn routes() -> Router<AppState> {
             post(thread_history),
         )
         .route(
+            "/api/v1/assistants/{code}/threads/{session}/usage-summary",
+            get(thread_usage_summary),
+        )
+        .route(
             "/api/v1/notifications",
             get(notifications).delete(delete_archived_notifications),
         )
@@ -98,6 +102,9 @@ fn assistant_error_response(descriptor: ApplicationErrorDescriptor) -> Response 
             StatusCode::INTERNAL_SERVER_ERROR,
             "tron.assistant.storage_failed",
         ),
+        "tron.assistant.model_required" => {
+            (StatusCode::BAD_REQUEST, "tron.assistant.model_required")
+        }
         _ => (
             StatusCode::INTERNAL_SERVER_ERROR,
             "tron.assistant.runtime_failed",
@@ -126,6 +133,8 @@ macro_rules! assistant_response {
             candidate_model_codes: Vec<String>,
             kind: AssistantKind,
             enabled: bool,
+            available: bool,
+            effective_enabled: bool,
             heartbeat_minutes: u32,
             memory_auto_approve: bool,
             is_main: bool,
@@ -144,10 +153,15 @@ macro_rules! assistant_response {
         }
         impl $name {
             fn from_record(
-                service: &AssistantService,
+                state: &AppState,
                 d: Assistant,
             ) -> Result<Self, AssistantError> {
-                let p = service.definition(&d.assistant_code)?;
+                let p = state.assistants.definition(&d.assistant_code)?;
+                let available = crate::app::assistant_runner::assistant_has_available_models(
+                    state,
+                    &d.assistant_code,
+                )?;
+                let effective_enabled = d.enabled && available;
                 Ok(Self {
                     assistant_code: d.assistant_code,
                     agent_code: p.agent_code,
@@ -158,6 +172,8 @@ macro_rules! assistant_response {
                     candidate_model_codes: p.candidate_model_codes,
                     kind: d.kind,
                     enabled: d.enabled,
+                    available,
+                    effective_enabled,
                     heartbeat_minutes: d.heartbeat_minutes,
                     memory_auto_approve: d.memory_auto_approve,
                     is_main: d.is_main,
@@ -229,7 +245,7 @@ async fn list(
         .assistants
         .list()?
         .into_iter()
-        .map(|d| ListAssistantResponse::from_record(&s.assistants, d))
+        .map(|d| ListAssistantResponse::from_record(&s, d))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Json(ApiResponse::protocol_success(records)))
 }
@@ -238,7 +254,7 @@ async fn detail(
     Path(code): Path<String>,
 ) -> Result<Json<ApiResponse<GetAssistantResponse>>, AssistantApiError> {
     Ok(Json(ApiResponse::protocol_success(
-        GetAssistantResponse::from_record(&s.assistants, s.assistants.get(&code)?)?,
+        GetAssistantResponse::from_record(&s, s.assistants.get(&code)?)?,
     )))
 }
 async fn create(
@@ -261,7 +277,7 @@ async fn create(
         memory_auto_approve: r.memory_auto_approve,
     })?;
     Ok(Json(ApiResponse::protocol_success(
-        CreateAssistantResponse::from_record(&s.assistants, d)?,
+        CreateAssistantResponse::from_record(&s, d)?,
     )))
 }
 async fn update(
@@ -287,7 +303,7 @@ async fn update(
         },
     )?;
     Ok(Json(ApiResponse::protocol_success(
-        UpdateAssistantResponse::from_record(&s.assistants, d)?,
+        UpdateAssistantResponse::from_record(&s, d)?,
     )))
 }
 async fn delete(
@@ -303,7 +319,7 @@ async fn designate_main(
 ) -> Result<Json<ApiResponse<DesignateMainResponse>>, AssistantApiError> {
     s.assistants.designate_main(&code)?;
     Ok(Json(ApiResponse::protocol_success(
-        DesignateMainResponse::from_record(&s.assistants, s.assistants.get(&code)?)?,
+        DesignateMainResponse::from_record(&s, s.assistants.get(&code)?)?,
     )))
 }
 macro_rules! session_response {
@@ -721,6 +737,30 @@ pub struct ReadAssistantThreadHistoryResponse {
     pending_interactions: Vec<eliteforge_agent_core::HistoryInteraction>,
     active_runs: Vec<eliteforge_agent_core::HistoryRun>,
 }
+/// Aggregated token usage of an assistant thread's committed model steps.
+async fn thread_usage_summary(
+    State(s): State<AppState>,
+    Path((code, thread)): Path<(String, String)>,
+) -> Result<Json<ApiResponse<Option<crate::adapters::inbound::http::chats::usage::UsageSummaryResponse>>>, AssistantApiError> {
+    verify_thread(&s, &code, &thread).await?;
+    let mut summaries = s
+        .agent_framework
+        .storage_framework()
+        .await
+        .map_err(|e| AssistantError::Runtime(e.to_string()))?
+        .history()
+        .map_err(|e| AssistantError::Runtime(e.to_string()))?
+        .usage_summaries(&[thread])
+        .await
+        .map_err(|e| AssistantError::Runtime(e.to_string()))?;
+    let summary = summaries
+        .pop()
+        .flatten()
+        .as_ref()
+        .map(crate::adapters::inbound::http::chats::usage::summary_schema);
+    Ok(Json(ApiResponse::success(summary)))
+}
+
 async fn thread_history(
     State(s): State<AppState>,
     Path((code, thread)): Path<(String, String)>,
@@ -742,6 +782,9 @@ async fn thread_history(
         )
         .await
         .map_err(|e| AssistantError::Runtime(e.to_string()))?;
+    h.records
+        .messages
+        .retain(|message| !crate::adapters::inbound::http::chats::history::is_interaction_answer(message));
     for message in &mut h.records.messages {
         message.content = message
             .content

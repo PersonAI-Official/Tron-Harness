@@ -204,7 +204,7 @@ impl AutomationRepository for SqliteAutomationRepositorySql<'_> {
             created_at: draft.created_at.clone(),
         };
         let inserted = tx.execute(
-            "INSERT OR IGNORE INTO automation_execution_records (id, execution_code, automation_code, workspace_code, session_code, trigger_source, status, summary, scheduled_at, started_at, finished_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            "INSERT INTO automation_execution_records (id, execution_code, automation_code, workspace_code, session_code, trigger_source, status, summary, scheduled_at, started_at, finished_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) ON CONFLICT DO NOTHING",
             params![
                 record.id.value(),
                 record.execution_code,

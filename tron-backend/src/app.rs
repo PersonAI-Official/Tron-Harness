@@ -4,7 +4,7 @@ use std::{
 };
 
 mod assistant_heartbeat_check;
-mod assistant_runner;
+pub(crate) mod assistant_runner;
 mod automation_runner;
 mod capability_queue_runner;
 mod routing;
@@ -30,7 +30,7 @@ use crate::{
                 PersonAiModelProviderClient,
             },
             persistence::{
-                SqliteAgentEventReplayStore, SqliteAgentManagementRepository,
+                InMemoryAgentEventReplayStore, SqliteAgentManagementRepository,
                 SqliteAgentRunRepository, SqliteAutomationRepository,
                 SqliteChatRepository, SqliteConnectionRepository, SqliteDirectoryRepository,
                 SqliteMcpRepository,
@@ -289,9 +289,7 @@ impl AppState {
         let runtime_config =
             crate::application::system_config::BackendRuntimeConfig::new(config.clone());
         let agui_events = Arc::new(AguiEventSink::new(&config.event_bus));
-        let agui_replay_store = Arc::new(
-            SqliteAgentEventReplayStore::new().expect("agent event replay store should initialize"),
-        );
+        let agui_replay_store = Arc::new(InMemoryAgentEventReplayStore::new());
         let agent_presentation = AgentAguiStreamService::with_replay_store(
             agui_events.clone(),
             agui_replay_store.clone(),
@@ -406,6 +404,7 @@ impl AppState {
         )
         .expect("initialize Framework storage configuration");
         agent_framework.bind_runtime_config(runtime_config.clone());
+        agent_framework.bind_id_provider(id_provider.clone());
         agent_framework
             .bind_navigation(navigation.clone())
             .expect("capability navigation catalog");
@@ -584,6 +583,7 @@ impl AppState {
             crate::adapters::outbound::persistence::sqlite::SqliteAssistantRepository::connect(
                 &config.database_url,
             )
+            .and_then(|repository| repository.with_framework_host(&agent_framework))
             .expect("PersonAI storage"),
             agent_management.clone(),
         );

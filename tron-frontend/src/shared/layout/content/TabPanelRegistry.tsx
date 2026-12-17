@@ -16,6 +16,10 @@ import type { EditableTab } from "@/components/editable-tabs";
 
 export interface TabPanelConfig {
   contentClassName?: string;
+  /**
+   * 回调会随配置缓存到 registry state，须保持引用稳定（如 useStableCallback）。
+   * 每次渲染新建的闭包会连同旧 render context 被链式保留。
+   */
   onRightPanelTabClose?: (key: string) => void;
   onPageInspectionConfirm?: (
     result: import("@/components/page-view").TargetPageFrameInspectionResult
@@ -229,6 +233,7 @@ function TabPanelRegistryRoot({ children }: { children: ReactNode }) {
       if (
         previous &&
         previous.contentClassName === nextConfig.contentClassName &&
+        previous.onRightPanelTabClose === nextConfig.onRightPanelTabClose &&
         previous.onPageInspectionConfirm ===
           nextConfig.onPageInspectionConfirm &&
         previous.rightPanel === nextConfig.rightPanel &&

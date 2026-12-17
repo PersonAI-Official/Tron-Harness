@@ -16,7 +16,7 @@ struct ResourceQueryInput {
 
 impl Tool for ResourceQueryTool {
     fn name(&self) -> &str {
-        "resource_query"
+        "workspace_resource_query"
     }
 
     fn exec(
@@ -62,7 +62,7 @@ struct ResourceGetInput {
 
 impl Tool for ResourceGetTool {
     fn name(&self) -> &str {
-        "resource_get"
+        "workspace_resource_get"
     }
 
     fn exec(
@@ -108,7 +108,7 @@ struct ResourceCreateInput {
 
 impl Tool for ResourceCreateTool {
     fn name(&self) -> &str {
-        "resource_create"
+        "workspace_resource_create"
     }
 
     fn exec(
@@ -163,7 +163,7 @@ struct ResourceUpdateInput {
 
 impl Tool for ResourceUpdateTool {
     fn name(&self) -> &str {
-        "resource_update"
+        "workspace_resource_update"
     }
 
     fn exec(

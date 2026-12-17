@@ -13,6 +13,20 @@ fn non_empty(value: Option<String>) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
+/// The `name` field of a stored agent config: absent or `null` yields `None`,
+/// any other scalar yields its text form.
+fn config_name(json: Option<&str>) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(json?).ok()?;
+    match value.get("name")? {
+        serde_json::Value::Null => None,
+        name => Some(
+            name.as_str()
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| name.to_string()),
+        ),
+    }
+}
+
 pub(super) fn file_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ResourceFileRecord> {
     let kind_text: String = row.get(2)?;
     let category: String = row.get(13)?;
@@ -23,7 +37,14 @@ pub(super) fn file_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Resourc
     let directory_code = non_empty(row.get(18)?);
     let project_name = non_empty(row.get(19)?);
     let directory_name = non_empty(row.get(20)?);
-    let agent_name = non_empty(row.get(21)?);
+    // The third COALESCE branch: the `name` field of the platform agent config
+    // is read in Rust instead of a JSON SQL function.
+    let stored_agent_name: Option<String> = row.get(21)?;
+    let agent_name = if stored_agent_name.is_some() {
+        non_empty(stored_agent_name)
+    } else {
+        non_empty(config_name(row.get::<_, Option<String>>(22)?.as_deref()))
+    };
     let producer_kind = ResourceProducerKind::parse(&producer_kind_text).or_else(|| {
         if agent_code.is_some() {
             Some(ResourceProducerKind::Agent)

@@ -242,6 +242,7 @@ impl Tool for ScopedTool {
 }
 
 pub mod artifact_delivery;
+pub mod session_plan;
 pub mod tool_policy;
 pub mod tool_risk;
 pub use artifact_delivery::{
@@ -249,10 +250,15 @@ pub use artifact_delivery::{
     ArtifactToolProvider, ArtifactsRunOptions, PublicArtifactItem, RunArtifactCollector,
     StoredArtifactRecord, artifact_delivery_pack, validate_file,
 };
+pub use session_plan::{
+    SavePlanTool, SavedSessionPlanNotice, SessionPlanConfig, SessionPlanRunOptions,
+    SessionPlanStore, SessionPlanToolProvider, session_plan_pack,
+};
 pub use tool_policy::{
     ToolPermission, ToolPermissionSetting, ToolPermissionSource, TronPlanMode,
     TronToolAutoApproval, TronToolExecutionMode, TronToolExecutionModeState, TronToolPolicy,
-    TronToolPolicyLocale, permission_denied_message, plan_mode_denied_message, run_locale,
+    TronToolPolicyLocale, is_plan_mode_allowed_tool, permission_denied_message,
+    plan_mode_denied_message, run_locale,
 };
 pub use tool_risk::{
     CommandRiskReason, RiskReason, ToolRisk, ToolRiskAssessment, assess_tool_risk,

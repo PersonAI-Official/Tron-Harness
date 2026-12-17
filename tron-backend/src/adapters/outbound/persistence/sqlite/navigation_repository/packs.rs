@@ -1,5 +1,6 @@
 //! Atomic package registration and default-layout reconciliation.
 use super::*;
+use crate::adapters::outbound::persistence::sqlite::in_lists::InList;
 use crate::application::navigation::packs::{NavigationContribution, PackItem};
 use serde::{Deserialize, Serialize};
 
@@ -38,11 +39,14 @@ fn current_layouts(
     c: &Connection,
     domains: &[String],
 ) -> Result<BTreeMap<String, Vec<PackItem>>, String> {
-    let selected = serde_json::to_string(domains).map_err(fail)?;
-    let mut q = c.prepare("SELECT t.tree_code,m.menu_code,p.menu_code,i.position,i.child_display FROM navigation_menu_tree_items i JOIN navigation_menu_trees t ON t.id=i.tree_id JOIN navigation_menus m ON m.id=i.menu_id LEFT JOIN navigation_menu_tree_items pi ON pi.id=i.parent_item_id LEFT JOIN navigation_menus p ON p.id=pi.menu_id WHERE t.tree_code IN (SELECT value FROM json_each(?1)) ORDER BY t.tree_code,m.menu_code").map_err(fail)?;
+    if domains.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let selected = InList::new(1, domains.iter().map(String::as_str));
+    let mut q = c.prepare(&format!("SELECT t.tree_code,m.menu_code,p.menu_code,i.position,i.child_display FROM navigation_menu_tree_items i JOIN navigation_menu_trees t ON t.id=i.tree_id JOIN navigation_menus m ON m.id=i.menu_id LEFT JOIN navigation_menu_tree_items pi ON pi.id=i.parent_item_id LEFT JOIN navigation_menus p ON p.id=pi.menu_id WHERE t.tree_code IN ({}) ORDER BY t.tree_code,m.menu_code",selected.placeholders())).map_err(fail)?;
     let mut layouts = BTreeMap::<String, Vec<PackItem>>::new();
     for row in q
-        .query_map([selected], |r| {
+        .query_map(selected.params(), |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 PackItem {
@@ -73,6 +77,11 @@ fn clear_tree(c: &Connection, domain: &str) -> Result<(), String> {
 }
 fn remove_domain(c: &Connection, domain: &str) -> Result<(), String> {
     clear_tree(c, domain)?;
+    // 旧物理外键的显式级联（在 pack 事务内）：菜单项已由 clear_tree 删除，
+    // 这里依次删除树翻译 → 树 → 领域翻译 → 领域，子表先于父表。
+    c.execute("DELETE FROM navigation_menu_tree_translations WHERE tree_id IN (SELECT id FROM navigation_menu_trees WHERE domain_id IN (SELECT id FROM navigation_domains WHERE domain_code=?1))", [domain]).map_err(fail)?;
+    c.execute("DELETE FROM navigation_menu_trees WHERE domain_id IN (SELECT id FROM navigation_domains WHERE domain_code=?1)", [domain]).map_err(fail)?;
+    c.execute("DELETE FROM navigation_domain_translations WHERE domain_id IN (SELECT id FROM navigation_domains WHERE domain_code=?1)", [domain]).map_err(fail)?;
     c.execute(
         "DELETE FROM navigation_domains WHERE domain_code=?1",
         [domain],
@@ -89,13 +98,13 @@ fn remove_menus(c: &Connection, menus: &[String]) -> Result<(), String> {
     if menus.is_empty() {
         return Ok(());
     }
-    let selected = serde_json::to_string(menus).map_err(fail)?;
+    let selected = InList::new(1, menus.iter().map(String::as_str));
     // Keep all affected trees in memory so successive removals observe earlier
     // child promotions without querying each mount point again.
     let mut items = {
-        let mut query=c.prepare("SELECT i.id,i.tree_id,m.menu_code,i.parent_item_id,i.position FROM navigation_menu_tree_items i JOIN navigation_menus m ON m.id=i.menu_id WHERE i.tree_id IN (SELECT x.tree_id FROM navigation_menu_tree_items x JOIN navigation_menus n ON n.id=x.menu_id WHERE n.menu_code IN (SELECT value FROM json_each(?1))) ORDER BY i.id").map_err(fail)?;
+        let mut query=c.prepare(&format!("SELECT i.id,i.tree_id,m.menu_code,i.parent_item_id,i.position FROM navigation_menu_tree_items i JOIN navigation_menus m ON m.id=i.menu_id WHERE i.tree_id IN (SELECT x.tree_id FROM navigation_menu_tree_items x JOIN navigation_menus n ON n.id=x.menu_id WHERE n.menu_code IN ({})) ORDER BY i.id",selected.placeholders())).map_err(fail)?;
         query
-            .query_map([&selected], |row| {
+            .query_map(selected.params(), |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     (
@@ -144,12 +153,32 @@ fn remove_menus(c: &Connection, menus: &[String]) -> Result<(), String> {
             items.remove(&id);
         }
     }
+    // 旧外键 `navigation_menu_translations.menu_id → navigation_menus(id) ON DELETE CASCADE`
+    // 的显式实现：翻译必须先于菜单删除，否则留下孤儿行。
     c.execute(
-        "DELETE FROM navigation_menus WHERE menu_code IN (SELECT value FROM json_each(?1))",
-        [&selected],
+        &format!(
+            "DELETE FROM navigation_menu_translations WHERE menu_id IN (SELECT id FROM navigation_menus WHERE menu_code IN ({}))",
+            selected.placeholders()
+        ),
+        selected.params(),
     )
     .map_err(fail)?;
-    c.execute("DELETE FROM navigation_pack_ownership WHERE kind='Menu' AND code IN (SELECT value FROM json_each(?1))",[&selected]).map_err(fail)?;
+    c.execute(
+        &format!(
+            "DELETE FROM navigation_menus WHERE menu_code IN ({})",
+            selected.placeholders()
+        ),
+        selected.params(),
+    )
+    .map_err(fail)?;
+    c.execute(
+        &format!(
+            "DELETE FROM navigation_pack_ownership WHERE kind='Menu' AND code IN ({})",
+            selected.placeholders()
+        ),
+        selected.params(),
+    )
+    .map_err(fail)?;
     Ok(())
 }
 fn set_enabled(c: &Connection, pack: &str, enabled: bool) -> Result<(), String> {
@@ -422,23 +451,28 @@ fn apply(
             }
             crate::application::navigation::validate_flat_tree(&records, max_depth)
                 .map_err(fail)?;
-            let rows = records
-                .iter()
-                .map(|record| {
+            // Parameterized batch insert inside the pack transaction; rows are
+            // inserted after clear_tree, so no upsert is needed.
+            let tree_id = trees.get(&domain.code).ok_or("tree not found")?;
+            {
+                let mut insert = c.prepare("INSERT INTO navigation_menu_tree_items(id,tree_id,menu_id,parent_item_id,position,child_display) VALUES(?1,?2,?3,?4,?5,?6)").map_err(fail)?;
+                for record in &records {
                     let parent = records
                         .iter()
                         .find(|item| Some(&item.menu.menu_code) == record.parent_menu_code.as_ref())
                         .map(|item| item.id.value());
-                    serde_json::json!([
-                        record.id.value(),
-                        record.menu.id.value(),
-                        parent,
-                        record.position,
-                        record.child_display.as_storage()
-                    ])
-                })
-                .collect::<Vec<_>>();
-            c.execute("INSERT INTO navigation_menu_tree_items(id,tree_id,menu_id,parent_item_id,position,child_display) SELECT json_extract(value,'$[0]'),?1,json_extract(value,'$[1]'),json_extract(value,'$[2]'),json_extract(value,'$[3]'),json_extract(value,'$[4]') FROM json_each(?2)",params![trees.get(&domain.code).ok_or("tree not found")?,serde_json::to_string(&rows).map_err(fail)?]).map_err(fail)?;
+                    insert
+                        .execute(params![
+                            record.id.value(),
+                            tree_id,
+                            record.menu.id.value(),
+                            parent,
+                            record.position,
+                            record.child_display.as_storage()
+                        ])
+                        .map_err(fail)?;
+                }
+            }
             state.baseline = canonical(
                 records
                     .into_iter()
@@ -507,6 +541,9 @@ impl SqliteNavigationRepository {
             let mut menus=Vec::new();
             for (kind,code) in owned { if kind=="Domain" {remove_domain(c,&code)?;} else {menus.push(code);} }
             remove_menus(c,&menus)?;
+            // 旧外键 `navigation_pack_ownership.pack_id → navigation_pack_state(pack_id) ON DELETE CASCADE`
+            // 的显式实现：归属行随包状态一起删除。
+            c.execute("DELETE FROM navigation_pack_ownership WHERE pack_id=?1",[&pack]).map_err(fail)?;
             c.execute("DELETE FROM navigation_pack_state WHERE pack_id=?1",[&pack]).map_err(fail)?;Ok(())
         }),||"navigation storage unavailable".into())
     }

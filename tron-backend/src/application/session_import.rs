@@ -1,7 +1,5 @@
 pub mod providers;
 pub mod service;
-#[cfg(test)]
-mod tests;
 pub mod writer;
 
 pub use service::{

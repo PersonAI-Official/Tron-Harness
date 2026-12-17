@@ -1,9 +1,12 @@
 mod codecs;
 mod connection;
 
+use std::collections::BTreeMap;
+
 use rusqlite::{Connection, params, params_from_iter};
 
 use crate::{
+    adapters::outbound::persistence::sqlite::in_lists::InList,
     application::agent::AgentManagementRepository,
     domain::agent::{
         AgentManagementError, ManagedAgentSource, PlatformInternalAgentConfig,
@@ -52,7 +55,6 @@ pub(super) fn delete_platform_internal_agent_records(
         "DELETE FROM workspace_internal_agent_definitions WHERE agent_code=?1",
         "DELETE FROM agent_workspace_grants WHERE agent_code=?1",
         "DELETE FROM agent_workspace_grant_policies WHERE agent_code=?1",
-        "DELETE FROM knowledge_base_grants WHERE agent_code=?1",
     ] {
         transaction.execute(sql, [agent_code])?;
     }
@@ -88,13 +90,38 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
         workspace: &str,
         agents: &[String],
     ) -> Result<Vec<String>, AgentManagementError> {
-        let ids =
-            serde_json::to_string(agents).map_err(|_| AgentManagementError::StorageFailure)?;
-        let mut q=self.connection.prepare("SELECT a.value FROM json_each(?1) a WHERE NOT EXISTS(SELECT 1 FROM agent_workspace_grant_policies p WHERE p.agent_code=a.value) OR EXISTS(SELECT 1 FROM agent_workspace_grants g WHERE g.agent_code=a.value AND g.workspace_code=?2) ORDER BY CAST(a.key AS INTEGER)").map_err(storage_error)?;
-        q.query_map(params![ids, workspace], |r| r.get(0))
+        if agents.is_empty() {
+            return Ok(Vec::new());
+        }
+        // An agent is assigned when it has no grant policy at all or holds a
+        // grant for this workspace. The IN list is bound in Rust and the
+        // input order is kept by filtering in Rust instead of sorting in SQL.
+        let selected = InList::new(2, agents.iter().map(String::as_str));
+        let sql = format!(
+            "SELECT p.agent_code,
+                    EXISTS(SELECT 1 FROM agent_workspace_grants g WHERE g.agent_code=p.agent_code AND g.workspace_code=?1)
+             FROM agent_workspace_grant_policies p WHERE p.agent_code IN ({})",
+            selected.placeholders()
+        );
+        let mut values = vec![rusqlite::types::Value::Text(workspace.to_owned())];
+        values.extend(selected.into_values());
+        let mut q = self.connection.prepare(&sql).map_err(storage_error)?;
+        let policies = q
+            .query_map(params_from_iter(values), |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+            })
             .map_err(storage_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(storage_error)
+            .collect::<Result<BTreeMap<_, _>, _>>()
+            .map_err(storage_error)?;
+        Ok(agents
+            .iter()
+            .filter(|agent| {
+                policies
+                    .get(*agent)
+                    .is_none_or(|granted_for_workspace| *granted_for_workspace)
+            })
+            .cloned()
+            .collect())
     }
 
     fn copy_initial_agent_skills(
@@ -102,12 +129,50 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
         from: &str,
         to: &str,
     ) -> Result<(), AgentManagementError> {
-        use crate::domain::computer_use::{CONTROLLERS, PACK_ID, SKILL};
-        self.connection.execute("INSERT INTO agent_skill_assignments(agent_code,skill_name,enabled)
-            SELECT ?2,a.skill_name,CASE WHEN (s.provider_pack_id=?3 OR s.provider_pack_id GLOB (?3 || '.*') OR s.skill_name=?4) AND ?2 NOT IN (?5,?6) THEN 0 ELSE a.enabled END
-            FROM agent_skill_assignments a JOIN registry_skills s ON s.skill_name=a.skill_name WHERE a.agent_code=?1
-            ON CONFLICT(agent_code,skill_name) DO NOTHING",params![from,to,PACK_ID,SKILL,CONTROLLERS[0],CONTROLLERS[1]]).map_err(storage_error)?;
-        Ok(())
+        use crate::domain::computer_use::{CONTROLLERS, is_skill};
+        // Pack membership is decided in Rust through the domain predicate (the
+        // former SQL pattern match), so the copy stays portable; controllers
+        // keep computer-use skills enabled. Existing rows of `to` win.
+        let tx = super::framework_storage::business_transaction(
+            self.connection,
+            rusqlite::TransactionBehavior::Immediate,
+        )
+        .map_err(storage_error)?;
+        let copies: Vec<(String, i64, Option<String>)> = {
+            let mut q = tx
+                .prepare(
+                    "SELECT a.skill_name,a.enabled,s.provider_pack_id
+                     FROM agent_skill_assignments a JOIN registry_skills s ON s.skill_name=a.skill_name
+                     WHERE a.agent_code=?1",
+                )
+                .map_err(storage_error)?;
+            q.query_map([from], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(storage_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(storage_error)?
+        };
+        let controller = CONTROLLERS.contains(&to);
+        let mut insert = tx
+            .prepare("INSERT INTO agent_skill_assignments(agent_code,skill_name,enabled) VALUES(?1,?2,?3) ON CONFLICT(agent_code,skill_name) DO NOTHING")
+            .map_err(storage_error)?;
+        for (skill_name, enabled, provider_pack_id) in copies {
+            let enabled = if !controller && is_skill(&skill_name, provider_pack_id.as_deref()) {
+                0
+            } else {
+                enabled
+            };
+            insert
+                .execute(params![to, skill_name, enabled])
+                .map_err(storage_error)?;
+        }
+        drop(insert);
+        tx.commit().map_err(storage_error)
     }
 
     fn list_assistant_codes(&mut self) -> Result<Vec<String>, AgentManagementError> {
@@ -205,7 +270,7 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
     ) -> Result<(), AgentManagementError> {
         self.connection
             .execute(
-                "INSERT OR IGNORE INTO internal_agent_groups(scope_code, name) VALUES (?1, ?2)",
+                "INSERT INTO internal_agent_groups(scope_code, name) VALUES (?1, ?2) ON CONFLICT(scope_code, name) DO NOTHING",
                 params![scope, name],
             )
             .map_err(storage_error)?;
@@ -361,7 +426,7 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
         )
         .map_err(storage_error)?;
         tx.execute(
-            "INSERT OR IGNORE INTO agent_workspace_grant_policies VALUES(?1)",
+            "INSERT INTO agent_workspace_grant_policies(agent_code) VALUES(?1) ON CONFLICT(agent_code) DO NOTHING",
             [agent],
         )
         .map_err(storage_error)?;
@@ -435,16 +500,25 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
     fn list_platform_internal_agent_configs(
         &mut self,
     ) -> Result<Vec<PlatformInternalAgentConfig>, AgentManagementError> {
+        // A PersonAI soul owns the display name of its agent; merge it here in
+        // Rust instead of patching the stored configuration in SQL.
         let mut statement = self
             .connection
-            .prepare("SELECT CASE WHEN s.assistant_code IS NULL THEN a.config_json ELSE json_set(a.config_json, '$.name', json_extract(s.record_json, '$.name')) END FROM platform_internal_agent_configs a LEFT JOIN assistant_souls s ON s.assistant_code=a.agent_code ORDER BY a.agent_code")
+            .prepare("SELECT a.config_json, s.name FROM platform_internal_agent_configs a LEFT JOIN assistant_souls s ON s.assistant_code=a.agent_code ORDER BY a.agent_code")
             .map_err(storage_error)?;
         let rows = statement
-            .query_map([], |row| row.get::<_, String>(0))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })
             .map_err(storage_error)?;
         rows.map(|row| {
-            serde_json::from_str(&row.map_err(storage_error)?)
-                .map_err(|_| AgentManagementError::StorageFailure)
+            let (json, soul_name) = row.map_err(storage_error)?;
+            let mut config: PlatformInternalAgentConfig =
+                serde_json::from_str(&json).map_err(|_| AgentManagementError::StorageFailure)?;
+            if let Some(name) = soul_name.filter(|name| !name.is_empty()) {
+                config.name = name;
+            }
+            Ok(config)
         })
         .collect()
     }
@@ -509,14 +583,6 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
                 params![workspace_code, agent_code],
             )
             .map_err(storage_error)?;
-        transaction
-            .execute(
-                "DELETE FROM knowledge_base_grants WHERE agent_code = ?1
-                 AND NOT EXISTS (SELECT 1 FROM platform_internal_agent_configs WHERE agent_code = ?1)
-                 AND NOT EXISTS (SELECT 1 FROM workspace_internal_agent_definitions WHERE agent_code = ?1)",
-                [agent_code],
-            )
-            .map_err(storage_error)?;
         transaction.commit().map_err(storage_error)?;
         Ok(true)
     }
@@ -541,18 +607,18 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
         if workspaces.is_empty() {
             return Ok(Vec::new());
         }
-        let workspaces = serde_json::to_string(workspaces)
-            .map_err(|_| storage_error(rusqlite::Error::InvalidQuery))?;
+        let selected = InList::new(1, workspaces.iter().map(String::as_str));
         let mut statement = self
             .connection
-            .prepare(
+            .prepare(&format!(
                 "SELECT workspace_code, agent_code, name, role_prompt, created_at, updated_at, avatar_id, group_name, candidate_model_codes_json, description
-             FROM workspace_internal_agent_definitions WHERE workspace_code IN (SELECT value FROM json_each(?1))
+             FROM workspace_internal_agent_definitions WHERE workspace_code IN ({})
              ORDER BY created_at, agent_code",
-            )
+                selected.placeholders()
+            ))
             .map_err(storage_error)?;
         statement
-            .query_map([workspaces], |row| {
+            .query_map(selected.params(), |row| {
                 Ok(WorkspaceInternalAgentDefinition {
                     workspace_code: row.get(0)?,
                     agent_code: row.get(1)?,
@@ -1057,14 +1123,26 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
         workspace_code: &str,
         agent_code: &str,
     ) -> Result<bool, AgentManagementError> {
-        let deleted = self
-            .connection
+        let tx = self.connection.transaction().map_err(storage_error)?;
+        // Assignment rows reference the policy logically; delete them first.
+        for table in [
+            "workspace_internal_agent_mcp_server_assignments",
+            "workspace_internal_agent_tool_assignments",
+        ] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE workspace_code = ?1 AND agent_code = ?2"),
+                params![workspace_code, agent_code],
+            )
+            .map_err(storage_error)?;
+        }
+        let deleted = tx
             .execute(
                 "DELETE FROM workspace_internal_agent_policies
                  WHERE workspace_code = ?1 AND agent_code = ?2",
                 params![workspace_code, agent_code],
             )
             .map_err(storage_error)?;
+        tx.commit().map_err(storage_error)?;
         Ok(deleted > 0)
     }
 
@@ -1403,12 +1481,34 @@ impl AgentManagementRepository for SqliteAgentManagementRepository {
         &mut self,
         tools: &[crate::domain::agent::ToolCatalogRecord],
     ) -> Result<(), AgentManagementError> {
-        let json =
-            serde_json::to_string(tools).map_err(|_| AgentManagementError::StorageFailure)?;
-        self.connection.call(move |connection| {
-            connection.execute("INSERT INTO platform_discovered_tools(tool_code,config_json) SELECT json_extract(value,'$.toolCode'),value FROM json_each(?1) WHERE 1 ON CONFLICT(tool_code) DO UPDATE SET config_json=excluded.config_json WHERE config_json<>excluded.config_json", [json]).map_err(storage_error)?;
-            Ok(())
-        }, || AgentManagementError::StorageFailure)
+        let tools = tools.to_vec();
+        self.connection.call(
+            move |connection| {
+                let tx = super::framework_storage::business_transaction(
+                    connection,
+                    rusqlite::TransactionBehavior::Immediate,
+                )
+                .map_err(storage_error)?;
+                {
+                    // Parameterized batch upsert; unchanged rows are left alone.
+                    let mut statement = tx.prepare(
+                        "INSERT INTO platform_discovered_tools(tool_code,config_json) VALUES (?1,?2)
+                         ON CONFLICT(tool_code) DO UPDATE SET config_json=excluded.config_json
+                         WHERE config_json<>excluded.config_json",
+                    ).map_err(storage_error)?;
+                    for tool in &tools {
+                        let json = serde_json::to_string(tool)
+                            .map_err(|_| AgentManagementError::StorageFailure)?;
+                        statement
+                            .execute(params![tool.tool_code, json])
+                            .map_err(storage_error)?;
+                    }
+                }
+                tx.commit().map_err(storage_error)?;
+                Ok(())
+            },
+            || AgentManagementError::StorageFailure,
+        )
     }
     fn forget_discovered_tools(
         &mut self,
@@ -1919,12 +2019,14 @@ fn delete_by_tool_codes(
     if tool_codes.is_empty() {
         return Ok(());
     }
-    let json =
-        serde_json::to_string(tool_codes).map_err(|_| AgentManagementError::StorageFailure)?;
+    let selected = InList::new(1, tool_codes.iter().map(String::as_str));
     connection
         .execute(
-            &format!("DELETE FROM {table} WHERE tool_code IN (SELECT value FROM json_each(?1))"),
-            [json],
+            &format!(
+                "DELETE FROM {table} WHERE tool_code IN ({})",
+                selected.placeholders()
+            ),
+            selected.params(),
         )
         .map_err(storage_error)?;
     Ok(())

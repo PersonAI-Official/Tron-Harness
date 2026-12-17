@@ -21,9 +21,9 @@ impl ResourceRepository for SqliteResourceRepository {
                         d.display_name AS directory_name,
                         COALESCE(
                             NULLIF(wiad.name, ''),
-                            NULLIF(sar.name, ''),
-                            NULLIF(json_extract(piac.config_json, '$.name'), '')
-                        ) AS agent_name
+                            NULLIF(sar.name, '')
+                        ) AS agent_name,
+                        piac.config_json AS agent_config_json
                  FROM resource_files rf
                  LEFT JOIN projects p
                      ON p.project_code = COALESCE(

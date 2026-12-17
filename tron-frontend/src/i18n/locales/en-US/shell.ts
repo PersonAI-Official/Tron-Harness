@@ -310,6 +310,7 @@ export const shell = {
     selectorTitle: "Domain selector",
   },
   tabs: {
+    closeAll: "Close all tabs",
     closeLeft: "Close left tabs",
     closeOthers: "Close other tabs",
     closeRight: "Close right tabs",

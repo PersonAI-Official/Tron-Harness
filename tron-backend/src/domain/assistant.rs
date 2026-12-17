@@ -160,6 +160,7 @@ pub enum AssistantError {
     Invalid,
     Conflict,
     ExecutionBusy,
+    ModelRequired,
     Storage,
     Runtime(String),
 }
@@ -170,6 +171,7 @@ impl std::fmt::Display for AssistantError {
             Self::Invalid => "PersonAI configuration is invalid",
             Self::Conflict => "PersonAI state changed; refresh and retry",
             Self::ExecutionBusy => "PersonAI session is still executing; feedback remains queued",
+            Self::ModelRequired => "No available chat model configured for PersonAI",
             Self::Storage => "PersonAI storage unavailable",
             Self::Runtime(message) => message,
         })

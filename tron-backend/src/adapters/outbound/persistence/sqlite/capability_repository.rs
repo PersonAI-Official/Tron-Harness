@@ -1,4 +1,5 @@
 use super::framework_storage::SharedDatabase;
+use super::in_lists::InList;
 use crate::application::capability::{CapabilityResource, CapabilityResourceRepository};
 use crate::domain::computer_use;
 use rusqlite::{Connection, params};
@@ -85,6 +86,11 @@ impl CapabilityResourceRepository for SqliteCapabilityRepository {
                     match r.kind.as_str() {
                         "mcp" => {
                             tx.execute(
+                                "DELETE FROM workspace_mcp_server_policies WHERE server_code=?1",
+                                [&r.code],
+                            )
+                            .map_err(failure)?;
+                            tx.execute(
                                 "DELETE FROM platform_mcp_servers WHERE server_code=?1",
                                 [&r.code],
                             )
@@ -169,12 +175,7 @@ fn update_assignments(
         .map(|resource| resource.code.as_str())
         .collect::<std::collections::HashSet<_>>();
     if !controlled.is_empty() {
-        c.execute(
-            "UPDATE workspace_internal_agent_policies
-             SET selected_category_codes=(SELECT COALESCE(json_group_array(value),'[]') FROM json_each(selected_category_codes) WHERE value<>?1)
-             WHERE agent_code NOT IN (?2,?3) AND EXISTS(SELECT 1 FROM json_each(selected_category_codes) WHERE value=?1)",
-            params![computer_use::DOMAIN, computer_use::CONTROLLERS[0], computer_use::CONTROLLERS[1]],
-        ).map_err(failure)?;
+        deselect_category(c, computer_use::DOMAIN, &computer_use::CONTROLLERS)?;
     }
     let tools = owned
         .iter()
@@ -257,9 +258,55 @@ fn update_assignments(
             )
             .map_err(failure)?;
             if enabled && !only_other_controllers {
-                c.execute(&format!("INSERT OR IGNORE INTO {table}(workspace_code,agent_code,{column},created_at,updated_at) SELECT workspace_code,agent_code,?1,?2,?2 FROM workspace_internal_agent_policies WHERE (?3=0 OR agent_code IN (?4,?5))"),params![code,chrono::Utc::now().timestamp_millis(),controlled.contains(code.as_str()),computer_use::CONTROLLERS[0],computer_use::CONTROLLERS[1]]).map_err(failure)?;
+                c.execute(&format!("INSERT INTO {table}(workspace_code,agent_code,{column},created_at,updated_at) SELECT workspace_code,agent_code,?1,?2,?2 FROM workspace_internal_agent_policies WHERE (?3=0 OR agent_code IN (?4,?5)) ON CONFLICT DO NOTHING"),params![code,chrono::Utc::now().timestamp_millis(),controlled.contains(code.as_str()),computer_use::CONTROLLERS[0],computer_use::CONTROLLERS[1]]).map_err(failure)?;
             }
         }
+    }
+    Ok(())
+}
+
+/// Removes `category` from `selected_category_codes` of every policy whose
+/// agent is not in `agents`. The JSON array column is decoded, filtered and
+/// written back in Rust; policies without the category stay untouched.
+fn deselect_category(c: &Connection, category: &str, agents: &[&str]) -> Result<(), String> {
+    let excluded = InList::new(1, agents.iter().copied());
+    let policies = {
+        let mut q = c
+            .prepare(&format!(
+                "SELECT workspace_code, agent_code, selected_category_codes
+                 FROM workspace_internal_agent_policies WHERE agent_code NOT IN ({})",
+                excluded.placeholders()
+            ))
+            .map_err(failure)?;
+        q.query_map(excluded.params(), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(failure)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(failure)?
+    };
+    for (workspace_code, agent_code, codes) in policies {
+        let mut selected: Vec<serde_json::Value> =
+            serde_json::from_str(&codes).map_err(|e| e.to_string())?;
+        let before = selected.len();
+        selected.retain(|code| code.as_str() != Some(category));
+        if selected.len() == before {
+            continue;
+        }
+        c.execute(
+            "UPDATE workspace_internal_agent_policies SET selected_category_codes=?1
+             WHERE workspace_code=?2 AND agent_code=?3",
+            params![
+                serde_json::to_string(&selected).map_err(|e| e.to_string())?,
+                workspace_code,
+                agent_code
+            ],
+        )
+        .map_err(failure)?;
     }
     Ok(())
 }

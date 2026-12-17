@@ -3,6 +3,9 @@
 #
 # Generated from the previous hand-maintained translation tables; this file is
 # now the only source of truth. Keys are stable lowercase dotted identifiers.
+# Tool catalog definitions are English-only (the model reads them as-is), so
+# this file declares its required locales instead of zh-CN + en.
+# i18n:locales en
 _version: 2
 
 agent.toolCatalog.common.params.current:
@@ -126,7 +129,7 @@ agent.toolCatalog.domains.prompt.name:
   en: "Prompt management"
 
 agent.toolCatalog.domains.resource.description:
-  en: "Manage file, data-source, server, and server-account resources."
+  en: "Manage file, data-source, server, and server-account resources in the current workspace or in platform settings."
 
 agent.toolCatalog.domains.resource.name:
   en: "Resource Tools"
@@ -663,7 +666,7 @@ agent.toolCatalog.tools.platform.mcp.update.sampleResultSummary:
   en: "Returns the updated platform MCP server."
 
 agent.toolCatalog.tools.platform.prompt.create.description:
-  en: "Create a prompt in platform settings."
+  en: "Create a prompt in platform settings. Add one variables entry for every {{name}} placeholder in promptBody. MANAGED must bind an existing non-sensitive platform-scope variable with a non-empty value (workspace variables are rejected). RUNTIME requires one of the exact registered name/type/runtimeProvider pairs documented on variables.items; other combinations, including CHAT_USER_MESSAGE with any other placeholder name, are rejected."
 
 agent.toolCatalog.tools.platform.prompt.create.name:
   en: "Create platform prompt"
@@ -699,7 +702,7 @@ agent.toolCatalog.tools.platform.prompt.page.sampleResultSummary:
   en: "Returns paged platform prompts."
 
 agent.toolCatalog.tools.platform.prompt.update.description:
-  en: "Update a platform prompt."
+  en: "Update a platform prompt. Variables use the same validation as platform_prompt_create: one entry per {{name}} placeholder; MANAGED binds an existing non-sensitive platform-scope variable with a non-empty value (not a workspace variable), while RUNTIME requires one of the exact registered name/type/runtimeProvider pairs documented on variables.items."
 
 agent.toolCatalog.tools.platform.prompt.update.name:
   en: "Update platform prompt"
@@ -707,8 +710,32 @@ agent.toolCatalog.tools.platform.prompt.update.name:
 agent.toolCatalog.tools.platform.prompt.update.sampleResultSummary:
   en: "Returns the updated platform prompt."
 
+agent.toolCatalog.tools.platform.prompt.variables.description:
+  en: "One definition per {{name}} placeholder in promptBody. Names must match the placeholders exactly; each placeholder needs one variable entry. Use MANAGED with managedVariableKey and no runtimeProvider, or RUNTIME with runtimeProvider and no managedVariableKey."
+
+agent.toolCatalog.tools.platform.prompt.variables.item:
+  en: "A prompt variable definition. For MANAGED, bind an existing platform-scope variable that is non-sensitive and has a non-empty value; workspace variables do not qualify. For RUNTIME, only these exact name/type/runtimeProvider pairs are accepted: user_message/STRING/CHAT_USER_MESSAGE, user_request/STRING/TERMINAL_USER_REQUEST, task_context/STRING/TASK_CONTEXT. Other runtime providers, placeholder names, and types are rejected, including for TEMPLATE prompts."
+
+agent.toolCatalog.tools.platform.prompt.variables.name:
+  en: "Placeholder name without braces. It must match a {{name}} placeholder in promptBody exactly, using letters, digits, and underscores only."
+
+agent.toolCatalog.tools.platform.prompt.variables.type:
+  en: "Placeholder type: STRING, NUMBER, BOOLEAN, or JSON. RUNTIME variables currently support only STRING."
+
+agent.toolCatalog.tools.platform.prompt.variables.descriptionText:
+  en: "Required non-empty variable description, at most 200 characters."
+
+agent.toolCatalog.tools.platform.prompt.variables.sourceKind:
+  en: "MANAGED binds a platform-scope variable and requires managedVariableKey (omit runtimeProvider). RUNTIME uses a built-in server value and requires runtimeProvider (omit managedVariableKey) with one of the exact registered name/type/provider pairs."
+
+agent.toolCatalog.tools.platform.prompt.variables.managedVariableKey:
+  en: "Required for MANAGED and forbidden for RUNTIME. Must be an existing platform-scope variable key, not a workspace variable. The variable must be non-sensitive with a non-empty value, and its content must match the placeholder type."
+
+agent.toolCatalog.tools.platform.prompt.variables.runtimeProvider:
+  en: "Required for RUNTIME and forbidden for MANAGED. Only these exact name/type/provider pairs are accepted: user_message/STRING/CHAT_USER_MESSAGE, user_request/STRING/TERMINAL_USER_REQUEST, task_context/STRING/TASK_CONTEXT. No other placeholder name, type, or runtimeProvider works."
+
 agent.toolCatalog.tools.platform.resource.binary.description:
-  en: "Upload or download platform resource content."
+  en: "Upload or download file content for a platform-scope resource in platform settings."
 
 agent.toolCatalog.tools.platform.resource.binary.name:
   en: "Manage platform resource file"
@@ -717,7 +744,7 @@ agent.toolCatalog.tools.platform.resource.binary.sampleResultSummary:
   en: "Returns platform resource file operation status."
 
 agent.toolCatalog.tools.platform.resource.create.description:
-  en: "Create a file resource in platform settings."
+  en: "Create a file resource in the platform settings scope. This does not create a workspace resource; use workspace_resource_create for the current workspace."
 
 agent.toolCatalog.tools.platform.resource.create.name:
   en: "Create platform resource"
@@ -726,7 +753,7 @@ agent.toolCatalog.tools.platform.resource.create.sampleResultSummary:
   en: "Returns the created platform resource."
 
 agent.toolCatalog.tools.platform.resource.delete.description:
-  en: "Delete a platform resource."
+  en: "Delete a resource from the platform settings scope."
 
 agent.toolCatalog.tools.platform.resource.delete.name:
   en: "Delete platform resource"
@@ -735,7 +762,7 @@ agent.toolCatalog.tools.platform.resource.delete.sampleResultSummary:
   en: "Returns the platform resource delete result."
 
 agent.toolCatalog.tools.platform.resource.get.description:
-  en: "Read one platform resource."
+  en: "Read one resource in the platform settings scope."
 
 agent.toolCatalog.tools.platform.resource.get.name:
   en: "Get platform resource"
@@ -744,7 +771,7 @@ agent.toolCatalog.tools.platform.resource.get.sampleResultSummary:
   en: "Returns one platform resource."
 
 agent.toolCatalog.tools.platform.resource.query.description:
-  en: "List resources in the platform settings scope."
+  en: "List resources in the platform settings scope (not workspace resources)."
 
 agent.toolCatalog.tools.platform.resource.query.name:
   en: "Query platform resources"
@@ -753,7 +780,7 @@ agent.toolCatalog.tools.platform.resource.query.sampleResultSummary:
   en: "Returns matching platform resources."
 
 agent.toolCatalog.tools.platform.resource.update.description:
-  en: "Update platform resource metadata."
+  en: "Update metadata of a platform-scope resource in platform settings."
 
 agent.toolCatalog.tools.platform.resource.update.name:
   en: "Update platform resource"
@@ -801,55 +828,55 @@ agent.toolCatalog.tools.platform.variable.update.sampleResultSummary:
   en: "Returns the updated platform variable with sensitive values masked."
 
 agent.toolCatalog.tools.resource.binary.description:
-  en: "Upload or download the file content of a file resource."
+  en: "Upload or download file content for a resource in the current workspace (platform-scope resources are not included)."
 
 agent.toolCatalog.tools.resource.binary.name:
-  en: "Manage resource file"
+  en: "Manage workspace resource file"
 
 agent.toolCatalog.tools.resource.binary.sampleResultSummary:
   en: "Returns file operation status."
 
 agent.toolCatalog.tools.resource.create.description:
-  en: "Create a file, image, or PDF resource from an agent-local file."
+  en: "Create a file, image, or PDF resource in the current workspace from an agent-local file. For platform settings scope, use platform_resource_create instead."
 
 agent.toolCatalog.tools.resource.create.name:
-  en: "Create file resource"
+  en: "Create workspace resource"
 
 agent.toolCatalog.tools.resource.create.sampleResultSummary:
   en: "Returns the created resource code and kind."
 
 agent.toolCatalog.tools.resource.delete.description:
-  en: "Delete a local resource."
+  en: "Delete a resource from the current workspace."
 
 agent.toolCatalog.tools.resource.delete.name:
-  en: "Delete resource"
+  en: "Delete workspace resource"
 
 agent.toolCatalog.tools.resource.delete.sampleResultSummary:
   en: "Returns whether the local resource was deleted."
 
 agent.toolCatalog.tools.resource.get.description:
-  en: "Read one effective resource with direct secret values redacted."
+  en: "Read one effective resource in the current workspace, including inherited workspace resources; platform-scope resources are excluded and direct secret values are redacted."
 
 agent.toolCatalog.tools.resource.get.name:
-  en: "Get resource"
+  en: "Get workspace resource"
 
 agent.toolCatalog.tools.resource.get.sampleResultSummary:
   en: "Returns one resource detail record."
 
 agent.toolCatalog.tools.resource.query.description:
-  en: "List effective workspace resources by type."
+  en: "List effective resources in the current workspace by type. For platform settings scope, use platform_resource_query instead."
 
 agent.toolCatalog.tools.resource.query.name:
-  en: "Query resources"
+  en: "Query workspace resources"
 
 agent.toolCatalog.tools.resource.query.sampleResultSummary:
-  en: "Returns matching resource records."
+  en: "Returns matching workspace resource records."
 
 agent.toolCatalog.tools.resource.update.description:
-  en: "Update local resource metadata and inheritance."
+  en: "Update metadata and inheritance of a resource in the current workspace."
 
 agent.toolCatalog.tools.resource.update.name:
-  en: "Update resource"
+  en: "Update workspace resource"
 
 agent.toolCatalog.tools.resource.update.sampleResultSummary:
   en: "Returns the updated resource code and kind."
@@ -1108,6 +1135,9 @@ agent.toolCatalog.categories.interaction:
 
 agent.toolCatalog.categories.execution:
   en: "Execution tools"
+
+agent.toolCatalog.categories.context_artifacts:
+  en: "Artifact tools"
 
 agent.toolCatalog.categories.connector_platform:
   en: "External platforms"

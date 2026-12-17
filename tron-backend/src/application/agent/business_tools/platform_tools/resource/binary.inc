@@ -13,7 +13,7 @@ struct ResourceDeleteInput {
 
 impl Tool for ResourceDeleteTool {
     fn name(&self) -> &str {
-        "resource_delete"
+        "workspace_resource_delete"
     }
 
     fn exec(
@@ -64,7 +64,7 @@ enum ResourceBinaryAction {
 
 impl Tool for ResourceBinaryTool {
     fn name(&self) -> &str {
-        "resource_binary"
+        "workspace_resource_binary"
     }
 
     fn exec(

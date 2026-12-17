@@ -1,5 +1,6 @@
 use crate::application::{
-    chat_auto_model_router::ChatAutoModelRouter, model::ModelService,
+    chat_auto_model_router::{AutoModelRouteError, ChatAutoModelRouter},
+    model::ModelService,
     model_provider::ModelProviderService,
 };
 
@@ -104,6 +105,15 @@ impl AgentModelRouter {
         Ok(models)
     }
 
+    pub fn has_available_models(
+        &self,
+        workspace_code: &str,
+        agent_code: &str,
+    ) -> Result<bool, String> {
+        let (workspace_code, codes) = self.route_policy(workspace_code, agent_code)?;
+        self.inner.has_candidates(workspace_code, &codes)
+    }
+
     pub fn resolve_initial(
         &self,
         workspace_code: &str,
@@ -115,9 +125,11 @@ impl AgentModelRouter {
             crate::domain::agent::AgentModelConfig,
             crate::domain::agent::AutoModelRouteContext,
         ),
-        String,
+        AutoModelRouteError,
     > {
-        let (workspace_code, codes) = self.route_policy(workspace_code, agent_code)?;
+        let (workspace_code, codes) = self
+            .route_policy(workspace_code, agent_code)
+            .map_err(AutoModelRouteError::Runtime)?;
         self.inner.resolve_initial_with_candidates(
             workspace_code,
             session_code,

@@ -60,6 +60,27 @@ export interface ModelSelectOption {
   isDefault?: boolean;
 }
 
+export type ProviderConnectionStatus =
+  | "Disconnected"
+  | "PendingAuthorization"
+  | "Connected"
+  | "Degraded"
+  | "AuthRequired";
+
+export type ModelReadinessStatus = "READY" | "NO_PROVIDER" | "NO_AVAILABLE_MODEL";
+
+export interface ModelReadinessSummary {
+  status: ModelReadinessStatus;
+  chatReady: boolean;
+  autoChatReady: boolean;
+  configuredProviderCount: number;
+  enabledConfiguredProviderCount: number;
+  availableTextModelCount: number;
+  autoChatCandidateCount: number;
+  personAiPackActive: boolean;
+  personAiStatus: ProviderConnectionStatus | null;
+}
+
 export interface ModelSelection {
   kind: ModelSelectionKind;
   providerCode?: ModelProviderCode | null;

@@ -46,14 +46,8 @@ impl FrameworkHost {
                                 .await?;
                         }
                     }
-                    sessions
-                        .store
-                        .append_event(fw::SessionEvent::new(
-                            session,
-                            "tron.history-edited",
-                            serde_json::json!({"rootRunId": root, "contextRevision": revision}),
-                        ))
-                        .await?;
+                    // `HistoryService::context_revision` is the edit marker:
+                    // derived projections compare it instead of an event log.
                     let key = "tron.session-summary-view";
                     let previous = sessions.read_context(session, key).await?;
                     sessions

@@ -477,7 +477,11 @@ export function AutomationExecutionsPage() {
               type="button"
               role="menuitem"
               className="flex w-full items-center gap-[12px] rounded-lg px-3 py-2 text-left text-[var(--color-error)] hover:bg-[var(--color-hover-surface)] disabled:cursor-not-allowed disabled:opacity-60"
-              disabled={executionRowBusyKey === `delete:${openExecutionMenuRow.executionCode}`}
+              disabled={
+                openExecutionMenuRow.status === "Running"
+                || openExecutionMenuRow.status === "Pending"
+                || executionRowBusyKey === `delete:${openExecutionMenuRow.executionCode}`
+              }
               onClick={() => requestDeleteExecution(openExecutionMenuRow)}
             >
 

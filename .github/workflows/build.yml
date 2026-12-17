@@ -18,8 +18,16 @@ on:
         required: false
         default: ''
         type: string
+      prerelease:
+        description: 'Publish as a pre-release (Nightly channel)'
+        required: false
+        default: true
+        type: boolean
   push:
-    tags: ['[0-9]*.[0-9]*.[0-9]*']
+    # SemVer tags (with an optional pre-release suffix such as 0.1.0-nightly), the
+    # rolling `nightly` tag and any `*-nightly` tag. `*` matches any characters
+    # except `/`, so `*-nightly` does not cover the bare `nightly` tag.
+    tags: ['[0-9]*.[0-9]*.[0-9]*', 'nightly', '*-nightly']
 permissions:
   contents: read
 jobs:
@@ -147,7 +155,23 @@ jobs:
         shell: bash
         run: |
           version=$(sed -n 's/^revision=//p' version.properties | tr -d '\r')
-          test "${GITHUB_REF_NAME}" = "${version}"
+          tag="$GITHUB_REF_NAME"
+          # Only SemVer tags (with an optional pre-release suffix) must match the
+          # product version. Rolling channel tags (`nightly`, `*-nightly` such as
+          # `2026-12-16-nightly`) are skipped; any other tag shape is rejected.
+          if [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            if [ "$tag" != "$version" ]; then
+              echo "Tag '${tag}' does not match version.properties (${version})." >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          if [[ "$tag" == nightly || "$tag" == *-nightly ]]; then
+            echo "Rolling tag '${tag}'; skipping the version check."
+            exit 0
+          fi
+          echo "Tag '${tag}' is neither a SemVer tag nor a nightly tag." >&2
+          exit 1
       - run: make desktop-build
       - name: Verify desktop artifacts
         shell: bash
@@ -190,9 +214,26 @@ jobs:
       - run: make version-check
       - name: Check tag matches version
         if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
         run: |
           version=$(sed -n 's/^revision=//p' version.properties | tr -d '\r')
-          test "${GITHUB_REF_NAME}" = "${version}"
+          tag="$GITHUB_REF_NAME"
+          # Only SemVer tags (with an optional pre-release suffix) must match the
+          # product version. Rolling channel tags (`nightly`, `*-nightly` such as
+          # `2026-12-16-nightly`) are skipped; any other tag shape is rejected.
+          if [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            if [ "$tag" != "$version" ]; then
+              echo "Tag '${tag}' does not match version.properties (${version})." >&2
+              exit 1
+            fi
+            exit 0
+          fi
+          if [[ "$tag" == nightly || "$tag" == *-nightly ]]; then
+            echo "Rolling tag '${tag}'; skipping the version check."
+            exit 0
+          fi
+          echo "Tag '${tag}' is neither a SemVer tag nor a nightly tag." >&2
+          exit 1
       - run: make be-build-wsl WSL_ARCH=x86_64
       - uses: actions/upload-artifact@v4
         with:
@@ -262,20 +303,46 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          version=$(sed -n 's/^revision=//p' version.properties | tr -d '\r')
           release_tag="${{ inputs.release_tag }}"
           if [ -z "$release_tag" ]; then
             if [[ "$GITHUB_REF" == refs/tags/* ]]; then
               release_tag="$GITHUB_REF_NAME"
             else
-              release_tag=$(sed -n 's/^revision=//p' version.properties | tr -d '\r')
+              release_tag="$version"
             fi
           fi
-          awk -v ver="$release_tag" '
+          # Nightly (pre-release) channel: an explicit workflow_dispatch input, the
+          # rolling `nightly` tag, `*-nightly` tags, or any SemVer tag that carries a
+          # pre-release suffix. Formal SemVer tags without a suffix publish as regular
+          # releases.
+          is_nightly=false
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.prerelease }}" = "true" ]; then
+            is_nightly=true
+          fi
+          case "$release_tag" in
+            nightly|*-nightly) is_nightly=true ;;
+          esac
+          if [[ "$release_tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]; then
+            is_nightly=true
+          fi
+          # Release notes are always taken from the version entry, never from the tag
+          # name: the rolling `nightly` tag reuses the notes of the current version.
+          awk -v ver="$version" '
             $0 ~ "^## \\[" ver "\\]" { found=1 }
             found && /^## \[/ && $0 !~ "^## \\[" ver "\\]" { exit }
             found { print }
           ' CHANGELOG.en-US.md > release-notes.md
+          if [ "$is_nightly" = "true" ]; then
+            title_args=(--prerelease --title "Nightly (${version})")
+          else
+            title_args=(--title "$release_tag")
+          fi
           if gh release view "$release_tag" >/dev/null 2>&1; then
+            edit_args=("${title_args[@]}")
+            if [ -s release-notes.md ]; then
+              edit_args+=(--notes-file release-notes.md)
+            fi
             if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.target }}" != "all" ]; then
               if gh release download "$release_tag" -p "SHA256SUMS" -O release/SHA256SUMS.old 2>/dev/null; then
                 (
@@ -292,14 +359,16 @@ jobs:
                 )
               fi
             fi
-            edit_args=(--prerelease --title "$release_tag")
-            if [ -s release-notes.md ]; then
-              edit_args+=(--notes-file release-notes.md)
-            fi
             gh release edit "$release_tag" "${edit_args[@]}"
             gh release upload "$release_tag" release/* --clobber
           else
-            args=(--prerelease --title "$release_tag" --verify-tag)
+            args=("${title_args[@]}")
+            # `--verify-tag` requires the tag to exist already. Only enforce it for
+            # tag pushes; workflow_dispatch builds may publish a tag that does not
+            # exist yet (gh creates it at the dispatched commit).
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+              args+=(--verify-tag)
+            fi
             if [ -s release-notes.md ]; then
               args+=(--notes-file release-notes.md)
             else

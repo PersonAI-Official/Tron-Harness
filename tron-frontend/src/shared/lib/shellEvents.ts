@@ -7,6 +7,13 @@ export const OPEN_CHAT_CONTEXT_EVENT = "tron:open-chat-context";
 
 export const CHAT_SESSIONS_REMOVED_EVENT = "tron:chat-sessions-removed";
 
+export const MODEL_PROVIDERS_UPDATED_EVENT = "tron:model-providers-updated";
+
+export function notifyModelProvidersUpdated() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(MODEL_PROVIDERS_UPDATED_EVENT));
+}
+
 export interface RemovedChatScope { projectCodes?: string[]; directoryCodes?: string[] }
 
 export function notifyChatSessionsRemoved(sessionCodes: string[], scope: RemovedChatScope = {}) {

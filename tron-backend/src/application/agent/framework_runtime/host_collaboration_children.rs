@@ -604,13 +604,14 @@ impl FrameworkHost {
         let payload = serde_json::to_string(feedback).map_err(failure)?;
         let event_key = feedback.event_key.clone();
         let session_id = feedback.session_id.clone();
+        let created_at = chrono::Utc::now().timestamp_millis();
         self.shared_database()
             .await?
             .call(move |connection| {
                 connection
                     .execute(
-                        "INSERT OR IGNORE INTO collaboration_thread_feedback(event_key,session_id,payload_json) VALUES (?1,?2,?3)",
-                        rusqlite::params![event_key, session_id, payload],
+                        "INSERT INTO collaboration_thread_feedback(event_key,session_id,payload_json,created_at) VALUES (?1,?2,?3,?4) ON CONFLICT DO NOTHING",
+                        rusqlite::params![event_key, session_id, payload, created_at],
                     )
                     .map_err(|e| fw::StateError::Backend(e.to_string()))?;
                 Ok::<_, fw::StateError>(())

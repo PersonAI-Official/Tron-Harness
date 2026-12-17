@@ -17,6 +17,29 @@ use std::sync::Arc;
 const PERSONAI_QUALITY_KEY: &str = "personai.quality";
 const PERSONAI_PROVIDER_KEY: &str = "personai.provider";
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AutoModelRouteError {
+    NoAvailableModels,
+    Runtime(String),
+}
+
+impl std::fmt::Display for AutoModelRouteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoAvailableModels => f.write_str("no available chat models configured"),
+            Self::Runtime(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for AutoModelRouteError {}
+
+impl From<String> for AutoModelRouteError {
+    fn from(value: String) -> Self {
+        Self::Runtime(value)
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Candidate {
     code: String,
@@ -71,13 +94,23 @@ impl ChatAutoModelRouter {
             .unwrap_or_else(|| self.default_router.clone())
     }
 
+    pub fn has_candidates(
+        &self,
+        workspace_code: &str,
+        allowed: &[String],
+    ) -> Result<bool, String> {
+        Ok(!self
+            .candidates(workspace_code, None, allowed)?
+            .is_empty())
+    }
+
     pub fn resolve_initial(
         &self,
         workspace_code: &str,
         session_code: &str,
         agent_code: &str,
         reasoning_effort: Option<ReasoningEffort>,
-    ) -> Result<(AgentModelConfig, AutoModelRouteContext), String> {
+    ) -> Result<(AgentModelConfig, AutoModelRouteContext), AutoModelRouteError> {
         self.resolve_initial_with_candidates(
             workspace_code,
             session_code,
@@ -94,18 +127,25 @@ impl ChatAutoModelRouter {
         agent_code: &str,
         reasoning_effort: Option<ReasoningEffort>,
         allowed: &[String],
-    ) -> Result<(AgentModelConfig, AutoModelRouteContext), String> {
+    ) -> Result<(AgentModelConfig, AutoModelRouteContext), AutoModelRouteError> {
         let initial_scope = self.providers.sdk_model_authorization_scope();
-        let candidates = self.candidates(workspace_code, reasoning_effort, allowed)?;
+        let candidates = self
+            .candidates(workspace_code, reasoning_effort, allowed)
+            .map_err(AutoModelRouteError::Runtime)?;
+        if candidates.is_empty() {
+            return Err(AutoModelRouteError::NoAvailableModels);
+        }
         let authorization_scope = if candidates.iter().any(|candidate| candidate.provider) {
-            let scope = initial_scope.map_err(|error| error.to_string())?;
+            let scope = initial_scope.map_err(|error| AutoModelRouteError::Runtime(error.to_string()))?;
             if self
                 .providers
                 .sdk_model_authorization_scope()
-                .map_err(|error| error.to_string())?
+                .map_err(|error| AutoModelRouteError::Runtime(error.to_string()))?
                 != scope
             {
-                return Err("Auto authorization changed during initial selection".into());
+                return Err(AutoModelRouteError::Runtime(
+                    "Auto authorization changed during initial selection".into(),
+                ));
             }
             Some(scope)
         } else {
@@ -114,13 +154,13 @@ impl ChatAutoModelRouter {
         let assigned = self
             .providers
             .chat_auto_route_selection(workspace_code, session_code, agent_code)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| AutoModelRouteError::Runtime(error.to_string()))?;
         let available = candidates.iter().map(route_candidate).collect::<Vec<_>>();
         let previous = assigned
             .and_then(|selection| candidates.iter().find(|c| c.selection == selection))
             .map(|c| route_candidate(c).model);
         let affinity = serde_json::to_string(&(workspace_code, session_code, agent_code))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| AutoModelRouteError::Runtime(error.to_string()))?;
         let routers = fw::AutoRouters {
             source: Some(Arc::new(
                 crate::application::model_router::TronAutoRouteDataSource(available.clone()),
@@ -140,13 +180,16 @@ impl ChatAutoModelRouter {
                 },
                 &available,
             )
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| AutoModelRouteError::Runtime(error.to_string()))?;
         let candidate = candidates
             .iter()
             .find(|candidate| route_candidate(candidate).model == selected)
             .cloned()
             .ok_or_else(|| {
-                "chat auto route selected a model outside the authorized candidate set".to_string()
+                AutoModelRouteError::Runtime(
+                    "chat auto route selected a model outside the authorized candidate set"
+                        .to_string(),
+                )
             })?;
         self.providers
             .save_chat_auto_route_selection(
@@ -156,7 +199,7 @@ impl ChatAutoModelRouter {
                 &candidate.selection,
                 &candidate.config,
             )
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| AutoModelRouteError::Runtime(error.to_string()))?;
         Ok((
             candidate.config.clone(),
             AutoModelRouteContext {

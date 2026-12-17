@@ -4,8 +4,32 @@ info:
   description: Tron backend HTTP API. Coverage is added progressively by bounded context.
   license:
     name: AGPL-3.0-only
-  version: 1.1.4
+    identifier: AGPL-3.0-only
+  version: 0.1.0-nightly
 paths:
+  /api/v1/chats/sessions/{session_code}/usage-summary:
+    get:
+      tags:
+      - Chats
+      operationId: usage_summary
+      parameters:
+      - name: session_code
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: workspace_code
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse_Option_UsageSummaryResponse'
   /api/v1/health:
     get:
       tags:
@@ -18,30 +42,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiResponse_HealthData'
-  /api/v1/observability/browser-spans:
-    post:
-      tags:
-      - Observability
-      operationId: record_browser_span
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BrowserSpansRequest'
-        required: true
-      responses:
-        '200':
-          description: ''
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiResponse_EmptyData'
-        '400':
-          description: ''
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiResponse_EmptyData'
   /api/v1/observability/collector/export-config:
     post:
       tags:
@@ -160,6 +160,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiResponse_EmptyData'
+  /api/v1/observability/reset:
+    post:
+      tags:
+      - Observability
+      operationId: reset_observability
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse_ResetObservabilityVo'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse_EmptyData'
   /api/v1/observability/runtime:
     get:
       tags:
@@ -172,6 +190,53 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiResponse_RuntimeMetrics'
+  /api/v1/observability/settings:
+    get:
+      tags:
+      - Observability
+      operationId: get_observability_settings
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse_ObservabilitySettingsSnapshot'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse_EmptyData'
+    put:
+      tags:
+      - Observability
+      operationId: update_observability_settings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateObservabilitySettingsRequest'
+        required: true
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse_ObservabilitySettingsSnapshot'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse_EmptyData'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse_EmptyData'
   /api/v1/observability/traces/query:
     post:
       tags:
@@ -421,6 +486,77 @@ components:
                 $ref: '#/components/schemas/DiskUsageSnapshot'
         message:
           type: string
+    ApiResponse_ObservabilitySettingsSnapshot:
+      type: object
+      required:
+      - code
+      - message
+      - data
+      properties:
+        code:
+          type: string
+        data:
+          allOf:
+          - $ref: '#/components/schemas/ObservabilitySettings'
+          - type: object
+            required:
+            - telemetryDbBytes
+            properties:
+              telemetryDbBytes:
+                type: integer
+                format: int64
+                minimum: 0
+        message:
+          type: string
+    ApiResponse_Option_UsageSummaryResponse:
+      type: object
+      required:
+      - code
+      - message
+      - data
+      properties:
+        code:
+          type: string
+        data:
+          oneOf:
+          - type: 'null'
+          - type: object
+            description: Aggregated usage of every committed model step of a session.
+            required:
+            - inputTokens
+            - outputTokens
+            - cachedInputTokens
+            - reasoningTokens
+            - steps
+            properties:
+              cachedInputTokens:
+                type: integer
+                format: int64
+                minimum: 0
+              inputTokens:
+                type: integer
+                format: int64
+                minimum: 0
+              latest:
+                oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/StepUsageResponse'
+                  description: The most recent finished model step; absent when no step reported usage.
+              outputTokens:
+                type: integer
+                format: int64
+                minimum: 0
+              reasoningTokens:
+                type: integer
+                format: int64
+                minimum: 0
+              steps:
+                type: integer
+                format: int32
+                description: Finished model steps that reported usage.
+                minimum: 0
+        message:
+          type: string
     ApiResponse_ReadinessData:
       type: object
       required:
@@ -446,6 +582,25 @@ components:
               type: string
             version:
               type: string
+        message:
+          type: string
+    ApiResponse_ResetObservabilityVo:
+      type: object
+      required:
+      - code
+      - message
+      - data
+      properties:
+        code:
+          type: string
+        data:
+          type: object
+          required:
+          - resetAt
+          properties:
+            resetAt:
+              type: integer
+              format: int64
         message:
           type: string
     ApiResponse_RuntimeMetrics:
@@ -646,75 +801,6 @@ components:
         total:
           type: integer
           minimum: 0
-    BrowserRequestFailure:
-      type: string
-      enum:
-      - Cancelled
-      - Timeout
-      - Network
-      - Http
-    BrowserSpanKind:
-      type: string
-      enum:
-      - Page
-      - Resource
-      - Request
-    BrowserSpanRequest:
-      type: object
-      description: Record completed application API requests without credentials, query strings or polling noise.
-      required:
-      - kind
-      - traceId
-      - spanId
-      - startedAt
-      - endedAt
-      - method
-      - path
-      - status
-      properties:
-        endedAt:
-          type: integer
-          format: int64
-        failure:
-          oneOf:
-          - type: 'null'
-          - $ref: '#/components/schemas/BrowserRequestFailure'
-        kind:
-          $ref: '#/components/schemas/BrowserSpanKind'
-        method:
-          type: string
-        parentSpanId:
-          type:
-          - string
-          - 'null'
-        path:
-          type: string
-        phase:
-          type:
-          - string
-          - 'null'
-        spanId:
-          type: string
-        startedAt:
-          type: integer
-          format: int64
-        status:
-          type: integer
-          format: int32
-          minimum: 0
-        traceId:
-          type: string
-      additionalProperties: false
-    BrowserSpansRequest:
-      type: object
-      required:
-      - spans
-      properties:
-        spans:
-          type: array
-          items:
-            $ref: '#/components/schemas/BrowserSpanRequest'
-      additionalProperties: false
     CollectorConnection:
       type: object
       required:
@@ -920,6 +1006,39 @@ components:
         properties:
           diskUsage:
             $ref: '#/components/schemas/DiskUsageSnapshot'
+    ObservabilitySettings:
+      type: object
+      properties:
+        maxDiskMb:
+          type: integer
+          format: int64
+          minimum: 0
+        maxTraceRecords:
+          type: integer
+          minimum: 0
+        metricRetentionDays:
+          type: integer
+          format: int32
+          minimum: 0
+        metricsEnabled:
+          type: boolean
+        traceRetentionDays:
+          type: integer
+          format: int32
+          minimum: 0
+        tracesEnabled:
+          type: boolean
+    ObservabilitySettingsSnapshot:
+      allOf:
+      - $ref: '#/components/schemas/ObservabilitySettings'
+      - type: object
+        required:
+        - telemetryDbBytes
+        properties:
+          telemetryDbBytes:
+            type: integer
+            format: int64
+            minimum: 0
     QueryLogsRequest:
       type: object
       required:
@@ -1000,10 +1119,6 @@ components:
           type:
           - string
           - 'null'
-        category:
-          oneOf:
-          - type: 'null'
-          - $ref: '#/components/schemas/TraceCategory'
         current:
           type: integer
           minimum: 0
@@ -1092,6 +1207,14 @@ components:
         startedAt:
           type: integer
           format: int64
+    ResetObservabilityVo:
+      type: object
+      required:
+      - resetAt
+      properties:
+        resetAt:
+          type: integer
+          format: int64
     RuntimeMetrics:
       type: object
       required:
@@ -1171,6 +1294,49 @@ components:
           type: string
         traceId:
           type: string
+    StepUsageResponse:
+      type: object
+      description: Usage and model of the most recent finished model step.
+      required:
+      - stepId
+      - runId
+      - inputTokens
+      - outputTokens
+      properties:
+        cachedInputTokens:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          minimum: 0
+        finishedAtMs:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          minimum: 0
+        inputTokens:
+          type: integer
+          format: int64
+          minimum: 0
+        model:
+          type:
+          - string
+          - 'null'
+        outputTokens:
+          type: integer
+          format: int64
+          minimum: 0
+        reasoningTokens:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          minimum: 0
+        runId:
+          type: string
+        stepId:
+          type: string
     TraceAgentOption:
       type: object
       required:
@@ -1181,11 +1347,6 @@ components:
           type: string
         name:
           type: string
-    TraceCategory:
-      type: string
-      enum:
-      - Page
-      - Agent
     TraceDetail:
       type: object
       required:
@@ -1395,6 +1556,36 @@ components:
           type: string
         workspaceCode:
           type: string
+    UpdateObservabilitySettingsRequest:
+      type: object
+      required:
+      - tracesEnabled
+      - metricsEnabled
+      - traceRetentionDays
+      - metricRetentionDays
+      - maxTraceRecords
+      - maxDiskMb
+      properties:
+        maxDiskMb:
+          type: integer
+          format: int64
+          minimum: 0
+        maxTraceRecords:
+          type: integer
+          minimum: 0
+        metricRetentionDays:
+          type: integer
+          format: int32
+          minimum: 0
+        metricsEnabled:
+          type: boolean
+        traceRetentionDays:
+          type: integer
+          format: int32
+          minimum: 0
+        tracesEnabled:
+          type: boolean
+      additionalProperties: false
     UpdatePreferencesRequest:
       type: object
       required:
@@ -1402,6 +1593,42 @@ components:
       properties:
         timeZone:
           type: string
+    UsageSummaryResponse:
+      type: object
+      description: Aggregated usage of every committed model step of a session.
+      required:
+      - inputTokens
+      - outputTokens
+      - cachedInputTokens
+      - reasoningTokens
+      - steps
+      properties:
+        cachedInputTokens:
+          type: integer
+          format: int64
+          minimum: 0
+        inputTokens:
+          type: integer
+          format: int64
+          minimum: 0
+        latest:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/StepUsageResponse'
+            description: The most recent finished model step; absent when no step reported usage.
+        outputTokens:
+          type: integer
+          format: int64
+          minimum: 0
+        reasoningTokens:
+          type: integer
+          format: int64
+          minimum: 0
+        steps:
+          type: integer
+          format: int32
+          description: Finished model steps that reported usage.
+          minimum: 0
 tags:
 - name: System
   description: Service health and readiness

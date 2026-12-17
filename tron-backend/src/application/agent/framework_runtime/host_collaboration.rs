@@ -371,7 +371,7 @@ impl Runtime {
                 .ok_or_else(|| failure("Agent Auto model router is unavailable"))?;
             let (model, route) = router
                 .resolve_initial(&base.workspace_code, &session, &code, None)
-                .map_err(failure)?;
+                .map_err(|error| failure(error.to_string()))?;
             (
                 model,
                 Some(route),

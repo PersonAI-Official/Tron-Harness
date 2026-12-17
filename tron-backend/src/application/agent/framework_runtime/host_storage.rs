@@ -107,7 +107,10 @@ impl FrameworkHost {
             }
             let revision = current.revision;
             current.status = terminal;
-            state.commit(&lease, revision, current).await?;
+            // Closing a checkpoint commits no records; the run's history is complete.
+            state
+                .commit(&lease, revision, current, fw::RunCommitDelta::default())
+                .await?;
             Ok(())
         }
         .await;

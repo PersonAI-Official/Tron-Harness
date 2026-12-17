@@ -19,6 +19,8 @@ import { AgentAvatarPicker } from "@/domain/agent/components/AgentAvatarPicker";
 import { AgentCandidateModelsField } from "@/domain/agent/components/AgentCandidateModelsField";
 import { AgentRolePromptField } from "@/domain/agent/components/AgentRolePromptField";
 import { AgentDescriptionField } from "@/domain/agent/components/AgentDescriptionField";
+import { ModelSetupGuideNotice } from "@/domain/model/components/ModelSetupGuide";
+import { useModelReadiness } from "@/domain/model/hooks/useModelReadiness";
 import {
   AgentResourcesEditor,
   type AgentResourcesEditorHandle,
@@ -42,6 +44,8 @@ export function AssistantEditorDialog({
 }) {
   const { t } = useTranslation("pages");
   const toast = useToast();
+  const readiness = useModelReadiness().data ?? null;
+  const modelAvailable = assistant ? assistant.available : Boolean(readiness?.autoChatReady);
   const soulBaseline = useRef<{ name: string; markdown: string } | null>(null);
   const reportError = (reason: unknown) => toast.error(reason instanceof Error ? reason.message : String(reason));
   const labelId = useId();
@@ -144,17 +148,25 @@ export function AssistantEditorDialog({
             <DialogTitle>{t(assistant ? "assistant.edit" : "assistant.create")}</DialogTitle>
             <div className="flex items-center gap-2 pr-8 text-sm">
                 <span>
-                  {t(draft.enabled ? "assistant.activated" : "assistant.paused")}
+                  {t(!modelAvailable ? "assistant.disabledNoModel" : draft.enabled ? "assistant.activated" : "assistant.paused")}
                 </span>
                 <Switch
                   aria-label={t(draft.enabled ? "assistant.pause" : "assistant.resume")}
-                  checked={draft.enabled}
-                  disabled={saving}
+                  checked={modelAvailable && draft.enabled}
+                  disabled={saving || !modelAvailable}
                   onCheckedChange={(value) => field("enabled", value)}
                 />
               </div>
           </div>
           <DialogDescription>{t("assistant.costWarning")}</DialogDescription>
+          {!modelAvailable && readiness ? (
+            <ModelSetupGuideNotice
+              readiness={readiness}
+              variant="composer"
+              mode="auto-route"
+              onBeforeNavigate={onClose}
+            />
+          ) : null}
         </DialogHeader>
         <Tabs
           className="min-h-0 flex-1"
@@ -255,8 +267,8 @@ export function AssistantEditorDialog({
                   </span>
                   <Switch
                     aria-labelledby={`${labelId}-background`}
-                    checked={draft.enabled}
-                    disabled={saving}
+                    checked={modelAvailable && draft.enabled}
+                    disabled={saving || !modelAvailable}
                     onCheckedChange={(value) => field("enabled", value)}
                   />
                 </div>

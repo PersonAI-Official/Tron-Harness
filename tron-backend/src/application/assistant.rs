@@ -96,6 +96,20 @@ pub trait AssistantRepository: Send {
         now: i64,
     ) -> Result<(), AssistantError>;
     fn schedule_heartbeats(&mut self, now: i64) -> Result<(), AssistantError>;
+    fn schedule_heartbeats_for(
+        &mut self,
+        now: i64,
+        allowed_codes: &[String],
+    ) -> Result<(), AssistantError> {
+        let _ = (now, allowed_codes);
+        Ok(())
+    }
+    /// Enabled assistants whose heartbeat is due. A cheap pre-filter so the
+    /// scheduler resolves model availability only for them.
+    fn due_heartbeat_codes(&mut self, now: i64) -> Result<Vec<String>, AssistantError> {
+        let _ = now;
+        Ok(Vec::new())
+    }
     fn notify(
         &mut self,
         notification: &PlatformNotification,
@@ -610,6 +624,19 @@ impl AssistantService {
     }
     pub fn schedule_heartbeats(&self, now: i64) -> Result<(), AssistantError> {
         self.repo()?.schedule_heartbeats(now)
+    }
+    pub fn schedule_heartbeats_for(
+        &self,
+        now: i64,
+        allowed_codes: &[String],
+    ) -> Result<(), AssistantError> {
+        if allowed_codes.is_empty() {
+            return Ok(());
+        }
+        self.repo()?.schedule_heartbeats_for(now, allowed_codes)
+    }
+    pub fn due_heartbeat_codes(&self, now: i64) -> Result<Vec<String>, AssistantError> {
+        self.repo()?.due_heartbeat_codes(now)
     }
     pub fn notify(&self, input: NotificationInput) -> Result<PlatformNotification, AssistantError> {
         self.notify_replacing(input, &[])

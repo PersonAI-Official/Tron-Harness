@@ -15,6 +15,8 @@ import {
 } from "@tron/chat-core";
 import { createInternalChatAdapter } from "@tron/chat-internal-adapter";
 import { AgentChatWindow } from "@/domain/chat/components/AgentChatWindow";
+import { ModelSetupGuideNotice } from "@/domain/model/components/ModelSetupGuide";
+import { useModelReadiness } from "@/domain/model/hooks/useModelReadiness";
 import {
   useCallback,
   useEffect,
@@ -81,6 +83,8 @@ export function MainAgentChatWindow({
   }, [userCode]);
   const feedback = useChatFeedback();
   const { t } = useTranslation("pages");
+  const readiness = useModelReadiness().data ?? null;
+  const modelBlocked = Boolean(readiness && (!readiness.chatReady || !readiness.autoChatReady));
   const assistants = useAssistants();
   const mainAssistantName = assistants.data?.find((assistant) => assistant.isMain)?.name;
   const chatTitle = floatingTitle ?? mainAssistantName ?? t("assistant.mainConversation");
@@ -174,6 +178,7 @@ export function MainAgentChatWindow({
   const windowConfig = useMemo(
     () => ({
       agentCode: persistedSession?.agentCode ?? undefined,
+      disabledInput: modelBlocked,
       floating: true,
       showNewSession: false,
       inputPlaceholder: t("assistant.messagePlaceholder"),
@@ -183,14 +188,15 @@ export function MainAgentChatWindow({
       historyLabels,
       workspaceCode: undefined,
     }),
-    [workRailLabels, historyLabels, persistedSession?.agentCode, chatTitle, t]
+    [modelBlocked, workRailLabels, historyLabels, persistedSession?.agentCode, chatTitle, t]
   );
   const createSendInput = useCallback(
     (
       session: ChatSession,
       content: string,
       attachments: NonNullable<SendChatMessageInput["attachments"]>
-    ): SendChatMessageInput => {
+    ): SendChatMessageInput | null => {
+      if (modelBlocked) return null;
       const pageContext = getPageContext?.() ?? null;
       return {
         agentCode: session.agentCode,
@@ -203,7 +209,7 @@ export function MainAgentChatWindow({
         workspaceCode: pageContext?.workspaceCode ?? workspaceCode ?? null,
       };
     },
-    [getPageContext, workspaceCode]
+    [getPageContext, modelBlocked, workspaceCode]
   );
 
   const handleError = useCallback(
@@ -301,6 +307,14 @@ export function MainAgentChatWindow({
           }
         }}
         initialSession={persistedSession}
+        composerTop={modelBlocked && readiness ? (
+          <ModelSetupGuideNotice
+            readiness={readiness}
+            variant="composer"
+            mode="auto-route"
+            onBeforeNavigate={() => handleWindowStateChange({ ...resolvedWindowState, open: false })}
+          />
+        ) : undefined}
         onError={handleError}
         onInfo={handleInfo}
         onSessionChange={handleSessionChange}

@@ -1,6 +1,6 @@
 pub mod sqlite;
 
-pub use sqlite::SqliteAgentEventReplayStore;
+pub use sqlite::InMemoryAgentEventReplayStore;
 pub use sqlite::SqliteAgentManagementRepository;
 pub use sqlite::SqliteAgentRunRepository;
 pub use sqlite::SqliteAutomationRepository;

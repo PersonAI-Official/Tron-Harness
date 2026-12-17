@@ -1,90 +1,329 @@
 //! Tron owns only workspace/business links. Session lifecycle and presentation
 //! history are stored through Framework services on the injected connection.
-use super::framework_storage::{blocking, chat_error};
+use super::framework_storage::{blocking, business_transaction, chat_error};
+use super::in_lists::InList;
 use crate::{
     application::{
         agent::FrameworkHost,
-        chat::{ChatContainer, ChatContainerSnapshot, ChatRepository, ContainerMutation},
+        chat::{ChatContainer, ChatContainerSnapshot, ChatRepository, ContainerMutation, CreateSessionFuture},
     },
-    domain::chat::*,
+    domain::{agent::ToolExecutionMode, chat::*},
+    shared::time::{timestamp_from_millis, timestamp_to_millis},
 };
 use eliteforge_agent_core as fw;
 use eliteforge_agent_official_plugin_goal::GoalFrameworkExt;
 use rusqlite::{OptionalExtension, params};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 mod container;
 
+/// Chat sessions of the Tron product: business links in the Tron database plus
+/// Framework session and history stores on the same connection.
 pub struct SqliteChatRepository {
     host: FrameworkHost,
 }
 
-/// One round trip builds the whole session projection: business link, native
-/// session record, latest non-summary run, and the external runtime reference.
-/// Child runs share ownership, but must not replace the owning chat's run.
-/// The correlated subqueries use the ef_runs_session index and
-/// ef_session_context primary key.
-const SESSION_PROJECTION_SQL: &str = "SELECT l.session_id, l.business_json, \
-    json_extract(s.record,'$.title'), json_extract(s.record,'$.status'), \
-    json_extract(s.record,'$.created_at_ms'), json_extract(s.record,'$.updated_at_ms'), \
-    (SELECT r.record FROM ef_runs r WHERE r.session_id=l.session_id \
-        AND json_extract(r.record,'$.kind')<>'SUMMARY' \
-        ORDER BY json_extract(r.record,'$.started_at_ms') DESC, r.id DESC LIMIT 1), \
-    (SELECT c.value FROM ef_session_context c WHERE c.session_id=l.session_id AND c.key='tron.external-reference'), \
-    l.sort_order \
-    FROM workspace_session_links l JOIN ef_sessions s ON s.id=l.session_id";
+/// Scalar columns of `workspace_session_links` in binding order; `session_id`
+/// and `sort_order` are selected next to them. The session record they project
+/// lives in the Framework session store, never in this table.
+const LINK_COLUMNS: &str = "link_id, workspace_code, project_code, directory_code, working_directory_code, user_code, task_code, source_type, source_code, agent_code, execution_mode, plan_mode";
+/// Session context key of the external runtime reference: `{"sessionId": …}`.
+pub(crate) const EXTERNAL_REFERENCE_KEY: &str = "tron.external-reference";
+/// Session context key holding private delivery records as a JSON list.
+const ARTIFACTS_KEY: &str = "tron.artifacts";
+/// Compare-and-set attempts of a context list before reporting a conflict.
+const CONTEXT_RETRY_LIMIT: usize = 8;
+/// Framework pages read at once when projecting a whole session.
+const HISTORY_PAGE: usize = 100;
 
-/// Columns of SESSION_PROJECTION_SQL before the ChatSession mapping.
-struct SessionProjection {
+/// Business projection of one workspace conversation.
+#[derive(Clone, Debug, PartialEq)]
+struct Link {
     session_id: String,
-    link_json: String,
-    title: String,
-    status: String,
-    created_at_ms: i64,
-    updated_at_ms: i64,
-    last_run_json: Option<String>,
-    external_reference: Option<String>,
+    link_id: i64,
+    workspace_code: String,
+    project_code: Option<String>,
+    directory_code: Option<String>,
+    working_directory_code: Option<String>,
+    user_code: Option<String>,
+    task_code: Option<String>,
+    source_type: ChatSessionSourceType,
+    source_code: Option<String>,
+    agent_code: Option<String>,
+    execution_mode: ToolExecutionMode,
+    plan_mode: bool,
     sort_order: Option<i64>,
 }
-fn session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionProjection> {
-    Ok(SessionProjection {
+
+fn decode_code<T: serde::de::DeserializeOwned>(value: String) -> rusqlite::Result<T> {
+    serde_json::from_value(Value::String(value))
+        .map_err(|_| rusqlite::Error::InvalidColumnType(0, "code".into(), rusqlite::types::Type::Text))
+}
+
+fn encode_code<T: Serialize>(value: T) -> rusqlite::types::Value {
+    rusqlite::types::Value::Text(
+        serde_json::to_value(value)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default(),
+    )
+}
+
+/// `session_id, {LINK_COLUMNS}, sort_order` row, as selected by [`link_query`].
+fn link_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Link> {
+    Ok(Link {
         session_id: row.get(0)?,
-        link_json: row.get(1)?,
-        title: row.get(2)?,
-        status: row.get(3)?,
-        created_at_ms: row.get(4)?,
-        updated_at_ms: row.get(5)?,
-        last_run_json: row.get(6)?,
-        external_reference: row.get(7)?,
-        sort_order: row.get(8)?,
+        link_id: row.get(1)?,
+        workspace_code: row.get(2)?,
+        project_code: row.get(3)?,
+        directory_code: row.get(4)?,
+        working_directory_code: row.get(5)?,
+        user_code: row.get(6)?,
+        task_code: row.get(7)?,
+        source_type: decode_code(row.get(8)?)?,
+        source_code: row.get(9)?,
+        agent_code: row.get(10)?,
+        execution_mode: decode_code(row.get(11)?)?,
+        plan_mode: row.get::<_, i64>(12)? != 0,
+        sort_order: row.get(13)?,
     })
 }
-fn chat_session_from_row(row: SessionProjection) -> Result<ChatSession, ChatError> {
-    let link: Link = serde_json::from_str(&row.link_json).map_err(|_| ChatError::StorageFailure)?;
-    let status = match row.status.as_str() {
-        "Active" | "ACTIVE" => ChatSessionStatus::Active,
-        "Archived" | "ARCHIVED" => ChatSessionStatus::Archived,
-        _ => return Err(ChatError::StorageFailure),
+fn link_query(clause: &str) -> String {
+    format!("SELECT session_id, {LINK_COLUMNS}, sort_order FROM workspace_session_links {clause}")
+}
+fn text(value: Option<String>) -> rusqlite::types::Value {
+    value.map(rusqlite::types::Value::Text).unwrap_or(rusqlite::types::Value::Null)
+}
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+fn millis(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+/// Scalar columns of `chat_session_plans` in binding order.
+const PLAN_COLUMNS: &str = "session_id, plan_id, title, summary, status, revision, relative_path, content_sha256, byte_size, last_run_code, approved_revision, approved_at, created_at, updated_at";
+
+fn session_plan_status(value: &str) -> rusqlite::Result<SessionPlanStatus> {
+    match value {
+        "DRAFT" => Ok(SessionPlanStatus::Draft),
+        "APPROVED" => Ok(SessionPlanStatus::Approved),
+        "SUPERSEDED" => Ok(SessionPlanStatus::Superseded),
+        _ => Err(rusqlite::Error::InvalidColumnType(
+            4,
+            "status".into(),
+            rusqlite::types::Type::Text,
+        )),
+    }
+}
+
+fn session_plan_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionPlanMetadata> {
+    Ok(SessionPlanMetadata {
+        plan_id: row.get(1)?,
+        session_code: row.get(0)?,
+        title: row.get(2)?,
+        summary: row.get(3)?,
+        status: session_plan_status(&row.get::<_, String>(4)?)?,
+        revision: row.get(5)?,
+        relative_path: row.get(6)?,
+        content_sha256: row.get(7)?,
+        byte_size: row.get::<_, i64>(8)?.max(0) as u64,
+        last_run_code: row.get(9)?,
+        approved_revision: row.get(10)?,
+        approved_at: row.get::<_, Option<i64>>(11)?.map(timestamp_from_millis),
+        created_at: timestamp_from_millis(row.get(12)?),
+        updated_at: timestamp_from_millis(row.get(13)?),
+    })
+}
+
+fn load_session_plan_row(
+    connection: &rusqlite::Connection,
+    session_code: &str,
+) -> rusqlite::Result<Option<SessionPlanMetadata>> {
+    connection
+        .query_row(
+            &format!("SELECT {PLAN_COLUMNS} FROM chat_session_plans WHERE session_id=?1"),
+            [session_code],
+            session_plan_row,
+        )
+        .optional()
+}
+
+fn upsert_session_plan_row(
+    connection: &rusqlite::Connection,
+    metadata: &SessionPlanMetadata,
+) -> rusqlite::Result<SessionPlanMetadata> {
+    let status = match metadata.status {
+        SessionPlanStatus::Draft => "DRAFT",
+        SessionPlanStatus::Approved => "APPROVED",
+        SessionPlanStatus::Superseded => "SUPERSEDED",
     };
-    let last_run = row
-        .last_run_json
-        .as_deref()
-        .map(serde_json::from_str::<fw::ManagedRun>)
-        .transpose()
-        .map_err(|_| ChatError::StorageFailure)?;
-    let last = last_run.as_ref();
-    let runtime = row
-        .external_reference
-        .as_deref()
-        .and_then(|value| serde_json::from_str::<Value>(value).ok())
-        .and_then(|value| value["sessionId"].as_str().map(str::to_owned));
+    let created_at = timestamp_to_millis(&metadata.created_at);
+    let updated_at = timestamp_to_millis(&metadata.updated_at);
+    connection.execute(
+        "INSERT INTO chat_session_plans(
+            session_id, plan_id, title, summary, status, revision, relative_path,
+            content_sha256, byte_size, last_run_code, approved_revision, approved_at,
+            created_at, updated_at
+         ) VALUES (?1,?2,?3,?4,?5,1,?6,?7,?8,?9,?10,?11,?12,?13)
+         ON CONFLICT(session_id) DO UPDATE SET
+            title=excluded.title,
+            summary=excluded.summary,
+            status='DRAFT',
+            revision=chat_session_plans.revision + 1,
+            relative_path=excluded.relative_path,
+            content_sha256=excluded.content_sha256,
+            byte_size=excluded.byte_size,
+            last_run_code=excluded.last_run_code,
+            updated_at=excluded.updated_at",
+        params![
+            metadata.session_code,
+            metadata.plan_id,
+            metadata.title,
+            metadata.summary,
+            status,
+            metadata.relative_path,
+            metadata.content_sha256,
+            millis(metadata.byte_size),
+            metadata.last_run_code,
+            metadata.approved_revision,
+            metadata.approved_at.as_deref().map(timestamp_to_millis),
+            created_at,
+            updated_at,
+        ],
+    )?;
+    load_session_plan_row(connection, &metadata.session_code)?
+        .ok_or_else(|| rusqlite::Error::QueryReturnedNoRows)
+}
+
+/// Insert every scalar column; `sort_order` is written only when `order` is set.
+fn insert_link(connection: &rusqlite::Connection, link: &Link, order: Option<i64>) -> rusqlite::Result<()> {
+    let timestamp = now_ms();
+    connection.execute(
+        "INSERT INTO workspace_session_links(session_id,link_id,workspace_code,project_code,directory_code,working_directory_code,user_code,task_code,source_type,source_code,agent_code,execution_mode,plan_mode,sort_order,created_at,updated_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+        params![
+            link.session_id,
+            link.link_id,
+            link.workspace_code,
+            link.project_code,
+            link.directory_code,
+            link.working_directory_code,
+            link.user_code,
+            link.task_code,
+            encode_code(link.source_type),
+            link.source_code,
+            link.agent_code,
+            encode_code(link.execution_mode),
+            i64::from(link.plan_mode),
+            order,
+            timestamp,
+            timestamp,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Rewrite every scalar column of one link row.
+fn update_link(connection: &rusqlite::Connection, link: &Link) -> rusqlite::Result<usize> {
+    connection.execute(
+        "UPDATE workspace_session_links SET link_id=?2, workspace_code=?3, project_code=?4, directory_code=?5, working_directory_code=?6, user_code=?7, task_code=?8, source_type=?9, source_code=?10, agent_code=?11, execution_mode=?12, plan_mode=?13, sort_order=?14, updated_at=?15 WHERE session_id=?1",
+        params![
+            link.session_id,
+            link.link_id,
+            link.workspace_code,
+            link.project_code,
+            link.directory_code,
+            link.working_directory_code,
+            link.user_code,
+            link.task_code,
+            encode_code(link.source_type),
+            link.source_code,
+            link.agent_code,
+            encode_code(link.execution_mode),
+            i64::from(link.plan_mode),
+            link.sort_order,
+            now_ms(),
+        ],
+    )
+}
+
+/// First `sort_order` slot of a workspace: before the current minimum, or the
+/// default starting position for an empty workspace.
+fn first_sort_order(connection: &rusqlite::Connection, workspace_code: &str) -> rusqlite::Result<i64> {
+    connection.query_row(
+        "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM workspace_session_links WHERE workspace_code=?1 AND sort_order IS NOT NULL",
+        [workspace_code],
+        |row| row.get(0),
+    )
+}
+
+fn run_status_code(status: fw::HistoryStatus) -> &'static str {
+    match status {
+        fw::HistoryStatus::Completed => "COMPLETED",
+        fw::HistoryStatus::Waiting => "AWAITING_USER_INPUT",
+        fw::HistoryStatus::Running => "RUNNING",
+        fw::HistoryStatus::Interrupted => "STOPPED",
+        fw::HistoryStatus::Failed
+        | fw::HistoryStatus::Unknown
+        | fw::HistoryStatus::Planned
+        | fw::HistoryStatus::Approved => "FAILED",
+    }
+}
+
+/// Sidebar ordering: explicit position first, then most recently updated.
+fn compare_session_order(a: &ChatSession, b: &ChatSession) -> std::cmp::Ordering {
+    match (a.sort_order, b.sort_order) {
+        (Some(left), Some(right)) => left.cmp(&right),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => std::cmp::Ordering::Equal,
+    }
+    .then_with(|| b.updated_at.cmp(&a.updated_at))
+    .then_with(|| b.session_code.cmp(&a.session_code))
+}
+
+fn hidden_source(source_code: Option<&str>) -> bool {
+    source_code.is_some_and(|code| code.starts_with("__assistant:") || code.starts_with("__knowledge:"))
+}
+
+impl Link {
+    fn from_session(s: &ChatSession) -> Self {
+        Self {
+            session_id: s.session_code.clone(),
+            link_id: s.id,
+            workspace_code: s.workspace_code.clone(),
+            project_code: s.project_code.clone(),
+            directory_code: s.directory_code.clone(),
+            working_directory_code: s.working_directory_code.clone(),
+            user_code: s.user_code.clone(),
+            task_code: s.task_code.clone(),
+            source_type: s.source_type,
+            source_code: s.source_code.clone(),
+            agent_code: s.agent_code.clone(),
+            execution_mode: s.execution_mode,
+            plan_mode: s.plan_mode,
+            sort_order: s.sort_order,
+        }
+    }
+    /// A chat the user can reorder: a visible manual conversation.
+    fn movable(&self) -> bool {
+        self.source_type == ChatSessionSourceType::Manual && !hidden_source(self.source_code.as_deref())
+    }
+}
+
+fn chat_session(link: Link, record: fw::SessionRecord, last_run: Option<fw::HistoryRun>, runtime: Option<String>) -> ChatSession {
+    let status = match record.status {
+        fw::SessionStatus::Active => ChatSessionStatus::Active,
+        fw::SessionStatus::Archived => ChatSessionStatus::Archived,
+    };
     let (execution_mode, plan_mode) = link.execution_mode.split_plan(link.plan_mode);
-    Ok(ChatSession {
+    ChatSession {
         execution_mode,
         plan_mode,
-        id: link.id,
-        session_code: row.session_id,
+        id: link.link_id,
+        session_code: record.id.clone(),
         workspace_code: link.workspace_code,
         project_code: link.project_code,
         directory_code: link.directory_code,
@@ -95,62 +334,224 @@ fn chat_session_from_row(row: SessionProjection) -> Result<ChatSession, ChatErro
         source_code: link.source_code,
         agent_code: link.agent_code,
         system_agent_session_id: runtime,
-        title: row.title,
+        title: record.title,
         status,
-        sort_order: row.sort_order,
-        last_run_code: last.map(|r| r.id.to_string()),
-        last_run_status: last.map(|r| {
-            match r.status {
-                fw::ManagedRunStatus::Completed => "COMPLETED",
-                fw::ManagedRunStatus::AwaitingInput => "AWAITING_USER_INPUT",
-                fw::ManagedRunStatus::Running => "RUNNING",
-                fw::ManagedRunStatus::Cancelled => "STOPPED",
-                _ => "FAILED",
-            }
-            .into()
-        }),
-        created_at: crate::shared::time::timestamp_from_millis(row.created_at_ms),
-        updated_at: crate::shared::time::timestamp_from_millis(row.updated_at_ms),
+        sort_order: link.sort_order,
+        last_run_code: last_run.as_ref().map(|run| run.id.to_string()),
+        last_run_status: last_run
+            .as_ref()
+            .map(|run| run_status_code(run.status).to_owned()),
+        created_at: crate::shared::time::timestamp_from_millis(millis(record.created_at_ms)),
+        updated_at: crate::shared::time::timestamp_from_millis(millis(record.updated_at_ms)),
+    }
+}
+
+fn runtime_session_id(reference: Option<(u64, Value)>) -> Option<String> {
+    reference.and_then(|(_, value)| value["sessionId"].as_str().map(str::to_owned))
+}
+
+fn is_ask_user(presentation: &Option<Value>) -> bool {
+    presentation.as_ref().and_then(|value| value["kind"].as_str()) == Some("ask_user")
+}
+
+/// One question card from its interaction presentation.
+fn user_input_request(interaction: &fw::HistoryInteraction) -> Result<ChatUserInputRequest, ChatError> {
+    let raw = interaction
+        .presentation
+        .as_ref()
+        .ok_or(ChatError::StorageFailure)?;
+    let questions = raw["questions"]
+        .as_array()
+        .ok_or(ChatError::StorageFailure)?
+        .iter()
+        .map(|question| {
+            Ok(ChatUserInputQuestion {
+                question_code: question["id"].as_str().unwrap_or_default().to_owned(),
+                question: question["question"].as_str().unwrap_or_default().to_owned(),
+                options: question["options"]
+                    .as_array()
+                    .map(|options| {
+                        options
+                            .iter()
+                            .map(|option| ChatUserInputOption {
+                                option_code: option["id"].as_str().unwrap_or_default().to_owned(),
+                                label: option["label"].as_str().unwrap_or_default().to_owned(),
+                                description: option["description"].as_str().map(str::to_owned),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            })
+        })
+        .collect::<Result<Vec<_>, ChatError>>()?;
+    Ok(ChatUserInputRequest {
+        request_code: interaction.id.to_string(),
+        session_code: String::new(),
+        run_code: interaction.run_id.to_string(),
+        assistant_message_code: None,
+        intro: raw["intro"].as_str().unwrap_or_default().to_owned(),
+        questions,
+        answers: None,
+        model_code: None,
+        reasoning_effort: None,
+        status: ChatUserInputRequestStatus::Pending,
+        requested_at: String::new(),
+        answered_at: None,
     })
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-struct Link {
-    #[serde(default)]
-    execution_mode: crate::domain::agent::ToolExecutionMode,
-    #[serde(default)]
-    plan_mode: bool,
-    id: i64,
-    workspace_code: String,
-    project_code: Option<String>,
-    #[serde(default)]
-    directory_code: Option<String>,
-    #[serde(default)]
-    working_directory_code: Option<String>,
-    user_code: Option<String>,
-    task_code: Option<String>,
-    source_type: ChatSessionSourceType,
-    source_code: Option<String>,
-    agent_code: Option<String>,
+fn user_input_answers(response: &Option<fw::InteractionResponse>) -> Option<Vec<ChatUserInputAnswer>> {
+    let answers = response
+        .as_ref()
+        .and_then(|response| response.value.get("answers").and_then(Value::as_object).cloned())?;
+    Some(
+        answers
+            .into_iter()
+            .map(|(question_code, value)| ChatUserInputAnswer {
+                question_code,
+                answer_kind: if value.get("option_id").is_some() {
+                    ChatUserInputAnswerKind::Option
+                } else if value.get("text").is_some() {
+                    ChatUserInputAnswerKind::Other
+                } else {
+                    ChatUserInputAnswerKind::Skipped
+                },
+                option_code: value["option_id"].as_str().map(str::to_owned),
+                other_text: value["text"].as_str().map(str::to_owned),
+            })
+            .collect(),
+    )
 }
-impl Link {
-    fn from_session(s: &ChatSession) -> Self {
-        Self {
-            execution_mode: s.execution_mode,
-            plan_mode: s.plan_mode,
-            id: s.id,
-            workspace_code: s.workspace_code.clone(),
-            project_code: s.project_code.clone(),
-            directory_code: s.directory_code.clone(),
-            working_directory_code: s.working_directory_code.clone(),
-            user_code: s.user_code.clone(),
-            task_code: s.task_code.clone(),
-            source_type: s.source_type,
-            source_code: s.source_code.clone(),
-            agent_code: s.agent_code.clone(),
+
+fn chat_message_from_history(message: fw::HistoryMessage, channel: ChatMessageChannel, actor_fallback: &str) -> Option<ChatMessage> {
+    let role = match message.role {
+        fw::Role::User => ChatMessageRole::User,
+        fw::Role::Assistant => ChatMessageRole::Assistant,
+        fw::Role::System | fw::Role::Tool => return None,
+    };
+    let actor = message
+        .provenance
+        .as_ref()
+        .and_then(|provenance| provenance.sender.display_name.as_deref())
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| match role {
+            ChatMessageRole::User => "User".to_owned(),
+            ChatMessageRole::Assistant => actor_fallback.to_owned(),
+        });
+    Some(ChatMessage {
+        annotations: message.annotations,
+        id: 0,
+        message_code: message.id,
+        session_code: String::new(),
+        run_code: Some(message.run_id.to_string()),
+        role,
+        channel,
+        actor,
+        content: message
+            .content
+            .iter()
+            .filter_map(|block| match block {
+                fw::HistoryContentBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        attachments: Vec::new(),
+        input_tokens: None,
+        output_tokens: None,
+        total_tokens: None,
+        created_at: crate::shared::time::timestamp_from_millis(millis(message.created_at_ms)),
+        requested_skills: message.requested_skills,
+        artifacts: None,
+    })
+}
+
+/// Target placement of one link, validated against the business tables. Owned,
+/// so it can cross the database worker boundary.
+enum Placement {
+    /// Same workspace; a changed project or directory moves the link to the front.
+    Within {
+        project: Option<String>,
+        directory: Option<String>,
+        working: Option<String>,
+    },
+    /// Another workspace: the project may move, the directory placement resets.
+    Across {
+        workspace: String,
+        project: Option<String>,
+        working: Option<String>,
+    },
+}
+
+/// Validate the placement and rewrite the link row in one business transaction.
+fn relocate_link(connection: &rusqlite::Connection, mut link: Link, placement: Placement) -> Result<(), ChatError> {
+    let result = (|| -> Result<(), ChatError> {
+        let tx = business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| ChatError::StorageFailure)?;
+        let mut moved_to_front = false;
+        let (project, directory, working) = match placement {
+            Placement::Within { project, directory, working } => (project, directory, working),
+            Placement::Across { workspace, project, working } => {
+                let workspace_active: bool = tx
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM workspaces WHERE workspace_code=?1 AND status='active')",
+                        [&workspace], |row| row.get(0),
+                    )
+                    .map_err(|_| ChatError::StorageFailure)?;
+                if !workspace_active {
+                    return Err(ChatError::WorkspaceForbidden);
+                }
+                moved_to_front = true;
+                link.workspace_code = workspace;
+                (project, None, working)
+            }
+        };
+        if let Some(code) = project.as_deref() {
+            let exists: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM projects WHERE project_code=?1 AND workspace_code=?2 AND status='ACTIVE')",
+                    params![code, link.workspace_code], |row| row.get(0),
+                )
+                .map_err(|_| ChatError::StorageFailure)?;
+            if !exists {
+                return Err(ChatError::ProjectInvalid);
+            }
         }
-    }
+        for code in [directory.as_deref(), working.as_deref()].into_iter().flatten() {
+            let exists: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM directories WHERE directory_code=?1 AND workspace_code=?2 AND archived=0)",
+                    params![code, link.workspace_code], |row| row.get(0),
+                )
+                .map_err(|_| ChatError::StorageFailure)?;
+            if !exists {
+                return Err(ChatError::DirectoryInvalid);
+            }
+        }
+        let container_changed = moved_to_front || link.project_code != project || link.directory_code != directory;
+        link.project_code = project;
+        link.directory_code = directory;
+        link.working_directory_code = working;
+        if container_changed {
+            link.sort_order = Some(first_sort_order(&tx, &link.workspace_code).map_err(|_| ChatError::StorageFailure)?);
+        }
+        update_link(&tx, &link).map_err(|_| ChatError::StorageFailure)?;
+        tx.commit().map_err(|_| ChatError::StorageFailure)
+    })();
+    result
 }
+
+/// One private delivery record appended to the session artifact list.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtifactEntry<'a> {
+    run_code: &'a str,
+    message_code: &'a str,
+    records: &'a [ArtifactRecord],
+}
+
 impl SqliteChatRepository {
     /// Called within the goal transaction, so activation and its authorization
     /// mode commit together. Preserve all unrelated product link properties.
@@ -160,15 +561,62 @@ impl SqliteChatRepository {
     ) -> Result<(), fw::StateError> {
         let db = host.shared_database().await?;
         let session = session.to_owned();
-        let mode = serde_json::to_value(crate::domain::agent::ToolExecutionMode::AutoApprove)
-            .map_err(|error| fw::StateError::Backend(error.to_string()))?;
         db.call(move |connection| {
             connection.execute(
-                "UPDATE workspace_session_links SET business_json=json_set(business_json, '$.execution_mode', ?2, '$.plan_mode', json('false')) WHERE session_id=?1",
-                params![session, mode.as_str().expect("execution mode is a string")],
+                "UPDATE workspace_session_links SET execution_mode='AUTO_APPROVE', plan_mode=0, updated_at=?2 WHERE session_id=?1",
+                params![session, now_ms()],
             )
         }).await.map_err(|error| fw::StateError::Backend(error.to_string()))?;
         Ok(())
+    }
+
+    /// Copy the source session's plan row under a new plan identity. The helper
+    /// joins the caller's ambient SQLite transaction and never opens its own.
+    pub(crate) async fn copy_session_plan_record_in_transaction(
+        host: &FrameworkHost,
+        source_session_code: &str,
+        target_session_code: &str,
+        plan_id: &str,
+    ) -> Result<Option<SessionPlanMetadata>, ChatError> {
+        let db = host.shared_database().await.map_err(chat_error)?;
+        let source = source_session_code.to_owned();
+        let target = target_session_code.to_owned();
+        let plan_id = plan_id.to_owned();
+        db.call(move |c| -> rusqlite::Result<Option<SessionPlanMetadata>> {
+            let Some(plan) = load_session_plan_row(c, &source)? else {
+                return Ok(None);
+            };
+            let now = now_ms();
+            c.execute(
+                "INSERT INTO chat_session_plans(
+                    session_id, plan_id, title, summary, status, revision, relative_path,
+                    content_sha256, byte_size, last_run_code, approved_revision, approved_at,
+                    created_at, updated_at
+                 ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)",
+                params![
+                    target,
+                    plan_id,
+                    plan.title,
+                    plan.summary,
+                    match plan.status {
+                        SessionPlanStatus::Draft => "DRAFT",
+                        SessionPlanStatus::Approved => "APPROVED",
+                        SessionPlanStatus::Superseded => "SUPERSEDED",
+                    },
+                    plan.revision,
+                    plan.relative_path,
+                    plan.content_sha256,
+                    millis(plan.byte_size),
+                    plan.last_run_code,
+                    plan.approved_revision,
+                    plan.approved_at.as_deref().map(timestamp_to_millis),
+                    now,
+                ],
+            )?;
+            load_session_plan_row(c, &target)
+        })
+        .await
+        .map_err(|_| ChatError::StorageFailure)
     }
 
     pub fn connect(database_url: &str) -> Result<Self, ChatError> {
@@ -232,16 +680,15 @@ impl SqliteChatRepository {
                         EXISTS(SELECT 1 FROM assistant_events e WHERE (e.session_code=s.session_code OR e.event_id=s.correlation_key) AND (e.source!='Heartbeat' OR e.status IN ('Queued','Running','AwaitingInput')))
                         OR EXISTS(SELECT 1 FROM tasks t WHERE t.work_session_code=s.session_code)
                         OR EXISTS(SELECT 1 FROM collaboration_threads t WHERE t.session_id=s.session_code)
-                        OR EXISTS(SELECT 1 FROM assistant_work_changes w WHERE json_extract(w.record_json,'$.sessionCode')=s.session_code AND json_extract(w.record_json,'$.resolvedAt') IS NULL)))",
+                        OR EXISTS(SELECT 1 FROM assistant_work_changes w WHERE w.session_code=s.session_code AND w.resolved_at IS NULL)))",
                     [&guard_code], |r| r.get::<_, bool>(0),
                 )).await.map_err(|e|fw::StateError::Backend(e.to_string()))?;
                 if blocked { return Err(fw::StateError::Busy); }
                 if heartbeat_retention {
                     let guard_code = code.clone();
-                    let expired = db.call(move |c| c.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM assistant_sessions s WHERE s.session_code=?1 AND s.purpose='Heartbeat' AND EXISTS(SELECT 1 FROM assistant_sessions n WHERE n.assistant_code=s.assistant_code AND n.purpose='Heartbeat' AND n.rowid>s.rowid LIMIT 1 OFFSET 19))",
-                        [&guard_code], |r| r.get::<_, bool>(0),
-                    )).await.map_err(|e|fw::StateError::Backend(e.to_string()))?;
+                    // Retention ranks heartbeat sessions by record creation
+                    // time; the shared helper decides it in Rust.
+                    let expired = db.call(move |c| super::assistant_repository::heartbeat_session_expired(c, &guard_code)).await.map_err(|e|fw::StateError::Backend(e.to_string()))?;
                     if !expired { return Err(fw::StateError::Busy); }
                 }
                 sessions.delete(id).await?;
@@ -251,16 +698,14 @@ impl SqliteChatRepository {
                     c.execute("DELETE FROM assistant_events WHERE source='Heartbeat' AND EXISTS(SELECT 1 FROM assistant_sessions s WHERE s.session_code=?1 AND s.purpose='Heartbeat' AND (assistant_events.session_code=s.session_code OR assistant_events.event_id=s.correlation_key))",[&code])?;
                     c.execute("DELETE FROM assistant_sessions WHERE session_code=?1 AND purpose='Heartbeat'",[&code])?;
                     c.execute("DELETE FROM resource_chat_session_attachments WHERE session_code=?1",[&code])?;
-                    for (table, sql) in [
-                        ("chat_session_auto_model_routes", "DELETE FROM chat_session_auto_model_routes WHERE session_code=?1"),
-                        ("provider_model_run_snapshots", "DELETE FROM provider_model_run_snapshots WHERE session_code=?1"),
-                        ("context_snapshot_blobs", "DELETE FROM context_snapshot_blobs WHERE session_code=?1"),
-                        ("automation_execution_records", "UPDATE automation_execution_records SET session_code=NULL WHERE session_code=?1"),
-                        ("task_execution_records", "UPDATE task_execution_records SET session_code=NULL WHERE session_code=?1"),
-                        ("external_session_imports", "DELETE FROM external_session_imports WHERE tron_session_code=?1"),
-                    ] {
-                        if c.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",[table],|r|r.get::<_,bool>(0))? { c.execute(sql,[&code])?; }
-                    }
+                    c.execute("DELETE FROM chat_session_auto_model_routes WHERE session_code=?1",[&code])?;
+                    c.execute("DELETE FROM provider_model_run_snapshots WHERE session_code=?1",[&code])?;
+                    c.execute("DELETE FROM context_snapshot_blobs WHERE session_code=?1",[&code])?;
+                    c.execute("DELETE FROM context_snapshots WHERE session_id=?1",[&code])?;
+                    c.execute("UPDATE automation_execution_records SET session_code=NULL WHERE session_code=?1",[&code])?;
+                    c.execute("UPDATE task_execution_records SET session_code=NULL WHERE session_code=?1",[&code])?;
+                    c.execute("DELETE FROM external_session_imports WHERE tron_session_code=?1",[&code])?;
+                    c.execute("DELETE FROM chat_session_plans WHERE session_id=?1",[&code])?;
                     c.execute("DELETE FROM workspace_session_links WHERE session_id=?1",[&code])?;
                     Ok::<_,rusqlite::Error>(())
                 }).await.map_err(|e|fw::StateError::Backend(e.to_string()))?;
@@ -318,9 +763,8 @@ impl SqliteChatRepository {
         let mut record = fw::SessionRecord::new("临时运行");
         record.id = id.into();
         let link = Link {
-            execution_mode: context.tool_execution_mode,
-            plan_mode: false,
-            id: 0,
+            session_id: id.to_owned(),
+            link_id: 0,
             workspace_code: context.workspace_code.clone(),
             project_code: None,
             directory_code: None,
@@ -333,9 +777,10 @@ impl SqliteChatRepository {
                 .short_term_memory
                 .as_ref()
                 .and_then(|m| m.agent_code.clone()),
+            execution_mode: context.tool_execution_mode,
+            plan_mode: false,
+            sort_order: None,
         };
-        let value = serde_json::to_string(&link).map_err(|_| ChatError::StorageFailure)?;
-        let id = id.to_owned();
         let db = host.shared_database().await.map_err(chat_error)?;
         let sessions = repository
             .framework()
@@ -344,12 +789,7 @@ impl SqliteChatRepository {
             .map_err(|_| ChatError::StorageFailure)?;
         db.transaction(async {
             sessions.create(record).await?;
-            db.call(move |c| {
-                c.execute(
-                    "INSERT INTO workspace_session_links(session_id,workspace_code,business_json) VALUES (?1,?2,?3)",
-                    params![id, link.workspace_code, value],
-                )
-            })
+            db.call(move |c| insert_link(c, &link, None))
             .await
             .map_err(|e| fw::StateError::Backend(e.to_string()))?;
             Ok(())
@@ -365,80 +805,151 @@ impl SqliteChatRepository {
     }
     async fn link(&self, id: &str) -> Result<Link, ChatError> {
         let id = id.to_owned();
-        let json: Option<String> = self
-            .host
+        self.host
             .shared_database()
             .await
             .map_err(chat_error)?
-            .call(move |c| {
-                c.query_row(
-                    "SELECT business_json FROM workspace_session_links WHERE session_id=?1",
-                    [id],
-                    |r| r.get(0),
-                )
-                .optional()
+            .call_read(move |c| {
+                c.query_row(&link_query("WHERE session_id=?1"), [id], link_row)
+                    .optional()
             })
             .await
-            .map_err(|_| ChatError::StorageFailure)?;
-        serde_json::from_str(&json.ok_or(ChatError::SessionNotFound)?)
-            .map_err(|_| ChatError::StorageFailure)
+            .map_err(|_| ChatError::StorageFailure)?
+            .ok_or(ChatError::SessionNotFound)
     }
-    async fn session(&self, id: &str) -> Result<ChatSession, ChatError> {
-        // Building the framework lazily creates the ef_* tables this
-        // projection reads; the first call initializes shared storage.
-        self.framework().await?;
-        let id = id.to_owned();
-        let raw = self
-            .host
+    /// Links selected by `clause`, whose `?n` placeholders are bound positionally
+    /// by `parameters`.
+    async fn links(
+        &self,
+        clause: &str,
+        parameters: Vec<rusqlite::types::Value>,
+    ) -> Result<Vec<Link>, ChatError> {
+        let sql = link_query(clause);
+        self.host
             .shared_database()
             .await
             .map_err(chat_error)?
-            .call_read(move |c| -> Result<Vec<SessionProjection>, ChatError> {
-                let mut statement = c
-                    .prepare(&format!("{SESSION_PROJECTION_SQL} WHERE l.session_id=?1"))
-                    .map_err(|_| ChatError::StorageFailure)?;
+            .call_read(move |c| -> Result<Vec<Link>, ChatError> {
+                let mut statement = c.prepare(&sql).map_err(|_| ChatError::StorageFailure)?;
                 statement
-                    .query_map(params![id], session_row)
+                    .query_map(rusqlite::params_from_iter(parameters), link_row)
                     .map_err(|_| ChatError::StorageFailure)?
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|_| ChatError::StorageFailure)
             })
             .await
-            .map_err(|_| ChatError::StorageFailure)?;
-        chat_session_from_row(raw.into_iter().next().ok_or(ChatError::SessionNotFound)?)
+            .map_err(|_| ChatError::StorageFailure)
     }
-    async fn events(&self, session: &str, kind: &str) -> Result<Vec<fw::SessionEvent>, ChatError> {
-        self.link(session).await?;
-        let store = self
-            .framework()
-            .await?
-            .events()
-            .map_err(|_| ChatError::StorageFailure)?;
-        let mut result = Vec::new();
-        let mut after = 0;
-        loop {
-            let page = store
-                .list_by_kind(session, kind, after, 1000)
-                .await
-                .map_err(chat_error)?;
-            if page.is_empty() {
-                break;
-            }
-            after = page.last().unwrap().sequence;
-            result.extend(page);
+    /// Links of the given sessions ordered by session code; unknown codes are absent.
+    async fn links_by_codes(&self, codes: &[String]) -> Result<Vec<Link>, ChatError> {
+        if codes.is_empty() {
+            return Ok(Vec::new());
         }
-        let deleted = self
+        let list = InList::new(1, codes.iter().map(String::as_str));
+        let clause = format!(
+            "WHERE session_id IN ({}) ORDER BY session_id",
+            list.placeholders()
+        );
+        self.links(&clause, list.into_values()).await
+    }
+    async fn session(&self, id: &str) -> Result<ChatSession, ChatError> {
+        let link = self
+            .links_by_codes(std::slice::from_ref(&id.to_owned()))
+            .await?
+            .into_iter()
+            .next()
+            .ok_or(ChatError::SessionNotFound)?;
+        self.project(vec![link])
+            .await?
+            .into_iter()
+            .next()
+            .ok_or(ChatError::SessionNotFound)
+    }
+    /// Assemble the session projection in memory from batched store reads:
+    /// business link, session record, latest non-summary run and the external
+    /// runtime reference. Child runs share ownership, but never replace the
+    /// owning chat's run. Links whose session record is gone are skipped.
+    async fn project(&self, links: Vec<Link>) -> Result<Vec<ChatSession>, ChatError> {
+        if links.is_empty() {
+            return Ok(Vec::new());
+        }
+        let framework = self.framework().await?;
+        let sessions = framework
+            .sessions()
+            .map_err(|_| ChatError::StorageFailure)?;
+        let history = framework
+            .history()
+            .map_err(|_| ChatError::StorageFailure)?;
+        let ids: Vec<String> = links.iter().map(|link| link.session_id.clone()).collect();
+        let records = sessions.store.get_sessions(&ids).await.map_err(chat_error)?;
+        let runs = history
+            .latest_non_summary_runs(&ids)
+            .await
+            .map_err(chat_error)?;
+        let references = sessions
+            .store
+            .read_contexts(&ids, EXTERNAL_REFERENCE_KEY)
+            .await
+            .map_err(chat_error)?;
+        let mut result = Vec::with_capacity(links.len());
+        for (((link, record), run), reference) in links.into_iter().zip(records).zip(runs).zip(references) {
+            let Some(record) = record else { continue };
+            result.push(chat_session(link, record, run, runtime_session_id(reference)));
+        }
+        Ok(result)
+    }
+    /// The session must exist and be active before its link is relocated.
+    async fn require_active_session(&self, id: &str) -> Result<(), ChatError> {
+        match self
             .framework()
             .await?
-            .history()
+            .sessions()
             .map_err(|_| ChatError::StorageFailure)?
-            .deleted_runs(session)
+            .get(id)
             .await
-            .map_err(chat_error)?
-            .into_iter()
-            .collect::<std::collections::HashSet<_>>();
-        result.retain(|event| event.run_id.is_none_or(|run| !deleted.contains(&run)));
-        Ok(result)
+        {
+            Ok(record) if record.status == fw::SessionStatus::Active => Ok(()),
+            Ok(_) => Err(ChatError::SessionArchived),
+            Err(fw::StateError::NotFound) => Err(ChatError::SessionNotFound),
+            Err(error) => Err(chat_error(error)),
+        }
+    }
+    async fn relocate_session(
+        &self,
+        id: &str,
+        placement: Placement,
+    ) -> Result<(), ChatError> {
+        let db = self.host.shared_database().await.map_err(chat_error)?;
+        let mut failure: Option<ChatError> = None;
+        db.transaction(async {
+            if let Err(error) = self.require_active_session(id).await {
+                failure = Some(error);
+                return Err(fw::StateError::Backend("session relocation rejected".into()));
+            }
+            let link = match self.link(id).await {
+                Ok(link) => link,
+                Err(error) => {
+                    failure = Some(error);
+                    return Err(fw::StateError::Backend("session relocation rejected".into()));
+                }
+            };
+            match db
+                .call(move |connection| relocate_link(connection, link, placement))
+                .await
+            {
+                Ok(()) => Ok(()),
+                Err(tokio_rusqlite::Error::Error(error)) => {
+                    failure = Some(error);
+                    Err(fw::StateError::Backend("session relocation rejected".into()))
+                }
+                Err(_) => {
+                    failure = Some(ChatError::StorageFailure);
+                    Err(fw::StateError::Backend("session relocation rejected".into()))
+                }
+            }
+        })
+        .await
+        .map_err(|error| failure.unwrap_or_else(|| chat_error(error)))
     }
     async fn put_context(&self, id: &str, key: &str, value: Value) -> Result<(), ChatError> {
         let s = self
@@ -456,7 +967,116 @@ impl SqliteChatRepository {
             .map_err(chat_error)?;
         Ok(())
     }
+    /// Append one delivery record to the session's private artifact list with
+    /// compare-and-set retries, so concurrent runs never drop each other's records.
+    async fn append_artifact_entry(&self, session: &str, entry: Value) -> Result<(), ChatError> {
+        let sessions = self
+            .framework()
+            .await?
+            .sessions()
+            .map_err(|_| ChatError::StorageFailure)?;
+        for _ in 0..CONTEXT_RETRY_LIMIT {
+            let previous = sessions
+                .read_context(session, ARTIFACTS_KEY)
+                .await
+                .map_err(chat_error)?;
+            let mut list: Vec<Value> = previous
+                .as_ref()
+                .map(|(_, value)| serde_json::from_value(value.clone()))
+                .transpose()
+                .map_err(|_| ChatError::StorageFailure)?
+                .unwrap_or_default();
+            list.push(entry.clone());
+            match sessions
+                .write_context(session, ARTIFACTS_KEY, previous.as_ref().map(|(revision, _)| *revision), Value::Array(list))
+                .await
+            {
+                Ok(_) => return Ok(()),
+                Err(fw::StateError::Conflict) => continue,
+                Err(error) => return Err(chat_error(error)),
+            }
+        }
+        Err(ChatError::StorageFailure)
+    }
+    /// Every page of a session's history, oldest page first.
+    async fn history_pages(&self, id: &str) -> Result<Vec<fw::SessionHistory>, ChatError> {
+        let history = self
+            .framework()
+            .await?
+            .history()
+            .map_err(|_| ChatError::StorageFailure)?;
+        let mut pages = Vec::new();
+        let mut cursor = None;
+        loop {
+            let page = history
+                .read_session(id, fw::HistoryQuery { limit: HISTORY_PAGE, cursor: cursor.take() })
+                .await
+                .map_err(chat_error)?;
+            cursor = page.next_cursor.clone();
+            pages.push(page);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        pages.reverse();
+        Ok(pages)
+    }
+    /// Public messages projected from the Framework history, oldest first.
+    async fn history_messages(&self, id: &str, channel: ChatMessageChannel, actor: &str) -> Result<Vec<ChatMessage>, ChatError> {
+        Ok(self
+            .history_pages(id)
+            .await?
+            .into_iter()
+            .flat_map(|page| page.records.messages)
+            .filter_map(|message| chat_message_from_history(message, channel, actor))
+            .collect())
+    }
+    /// Question cards of a session, oldest first: the `ask_user` interactions
+    /// of its runs, with the live answer state of the interaction store.
+    async fn user_input_requests(&self, id: &str) -> Result<Vec<ChatUserInputRequest>, ChatError> {
+        let framework = self.framework().await?;
+        let interactions = framework
+            .services()
+            .map_err(|_| ChatError::StorageFailure)?
+            .get::<fw::InteractionStoreService>()
+            .ok_or(ChatError::StorageFailure)?;
+        let questions: Vec<fw::HistoryInteraction> = self
+            .history_pages(id)
+            .await?
+            .into_iter()
+            .flat_map(|page| page.records.interactions)
+            .filter(|interaction| interaction.invocation_id.is_none() && is_ask_user(&interaction.presentation))
+            .collect();
+        if questions.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<fw::RunId> = questions.iter().map(|interaction| interaction.id).collect();
+        let records = interactions
+            .0
+            .find_many(id, &ids)
+            .await
+            .map_err(chat_error)?;
+        let mut views = Vec::new();
+        for (interaction, record) in questions.into_iter().zip(records) {
+            let Some(record) = record else { continue };
+            let mut request = user_input_request(&interaction)?;
+            request.session_code = id.to_owned();
+            request.status = if record.response.is_some() {
+                ChatUserInputRequestStatus::Answered
+            } else {
+                ChatUserInputRequestStatus::Pending
+            };
+            request.requested_at = crate::shared::time::timestamp_from_millis(millis(record.created_at_unix_ms));
+            request.answered_at = record
+                .answered_at_unix_ms
+                .map(|value| crate::shared::time::timestamp_from_millis(millis(value)));
+            request.answers = user_input_answers(&record.response);
+            views.push(request);
+        }
+        Ok(views)
+    }
 }
+
 impl ChatRepository for SqliteChatRepository {
     fn validate_annotation_sources(
         &mut self,
@@ -484,60 +1104,86 @@ impl ChatRepository for SqliteChatRepository {
         &mut self,
         codes: &[String],
     ) -> Result<Vec<crate::application::chat::ChatSessionTitle>, ChatError> {
-        if codes.is_empty() {
-            return Ok(Vec::new());
-        }
-        let codes = serde_json::to_string(codes).map_err(|_| ChatError::StorageFailure)?;
         blocking(async {
-            self.host.shared_database().await.map_err(chat_error)?.call_read(move |c| {
-                let mut statement = c.prepare(&format!("SELECT l.session_id,l.workspace_code,json_extract(s.record,'$.title') FROM workspace_session_links l JOIN ef_sessions s ON s.id=l.session_id WHERE l.session_id IN (SELECT value FROM json_each(?1))"))?;
-                statement.query_map([codes],|row| Ok(crate::application::chat::ChatSessionTitle {
-                    session_code:row.get(0)?,workspace_code:row.get(1)?,title:row.get(2)?,
-                }))?.collect::<rusqlite::Result<Vec<_>>>()
-            }).await.map_err(|_| ChatError::StorageFailure)
+            Ok(self
+                .project(self.links_by_codes(codes).await?)
+                .await?
+                .into_iter()
+                .map(|session| crate::application::chat::ChatSessionTitle {
+                    session_code: session.session_code,
+                    workspace_code: session.workspace_code,
+                    title: session.title,
+                })
+                .collect())
         })
     }
     fn sessions_by_codes(&mut self, codes: &[String]) -> Result<Vec<ChatSession>, ChatError> {
-        if codes.is_empty() {
-            return Ok(Vec::new());
-        }
-        let codes = serde_json::to_string(codes).map_err(|_| ChatError::StorageFailure)?;
-        blocking(async {
-            let rows = self.host.shared_database().await.map_err(chat_error)?.call_read(move |c| {
-                let mut q = c.prepare(&format!("{SESSION_PROJECTION_SQL} WHERE l.session_id IN (SELECT value FROM json_each(?1))"))?;
-                q.query_map([codes], session_row)?.collect::<rusqlite::Result<Vec<_>>>()
-            }).await.map_err(|_| ChatError::StorageFailure)?;
-            rows.into_iter().map(chat_session_from_row).collect()
-        })
+        blocking(async { self.project(self.links_by_codes(codes).await?).await })
     }
+    /// Unanswered question cards (`chat_ask_user`) per session: the sidebar
+    /// badge counts questions only, never approvals. The batched pending count
+    /// narrows the sessions that need the per-session question read.
     fn pending_input_counts(
         &mut self,
         codes: &[String],
     ) -> Result<std::collections::BTreeMap<String, u32>, ChatError> {
+        use std::collections::BTreeMap;
         if codes.is_empty() {
-            return Ok(Default::default());
+            return Ok(BTreeMap::new());
         }
-        let codes = serde_json::to_string(codes).map_err(|_| ChatError::StorageFailure)?;
         blocking(async {
-            self.host.shared_database().await.map_err(chat_error)?.call_read(move |c| {
-                let mut q = c.prepare("WITH requests AS (SELECT e.session_id,json_extract(e.record,'$.payload.requestCode') AS request_code FROM ef_events e WHERE e.session_id IN (SELECT value FROM json_each(?1)) AND e.kind='tron.interaction-view' GROUP BY e.session_id,request_code) SELECT requests.session_id,SUM(CASE WHEN i.answered=0 THEN 1 ELSE 0 END),SUM(i.id IS NULL) FROM requests LEFT JOIN ef_interactions i ON i.session_id=requests.session_id AND i.id=requests.request_code GROUP BY requests.session_id")?;
-                q.query_map([codes], |r| Ok((r.get::<_,String>(0)?,r.get::<_,u32>(1)?,r.get::<_,u32>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()
-            }).await.map_err(|_| ChatError::StorageFailure)?.into_iter().map(|(session,pending,missing)| {
-                if missing != 0 { Err(ChatError::StorageFailure) } else { Ok((session,pending)) }
-            }).collect()
+            let framework = self.framework().await?;
+            let pending = framework
+                .history()
+                .map_err(|_| ChatError::StorageFailure)?
+                .pending_interaction_counts(codes)
+                .await
+                .map_err(chat_error)?;
+            if pending.is_empty() {
+                return Ok(BTreeMap::new());
+            }
+            let interactions = framework
+                .services()
+                .map_err(|_| ChatError::StorageFailure)?
+                .get::<fw::InteractionStoreService>()
+                .ok_or(ChatError::StorageFailure)?;
+            let mut questions = BTreeMap::new();
+            for (session, _) in pending {
+                let records = interactions
+                    .0
+                    .pending(&session)
+                    .await
+                    .map_err(chat_error)?;
+                let count = records
+                    .iter()
+                    .filter(|record| {
+                        matches!(record.request.kind, fw::InteractionKind::Input)
+                            && is_ask_user(&record.request.presentation)
+                    })
+                    .count();
+                if count > 0 {
+                    questions.insert(session, u32::try_from(count).map_err(|_| ChatError::StorageFailure)?);
+                }
+            }
+            Ok(questions)
         })
     }
     fn create_session(&mut self, session: &ChatSession) -> Result<(), ChatError> {
+        let future = self.create_session_future(session.clone());
+        blocking(async move { future.await })
+    }
+    fn create_session_future(&mut self, session: ChatSession) -> CreateSessionFuture {
         let mut record = fw::SessionRecord::new(&session.title);
         record.id = session.session_code.clone();
-        let link = Link::from_session(session);
+        let link = Link::from_session(&session);
         let id = record.id.clone();
-        let value = serde_json::to_string(&link).map_err(|_| ChatError::StorageFailure)?;
-        blocking(async {
-            let db = self.host.shared_database().await.map_err(chat_error)?;
-            let sessions = self
-                .framework()
-                .await?
+        let host = self.host.clone();
+        Box::pin(async move {
+            let db = host.shared_database().await.map_err(chat_error)?;
+            let sessions = host
+                .storage_framework()
+                .await
+                .map_err(|_| ChatError::StorageFailure)?
                 .sessions()
                 .map_err(|_| ChatError::StorageFailure)?;
             db.transaction(async {
@@ -559,12 +1205,7 @@ impl ChatRepository for SqliteChatRepository {
                             if inserted != 0 { c.execute("UPDATE topic_memos SET revision=revision+1 WHERE project_code=?1", [project])?; }
                         }
                     }
-                    let first_order: i64 = c.query_row(
-                        "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM workspace_session_links WHERE workspace_code=?1 AND sort_order IS NOT NULL",
-                        [&link.workspace_code],
-                        |row| row.get(0),
-                    )?;
-                    c.execute("INSERT INTO workspace_session_links(session_id,workspace_code,business_json,sort_order) VALUES(?1,?2,?3,?4)", params![id,link.workspace_code,value,first_order])?;
+                    insert_link(c, &link, Some(first_sort_order(c, &link.workspace_code)?))?;
                     Ok(())
                 }).await.map_err(|e|fw::StateError::Backend(e.to_string()))?; Ok(())
             }).await.map_err(chat_error)
@@ -581,47 +1222,20 @@ impl ChatRepository for SqliteChatRepository {
         workspace: Option<&str>,
         source: Option<ChatSessionSourceType>,
     ) -> Result<Vec<ChatSession>, ChatError> {
-        let workspace = workspace.map(str::to_owned);
-        let source = source.map(|source| match source {
-            ChatSessionSourceType::Manual => "MANUAL",
-            ChatSessionSourceType::Task => "TASK",
-            ChatSessionSourceType::Automation => "AUTOMATION",
-            ChatSessionSourceType::Terminal => "TERMINAL",
-        });
+        let parameters = vec![
+            text(workspace.map(str::to_owned)),
+            source.map(encode_code).unwrap_or(rusqlite::types::Value::Null),
+        ];
         blocking(async {
             self.framework().await?;
-            let db = self.host.shared_database().await.map_err(chat_error)?;
-            let raw = db
-                .call_read(move |c| -> Result<Vec<SessionProjection>, ChatError> {
-                    let mut statement = c
-                        .prepare(&format!(
-                            "{SESSION_PROJECTION_SQL} WHERE (?1 IS NULL OR l.workspace_code = ?1) \
-                             AND (?2 IS NULL OR upper(coalesce(json_extract(l.business_json, '$.source_type'), 'MANUAL')) = ?2) \
-                             ORDER BY l.session_id"
-                        ))
-                        .map_err(|_| ChatError::StorageFailure)?;
-                    statement
-                        .query_map(params![workspace, source], session_row)
-                        .map_err(|_| ChatError::StorageFailure)?
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(|_| ChatError::StorageFailure)
-                })
-                .await
-                .map_err(|_| ChatError::StorageFailure)?;
-            let mut result = raw
-                .into_iter()
-                .map(chat_session_from_row)
-                .collect::<Result<Vec<_>, _>>()?;
-            result.sort_by(|a, b| {
-                match (a.sort_order, b.sort_order) {
-                    (Some(left), Some(right)) => left.cmp(&right),
-                    (Some(_), None) => std::cmp::Ordering::Less,
-                    (None, Some(_)) => std::cmp::Ordering::Greater,
-                    (None, None) => std::cmp::Ordering::Equal,
-                }
-                .then_with(|| b.updated_at.cmp(&a.updated_at))
-                .then_with(|| b.session_code.cmp(&a.session_code))
-            });
+            let links = self
+                .links(
+                    "WHERE (?1 IS NULL OR workspace_code=?1) AND (?2 IS NULL OR source_type=?2) ORDER BY session_id",
+                    parameters,
+                )
+                .await?;
+            let mut result = self.project(links).await?;
+            result.sort_by(compare_session_order);
             Ok(result)
         })
     }
@@ -632,31 +1246,30 @@ impl ChatRepository for SqliteChatRepository {
         if workspace_codes.is_empty() {
             return Ok(Vec::new());
         }
-        let codes =
-            serde_json::to_string(workspace_codes).map_err(|_| ChatError::StorageFailure)?;
+        let list = InList::new(1, workspace_codes.iter().map(String::as_str));
+        let sql = format!(
+            "SELECT session_id FROM workspace_session_links WHERE workspace_code IN ({}) ORDER BY session_id",
+            list.placeholders()
+        );
+        let parameters = list.into_values();
         blocking(async {
-            let db = self.host.shared_database().await.map_err(chat_error)?;
-            db.call_read(move |c| -> Result<Vec<String>, ChatError> {
-                let mut statement = c
-                    .prepare(
-                        "SELECT session_id FROM workspace_session_links
-                         WHERE workspace_code IN (SELECT value FROM json_each(?1))
-                         ORDER BY session_id",
-                    )
-                    .map_err(|_| ChatError::StorageFailure)?;
-                statement
-                    .query_map([&codes], |row| row.get::<_, String>(0))
-                    .map_err(|_| ChatError::StorageFailure)?
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| ChatError::StorageFailure)
-            })
-            .await
-            .map_err(|_| ChatError::StorageFailure)
+            self.host.shared_database().await.map_err(chat_error)?
+                .call_read(move |c| -> Result<Vec<String>, ChatError> {
+                    let mut statement = c.prepare(&sql).map_err(|_| ChatError::StorageFailure)?;
+                    statement
+                        .query_map(rusqlite::params_from_iter(parameters), |row| row.get::<_, String>(0))
+                        .map_err(|_| ChatError::StorageFailure)?
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|_| ChatError::StorageFailure)
+                })
+                .await
+                .map_err(|_| ChatError::StorageFailure)
         })
     }
 
-    /// Management listing keeps filtering, counting and paging in SQL so the
-    /// settings page scales across every workspace at once.
+    /// Management listing filters business links in SQL and completes the
+    /// session status, title search, ordering and paging in memory from the
+    /// batched session projection.
     fn list_managed_sessions(
         &mut self,
         workspace_code: Option<&str>,
@@ -667,90 +1280,45 @@ impl ChatRepository for SqliteChatRepository {
         limit: u32,
     ) -> Result<(Vec<ChatSession>, u64), ChatError> {
         use crate::application::chat::ChatSessionManagementSourceFilter;
+        let source_clause = match source_type {
+            None => "",
+            Some(ChatSessionManagementSourceFilter::Manual) => {
+                "AND source_type='MANUAL' AND coalesce(project_code,'')='' AND coalesce(directory_code,'')=''"
+            }
+            Some(ChatSessionManagementSourceFilter::Topic) => {
+                "AND source_type='MANUAL' AND coalesce(project_code,'')<>''"
+            }
+            Some(ChatSessionManagementSourceFilter::Workspace) => {
+                "AND source_type='MANUAL' AND coalesce(project_code,'')='' AND coalesce(directory_code,'')<>''"
+            }
+            Some(ChatSessionManagementSourceFilter::Task) => "AND source_type='TASK'",
+            Some(ChatSessionManagementSourceFilter::Automation) => "AND source_type='AUTOMATION'",
+            Some(ChatSessionManagementSourceFilter::Terminal) => "AND source_type='TERMINAL'",
+        };
+        let clause = format!("WHERE (?1 IS NULL OR workspace_code=?1) {source_clause} ORDER BY session_id");
+        let parameters = vec![text(workspace_code.map(str::to_owned))];
+        let search = search.map(|search| search.trim().to_lowercase()).filter(|search| !search.is_empty());
         blocking(async {
             self.framework().await?;
-            let db = self.host.shared_database().await.map_err(chat_error)?;
-            let workspace = workspace_code.map(str::to_owned);
-            let search = search.map(str::to_owned);
-            let status = status.map(|status| match status {
-                ChatSessionStatus::Active => "ACTIVE".to_string(),
-                ChatSessionStatus::Archived => "ARCHIVED".to_string(),
-            });
-            let source_clause = match source_type {
-                None => "",
-                Some(ChatSessionManagementSourceFilter::Manual) => {
-                    "AND upper(json_extract(l.business_json,'$.source_type'))='MANUAL' \
-                     AND coalesce(json_extract(l.business_json,'$.project_code'),'')='' \
-                     AND coalesce(json_extract(l.business_json,'$.directory_code'),'')=''"
+            let links = self.links(&clause, parameters).await?;
+            let mut items = Vec::new();
+            for session in self.project(links).await? {
+                if hidden_source(session.source_code.as_deref())
+                    || status.is_some_and(|status| session.status != status)
+                    || search.as_ref().is_some_and(|search| !session.title.to_lowercase().contains(search))
+                {
+                    continue;
                 }
-                Some(ChatSessionManagementSourceFilter::Topic) => {
-                    "AND upper(json_extract(l.business_json,'$.source_type'))='MANUAL' \
-                     AND coalesce(json_extract(l.business_json,'$.project_code'),'')<>''"
-                }
-                Some(ChatSessionManagementSourceFilter::Workspace) => {
-                    "AND upper(json_extract(l.business_json,'$.source_type'))='MANUAL' \
-                     AND coalesce(json_extract(l.business_json,'$.project_code'),'')='' \
-                     AND coalesce(json_extract(l.business_json,'$.directory_code'),'')<>''"
-                }
-                Some(ChatSessionManagementSourceFilter::Task) => {
-                    "AND upper(json_extract(l.business_json,'$.source_type'))='TASK'"
-                }
-                Some(ChatSessionManagementSourceFilter::Automation) => {
-                    "AND upper(json_extract(l.business_json,'$.source_type'))='AUTOMATION'"
-                }
-                Some(ChatSessionManagementSourceFilter::Terminal) => {
-                    "AND upper(json_extract(l.business_json,'$.source_type'))='TERMINAL'"
-                }
-            };
-            let filter = format!(
-                "WHERE (?1 IS NULL OR l.workspace_code=?1) \
-                AND (?2 IS NULL OR upper(json_extract(s.record,'$.status'))=?2) \
-                {source_clause} \
-                AND (?3 IS NULL OR json_extract(s.record,'$.title') LIKE '%'||?3||'%' COLLATE NOCASE) \
-                AND substr(coalesce(json_extract(l.business_json,'$.source_code'),''),1,12) <> '__assistant:' \
-                AND substr(coalesce(json_extract(l.business_json,'$.source_code'),''),1,10) <> '__knowledge:'"
-            );
-            let rows = db
-                .call_read(move |c| -> Result<(Vec<SessionProjection>, u64), ChatError> {
-                    let total: u64 = c
-                        .query_row(
-                            &format!(
-                                "SELECT count(*) FROM workspace_session_links l \
-                                 JOIN ef_sessions s ON s.id=l.session_id {filter}"
-                            ),
-                            params![workspace, status, search],
-                            |r| r.get(0),
-                        )
-                        .map_err(|_| ChatError::StorageFailure)?;
-                    let mut statement = c
-                        .prepare(&format!("{SESSION_PROJECTION_SQL} {filter} \
-                            ORDER BY json_extract(s.record,'$.updated_at_ms') DESC, l.session_id DESC \
-                            LIMIT ?4 OFFSET ?5"))
-                        .map_err(|_| ChatError::StorageFailure)?;
-                    let rows = statement
-                        .query_map(
-                            params![
-                                workspace,
-                                status,
-                                search,
-                                i64::from(limit),
-                                i64::from(offset)
-                            ],
-                            session_row,
-                        )
-                        .map_err(|_| ChatError::StorageFailure)?
-                        .collect::<Result<Vec<_>, _>>()
-                        .map_err(|_| ChatError::StorageFailure)?;
-                    Ok((rows, total))
-                })
-                .await
-                .map_err(|_| ChatError::StorageFailure)?;
-            let items = rows
-                .0
+                items.push(session);
+            }
+            items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| b.session_code.cmp(&a.session_code)));
+            let total = items.len() as u64;
+            let page = items
                 .into_iter()
-                .map(chat_session_from_row)
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok((items, rows.1))
+                .skip(offset as usize)
+                .take(limit as usize)
+                .collect();
+            Ok((page, total))
         })
     }
     fn get_session(&mut self, id: &str) -> Result<ChatSession, ChatError> {
@@ -761,15 +1329,17 @@ impl ChatRepository for SqliteChatRepository {
         user: &str,
         source: &str,
     ) -> Result<Option<ChatSession>, ChatError> {
-        let user = user.to_owned();
-        let source = source.to_owned();
+        let parameters = vec![text(Some(user.to_owned())), text(Some(source.to_owned()))];
         blocking(async {
             self.framework().await?;
-            let database = self.host.shared_database().await.map_err(chat_error)?;
-            let row=database.call_read(move|connection|->Result<Option<SessionProjection>,ChatError>{
-                connection.query_row(&format!("{SESSION_PROJECTION_SQL} WHERE json_extract(l.business_json,'$.user_code')=?1 AND json_extract(l.business_json,'$.source_code')=?2 AND json_extract(s.record,'$.status') IN ('Active','ACTIVE') LIMIT 1"),params![user,source],session_row).optional().map_err(|_|ChatError::StorageFailure)
-            }).await.map_err(|_|ChatError::StorageFailure)?;
-            row.map(chat_session_from_row).transpose()
+            let links = self
+                .links("WHERE user_code=?1 AND source_code=?2 ORDER BY session_id", parameters)
+                .await?;
+            Ok(self
+                .project(links)
+                .await?
+                .into_iter()
+                .find(|session| session.status == ChatSessionStatus::Active))
         })
     }
     fn update_session_status(
@@ -852,11 +1422,7 @@ impl ChatRepository for SqliteChatRepository {
                     let session_id = id.to_owned();
                     let workspace_code = link.workspace_code.clone();
                     db.call(move |c| -> rusqlite::Result<()> {
-                        let first_order: i64 = c.query_row(
-                            "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM workspace_session_links WHERE workspace_code=?1 AND sort_order IS NOT NULL",
-                            [&workspace_code],
-                            |row| row.get(0),
-                        )?;
+                        let first_order: i64 = first_sort_order(c, &workspace_code)?;
                         c.execute(
                             "UPDATE workspace_session_links SET sort_order=?2 WHERE session_id=?1",
                             params![session_id, first_order],
@@ -889,7 +1455,7 @@ impl ChatRepository for SqliteChatRepository {
                 .sessions()
                 .map_err(|_| ChatError::StorageFailure)?;
             db.transaction(async {
-                let mut link = self.link(id).await
+                let link = self.link(id).await
                     .map_err(|error| fw::StateError::Backend(error.to_string()))?;
                 if execution_mode.is_some() || plan_mode.is_some() {
                     let goal = self.framework().await
@@ -898,20 +1464,18 @@ impl ChatRepository for SqliteChatRepository {
                         .active(id).await?;
                     use crate::domain::agent::ToolExecutionMode;
                     let (policy, planned) = link.execution_mode.split_plan(link.plan_mode);
-                    (link.execution_mode, link.plan_mode) = if goal.is_some_and(|goal| goal.status == fw::GoalStatus::Active) {
+                    let (execution_mode, plan_mode) = if goal.is_some_and(|goal| goal.status == fw::GoalStatus::Active) {
                         (ToolExecutionMode::AutoApprove, false)
                     } else if execution_mode == Some(ToolExecutionMode::Plan) {
                         (policy, true)
                     } else {
                         (execution_mode.unwrap_or(policy), plan_mode.unwrap_or(planned))
                     };
-                    let value = serde_json::to_string(&link)
-                        .map_err(|error| fw::StateError::Backend(error.to_string()))?;
                     let code = id.to_owned();
                     db.call(move |connection| {
                         connection.execute(
-                            "UPDATE workspace_session_links SET business_json=?2 WHERE session_id=?1",
-                            params![code, value],
+                            "UPDATE workspace_session_links SET execution_mode=?2, plan_mode=?3, updated_at=?4 WHERE session_id=?1",
+                            params![code, encode_code(execution_mode), i64::from(plan_mode), now_ms()],
                         )
                     }).await.map_err(|error| fw::StateError::Backend(error.to_string()))?;
                 }
@@ -932,50 +1496,16 @@ impl ChatRepository for SqliteChatRepository {
         directory_code: Option<&str>,
         working_directory_code: Option<&str>,
     ) -> Result<(), ChatError> {
-        let id = id.to_owned();
-        let project = project_code.map(str::to_owned);
-        let placement_directory = directory_code.map(str::to_owned);
-        let working = working_directory_code.map(str::to_owned);
         blocking(async {
-            let db = self.host.shared_database().await.map_err(chat_error)?;
-            db.call(move |connection| {
-                let result = (|| -> Result<(), ChatError> {
-                    let tx = super::framework_storage::business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
-                        .map_err(|_| ChatError::StorageFailure)?;
-                    let (link_json, status): (String, String) = tx.query_row(
-                        "SELECT l.business_json,json_extract(s.record,'$.status') FROM workspace_session_links l JOIN ef_sessions s ON s.id=l.session_id WHERE l.session_id=?1",
-                        [&id], |row| Ok((row.get(0)?, row.get(1)?)),
-                    ).optional().map_err(|_| ChatError::StorageFailure)?.ok_or(ChatError::SessionNotFound)?;
-                    if !matches!(status.as_str(), "Active" | "ACTIVE") { return Err(ChatError::SessionArchived); }
-                    let mut link: Link = serde_json::from_str(&link_json).map_err(|_| ChatError::StorageFailure)?;
-                    if let Some(code) = project.as_deref() {
-                        let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM projects WHERE project_code=?1 AND workspace_code=?2 AND status='ACTIVE')", params![code, link.workspace_code], |row| row.get(0)).map_err(|_| ChatError::StorageFailure)?;
-                        if !exists { return Err(ChatError::ProjectInvalid); }
-                    }
-                    for code in [placement_directory.as_deref(), working.as_deref()].into_iter().flatten() {
-                        let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM directories WHERE directory_code=?1 AND workspace_code=?2 AND archived=0)", params![code, link.workspace_code], |row| row.get(0)).map_err(|_| ChatError::StorageFailure)?;
-                        if !exists { return Err(ChatError::DirectoryInvalid); }
-                    }
-                    let container_changed =
-                        link.project_code != project || link.directory_code != placement_directory;
-                    link.project_code = project;
-                    link.directory_code = placement_directory;
-                    link.working_directory_code = working;
-                    let value = serde_json::to_string(&link).map_err(|_| ChatError::StorageFailure)?;
-                    if container_changed {
-                        let first_order: i64 = tx.query_row(
-                            "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM workspace_session_links WHERE workspace_code=?1 AND sort_order IS NOT NULL",
-                            [&link.workspace_code],
-                            |row| row.get(0),
-                        ).map_err(|_| ChatError::StorageFailure)?;
-                        tx.execute("UPDATE workspace_session_links SET business_json=?2, sort_order=?3 WHERE session_id=?1", params![id, value, first_order]).map_err(|_| ChatError::StorageFailure)?;
-                    } else {
-                        tx.execute("UPDATE workspace_session_links SET business_json=?2 WHERE session_id=?1", params![id, value]).map_err(|_| ChatError::StorageFailure)?;
-                    }
-                    tx.commit().map_err(|_| ChatError::StorageFailure)
-                })();
-                Ok::<_, rusqlite::Error>(result)
-            }).await.map_err(|_| ChatError::StorageFailure)?
+            self.relocate_session(
+                id,
+                Placement::Within {
+                    project: project_code.map(str::to_owned),
+                    directory: directory_code.map(str::to_owned),
+                    working: working_directory_code.map(str::to_owned),
+                },
+            )
+            .await
         })
     }
     fn container_snapshot(
@@ -992,139 +1522,89 @@ impl ChatRepository for SqliteChatRepository {
         let workspace_code = workspace_code.to_owned();
         let session_codes = session_codes.to_vec();
         blocking(async {
-            self.framework().await?;
             let db = self.host.shared_database().await.map_err(chat_error)?;
+            let links = self
+                .links("WHERE workspace_code=?1 ORDER BY session_id", vec![text(Some(workspace_code.clone()))])
+                .await?;
+            let records = self
+                .framework()
+                .await?
+                .sessions()
+                .map_err(|_| ChatError::StorageFailure)?
+                .store
+                .get_sessions(&links.iter().map(|link| link.session_id.clone()).collect::<Vec<_>>())
+                .await
+                .map_err(chat_error)?;
+            let mut rows: Vec<(Link, i64)> = links
+                .into_iter()
+                .zip(records)
+                .filter_map(|(link, record)| {
+                    let record = record?;
+                    (record.status == fw::SessionStatus::Active).then_some((link, millis(record.updated_at_ms)))
+                })
+                .collect();
+            // The container lists in sidebar order; ties break on the newest
+            // update and then the session code, exactly like the listing.
+            rows.sort_by(|(a, a_updated), (b, b_updated)| {
+                match (a.sort_order, b.sort_order) {
+                    (Some(left), Some(right)) => left.cmp(&right),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                }
+                .then_with(|| b_updated.cmp(a_updated))
+                .then_with(|| b.session_id.cmp(&a.session_id))
+            });
+            let by_id: std::collections::HashMap<&str, &Link> = rows.iter().map(|(link, _)| (link.session_id.as_str(), link)).collect();
+            let Some(first_code) = session_codes.first() else {
+                return Ok(());
+            };
+            let first = *by_id
+                .get(first_code.as_str())
+                .ok_or(ChatError::SessionNotFound)?;
+            if !first.movable() {
+                return Err(ChatError::SessionOrderInvalid);
+            }
+            let target_project = first.project_code.as_deref();
+            let target_directory = first.directory_code.as_deref();
+            let in_container = |link: &Link| {
+                link.movable()
+                    && link.project_code.as_deref() == target_project
+                    && link.directory_code.as_deref() == target_directory
+            };
+            for code in &session_codes {
+                let row = by_id
+                    .get(code.as_str())
+                    .copied()
+                    .ok_or(ChatError::SessionNotFound)?;
+                if !in_container(row) {
+                    return Err(ChatError::SessionOrderInvalid);
+                }
+            }
+            let current: Vec<(String, Option<i64>)> = rows
+                .iter()
+                .filter(|(link, _)| in_container(link))
+                .map(|(link, _)| (link.session_id.clone(), link.sort_order))
+                .collect();
+            let updates = super::sort_order::compute_sort_order_updates(&current, &session_codes)
+                .ok_or(ChatError::SessionOrderInvalid)?;
+            if updates.is_empty() {
+                return Ok(());
+            }
             db.call(move |connection| {
-                let result = (|| -> Result<(), ChatError> {
-                    let tx = super::framework_storage::business_transaction(
-                        connection,
-                        rusqlite::TransactionBehavior::Immediate,
-                    )
+                let mut statement = connection
+                    .prepare("UPDATE workspace_session_links SET sort_order=?2 WHERE session_id=?1 AND workspace_code=?3")
                     .map_err(|_| ChatError::StorageFailure)?;
-                    struct ActiveSessionOrderRow {
-                        session_id: String,
-                        link: Link,
-                        sort_order: Option<i64>,
-                        updated_at_ms: i64,
-                    }
-                    let rows = {
-                        let mut statement = tx
-                            .prepare(
-                                "SELECT l.session_id, l.business_json, l.sort_order, json_extract(s.record, '$.updated_at_ms')
-                                 FROM workspace_session_links l
-                                 JOIN ef_sessions s ON s.id = l.session_id
-                                 WHERE l.workspace_code = ?1
-                                   AND json_extract(s.record, '$.status') IN ('Active', 'ACTIVE')",
-                            )
-                            .map_err(|_| ChatError::StorageFailure)?;
-                        statement
-                            .query_map([&workspace_code], |row| {
-                                Ok((
-                                    row.get::<_, String>(0)?,
-                                    row.get::<_, String>(1)?,
-                                    row.get::<_, Option<i64>>(2)?,
-                                    row.get::<_, i64>(3)?,
-                                ))
-                            })
-                            .map_err(|_| ChatError::StorageFailure)?
-                            .collect::<Result<Vec<_>, _>>()
-                            .map_err(|_| ChatError::StorageFailure)?
-                    };
-                    let mut parsed = Vec::with_capacity(rows.len());
-                    for (session_id, link_json, sort_order, updated_at_ms) in rows {
-                        let link: Link = serde_json::from_str(&link_json)
-                            .map_err(|_| ChatError::StorageFailure)?;
-                        parsed.push(ActiveSessionOrderRow {
-                            session_id,
-                            link,
-                            sort_order,
-                            updated_at_ms,
-                        });
-                    }
-                    let by_id: std::collections::HashMap<&str, &ActiveSessionOrderRow> = parsed
-                        .iter()
-                        .map(|row| (row.session_id.as_str(), row))
-                        .collect();
-                    let Some(first_code) = session_codes.first() else {
-                        return Ok(());
-                    };
-                    let first = by_id
-                        .get(first_code.as_str())
-                        .copied()
-                        .ok_or(ChatError::SessionNotFound)?;
-                    if first.link.source_type != ChatSessionSourceType::Manual
-                        || first
-                            .link
-                            .source_code
-                            .as_deref()
-                            .is_some_and(|s| s.starts_with("__assistant:") || s.starts_with("__knowledge:"))
-                    {
-                        return Err(ChatError::SessionOrderInvalid);
-                    }
-                    let target_project = first.link.project_code.as_deref();
-                    let target_directory = first.link.directory_code.as_deref();
-                    for code in &session_codes {
-                        let row = by_id
-                            .get(code.as_str())
-                            .copied()
-                            .ok_or(ChatError::SessionNotFound)?;
-                        if row.link.source_type != ChatSessionSourceType::Manual
-                            || row
-                                .link
-                                .source_code
-                                .as_deref()
-                                .is_some_and(|s| s.starts_with("__assistant:") || s.starts_with("__knowledge:"))
-                            || row.link.project_code.as_deref() != target_project
-                            || row.link.directory_code.as_deref() != target_directory
-                        {
-                            return Err(ChatError::SessionOrderInvalid);
-                        }
-                    }
-                    let mut container_rows: Vec<&ActiveSessionOrderRow> = parsed
-                        .iter()
-                        .filter(|row| {
-                            row.link.source_type == ChatSessionSourceType::Manual
-                                && !row
-                                    .link
-                                    .source_code
-                                    .as_deref()
-                                    .is_some_and(|s| s.starts_with("__assistant:") || s.starts_with("__knowledge:"))
-                                && row.link.project_code.as_deref() == target_project
-                                && row.link.directory_code.as_deref() == target_directory
-                        })
-                        .collect();
-                    container_rows.sort_by(|a, b| {
-                        match (a.sort_order, b.sort_order) {
-                            (Some(left), Some(right)) => left.cmp(&right),
-                            (Some(_), None) => std::cmp::Ordering::Less,
-                            (None, Some(_)) => std::cmp::Ordering::Greater,
-                            (None, None) => std::cmp::Ordering::Equal,
-                        }
-                        .then_with(|| b.updated_at_ms.cmp(&a.updated_at_ms))
-                        .then_with(|| b.session_id.cmp(&a.session_id))
-                    });
-                    let current: Vec<(String, Option<i64>)> = container_rows
-                        .into_iter()
-                        .map(|row| (row.session_id.clone(), row.sort_order))
-                        .collect();
-                    let updates = super::sort_order::compute_sort_order_updates(&current, &session_codes)
-                        .ok_or(ChatError::SessionOrderInvalid)?;
-                    if !updates.is_empty() {
-                        let mut statement = tx
-                            .prepare("UPDATE workspace_session_links SET sort_order=?2 WHERE session_id=?1 AND workspace_code=?3")
-                            .map_err(|_| ChatError::StorageFailure)?;
-                        for (session_id, sort_order) in updates {
-                            statement
-                                .execute(params![session_id, sort_order, workspace_code])
-                                .map_err(|_| ChatError::StorageFailure)?;
-                        }
-                    }
-                    tx.commit().map_err(|_| ChatError::StorageFailure)
-                })();
-                Ok::<_, rusqlite::Error>(result)
+                for (session_id, sort_order) in updates {
+                    statement
+                        .execute(params![session_id, sort_order, workspace_code])
+                        .map_err(|_| ChatError::StorageFailure)?;
+                }
+                Ok::<_, ChatError>(())
             })
             .await
-            .map_err(|_| ChatError::StorageFailure)?
+            .map_err(|_| ChatError::StorageFailure)?;
+            Ok(())
         })
     }
     fn update_managed_session_location(
@@ -1134,61 +1614,16 @@ impl ChatRepository for SqliteChatRepository {
         project_code: Option<&str>,
         working_directory_code: Option<&str>,
     ) -> Result<(), ChatError> {
-        let id = id.to_owned();
-        let target_workspace = target_workspace.to_owned();
-        let project = project_code.map(str::to_owned);
-        let working = working_directory_code.map(str::to_owned);
         blocking(async {
-            let db = self.host.shared_database().await.map_err(chat_error)?;
-            db.call(move |connection| {
-                let result = (|| -> Result<(), ChatError> {
-                    let tx = super::framework_storage::business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
-                        .map_err(|_| ChatError::StorageFailure)?;
-                    let (link_json, status): (String, String) = tx.query_row(
-                        "SELECT l.business_json,json_extract(s.record,'$.status') FROM workspace_session_links l JOIN ef_sessions s ON s.id=l.session_id WHERE l.session_id=?1",
-                        [&id], |row| Ok((row.get(0)?, row.get(1)?)),
-                    ).optional().map_err(|_| ChatError::StorageFailure)?.ok_or(ChatError::SessionNotFound)?;
-                    if !matches!(status.as_str(), "Active" | "ACTIVE") { return Err(ChatError::SessionArchived); }
-                    let mut link: Link = serde_json::from_str(&link_json).map_err(|_| ChatError::StorageFailure)?;
-                    // The target workspace must exist and stay active.
-                    let workspace_active: bool = tx.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM workspaces WHERE workspace_code=?1 AND status='active')",
-                        [&target_workspace], |row| row.get(0),
-                    ).map_err(|_| ChatError::StorageFailure)?;
-                    if !workspace_active { return Err(ChatError::WorkspaceForbidden); }
-                    if let Some(code) = project.as_deref() {
-                        let exists: bool = tx.query_row(
-                            "SELECT EXISTS(SELECT 1 FROM projects WHERE project_code=?1 AND workspace_code=?2 AND status='ACTIVE')",
-                            params![code, target_workspace], |row| row.get(0),
-                        ).map_err(|_| ChatError::StorageFailure)?;
-                        if !exists { return Err(ChatError::ProjectInvalid); }
-                    }
-                    if let Some(code) = working.as_deref() {
-                        let exists: bool = tx.query_row(
-                            "SELECT EXISTS(SELECT 1 FROM directories WHERE directory_code=?1 AND workspace_code=?2 AND archived=0)",
-                            params![code, target_workspace], |row| row.get(0),
-                        ).map_err(|_| ChatError::StorageFailure)?;
-                        if !exists { return Err(ChatError::DirectoryInvalid); }
-                    }
-                    link.workspace_code = target_workspace.clone();
-                    link.project_code = project;
-                    link.directory_code = None;
-                    link.working_directory_code = working;
-                    let value = serde_json::to_string(&link).map_err(|_| ChatError::StorageFailure)?;
-                    let first_order: i64 = tx.query_row(
-                        "SELECT COALESCE(MIN(sort_order), 65536) - 65536 FROM workspace_session_links WHERE workspace_code=?1 AND sort_order IS NOT NULL",
-                        [&target_workspace],
-                        |row| row.get(0),
-                    ).map_err(|_| ChatError::StorageFailure)?;
-                    // Rewrite the link row so the workspace index follows the move.
-                    tx.execute(
-                        "UPDATE workspace_session_links SET workspace_code=?2, business_json=?3, sort_order=?4 WHERE session_id=?1",
-                        params![id, target_workspace, value, first_order],
-                    ).map_err(|_| ChatError::StorageFailure)?;
-                    tx.commit().map_err(|_| ChatError::StorageFailure)
-                })();
-                Ok::<_, rusqlite::Error>(result)
-            }).await.map_err(|_| ChatError::StorageFailure)?
+            self.relocate_session(
+                id,
+                Placement::Across {
+                    workspace: target_workspace.to_owned(),
+                    project: project_code.map(str::to_owned),
+                    working: working_directory_code.map(str::to_owned),
+                },
+            )
+            .await
         })
     }
     fn mutate_container(
@@ -1216,38 +1651,30 @@ impl ChatRepository for SqliteChatRepository {
                 .sessions()
                 .map_err(|_| ChatError::StorageFailure)?;
             db.transaction(async {
-                let mut link = self
+                let link = self
                     .link(id)
                     .await
                     .map_err(|e| fw::StateError::Backend(e.to_string()))?;
-                let agent_changed =
-                    agent.is_some_and(|agent| Some(agent) != link.agent_code.as_deref());
+                let agent_changed = agent.is_some_and(|agent| Some(agent) != link.agent_code.as_deref());
                 if let Some(agent) = agent {
-                    link.agent_code = Some(agent.into());
-                }
-                let value = serde_json::to_string(&link)
+                    let code = id.to_owned();
+                    let agent = agent.to_owned();
+                    db.call(move |c| {
+                        c.execute(
+                            "UPDATE workspace_session_links SET agent_code=?2, updated_at=?3 WHERE session_id=?1",
+                            params![code, agent, now_ms()],
+                        )
+                    })
+                    .await
                     .map_err(|e| fw::StateError::Backend(e.to_string()))?;
-                let code = id.to_owned();
-                db.call(move |c| {
-                    c.execute(
-                        "UPDATE workspace_session_links SET business_json=?2 WHERE session_id=?1",
-                        params![code, value],
-                    )
-                })
-                .await
-                .map_err(|e| fw::StateError::Backend(e.to_string()))?;
+                }
                 if runtime.is_some() || agent_changed {
                     let expected = sessions
-                        .read_context(id, "tron.external-reference")
+                        .read_context(id, EXTERNAL_REFERENCE_KEY)
                         .await?
                         .map(|(revision, _)| revision);
                     sessions
-                        .write_context(
-                            id,
-                            "tron.external-reference",
-                            expected,
-                            json!({"sessionId":runtime}),
-                        )
+                        .write_context(id, EXTERNAL_REFERENCE_KEY, expected, json!({"sessionId":runtime}))
                         .await?;
                 }
                 Ok(())
@@ -1292,26 +1719,10 @@ impl ChatRepository for SqliteChatRepository {
             json!(runtime),
         ))
     }
+    /// Messages are Framework history; nothing is journaled separately.
     fn create_message(&mut self, message: &ChatMessage) -> Result<(), ChatError> {
         blocking(async {
             self.link(&message.session_code).await?;
-            let mut event = fw::SessionEvent::new(
-                &message.session_code,
-                "tron.message",
-                serde_json::to_value(message).map_err(|_| ChatError::StorageFailure)?,
-            );
-            event.run_id = message
-                .run_code
-                .as_deref()
-                .and_then(|id| fw::RunId::parse_str(id).ok());
-            self.framework()
-                .await?
-                .sessions()
-                .map_err(|_| ChatError::StorageFailure)?
-                .store
-                .append_event(event)
-                .await
-                .map_err(chat_error)?;
             Ok(())
         })
     }
@@ -1324,25 +1735,13 @@ impl ChatRepository for SqliteChatRepository {
     ) -> Result<(), ChatError> {
         blocking(async {
             self.link(session_code).await?;
-            let mut event = fw::SessionEvent::new(
-                session_code,
-                "tron.artifacts",
-                json!({
-                    "runCode": run_code,
-                    "messageCode": message_code,
-                    "records": records,
-                }),
-            );
-            event.run_id = fw::RunId::parse_str(run_code).ok();
-            self.framework()
-                .await?
-                .sessions()
-                .map_err(|_| ChatError::StorageFailure)?
-                .store
-                .append_event(event)
-                .await
-                .map_err(chat_error)?;
-            Ok(())
+            let entry = serde_json::to_value(ArtifactEntry {
+                run_code,
+                message_code,
+                records,
+            })
+            .map_err(|_| ChatError::StorageFailure)?;
+            self.append_artifact_entry(session_code, entry).await
         })
     }
 
@@ -1352,39 +1751,165 @@ impl ChatRepository for SqliteChatRepository {
     ) -> Result<
         std::collections::BTreeMap<String, Vec<crate::domain::chat::ArtifactRecord>>,
         ChatError,
-    > {
+    >
+    {
         blocking(async {
+            self.link(session_code).await?;
+            let list = self
+                .framework()
+                .await?
+                .sessions()
+                .map_err(|_| ChatError::StorageFailure)?
+                .read_context(session_code, ARTIFACTS_KEY)
+                .await
+                .map_err(chat_error)?
+                .and_then(|(_, value)| value.as_array().cloned())
+                .unwrap_or_default();
             let mut by_run = std::collections::BTreeMap::new();
-            for event in self.events(session_code, "tron.artifacts").await? {
-                let Some(run_code) = event
-                    .payload
-                    .get("runCode")
-                    .and_then(|value| value.as_str())
-                else {
-                    continue;
-                };
-                let Some(records) = event.payload.get("records") else {
-                    continue;
-                };
-                let parsed: Vec<crate::domain::chat::ArtifactRecord> =
-                    serde_json::from_value(records.clone())
-                        .map_err(|_| ChatError::StorageFailure)?;
-                by_run
-                    .entry(run_code.to_owned())
-                    .or_insert_with(Vec::new)
-                    .extend(parsed);
+            for entry in list {
+                let Some(run_code) = entry["runCode"].as_str() else { continue };
+                let records: Vec<crate::domain::chat::ArtifactRecord> = serde_json::from_value(entry["records"].clone()).map_err(|_| ChatError::StorageFailure)?;
+                by_run.entry(run_code.to_owned()).or_insert_with(Vec::new).extend(records);
             }
             Ok(by_run)
         })
     }
 
+    fn get_session_plan(
+        &mut self,
+        session_code: &str,
+    ) -> Result<Option<SessionPlanMetadata>, ChatError> {
+        let code = session_code.to_owned();
+        blocking(async {
+            let db = self.host.shared_database().await.map_err(chat_error)?;
+            db.call_read(move |c| {
+                load_session_plan_row(c, &code).map_err(|_| ChatError::StorageFailure)
+            })
+            .await
+            .map_err(|_| ChatError::StorageFailure)
+        })
+    }
+
+    fn upsert_session_plan(
+        &mut self,
+        metadata: &SessionPlanMetadata,
+    ) -> Result<SessionPlanMetadata, ChatError> {
+        let metadata = metadata.clone();
+        blocking(async {
+            let db = self.host.shared_database().await.map_err(chat_error)?;
+            db.call(move |c| {
+                upsert_session_plan_row(c, &metadata).map_err(|_| ChatError::StorageFailure)
+            })
+            .await
+            .map_err(|_| ChatError::StorageFailure)
+        })
+    }
+
+    fn approve_session_plan_and_leave_plan_mode(
+        &mut self,
+        session_code: &str,
+        expected_revision: Option<i64>,
+        approved_now_ms: i64,
+    ) -> Result<(SessionPlanMetadata, ChatSession), ChatError> {
+        let code = session_code.to_owned();
+        blocking(async move {
+            let db = self.host.shared_database().await.map_err(chat_error)?;
+            let failure: std::sync::Mutex<Option<ChatError>> = std::sync::Mutex::new(None);
+            let outcome = {
+                let failure = &failure;
+                let code = code.clone();
+                db.transaction(async {
+                    let lookup = code.clone();
+                    let plan = db
+                        .call(move |c| load_session_plan_row(c, &lookup))
+                        .await
+                        .map_err(|error| fw::StateError::Backend(error.to_string()))?;
+                    let Some(plan) = plan else {
+                        *failure.lock().unwrap() = Some(ChatError::PlanNotFound);
+                        return Err(fw::StateError::Invalid("session plan not found".into()));
+                    };
+                    if expected_revision.is_some_and(|expected| expected != plan.revision) {
+                        *failure.lock().unwrap() = Some(ChatError::PlanRevisionConflict);
+                        return Err(fw::StateError::Invalid(
+                            "session plan revision changed".into(),
+                        ));
+                    }
+                    let update_code = code.clone();
+                    let revision = plan.revision;
+                    db.call(move |c| -> rusqlite::Result<()> {
+                        c.execute(
+                            "UPDATE chat_session_plans SET status='APPROVED', approved_revision=?2, approved_at=?3, updated_at=?3 WHERE session_id=?1",
+                            params![update_code, revision, approved_now_ms],
+                        )?;
+                        c.execute(
+                            "UPDATE workspace_session_links SET plan_mode=0, updated_at=?2 WHERE session_id=?1",
+                            params![update_code, approved_now_ms],
+                        )?;
+                        Ok(())
+                    })
+                    .await
+                    .map_err(|error| fw::StateError::Backend(error.to_string()))?;
+                    let reload_code = code;
+                    let updated = db
+                        .call(move |c| load_session_plan_row(c, &reload_code))
+                        .await
+                        .map_err(|error| fw::StateError::Backend(error.to_string()))?
+                        .ok_or_else(|| fw::StateError::Invalid("approved plan disappeared".into()))?;
+                    Ok(updated)
+                })
+                .await
+            };
+            let captured = failure.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(error) = captured {
+                return Err(error);
+            }
+            let updated = outcome.map_err(chat_error)?;
+            let session = self.session(&code).await?;
+            Ok((updated, session))
+        })
+    }
+
+    fn copy_session_plan_record(
+        &mut self,
+        source_session_code: &str,
+        target_session_code: &str,
+        plan_id: &str,
+    ) -> Result<Option<SessionPlanMetadata>, ChatError> {
+        let host = self.host.clone();
+        let source = source_session_code.to_owned();
+        let target = target_session_code.to_owned();
+        let plan_id = plan_id.to_owned();
+        blocking(async move {
+            SqliteChatRepository::copy_session_plan_record_in_transaction(
+                &host,
+                &source,
+                &target,
+                &plan_id,
+            )
+            .await
+        })
+    }
+
+    /// Public message list projected from Framework history, oldest first.
     fn list_messages(&mut self, id: &str) -> Result<Vec<ChatMessage>, ChatError> {
         blocking(async {
-            self.events(id, "tron.message")
-                .await?
-                .into_iter()
-                .map(|e| serde_json::from_value(e.payload).map_err(|_| ChatError::StorageFailure))
-                .collect()
+            let link = self.link(id).await?;
+            let channel = if link.source_type == ChatSessionSourceType::Task {
+                ChatMessageChannel::TaskAgent
+            } else {
+                ChatMessageChannel::MainAgent
+            };
+            let actor = link
+                .agent_code
+                .as_deref()
+                .map(str::trim)
+                .filter(|code| !code.is_empty())
+                .unwrap_or("main-agent");
+            let mut messages = self.history_messages(id, channel, actor).await?;
+            for message in &mut messages {
+                message.session_code = id.to_owned();
+            }
+            Ok(messages)
         })
     }
     fn list_user_input_requests(
@@ -1392,84 +1917,15 @@ impl ChatRepository for SqliteChatRepository {
         id: &str,
     ) -> Result<Vec<ChatUserInputRequest>, ChatError> {
         blocking(async {
-            let mut requests = std::collections::BTreeMap::new();
-            for e in self.events(id, "tron.interaction-view").await? {
-                let request: ChatUserInputRequest =
-                    serde_json::from_value(e.payload).map_err(|_| ChatError::StorageFailure)?;
-                requests.insert(request.request_code.clone(), request);
-            }
-            let services = self
-                .framework()
-                .await?
-                .services()
-                .map_err(|_| ChatError::StorageFailure)?;
-            let interactions = services
-                .get::<fw::InteractionStoreService>()
-                .ok_or(ChatError::StorageFailure)?;
-            // One batched lookup for every pending request in the session.
-            let ids = requests
-                .keys()
-                .map(|code| fw::RunId::parse_str(code))
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|_| ChatError::StorageFailure)?;
-            let records = interactions
-                .0
-                .get_many(id, &ids)
-                .await
-                .map_err(chat_error)?;
-            let mut views = Vec::new();
-            for (mut request, record) in requests.into_values().zip(records) {
-                request.status = if record.response.is_some() {
-                    ChatUserInputRequestStatus::Answered
-                } else {
-                    ChatUserInputRequestStatus::Pending
-                };
-                request.answered_at = record
-                    .answered_at_unix_ms
-                    .map(|v| crate::shared::time::timestamp_from_millis(v as i64));
-                request.answers = record
-                    .response
-                    .and_then(|r| r.value.get("answers").and_then(Value::as_object).cloned())
-                    .map(|answers| {
-                        answers
-                            .into_iter()
-                            .map(|(question_code, value)| ChatUserInputAnswer {
-                                question_code,
-                                answer_kind: if value.get("option_id").is_some() {
-                                    ChatUserInputAnswerKind::Option
-                                } else if value.get("text").is_some() {
-                                    ChatUserInputAnswerKind::Other
-                                } else {
-                                    ChatUserInputAnswerKind::Skipped
-                                },
-                                option_code: value["option_id"].as_str().map(str::to_owned),
-                                other_text: value["text"].as_str().map(str::to_owned),
-                            })
-                            .collect()
-                    });
-                views.push(request);
-            }
-            Ok(views)
+            self.link(id).await?;
+            self.user_input_requests(id).await
         })
     }
+    /// The Framework interaction is the record; nothing is journaled separately.
     fn create_user_input_request(
         &mut self,
-        request: &ChatUserInputRequest,
+        _request: &ChatUserInputRequest,
     ) -> Result<(), ChatError> {
-        blocking(async {
-            self.framework()
-                .await?
-                .sessions()
-                .map_err(|_| ChatError::StorageFailure)?
-                .store
-                .append_event(fw::SessionEvent::new(
-                    &request.session_code,
-                    "tron.interaction-view",
-                    serde_json::to_value(request).map_err(|_| ChatError::StorageFailure)?,
-                ))
-                .await
-                .map_err(chat_error)?;
-            Ok(())
-        })
+        Ok(())
     }
 }

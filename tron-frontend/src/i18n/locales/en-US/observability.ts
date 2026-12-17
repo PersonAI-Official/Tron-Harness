@@ -38,9 +38,6 @@ export const observability = {
   sessionHelp: "This is an Agent session, not a browser session. Chats and other Agent/PersonAI calls carrying session context have a session. Ordinary page and resource operations usually do not and show —.",
 
   trigger: "Trigger",
-  chatTrigger: "Chat",
-  appsTrigger: "App management",
-  filesTrigger: "File resources",
   showFullTrace: "View full trace",
   showTriggerTrace: "Back to trigger",
 

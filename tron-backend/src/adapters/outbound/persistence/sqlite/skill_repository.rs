@@ -1,6 +1,9 @@
+use std::collections::BTreeSet;
+
 use rusqlite::{Connection, params};
 
 use crate::{
+    adapters::outbound::persistence::sqlite::in_lists::InList,
     application::skill::SkillRegistryRepository,
     domain::skill::{
         AgentSkillAssignment, RegistrySkill, SkillError, SkillManagedBy, SkillSourceType,
@@ -70,13 +73,20 @@ impl SqliteSkillRegistryRepositorySql<'_> {
         upsert_skill(self.connection, skill)
     }
     fn delete_registry_skill(&mut self, skill_name: &str) -> Result<bool, SkillError> {
-        let deleted_rows = self
-            .connection
+        let tx = self.connection.transaction().map_err(storage_error)?;
+        // Assignments exist only for registered skills (logical FK, no cascade in DDL).
+        tx.execute(
+            "DELETE FROM agent_skill_assignments WHERE skill_name = ?1",
+            params![skill_name],
+        )
+        .map_err(storage_error)?;
+        let deleted_rows = tx
             .execute(
                 "DELETE FROM registry_skills WHERE skill_name = ?1",
                 params![skill_name],
             )
             .map_err(storage_error)?;
+        tx.commit().map_err(storage_error)?;
         Ok(deleted_rows > 0)
     }
 
@@ -99,21 +109,40 @@ impl SqliteSkillRegistryRepositorySql<'_> {
     fn replace_agent_skills(&mut self, agent: &str, names: &[String]) -> Result<(), SkillError> {
         let tx = self.connection.transaction().map_err(storage_error)?;
         // Disabled rows are tombstones: scans must never restore a user's deselection.
-        tx.execute("INSERT OR IGNORE INTO agent_skill_assignments SELECT ?1,skill_name,0 FROM registry_skills",[agent]).map_err(storage_error)?;
+        // `WHERE 1=1` keeps the upsert clause apart from the SELECT grammar.
+        tx.execute("INSERT INTO agent_skill_assignments(agent_code,skill_name,enabled) SELECT ?1,skill_name,0 FROM registry_skills WHERE 1=1 ON CONFLICT(agent_code,skill_name) DO NOTHING",[agent]).map_err(storage_error)?;
         tx.execute(
             "UPDATE agent_skill_assignments SET enabled=0 WHERE agent_code=?1",
             [agent],
         )
         .map_err(storage_error)?;
-        let selected = serde_json::to_string(names).map_err(|_| SkillError::StorageFailure)?;
-        let unavailable: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM json_each(?1) selected WHERE NOT EXISTS(SELECT 1 FROM registry_skills s WHERE s.skill_name=selected.value AND s.available=1))",
-            [&selected], |row| row.get(0),
-        ).map_err(storage_error)?;
-        if unavailable {
-            return Err(SkillError::Unavailable);
+        // Every requested skill must be available; the IN list is bound in Rust.
+        if !names.is_empty() {
+            let selected = InList::new(1, names.iter().map(String::as_str));
+            let available = {
+                let mut q = tx
+                    .prepare(&format!(
+                        "SELECT DISTINCT s.skill_name FROM registry_skills s WHERE s.available=1 AND s.skill_name IN ({})",
+                        selected.placeholders()
+                    ))
+                    .map_err(storage_error)?;
+                q.query_map(selected.params(), |r| r.get::<_, String>(0))
+                    .map_err(storage_error)?
+                    .collect::<Result<BTreeSet<_>, _>>()
+                    .map_err(storage_error)?
+            };
+            if names.iter().any(|name| !available.contains(name)) {
+                return Err(SkillError::Unavailable);
+            }
+            let mut insert = tx
+                .prepare("INSERT INTO agent_skill_assignments(agent_code,skill_name,enabled) VALUES(?1,?2,1) ON CONFLICT(agent_code,skill_name) DO UPDATE SET enabled=1")
+                .map_err(storage_error)?;
+            for name in names {
+                insert
+                    .execute(params![agent, name])
+                    .map_err(storage_error)?;
+            }
         }
-        tx.execute("INSERT INTO agent_skill_assignments SELECT ?1,value,1 FROM json_each(?2) WHERE true ON CONFLICT(agent_code,skill_name) DO UPDATE SET enabled=1", params![agent,selected]).map_err(storage_error)?;
         tx.commit().map_err(storage_error)
     }
     fn replace_skill_agents(&mut self, name: &str, agents: &[String]) -> Result<(), SkillError> {
@@ -139,7 +168,7 @@ impl SqliteSkillRegistryRepositorySql<'_> {
         tx.commit().map_err(storage_error)
     }
     fn initialize_agent_skills(&mut self, agent: &str) -> Result<(), SkillError> {
-        initialize_pack_skill_assignments(self.connection, &serde_json::json!([agent]).to_string())
+        initialize_pack_skill_assignments(self.connection, &[agent.to_owned()])
     }
     fn delete_pack_skills(&mut self, pack: &str) -> Result<Vec<String>, SkillError> {
         let names = self
@@ -149,6 +178,11 @@ impl SqliteSkillRegistryRepositorySql<'_> {
             .map(|s| s.skill_name)
             .collect::<Vec<_>>();
         let tx = self.connection.transaction().map_err(storage_error)?;
+        tx.execute(
+            "DELETE FROM agent_skill_assignments WHERE skill_name IN (SELECT skill_name FROM registry_skills WHERE provider_pack_id=?1)",
+            [pack],
+        )
+        .map_err(storage_error)?;
         tx.execute(
             "DELETE FROM registry_skills WHERE provider_pack_id=?1",
             [pack],
@@ -356,7 +390,7 @@ impl SkillRegistryRepository for SqliteSkillRegistryRepository {
         )
     }
     fn initialize_agents_skills(&mut self, agents: &[String]) -> Result<(), SkillError> {
-        let agents = serde_json::to_string(agents).map_err(|_| SkillError::StorageFailure)?;
+        let agents = agents.to_owned();
         self.connection.call(
             move |connection| initialize_pack_skill_assignments(connection, &agents),
             || SkillError::StorageFailure,
@@ -384,23 +418,95 @@ impl SkillRegistryRepository for SqliteSkillRegistryRepository {
 
 fn initialize_pack_skill_assignments(
     connection: &mut Connection,
-    agents: &str,
+    agents: &[String],
 ) -> Result<(), SkillError> {
-    use crate::domain::computer_use::{CONTROLLERS, PACK_ID, SKILL};
+    use crate::domain::computer_use::{CONTROLLERS, SKILL, is_skill};
     // Platform variants share the legacy pack id as a prefix.
     let tx = connection.transaction().map_err(storage_error)?;
-    tx.execute(
-        "INSERT OR IGNORE INTO agent_skill_assignments
-         SELECT a.value,s.skill_name,
-                CASE WHEN (s.provider_pack_id=?2 OR s.provider_pack_id GLOB (?2 || '.*') OR s.skill_name=?3) AND a.value NOT IN (?4,?5) THEN 0 ELSE s.available END
-         FROM json_each(?1) a CROSS JOIN registry_skills s WHERE s.provider_pack_id IS NOT NULL",
-        params![agents, PACK_ID, SKILL, CONTROLLERS[0], CONTROLLERS[1]],
-    ).map_err(storage_error)?;
-    tx.execute(
-        "UPDATE agent_skill_assignments SET enabled=0
-         WHERE enabled=1 AND agent_code NOT IN (?3,?4)
-           AND skill_name IN (SELECT skill_name FROM registry_skills WHERE provider_pack_id=?1 OR provider_pack_id GLOB (?1 || '.*') OR skill_name=?2)",
-        params![PACK_ID, SKILL, CONTROLLERS[0], CONTROLLERS[1]],
-    ).map_err(storage_error)?;
+    // The agents x pack-skills cross join runs in Rust: each pack skill is
+    // read once and its enabled flag decided per agent before the insert.
+    let pack_skills = {
+        let mut q = tx
+            .prepare(
+                "SELECT skill_name,provider_pack_id,available FROM registry_skills
+                 WHERE provider_pack_id IS NOT NULL",
+            )
+            .map_err(storage_error)?;
+        q.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })
+        .map_err(storage_error)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(storage_error)?
+    };
+    let mut insert = tx
+        .prepare("INSERT INTO agent_skill_assignments(agent_code,skill_name,enabled) VALUES(?1,?2,?3) ON CONFLICT(agent_code,skill_name) DO NOTHING")
+        .map_err(storage_error)?;
+    for agent in agents {
+        // Controllers keep computer-use skills enabled.
+        let controller = CONTROLLERS.contains(&agent.as_str());
+        for (skill_name, provider_pack_id, available) in &pack_skills {
+            let computer_use = is_skill(skill_name, provider_pack_id.as_deref());
+            let enabled = if computer_use && !controller {
+                0
+            } else {
+                *available
+            };
+            insert
+                .execute(params![agent, skill_name, enabled])
+                .map_err(storage_error)?;
+        }
+    }
+    drop(insert);
+    // The same domain predicate selects the computer-use skills; only their
+    // names reach the UPDATE, bound in chunks.
+    let computer_use_skills: Vec<String> = {
+        let mut q = tx
+            .prepare("SELECT skill_name,provider_pack_id FROM registry_skills WHERE provider_pack_id IS NOT NULL OR skill_name=?1")
+            .map_err(storage_error)?;
+        let skills = q
+            .query_map([SKILL], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+            })
+            .map_err(storage_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(storage_error)?;
+        skills
+            .into_iter()
+            .filter(|(skill_name, provider_pack_id)| {
+                is_skill(skill_name, provider_pack_id.as_deref())
+            })
+            .map(|(skill_name, _)| skill_name)
+            .collect()
+    };
+    for chunk in computer_use_skills.chunks(SKILL_LIST_CHUNK) {
+        // Skill names first (?1..?n), then the two controllers (?n+1, ?n+2).
+        let selected = InList::new(1, chunk.iter().map(String::as_str));
+        let placeholders = selected.placeholders().to_owned();
+        let controllers = chunk.len() + 1;
+        let mut values = selected.into_values();
+        values.extend(
+            CONTROLLERS
+                .iter()
+                .map(|code| rusqlite::types::Value::Text((*code).to_owned())),
+        );
+        tx.execute(
+            &format!(
+                "UPDATE agent_skill_assignments SET enabled=0
+                 WHERE enabled=1 AND agent_code NOT IN (?{controllers},?{}) AND skill_name IN ({placeholders})",
+                controllers + 1,
+            ),
+            rusqlite::params_from_iter(values),
+        )
+        .map_err(storage_error)?;
+    }
     tx.commit().map_err(storage_error)
 }
+
+/// Most skill names bound by one statement, next to the two controllers;
+/// longer lists are split.
+const SKILL_LIST_CHUNK: usize = 498;

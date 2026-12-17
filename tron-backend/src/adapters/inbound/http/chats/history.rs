@@ -45,6 +45,9 @@ pub struct CompactionBlockResponse {
 }
 impl From<fw::SessionHistory> for ReadHistoryResponse {
     fn from(mut h: fw::SessionHistory) -> Self {
+        h.records
+            .messages
+            .retain(|message| !is_interaction_answer(message));
         for message in &mut h.records.messages {
             message.content = message
                 .content
@@ -69,6 +72,15 @@ impl From<fw::SessionHistory> for ReadHistoryResponse {
 
 // The lossless conversation codec is for model resumption. Only its public
 // projection belongs in the transcript; genuine user JSON stays untouched.
+/// Interaction answers are model-context records, not transcript messages: the
+/// answered question is already presented by the interaction receipt.
+pub(crate) fn is_interaction_answer(message: &fw::HistoryMessage) -> bool {
+    message.role == fw::Role::User
+        && message.id.starts_with("answer/")
+        && message.content.len() == 1
+        && matches!(&message.content[0], fw::HistoryContentBlock::Json { value }
+            if value.get("interaction_id").is_some() && value.get("answer").is_some())
+}
 pub(crate) fn public_history_block(
     block: fw::HistoryContentBlock,
 ) -> Option<fw::HistoryContentBlock> {
@@ -256,7 +268,7 @@ fn append_live_assistant_messages(
     history.records.messages.extend(live_messages);
 }
 
-fn history_error(error: fw::StateError, locale: SupportedLocale) -> Response {
+pub(super) fn history_error(error: fw::StateError, locale: SupportedLocale) -> Response {
     let descriptor = crate::application::chat::history_error::descriptor(&error);
     let (status, message) = match descriptor.message_key {
         "tron.chat.history_query_invalid" => (

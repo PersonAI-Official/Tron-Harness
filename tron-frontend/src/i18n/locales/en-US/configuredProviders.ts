@@ -6,7 +6,7 @@ export const configuredProviders = {
   deleteNamedDescription: "Delete {{name}}, its models and associated default model settings? Existing chat history will remain.",
   disconnectNamedDescription: "Disconnect {{name}} and clear its authorization credentials? Remote models remain in the catalog; authorization will be required to use them again.",
   createTitle: "Add provider", catalogTitle: "Add provider from catalog", editTitle: "Provider configuration",
-  connection: "Connection", loading: "Loading…", saved: "Provider saved. New runs will use this configuration.", deleted: "Provider deleted",
+  connection: "Connection", loading: "Loading…", saved: "Provider saved. New runs will use this configuration.", savedAndReady: "Provider saved. Chat models are ready.", deleted: "Provider deleted",
   managedModel: "The provider manages this model definition and connection.",
   manageProvider: "Manage provider",
   source: "Source", custom: "Custom", plugin: "Plugin", enabled: "Enabled", disabled: "Disabled",

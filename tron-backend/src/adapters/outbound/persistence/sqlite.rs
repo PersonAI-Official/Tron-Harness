@@ -8,6 +8,7 @@ pub(crate) mod compaction_details;
 mod connector_repository;
 mod directory_repository;
 pub(crate) mod framework_storage;
+pub(crate) mod in_lists;
 mod mcp_repository;
 mod navigation_repository;
 pub(crate) mod project_repository;
@@ -21,7 +22,7 @@ mod topic_repository;
 mod variable_repository;
 mod workspace_repository;
 
-pub use agent_event_replay_store::SqliteAgentEventReplayStore;
+pub use agent_event_replay_store::InMemoryAgentEventReplayStore;
 pub use agent_management_repository::SqliteAgentManagementRepository;
 pub use agent_repository::SqliteAgentRunRepository;
 pub use automation_repository::SqliteAutomationRepository;

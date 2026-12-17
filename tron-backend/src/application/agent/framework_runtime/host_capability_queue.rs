@@ -162,6 +162,14 @@ impl FrameworkHost {
         locale: &str,
     ) -> Result<(CapabilityQueueItem, bool), CapabilityQueueEnqueueError> {
         let item = CapabilityQueueItem {
+            sequence: self
+                .0
+                .id_provider
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .next_id()
+                .map_err(|error| CapabilityQueueEnqueueError::Unavailable(error.to_string()))?
+                .value(),
             id: eliteforge_agent_core::SessionRecord::new("").id,
             pack_id: pack_id.to_owned(),
             pack_name: Self::normalize_pack_name(pack_id, pack_name),
@@ -189,6 +197,14 @@ impl FrameworkHost {
         locale: &str,
     ) -> Result<(CapabilityQueueItem, bool), CapabilityQueueEnqueueError> {
         let item = CapabilityQueueItem {
+            sequence: self
+                .0
+                .id_provider
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .next_id()
+                .map_err(|error| CapabilityQueueEnqueueError::Unavailable(error.to_string()))?
+                .value(),
             id: eliteforge_agent_core::SessionRecord::new("").id,
             pack_id: pack_id.to_owned(),
             pack_name: Self::normalize_pack_name(pack_id, Some(pack_name)),

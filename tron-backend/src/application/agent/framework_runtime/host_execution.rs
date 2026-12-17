@@ -78,9 +78,10 @@ impl FrameworkHost {
             .conversation_code
             .clone()
             .unwrap_or_else(|| context.run_code.clone());
-        self.restore_legacy_external_transcript(&session)
-            .await
-            .map_err(|error| AgentError::InvalidConfiguration(error.to_string()))?;
+        // The persisted plan belongs to the root chat session. Collaboration
+        // threads, subagents and other owned child runs never lease `save_plan`
+        // and never load the plan snapshot, even when they inherit plan mode.
+        let plan_session_code = session_plan_root_session_code(&context);
         let memory_input = context
             .short_term_memory
             .as_ref()
@@ -302,6 +303,12 @@ impl FrameworkHost {
                     super::super::assistant_context::AssistantGuidance::prompt_keys(),
                 );
             }
+            if context.tool_execution_mode == crate::domain::agent::ToolExecutionMode::Plan {
+                // Plan behavior and the `plan.md` document format are managed
+                // developer prompts (PromptService), so edits and disablement in
+                // prompt management apply to the next plan-mode run.
+                keys.extend_from_slice(&["agent.plan-mode-guidance", "agent.plan-format"]);
+            }
             let resolved = prompts
                 .runtime_prompt_texts(&keys, &std::collections::HashMap::new())
                 .map_err(|error| {
@@ -420,7 +427,7 @@ impl FrameworkHost {
         // Resolve the Agent's selected native-exposure scheme (or the global
         // default). The allowlist does not add authority; policy and the
         // effective catalog still decide which IDs are present.
-        let native_ids = match self.0.agent_management.get() {
+        let mut native_ids = match self.0.agent_management.get() {
             Some(management) => management
                 .native_tool_ids_for_agent(
                     context.workspace_code.as_str(),
@@ -430,6 +437,15 @@ impl FrameworkHost {
                 .unwrap_or_else(|_| super::super::tools::default_native_tool_ids()),
             None => super::super::tools::default_native_tool_ids(),
         };
+        if plan_session_code.is_some()
+            && context.tool_execution_mode == crate::domain::agent::ToolExecutionMode::Plan
+        {
+            // Expose `save_plan` directly beside the gateway for this plan-mode
+            // root run, like the other native command tools. The whitelist only
+            // selects an already admitted binding; it never grants authority.
+            // The global native-exposure scheme is left unchanged.
+            native_ids.push(tron_harness_capability::session_plan::TOOL_ID.to_owned());
+        }
         request
             .extensions
             .insert(super::super::tools::native_tool_whitelist(native_ids));
@@ -468,6 +484,47 @@ impl FrameworkHost {
                     workspace_root,
                     collector: artifact_collector.clone(),
                 });
+        }
+        if self
+            .0
+            .tools_enabled
+            .load(std::sync::atomic::Ordering::Acquire)
+            && let Some(session_code) = plan_session_code
+            && context.tool_execution_mode == crate::domain::agent::ToolExecutionMode::Plan
+        {
+            // Trusted per-run lease gate: only a root session run in plan mode
+            // may lease `save_plan`. The store owns the `.tron/plan.md` write and
+            // metadata upsert; the capability pack never touches disk or SQLite.
+            request
+                .extensions
+                .insert(tron_harness_capability::SessionPlanRunOptions {
+                    session_code: session_code.to_owned(),
+                    store: Arc::new(HostSessionPlanStore { host: self.clone() }),
+                });
+        }
+        if let Some(session_code) = plan_session_code {
+            // The context contributor reads this snapshot for both plan and
+            // execution runs, so an approved plan stays in context after the
+            // session leaves plan mode. A missing/unreadable plan never blocks
+            // the run; the contributor simply sees no snapshot.
+            match crate::application::chat::load_session_plan_for_host(self, session_code).await {
+                Ok(Some(document)) => {
+                    request
+                        .extensions
+                        .insert(crate::domain::chat::SessionPlanContextData {
+                            metadata: document.metadata,
+                            content: document.content,
+                        });
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        session_code,
+                        "session plan snapshot could not be loaded for context"
+                    );
+                }
+            }
         }
         if let Some(resources) = &self.0.resources {
             request.extensions.insert(
@@ -549,25 +606,29 @@ impl FrameworkHost {
         };
         trace_guard.finish(&result);
         drop(trace_guard);
-        let final_message_ids = if result
+        let final_message_ids = match result
             .as_ref()
-            .is_ok_and(|result| result.status == fw::RunStatus::Completed)
+            .ok()
+            .filter(|result| result.status == fw::RunStatus::Completed)
+            .and_then(|_| fw::RunId::parse_str(&registration.run_id()).ok())
         {
-            agent.latest_checkpoint(&session).await.ok().flatten()
-                .filter(|checkpoint| checkpoint.run_id.to_string() == registration.run_id())
-                .map(|checkpoint| {
-                    let Some(step) = checkpoint.history.steps.iter().rev().find(|step| step.status == fw::HistoryStatus::Completed) else { return Vec::new(); };
-                    let mut messages: Vec<_> = checkpoint.history.messages.iter().filter(|message|
-                        message.step_id.as_deref() == Some(step.id.as_str()) && message.output_index.is_some()
-                            && message.content.iter().any(|block| matches!(block, fw::HistoryContentBlock::Text { text } if !text.trim().is_empty()))
-                    ).collect();
-                    messages.sort_by_key(|message| message.output_index);
-                    let explicit = messages.iter().any(|message| message.phase.as_deref() == Some("final_answer"));
-                    messages.into_iter().filter(|message| message.phase.as_deref() == Some("final_answer")
-                        || (!explicit && message.phase.is_none())).map(|message| message.id.clone()).collect()
-                }).unwrap_or_default()
-        } else {
-            Vec::new()
+            Some(run_id) => match self
+                .framework()
+                .await
+                .and_then(|framework| framework.history())
+                .map_err(map_error)
+            {
+                Ok(history) => history
+                    .run_records(run_id)
+                    .await
+                    .map(|records| final_message_ids(&records))
+                    .unwrap_or_default(),
+                Err(error) => {
+                    tracing::debug!(%error, "final answer identities are unavailable");
+                    Vec::new()
+                }
+            },
+            None => Vec::new(),
         };
         let state = state.lock().await;
         let failure = match &result {
@@ -634,4 +695,107 @@ impl FrameworkHost {
                 .collect(),
         })
     }
+}
+
+/// Session code of a root chat-session run, if this run is one.
+///
+/// A root run either has no collaboration owner, or is the owning assistant
+/// session whose conversation is its owner's origin session. Collaboration
+/// threads and subagents carry a child conversation id (and usually an owner
+/// with a different origin), so they never own the session plan.
+fn session_plan_root_session_code(context: &AgentRunContext) -> Option<&str> {
+    let session_code = context.conversation_code.as_deref()?.trim();
+    if session_code.is_empty() {
+        return None;
+    }
+    match context.collaboration_owner.as_ref() {
+        None => Some(session_code),
+        Some(owner)
+            if context.is_owning_assistant()
+                && owner.origin_session_code.as_deref() == Some(session_code) =>
+        {
+            Some(session_code)
+        }
+        Some(_) => None,
+    }
+}
+
+/// Host persistence callback for `save_plan`: the session plan service owns
+/// path resolution, atomic `.tron/plan.md` writes and metadata upserts.
+struct HostSessionPlanStore {
+    host: FrameworkHost,
+}
+
+#[async_trait::async_trait]
+impl tron_harness_capability::session_plan::SessionPlanStore for HostSessionPlanStore {
+    async fn save_plan(
+        &self,
+        session_code: &str,
+        run_code: &str,
+        title: String,
+        summary: Option<String>,
+        content: String,
+    ) -> Result<tron_harness_capability::session_plan::SavedSessionPlanNotice, String> {
+        let metadata = crate::application::chat::save_session_plan_for_host(
+            &self.host,
+            session_code,
+            crate::domain::chat::SaveSessionPlanInput {
+                title,
+                summary,
+                content,
+                run_code: Some(run_code.to_owned()),
+            },
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        Ok(
+            tron_harness_capability::session_plan::SavedSessionPlanNotice {
+                plan_id: metadata.plan_id,
+                session_code: metadata.session_code,
+                title: metadata.title,
+                summary: metadata.summary,
+                status: "DRAFT".into(),
+                revision: metadata.revision,
+                byte_size: metadata.byte_size,
+                updated_at: metadata.updated_at,
+            },
+        )
+    }
+}
+
+/// Ids of the final answer segments of a run's newest completed model step.
+fn final_message_ids(records: &fw::RunRecords) -> Vec<String> {
+    let Some(step) = records
+        .steps
+        .iter()
+        .rev()
+        .find(|step| step.status == fw::HistoryStatus::Completed)
+    else {
+        return Vec::new();
+    };
+    let mut messages: Vec<&fw::HistoryMessage> = records
+        .messages
+        .iter()
+        .map(|message| &message.history)
+        .filter(|message| {
+            message.step_id.as_deref() == Some(step.id.as_str())
+                && message.output_index.is_some()
+                && message
+                    .content
+                    .iter()
+                    .any(|block| matches!(block, fw::HistoryContentBlock::Text { text } if !text.trim().is_empty()))
+        })
+        .collect();
+    messages.sort_by_key(|message| message.output_index);
+    let explicit = messages
+        .iter()
+        .any(|message| message.phase.as_deref() == Some("final_answer"));
+    messages
+        .into_iter()
+        .filter(|message| {
+            message.phase.as_deref() == Some("final_answer")
+                || (!explicit && message.phase.is_none())
+        })
+        .map(|message| message.id.clone())
+        .collect()
 }

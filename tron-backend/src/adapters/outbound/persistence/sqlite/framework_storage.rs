@@ -251,6 +251,16 @@ pub(crate) fn reclaim_all_databases(max_pages: u64) {
         }
         if let Err(error) = shared.reclaim_free_pages(max_pages) {
             tracing::warn!(%error, "SQLite 空闲页回收失败");
+            continue;
+        }
+        // Sessions that stopped being written to before pruning existed keep
+        // their orphan context snapshot blobs until this sweep reclaims them.
+        if let Err(error) = blocking(
+            crate::application::short_term_memory::snapshot_blobs::sweep_snapshot_blobs(
+                &shared.runtime(),
+            ),
+        ) {
+            tracing::warn!(%error, "context snapshot blob sweep failed");
         }
     }
 }

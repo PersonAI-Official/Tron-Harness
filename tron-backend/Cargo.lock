@@ -6288,7 +6288,7 @@ dependencies = [
 
 [[package]]
 name = "tron-backend"
-version = "1.1.4"
+version = "0.1.0-nightly"
 dependencies = [
  "aes-gcm-siv",
  "async-stream",

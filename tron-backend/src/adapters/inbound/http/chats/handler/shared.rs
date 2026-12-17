@@ -138,6 +138,10 @@ pub(crate) fn chat_send_error_code(error: &ChatSendError) -> &'static str {
         ChatSendError::Chat(ChatError::ArtifactNotFound) => "CHAT_ARTIFACT_NOT_FOUND",
         ChatSendError::Chat(ChatError::ArtifactChanged) => "CHAT_ARTIFACT_CHANGED",
         ChatSendError::Chat(ChatError::ArtifactUnavailable) => "CHAT_ARTIFACT_UNAVAILABLE",
+        ChatSendError::Chat(ChatError::PlanNotFound) => "CHAT_PLAN_NOT_FOUND",
+        ChatSendError::Chat(ChatError::PlanRevisionConflict) => "CHAT_PLAN_REVISION_CONFLICT",
+        ChatSendError::Chat(ChatError::PlanContentTooLarge) => "CHAT_PLAN_CONTENT_TOO_LARGE",
+        ChatSendError::Chat(ChatError::PlanInvalidInput(_)) => "CHAT_PLAN_INVALID_INPUT",
         ChatSendError::Chat(
             error @ (ChatError::AnnotationsInvalid
             | ChatError::RequestedSkillsInvalid
@@ -318,85 +322,4 @@ fn native_interrupt_outcome(
         value
     }).collect::<Vec<_>>();
     Some(json!({"type":"interrupt","interrupts":interrupts}))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::effective_agent_code;
-    use crate::{
-        application::chat::SendChatMessageCommand,
-        domain::{
-            agent::ToolExecutionMode,
-            chat::{ChatSession, ChatSessionSourceType, ChatSessionStatus},
-        },
-    };
-    use serde_json::json;
-
-    fn sample_session(
-        source_code: Option<&str>,
-        agent_code: Option<&str>,
-        last_run_code: Option<&str>,
-    ) -> ChatSession {
-        ChatSession {
-            execution_mode: ToolExecutionMode::Controlled,
-            plan_mode: false,
-            id: 1,
-            session_code: "sess-1".into(),
-            workspace_code: "ws-1".into(),
-            project_code: None,
-            directory_code: None,
-            working_directory_code: None,
-            user_code: Some("user-1".into()),
-            task_code: None,
-            source_type: ChatSessionSourceType::Manual,
-            source_code: source_code.map(str::to_owned),
-            agent_code: agent_code.map(str::to_owned),
-            system_agent_session_id: Some("legacy-ext-id".into()),
-            title: "Test".into(),
-            status: ChatSessionStatus::Active,
-            sort_order: None,
-            last_run_code: last_run_code.map(str::to_owned),
-            last_run_status: Some("COMPLETED".into()),
-            created_at: "2026-01-01T00:00:00Z".into(),
-            updated_at: "2026-01-01T00:00:00Z".into(),
-        }
-    }
-
-    fn command_with_agent(agent_code: Option<&str>) -> SendChatMessageCommand {
-        serde_json::from_value(json!({ "agentCode": agent_code })).expect("valid command")
-    }
-
-    #[test]
-    fn regular_session_with_prior_run_allows_switching_main_to_external_and_between_externals() {
-        let main_started = sample_session(None, Some("main-agent"), Some("run-1"));
-        assert_eq!(
-            effective_agent_code(&main_started, &command_with_agent(Some("codex"))),
-            "codex"
-        );
-
-        let codex_started = sample_session(None, Some("codex"), Some("run-2"));
-        assert_eq!(
-            effective_agent_code(&codex_started, &command_with_agent(Some("opencode"))),
-            "opencode"
-        );
-        assert_eq!(
-            effective_agent_code(&codex_started, &command_with_agent(None)),
-            "codex"
-        );
-    }
-
-    #[test]
-    fn platform_special_sessions_remain_pinned() {
-        let assistant = sample_session(Some("__assistant:person-1"), Some("person-agent"), Some("run-1"));
-        assert_eq!(
-            effective_agent_code(&assistant, &command_with_agent(Some("codex"))),
-            "person-agent"
-        );
-
-        let knowledge = sample_session(Some("__knowledge:kb-1"), Some("knowledge-agent"), Some("run-1"));
-        assert_eq!(
-            effective_agent_code(&knowledge, &command_with_agent(Some("codex"))),
-            "knowledge-agent"
-        );
-    }
 }

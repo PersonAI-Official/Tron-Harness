@@ -1,8 +1,12 @@
 //! Reads durable Framework history with product-owned provenance, never process logs.
 use crate::{application::agent::FrameworkHost, domain::assistant_memory::*};
+use rusqlite::params;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+
+/// Most sessions bound by one batched history read; longer lists are split.
+const SESSION_CHUNK: usize = 500;
 
 #[derive(Clone)]
 pub struct AssistantMemorySourceCollector {
@@ -33,37 +37,32 @@ impl AssistantMemorySourceCollector {
             .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
         let profile_user = user.to_owned();
         let user = user.to_owned();
+        // (workspace, root owner assistant, lineage, agent) of every session the
+        // user owns: chat links, collaboration threads and assistant sessions.
         let mut links=database.call(move|c| {
             let mut sessions=BTreeMap::<String,(String,Option<String>,Vec<String>,Option<String>)>::new();
-            let mut query=c.prepare("SELECT session_id,workspace_code,business_json FROM workspace_session_links")?;
-            for row in query.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))? {
-                let(id,workspace,json)=row?;let value:Value=serde_json::from_str(&json).unwrap_or(Value::Null);
+            let mut query=c.prepare("SELECT session_id,workspace_code,user_code,agent_code FROM workspace_session_links")?;
+            for row in query.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,Option<String>>(3)?)))? {
+                let(id,workspace,user_code,agent_code)=row?;
                 // Links are trusted persisted host state, not model-provided task arguments.
-                if value["user_code"].as_str()!=Some(&user) && value["userCode"].as_str()!=Some(&user) { continue; }
-                let owner=value["ownerCode"].as_str().or_else(||value["owner"]["code"].as_str()).map(str::to_owned);
-                let agent_code=value["agent_code"].as_str().or_else(||value["agentCode"].as_str()).map(str::to_owned);
-                sessions.insert(id,(workspace,owner,Vec::new(),agent_code));
+                if user_code.as_deref()!=Some(user.as_str()) { continue; }
+                sessions.insert(id,(workspace,None,Vec::new(),agent_code));
             }
-            let exists=|table:&str|c.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",[table],|r|r.get::<_,bool>(0));
-            if exists("collaboration_threads")? {
-                let mut query=c.prepare("SELECT session_id,workspace_code,owner_kind,owner_code,record_json FROM collaboration_threads WHERE user_code=?1")?;
-                for row in query.query_map([&user],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?)))? {
-                    let(id,workspace,kind,owner,json)=row?;let value:Value=serde_json::from_str(&json).unwrap_or(Value::Null);
-                    let lineage=value["lineageAssistantCodes"].as_array().map(|a|a.iter().filter_map(|v|v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-                    let owner_opt=(kind.eq_ignore_ascii_case("ASSISTANT")).then_some(owner);
-                    let agent_code=value["agentCode"].as_str().or_else(||value["agent_code"].as_str()).map(str::to_owned).or_else(||owner_opt.clone());
-                    sessions.insert(id,(workspace,owner_opt,lineage,agent_code));
-                }
+            let mut query=c.prepare("SELECT session_id,workspace_code,owner_kind,owner_code,record_json FROM collaboration_threads WHERE user_code=?1")?;
+            for row in query.query_map([&user],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?)))? {
+                let(id,workspace,kind,owner,json)=row?;let value:Value=serde_json::from_str(&json).unwrap_or(Value::Null);
+                let lineage=value["lineageAssistantCodes"].as_array().map(|a|a.iter().filter_map(|v|v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+                let owner_opt=(kind.eq_ignore_ascii_case("ASSISTANT")).then_some(owner);
+                let agent_code=value["agentCode"].as_str().or_else(||value["agent_code"].as_str()).map(str::to_owned).or_else(||owner_opt.clone());
+                sessions.insert(id,(workspace,owner_opt,lineage,agent_code));
             }
-            if exists("assistant_sessions")? {
-                let mut query=c.prepare("SELECT session_code,assistant_code,record_json FROM assistant_sessions")?;
-                for row in query.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))? {
-                    let(id,owner,json)=row?;let value:Value=serde_json::from_str(&json).unwrap_or(Value::Null);
-                    // Platform sessions have no workspace; user-scoped facts still use the current profile.
-                    if value["userCode"].as_str()!=Some(user.as_str()) && !sessions.contains_key(&id) { continue; }
-                    let workspace=value["workspaceCode"].as_str().unwrap_or("").to_owned();
-                    sessions.insert(id,(workspace,Some(owner.clone()),Vec::new(),Some(owner)));
-                }
+            let mut query=c.prepare("SELECT session_code,assistant_code,record_json FROM assistant_sessions")?;
+            for row in query.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))? {
+                let(id,owner,json)=row?;let value:Value=serde_json::from_str(&json).unwrap_or(Value::Null);
+                // Platform sessions have no workspace; user-scoped facts still use the current profile.
+                if value["userCode"].as_str()!=Some(user.as_str()) && !sessions.contains_key(&id) { continue; }
+                let workspace=value["workspaceCode"].as_str().unwrap_or("").to_owned();
+                sessions.insert(id,(workspace,Some(owner.clone()),Vec::new(),Some(owner)));
             }
             Ok::<_,rusqlite::Error>(sessions)
         }).await.map_err(|e|AssistantMemoryError::Storage(e.to_string()))?;
@@ -81,16 +80,23 @@ impl AssistantMemorySourceCollector {
             })
             .map(|(root, _)| root.clone())
             .collect::<Vec<_>>();
-        let selected = serde_json::to_string(&roots)
+        let children = framework
+            .sessions()
+            .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?
+            .read_contexts(&roots, "tron.subagents")
+            .await
             .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
-        let children = database.call_read(move |c| {
-            let mut query = c.prepare("SELECT session_id,value FROM ef_session_context WHERE key='tron.subagents' AND session_id IN (SELECT value FROM json_each(?1)) ORDER BY session_id")?;
-            query.query_map([selected], |row| Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?)))?.collect::<Result<Vec<_>,_>>()
-        }).await.map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
-        for (root, raw) in children {
-            let records: Vec<crate::application::agent::SubagentRecord> =
-                serde_json::from_str(&raw)
-                    .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
+        for (root, context) in roots.into_iter().zip(children) {
+            // The index is a JSON array; older rows stored the same array as a
+            // JSON string. Accept both so no lineage is silently skipped.
+            let Some((_, value)) = context else {
+                continue;
+            };
+            let records: Vec<crate::application::agent::SubagentRecord> = match value {
+                Value::String(raw) => serde_json::from_str(&raw),
+                value => serde_json::from_value(value),
+            }
+            .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
             let Some((workspace, owner, lineage, _)) = links.get(&root).cloned() else {
                 continue;
             };
@@ -109,15 +115,20 @@ impl AssistantMemorySourceCollector {
                 });
             }
         }
-        let selected = serde_json::to_string(&links.keys().collect::<Vec<_>>())
-            .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
-        let versions = database.call_read(move |c| {
-            let mut query = c.prepare("SELECT s.id,COALESCE(v.version,'0') FROM ef_sessions s LEFT JOIN ef_history_versions v ON v.session_id=s.id WHERE s.id IN (SELECT value FROM json_each(?1))")?;
-            query.query_map([selected], |row| Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?)))?.collect::<Result<BTreeMap<_,_>,_>>()
-        }).await.map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
         let history = framework
             .history()
             .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
+        // One batched history revision read decides whether a scan can be
+        // skipped; the result keeps the input order, "0" for a missing session.
+        let sessions: Vec<String> = links.keys().cloned().collect();
+        let mut versions = BTreeMap::new();
+        for chunk in sessions.chunks(SESSION_CHUNK) {
+            let revisions = history
+                .context_revisions(chunk)
+                .await
+                .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
+            versions.extend(chunk.iter().cloned().zip(revisions));
+        }
         let mut sources = Vec::new();
         let mut completed_versions = BTreeMap::new();
         for (session, (workspace, owner, lineage, agent_code)) in links {
@@ -131,9 +142,8 @@ impl AssistantMemorySourceCollector {
                 serde_json::to_string(&(version, &workspace, &owner, &lineage))
                     .map_err(|e| AssistantMemoryError::Storage(e.to_string()))
             };
-            if let Some(version) = versions.get(&session)
-                && cursors.get(&progress_key) == Some(&stamp(version)?)
-            {
+            let version = versions.get(&session).map(String::as_str).unwrap_or("0");
+            if cursors.get(&progress_key) == Some(&stamp(version)?) {
                 continue;
             }
             let mut cursor = None;
@@ -225,7 +235,7 @@ impl AssistantMemorySourceCollector {
                         // are already committed. Pending/failed batches cannot
                         // advance this gate. A concurrent write changes version
                         // and makes the next collection read it again.
-                        completed_versions.insert(progress_key.clone(), stamp(&page.version)?);
+                        completed_versions.insert(progress_key.clone(), stamp(version)?);
                     }
                     break;
                 }
@@ -233,11 +243,13 @@ impl AssistantMemorySourceCollector {
         }
         if !completed_versions.is_empty() {
             let assistant = memory_assistant.to_owned();
-            let versions = serde_json::to_string(&completed_versions)
-                .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
             database.call(move |c| {
-                c.execute("INSERT INTO assistant_memory_cursors(user_code,assistant_code,source_key,source_version) SELECT ?1,?2,key,value FROM json_each(?3) WHERE true ON CONFLICT(user_code,assistant_code,source_key) DO UPDATE SET source_version=excluded.source_version", rusqlite::params![profile_user,assistant,versions])
-            }).await.map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
+                let mut statement = c.prepare("INSERT INTO assistant_memory_cursors(user_code,assistant_code,source_key,source_version) VALUES (?1,?2,?3,?4) ON CONFLICT(user_code,assistant_code,source_key) DO UPDATE SET source_version=excluded.source_version")?;
+                for (key, value) in &completed_versions {
+                    statement.execute(params![profile_user, assistant, key, value])?;
+                }
+                Ok::<_,rusqlite::Error>(())
+            }).await.map_err(|e|AssistantMemoryError::Storage(e.to_string()))?;
         }
         Ok(sources)
     }

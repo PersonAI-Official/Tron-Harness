@@ -6,7 +6,7 @@ export const configuredProviders = {
   deleteNamedDescription: "删除“{{name}}”及其模型，并移除相关默认模型设置？已有聊天记录会保留。",
   disconnectNamedDescription: "断开“{{name}}”并清除授权凭据？远程模型保留在目录中，重新使用时需要授权。",
   createTitle: "新增供应商", catalogTitle: "从目录添加供应商", editTitle: "供应商配置",
-  connection: "连接设置", loading: "加载中…", saved: "供应商已保存，新一轮运行将使用当前配置", deleted: "供应商已删除",
+  connection: "连接设置", loading: "加载中…", saved: "供应商已保存，新一轮运行将使用当前配置", savedAndReady: "供应商已保存，对话模型已就绪", deleted: "供应商已删除",
   managedModel: "连接和模型定义由供应商统一管理。",
   manageProvider: "管理供应商",
   source: "来源", custom: "自定义", plugin: "插件", enabled: "已启用", disabled: "已停用",

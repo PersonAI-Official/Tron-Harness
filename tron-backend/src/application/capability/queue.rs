@@ -64,6 +64,8 @@ pub enum CapabilityQueueStatus {
 
 #[derive(Debug, Clone)]
 pub struct CapabilityQueueItem {
+    /// Order key from the process-wide identity generator (never a database sequence).
+    pub sequence: i64,
     pub id: String,
     pub pack_id: String,
     pub pack_name: String,

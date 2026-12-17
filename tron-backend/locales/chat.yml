@@ -168,8 +168,8 @@ error.chat.invalid_json:
   zh-CN: "请求内容不是有效的 JSON。"
 
 error.chat.model_required:
-  en: "Select a model or configure automatic routing first."
-  zh-CN: "请先选择模型或配置自动路由。"
+  en: "No chat model is available. Configure a model provider or check automatic routing first."
+  zh-CN: "尚未配置可用的对话模型，请先配置模型供应商或检查自动路由。"
 
 error.chat.run_stopped:
   en: "This run has stopped."
@@ -238,6 +238,24 @@ error.chat.product_completion_unavailable:
 error.chat.operation_failed:
   en: "The operation failed. Refresh the conversation and check its status before retrying."
   zh-CN: "操作失败，请刷新会话并确认状态后重试。"
+
+# --- Session plan ---
+
+error.chat.plan_not_found:
+  en: "No saved plan was found for this session. Ask the agent to generate a plan first."
+  zh-CN: "当前会话还没有已保存的计划，请先让智能体生成计划。"
+
+error.chat.plan_revision_conflict:
+  en: "The plan was updated while you were reviewing it. Reload the latest revision and confirm again."
+  zh-CN: "计划已被更新，请刷新查看最新版本后重新确认执行。"
+
+error.chat.plan_content_too_large:
+  en: "The plan content is too large. Shorten the plan and save it again."
+  zh-CN: "计划内容过大，请精简计划内容后重新保存。"
+
+error.chat.plan_invalid_input:
+  en: "The plan input is invalid. Check the title, summary and plan content, then try again."
+  zh-CN: "计划内容无效，请检查标题、摘要与计划正文后重试。"
 
 # --- Chat transport input validation ---
 

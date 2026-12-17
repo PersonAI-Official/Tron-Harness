@@ -8,25 +8,22 @@ mod statistics;
 mod triggers;
 use crate::adapters::outbound::persistence::sqlite::framework_storage::blocking;
 use crate::application::observability::*;
-use eliteforge_agent_core::{TelemetrySpan, TelemetryStore, TelemetryTrace, TelemetryTraceFilter};
+use eliteforge_agent_core::{
+    TelemetryRollup, TelemetryRootSpanSelector, TelemetrySpan, TelemetryStore, TelemetryTrace,
+    TelemetryTraceFilter,
+};
 use std::{collections::BTreeMap, sync::Arc};
 pub struct TelemetryProjection {
-    pub database: eliteforge_agent_official_plugin_storage_local::SqliteDatabase,
     pub store: Arc<dyn TelemetryStore>,
     pub instance_id: String,
 }
 fn failure(_: impl std::fmt::Display) -> ObservabilityError {
     ObservabilityError::Storage
 }
+/// The trace list is the agent execution list: every trace registered by an
+/// agent run carries `tron.trace.agent=true`.
 fn filter(q: &TraceQuery) -> TelemetryTraceFilter {
-    let mut attributes = BTreeMap::new();
-    if let Some(category) = q.category {
-        let key = match category {
-            TraceCategory::Page => "tron.trace.page",
-            TraceCategory::Agent => "tron.trace.agent",
-        };
-        attributes.insert(key.into(), "true".into());
-    }
+    let mut attributes = BTreeMap::from([("tron.trace.agent".to_owned(), "true".to_owned())]);
     if !q.workspace_code.is_empty() {
         attributes.insert("tron.workspace.code".into(), q.workspace_code.clone());
     }
@@ -36,6 +33,15 @@ fn filter(q: &TraceQuery) -> TelemetryTraceFilter {
     TelemetryTraceFilter {
         trace_id: q.trace_id.clone(),
         attributes,
+    }
+}
+/// Execution roots listed as agent entries: a session run or an assistant
+/// execution, except a session run nested under an assistant execution of the
+/// same trace.
+fn agent_roots() -> TelemetryRootSpanSelector {
+    TelemetryRootSpanSelector {
+        names: vec!["tron.session.run".into(), "tron.assistant.execute".into()],
+        excluded_parents: vec![("tron.session.run".into(), "tron.assistant.execute".into())],
     }
 }
 fn status(attrs: &BTreeMap<String, String>, code: i32) -> String {
@@ -130,22 +136,27 @@ fn span(mut s: TelemetrySpan) -> TraceSpan {
             .collect(),
     }
 }
-fn summary(t: TelemetryTrace, spans: &[TraceSpan]) -> TraceSummary {
+/// Execution root fields a summary reads: `(name, span id, attributes)`.
+type Root<'a> = (&'a str, &'a str, &'a BTreeMap<String, String>);
+/// Trace summary from its execution root and precomputed counters. The trigger
+/// is the root's URL path, else its name; `at` ends unfinished traces.
+fn record(
+    t: TelemetryTrace,
+    root: Option<Root<'_>>,
+    rollup: &TelemetryRollup,
+    at: i64,
+) -> TraceSummary {
     let attr = |key: &str| t.attributes.get(key).cloned().unwrap_or_default();
-    let root = spans
-        .iter()
-        .find(|s| s.name.starts_with("page "))
-        .or_else(|| spans.iter().find(|s| s.parent_span_id.is_none()));
-    let mut record = TraceSummary {
+    TraceSummary {
         trigger: root
-            .map(|s| {
-                s.attributes
+            .map(|(name, _, attributes)| {
+                attributes
                     .get("url.path")
                     .cloned()
-                    .unwrap_or_else(|| s.name.clone())
+                    .unwrap_or_else(|| name.to_owned())
             })
             .unwrap_or_default(),
-        root_span_id: root.map(|s| s.span_id.clone()),
+        root_span_id: root.map(|(_, span_id, _)| span_id.to_owned()),
         workspace_code: attr("tron.workspace.code"),
         trace_id: t.trace_id.clone(),
         session_code: attr("tron.session.code"),
@@ -154,43 +165,51 @@ fn summary(t: TelemetryTrace, spans: &[TraceSpan]) -> TraceSummary {
         agent_code: attr("tron.agent.code"),
         started_at: t.started_at,
         ended_at: t.ended_at,
-        duration_ms: (t.ended_at.unwrap_or_else(now) - t.started_at).max(0) as f64,
+        duration_ms: (t.ended_at.unwrap_or(at) - t.started_at).max(0) as f64,
         status: trace_status(&t),
-        span_count: 0,
-        error_count: 0,
-        model_count: 0,
-        tool_count: 0,
-        input_tokens: 0,
-        cached_input_tokens: 0,
-        output_tokens: 0,
-    };
+        span_count: rollup.span_count,
+        error_count: rollup.error_count,
+        model_count: rollup.model_count,
+        tool_count: rollup.tool_count,
+        input_tokens: rollup.input_tokens,
+        cached_input_tokens: rollup.cached_input_tokens,
+        output_tokens: rollup.output_tokens,
+    }
+}
+/// Summary of one loaded trace: the page root, else the parentless span, with
+/// counters computed from every loaded span.
+fn summary(t: TelemetryTrace, spans: &[TraceSpan]) -> TraceSummary {
+    let root = spans
+        .iter()
+        .find(|s| s.name.starts_with("page "))
+        .or_else(|| spans.iter().find(|s| s.parent_span_id.is_none()));
+    let mut rollup = TelemetryRollup::default();
     for s in spans {
         if s.name == "tron.session.run" {
             continue;
         }
-        record.span_count += 1;
-        record.error_count += usize::from(s.status == "Error");
+        rollup.span_count += 1;
+        rollup.error_count += usize::from(s.status == "Error");
         if s.name == "agent.model" {
-            record.model_count += 1;
-            record.input_tokens += s
-                .attributes
-                .get("gen_ai.usage.input_tokens")
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(0);
-            record.output_tokens += s
-                .attributes
-                .get("gen_ai.usage.output_tokens")
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(0);
-            record.cached_input_tokens += s
-                .attributes
-                .get("gen_ai.usage.cached_input_tokens")
-                .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(0);
+            rollup.model_count += 1;
+            let usage = |key: &str| {
+                s.attributes
+                    .get(key)
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0)
+            };
+            rollup.input_tokens += usage("gen_ai.usage.input_tokens");
+            rollup.output_tokens += usage("gen_ai.usage.output_tokens");
+            rollup.cached_input_tokens += usage("gen_ai.usage.cached_input_tokens");
         }
-        record.tool_count += usize::from(s.name == "agent.tool");
+        rollup.tool_count += usize::from(s.name == "agent.tool");
     }
-    record
+    record(
+        t,
+        root.map(|s| (s.name.as_str(), s.span_id.as_str(), &s.attributes)),
+        &rollup,
+        now(),
+    )
 }
 pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
@@ -205,48 +224,33 @@ impl TraceRepository for TelemetryProjection {
         self.trace_agent_options(workspace)
     }
     fn query(&self, q: &TraceQuery) -> Result<TracePage, ObservabilityError> {
-        if matches!(q.category, Some(TraceCategory::Agent)) {
-            self.agent_triggers(q)
-        } else {
-            self.page_triggers(q)
-        }
+        self.agent_triggers(q)
     }
     fn detail(&self, workspace: &str, id: &str) -> Result<TraceDetail, ObservabilityError> {
         // Keep inspection reads off the telemetry export connection. Decode large
-        // payloads after releasing the database worker so other queries can proceed.
-        let workspace = workspace.to_owned();
-        let id = id.to_owned();
-        let (trace, payloads) = blocking(self.database.call_read(move |c| -> rusqlite::Result<_> {
-            use rusqlite::OptionalExtension;
-            let trace = c.query_row(
-                "SELECT trace_id,started_at,ended_at,status_code,attributes,abandoned FROM ef_telemetry_traces WHERE trace_id=?1 AND (?2='' OR json_extract(attributes,'$.\"tron.workspace.code\"')=?2)",
-                rusqlite::params![id, workspace],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, i32>(3)?, r.get::<_, String>(4)?, r.get::<_, bool>(5)?)),
-            ).optional()?;
-            let payloads = if trace.is_some() {
-                let mut statement = c.prepare("SELECT data FROM ef_telemetry_spans WHERE trace_id=?1")?;
-                statement.query_map([id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?
-            } else { Vec::new() };
-            Ok((trace, payloads))
-        })).map_err(failure)?;
-        let (trace_id, started_at, ended_at, status_code, attributes, abandoned) =
-            trace.ok_or(ObservabilityError::NotFound)?;
-        let trace = TelemetryTrace {
-            trace_id,
-            started_at,
-            ended_at,
-            status_code,
-            abandoned,
-            attributes: serde_json::from_str(&attributes).map_err(failure)?,
-        };
-        let mut spans = payloads
+        // payloads after releasing the store so other queries can proceed.
+        let attributes = (!workspace.is_empty())
+            .then(|| ("tron.workspace.code".to_owned(), workspace.to_owned()))
             .into_iter()
-            .map(|data| {
-                serde_json::from_str::<TelemetrySpan>(&data)
-                    .map(span)
-                    .map_err(failure)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect();
+        let trace = blocking(self.store.query_traces(
+            TelemetryTraceFilter {
+                trace_id: Some(id.to_owned()),
+                attributes,
+            },
+            0,
+            1,
+        ))
+        .map_err(failure)?
+        .records
+        .into_iter()
+        .next()
+        .ok_or(ObservabilityError::NotFound)?;
+        let mut spans = blocking(self.store.spans(id.to_owned()))
+            .map_err(failure)?
+            .into_iter()
+            .map(span)
+            .collect::<Vec<_>>();
         spans.sort_by(|a, b| {
             a.started_at
                 .cmp(&b.started_at)

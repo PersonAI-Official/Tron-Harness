@@ -1,5 +1,6 @@
 import type { ChatAguiEvent } from "@tron/chat-core";
 import type { ContextAssemblySnapshot } from "./contextAssemblyReport";
+import type { ChatUsageSummaryView } from "./chatHistoryUsage";
 
 export interface ChatComposerMetrics {
   tokensPerSecond: number | null;
@@ -34,6 +35,13 @@ interface ModelResponse {
   audit: Record<string, unknown> | null;
 }
 
+function cacheHitPercent(inputTokens: number, cachedInputTokens: number | null): number | null {
+  return inputTokens > 0 && cachedInputTokens !== null
+    ? Math.min(100, Math.round(cachedInputTokens / inputTokens * 100))
+    : null;
+}
+
+/** Session cache usage of live responses; null until a response reports cached tokens. */
 function sessionCacheHitPercent(responses: ModelResponse[]): number | null {
   const seen = new Set<string>();
   let inputTokens = 0;
@@ -59,9 +67,7 @@ function sessionCacheHitPercent(responses: ModelResponse[]): number | null {
     }
   }
 
-  return inputTokens > 0 && hasCacheUsage
-    ? Math.min(100, Math.round(cachedInputTokens / inputTokens * 100))
-    : null;
+  return hasCacheUsage ? cacheHitPercent(inputTokens, cachedInputTokens) : null;
 }
 
 /** Match dsh: sum paired provider output usage and decode time across the session. */
@@ -121,7 +127,7 @@ function auditPayload(event: ChatAguiEvent): Record<string, unknown> | null {
 export function latestChatComposerMetrics(
   events: ChatAguiEvent[],
   contextSnapshot: ContextAssemblySnapshot | null = null,
-): ChatComposerMetrics | null {
+): LiveChatComposerMetrics | null {
   const responses: ModelResponse[] = [];
   for (const event of events) {
     if (event.eventName !== "agent.model.responded") continue;
@@ -161,8 +167,44 @@ export function latestChatComposerMetrics(
         contextUsedTokens,
         contextWindowTokens: contextWindow,
         contextEstimated: snapshotMetrics !== null || estimatedInputTokens !== null,
+        latestCacheHitPercent,
       };
     }
   }
-  return snapshotMetrics;
+  return snapshotMetrics ? { ...snapshotMetrics, latestCacheHitPercent: null } : null;
+}
+
+/** Live metrics plus the cache ratio of the latest response, the fallback before anything is committed. */
+export interface LiveChatComposerMetrics extends ChatComposerMetrics {
+  /** Cache ratio of the latest live response, the fallback when no session total exists. */
+  latestCacheHitPercent: number | null;
+}
+
+/**
+ * Session cache usage of the committed steps of `usage-summary`. Live responses
+ * only stand in while nothing is committed yet: adding them to the committed
+ * steps would count every step twice. Generation speed and context use keep
+ * their live values: committed steps carry neither decode timing nor a request
+ * estimate. A null summary leaves the live metrics untouched.
+ */
+export function mergeChatComposerMetrics(
+  live: LiveChatComposerMetrics | null,
+  summary: ChatUsageSummaryView | null,
+): ChatComposerMetrics | null {
+  if (!summary) return live;
+  // Nothing committed yet: the live responses are all there is, so nothing is doubled.
+  const sessionCacheHit = summary.usage
+    ? cacheHitPercent(summary.usage.inputTokens, summary.usage.cachedInputTokens ?? null)
+    : live?.cacheHitPercent ?? null;
+  if (!live) {
+    return sessionCacheHit === null ? null : {
+      tokensPerSecond: null,
+      cacheHitPercent: sessionCacheHit,
+      contextPercent: null,
+      contextUsedTokens: null,
+      contextWindowTokens: null,
+      contextEstimated: false,
+    };
+  }
+  return { ...live, cacheHitPercent: sessionCacheHit };
 }

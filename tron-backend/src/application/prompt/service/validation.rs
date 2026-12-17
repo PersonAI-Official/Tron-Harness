@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 use crate::domain::prompt::{
-    PromptError, PromptVariable, PromptVariableSourceKind, analyze_template, registered_runtime_prompt_variable,
+    PromptError, PromptVariable, PromptVariableSourceKind, analyze_template,
+    registered_runtime_prompt_variable, registered_runtime_prompt_variables,
 };
 
 use super::super::{PromptSpecCommand, PromptVariableSpecCommand};
@@ -76,13 +77,33 @@ fn normalize_variables(
                 }
                 let Some(registered) = registered_runtime_prompt_variable(&name, runtime_provider)
                 else {
+                    let supported = registered_runtime_prompt_variables()
+                        .filter(|variable| variable.runtime_provider == runtime_provider)
+                        .map(|variable| {
+                            format!("{} ({})", variable.name, variable.variable_type.code())
+                        })
+                        .collect::<Vec<_>>();
+                    let hint = if supported.is_empty() {
+                        format!(
+                            "runtimeProvider {} has no registered built-in variables",
+                            runtime_provider.code()
+                        )
+                    } else {
+                        format!(
+                            "runtimeProvider {} requires placeholder name and type: {}",
+                            runtime_provider.code(),
+                            supported.join(", ")
+                        )
+                    };
                     return Err(PromptError::InvalidInput(format!(
-                        "unsupported runtimeProvider for variable: {name}"
+                        "unsupported runtimeProvider for variable `{name}`; {hint}"
                     )));
                 };
                 if registered.variable_type != variable.variable_type {
                     return Err(PromptError::InvalidInput(format!(
-                        "runtime variable type does not match provider: {name}"
+                        "runtime variable type must be {} for provider {}: {name}",
+                        registered.variable_type.code(),
+                        runtime_provider.code()
                     )));
                 }
                 (None, Some(runtime_provider))

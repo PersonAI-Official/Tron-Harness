@@ -7,6 +7,8 @@ mod dto;
 mod goal_loop;
 pub(crate) mod history_error;
 pub(crate) mod model_resolution;
+mod plan_store;
+pub(crate) use plan_store::{load_session_plan_for_host, save_session_plan_for_host};
 mod port;
 mod run_control;
 mod service;
@@ -21,6 +23,7 @@ pub use dto::{
 };
 pub use port::{
     ChatContainer, ChatContainerSnapshot, ChatRepository, ChatSessionTitle, ContainerMutation,
+    CreateSessionFuture,
 };
 pub use run_control::{
     ActiveChatRunSnapshot, ChatActiveRunState, ChatRunControlError, GetActiveChatRunResult,

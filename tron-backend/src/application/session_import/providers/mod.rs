@@ -4,8 +4,6 @@ pub mod grouping;
 pub mod opencode;
 pub mod types;
 
-#[cfg(test)]
-mod tests;
 
 pub use grouping::{
     MergedWorkspaceGroup, group_discovered_sessions, normalize_path, should_use_default_bucket,

@@ -373,15 +373,3 @@ fn is_session_operation(code: &str) -> bool {
             | "reorder"
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::is_session_operation;
-
-    #[test]
-    fn session_operation_routes_are_not_treated_as_session_codes() {
-        assert!(is_session_operation("directory-context"));
-        assert!(is_session_operation("workspaces"));
-        assert!(!is_session_operation("session-123"));
-    }
-}

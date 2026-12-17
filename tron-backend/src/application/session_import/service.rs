@@ -771,6 +771,10 @@ impl SessionImportService {
         .map_err(|e| SessionImportError::StorageFailure(e.to_string()))
     }
 
+    /// External sessions Tron already manages (live bindings, excluding ones
+    /// that originated from an import) and the imports recorded so far. Bindings
+    /// live in session context keys, enumerated per known adapter and agent
+    /// code through the batched context read; the imports are a business table.
     async fn load_exclusion_sets(
         &self,
     ) -> Result<
@@ -780,63 +784,105 @@ impl SessionImportService {
         ),
         SessionImportError,
     > {
+        let storage = |error: String| SessionImportError::StorageFailure(error);
         let db = self
             .framework_host
             .shared_database()
             .await
-            .map_err(|e| SessionImportError::StorageFailure(e.to_string()))?;
-
-        db.call_read(|c| {
-            let mut tron_managed = HashSet::new();
-            let mut stmt_ctx = c.prepare(
-                "SELECT external.key, external.value, origin.value
-                 FROM ef_session_context external
-                 LEFT JOIN ef_session_context origin
-                   ON origin.session_id=external.session_id AND origin.key='tron.import-origin'
-                 WHERE external.key LIKE 'tron.external/%' ",
-            )?;
-            let mut rows_ctx = stmt_ctx.query([])?;
-            while let Some(row) = rows_ctx.next()? {
-                let key: String = row.get(0)?;
-                let value: String = row.get(1)?;
-                if let Some(kind) = provider_from_context_key(&key)
-                    && let Ok(serde_json::Value::String(ext_id)) =
-                        serde_json::from_str::<serde_json::Value>(&value)
-                {
+            .map_err(|e| storage(e.to_string()))?;
+        let already_imported: HashMap<(ProviderSourceKind, String), String> = db
+            .call_read(|c| {
+                let mut already_imported = HashMap::new();
+                let mut stmt_imp = c.prepare(
+                    "SELECT i.provider, i.external_session_id, i.tron_session_code
+                     FROM external_session_imports i
+                     JOIN workspace_session_links l ON l.session_id = i.tron_session_code",
+                )?;
+                let mut rows_imp = stmt_imp.query([])?;
+                while let Some(row) = rows_imp.next()? {
+                    let provider_raw: String = row.get(0)?;
+                    let ext_id: String = row.get(1)?;
+                    let tron_code: String = row.get(2)?;
+                    if let Ok(kind) = provider_raw.parse::<ProviderSourceKind>() {
+                        already_imported.insert((kind, ext_id), tron_code);
+                    }
+                }
+                Ok::<_, rusqlite::Error>(already_imported)
+            })
+            .await
+            .map_err(|e| storage(e.to_string()))?;
+        let framework = self
+            .framework_host
+            .storage_framework()
+            .await
+            .map_err(|e| storage(e.to_string()))?;
+        let sessions = framework
+            .sessions()
+            .map_err(|e| storage(e.to_string()))?;
+        let mut session_ids: Vec<String> = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            const PAGE: usize = 500;
+            let page = sessions
+                .store
+                .list_sessions(after.as_deref(), PAGE)
+                .await
+                .map_err(|e| storage(e.to_string()))?;
+            after = page.last().map(|record| record.id.clone());
+            let full = page.len() == PAGE;
+            session_ids.extend(page.into_iter().map(|record| record.id));
+            if after.is_none() || !full {
+                break;
+            }
+        }
+        if session_ids.is_empty() {
+            return Ok((HashSet::new(), already_imported));
+        }
+        let mut agent_codes: std::collections::BTreeSet<String> = db
+            .call_read(|c| {
+                let mut query = c.prepare(
+                    "SELECT DISTINCT agent_code FROM workspace_session_links WHERE agent_code IS NOT NULL",
+                )?;
+                let codes = query
+                    .query_map([], |row| row.get::<_, String>(0))?
+                    .collect::<Result<std::collections::BTreeSet<String>, _>>()?;
+                Ok::<_, rusqlite::Error>(codes)
+            })
+            .await
+            .map_err(|e| storage(e.to_string()))?;
+        agent_codes.insert("main-agent".into());
+        let origins = sessions
+            .read_contexts(&session_ids, "tron.import-origin")
+            .await
+            .map_err(|e| storage(e.to_string()))?;
+        let mut tron_managed = HashSet::new();
+        for provider in ImportSourceKind::all() {
+            agent_codes.insert(provider.system_agent_code().to_owned());
+            for agent in &agent_codes {
+                let key = format!("tron.external/{}/{}", provider.runtime_adapter_code(), agent);
+                let bindings = sessions
+                    .read_contexts(&session_ids, &key)
+                    .await
+                    .map_err(|e| storage(e.to_string()))?;
+                for (binding, origin) in bindings.into_iter().zip(origins.iter()) {
+                    let Some((_, serde_json::Value::String(ext_id))) = binding else {
+                        continue;
+                    };
                     let trimmed = ext_id.trim();
-                    let origin: Option<String> = row.get(2)?;
                     let is_import_origin = origin
-                        .and_then(|value| serde_json::from_str::<serde_json::Value>(&value).ok())
+                        .as_ref()
+                        .map(|(_, value)| value)
                         .is_some_and(|origin| {
-                            origin["provider"].as_str() == Some(kind.as_str())
+                            origin["provider"].as_str() == Some(provider.as_str())
                                 && origin["externalSessionId"].as_str() == Some(trimmed)
                         });
                     if !trimmed.is_empty() && !is_import_origin {
-                        tron_managed.insert((kind, trimmed.to_owned()));
+                        tron_managed.insert((to_provider_kind(provider), trimmed.to_owned()));
                     }
                 }
             }
-
-            let mut already_imported = HashMap::new();
-            let mut stmt_imp = c.prepare(
-                "SELECT i.provider, i.external_session_id, i.tron_session_code
-                 FROM external_session_imports i
-                 JOIN workspace_session_links l ON l.session_id = i.tron_session_code",
-            )?;
-            let mut rows_imp = stmt_imp.query([])?;
-            while let Some(row) = rows_imp.next()? {
-                let provider_raw: String = row.get(0)?;
-                let ext_id: String = row.get(1)?;
-                let tron_code: String = row.get(2)?;
-                if let Ok(kind) = provider_raw.parse::<ProviderSourceKind>() {
-                    already_imported.insert((kind, ext_id), tron_code);
-                }
-            }
-
-            Ok::<_, rusqlite::Error>((tron_managed, already_imported))
-        })
-        .await
-        .map_err(|e| SessionImportError::StorageFailure(e.to_string()))
+        }
+        Ok((tron_managed, already_imported))
     }
 
     fn list_active_workspaces(&self) -> Result<Vec<(String, String)>, SessionImportError> {
@@ -947,17 +993,6 @@ fn map_source_summary(summary: providers::SourceProbeSummary) -> DiscoverSourceV
         workspace_count: summary.workspace_count,
         session_count: summary.session_count,
         error: summary.error,
-    }
-}
-
-fn provider_from_context_key(key: &str) -> Option<ProviderSourceKind> {
-    let rest = key.strip_prefix("tron.external/")?;
-    let (adapter, agent) = rest.split_once('/')?;
-    match (adapter, agent) {
-        ("OPENCODE_RUN", _) | (_, "opencode") => Some(ProviderSourceKind::OpenCode),
-        ("CODEX_EXEC", _) | (_, "codex") => Some(ProviderSourceKind::Codex),
-        ("DSH_HEADLESS", _) | (_, "dsh") => Some(ProviderSourceKind::Dsh),
-        _ => None,
     }
 }
 

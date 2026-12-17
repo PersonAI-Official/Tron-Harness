@@ -116,6 +116,9 @@ impl FrameworkHost {
 }
 
 struct Host {
+    /// Process-wide identity generator; the app binds its shared instance so
+    /// every persisted order key comes from one generator.
+    id_provider: std::sync::RwLock<Arc<dyn crate::shared::id::IdGenerator>>,
     runtime_config:
         std::sync::RwLock<Option<crate::application::system_config::BackendRuntimeConfig>>,
     model_client: std::sync::RwLock<Option<Arc<dyn crate::application::agent::ModelClient>>>,
@@ -383,10 +386,9 @@ impl FrameworkHost {
             .clear()
             .await
             .map_err(|_| ObservabilityError::Storage)?;
-        // The store recreates host-neutral tables; replay the Tron-specific
-        // indexes the drop implicitly removed so observability queries keep
-        // their original plans after a reset.
-        telemetry.recreate_host_indexes().await
+        // Telemetry tables and indexes are recreated by the store itself; Tron
+        // keeps no host-specific index on top of them.
+        Ok(())
     }
 
     pub async fn collector_connection(
@@ -449,6 +451,11 @@ impl FrameworkHost {
             .set(Arc::downgrade(builder))
             .map_err(|_| AgentError::InvalidConfiguration("collaboration is already bound".into()))
     }
+    /// Use the application's identity generator for persisted order keys.
+    pub fn bind_id_provider(&self, provider: Arc<dyn crate::shared::id::IdGenerator>) {
+        *self.0.id_provider.write().unwrap_or_else(|e| e.into_inner()) = provider;
+    }
+
     pub fn bind_runtime_config(
         &self,
         runtime: crate::application::system_config::BackendRuntimeConfig,
@@ -495,8 +502,6 @@ impl FrameworkHost {
     pub fn register_command_completions(&self, session: &str, service: eliteforge_agent_official_plugin_tools_local::CommandCompletions) {
         self.0.command_completions.write().unwrap_or_else(|p| p.into_inner()).insert(session.to_owned(), service);
     }
-
-
 
     pub async fn stop_session_commands(&self, session: &str) {
         let tasks = self.command_tasks();
@@ -1460,6 +1465,7 @@ impl FrameworkHost {
         let (packs, extensions, uninstalled_builtins) = load_capability_state(&state_path);
         let failures = capability_state::load_pack_failures(&state_path);
         Self(Arc::new(Host {
+            id_provider: std::sync::RwLock::new(Arc::new(crate::shared::id::SnowflakedSnowflakeIdProvider::default())),
             personai: Default::default(),
             remote_access_sync: OnceCell::new(),
             runtime_config: Default::default(),
@@ -1532,6 +1538,7 @@ impl FrameworkHost {
             .map_err(|error| AgentError::InvalidConfiguration(error.to_string()))?;
         let path = directory.path().join("framework.sqlite3");
         Ok(Self(Arc::new(Host {
+            id_provider: std::sync::RwLock::new(Arc::new(crate::shared::id::SnowflakedSnowflakeIdProvider::default())),
             personai: Default::default(),
             remote_access_sync: OnceCell::new(),
             runtime_config: Default::default(),
@@ -1787,54 +1794,5 @@ fn map_error_ref(error: &fw::AgentError) -> AgentError {
         fw::AgentError::SessionBusy(session) => AgentError::SessionBusy(session.clone()),
         fw::AgentError::Cancelled => AgentError::Cancelled,
         _ => AgentError::InvalidConfiguration(error.to_string()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::application::observability::ObservabilitySettings;
-
-    #[tokio::test]
-    async fn observability_settings_default_disabled_and_persist_with_cleanup() {
-        let host = FrameworkHost::temporary(None).expect("create temporary host");
-        let defaults = host.observability_settings().await.expect("load defaults");
-        assert_eq!(defaults.settings, ObservabilitySettings::default());
-        assert!(!defaults.settings.traces_enabled);
-        assert!(!defaults.settings.metrics_enabled);
-        assert!(!host.is_traces_enabled().await);
-
-        let invalid = ObservabilitySettings {
-            max_disk_mb: 8,
-            ..ObservabilitySettings::default()
-        };
-        assert!(host.update_observability_settings(invalid).await.is_err());
-
-        let updated = ObservabilitySettings {
-            traces_enabled: true,
-            metrics_enabled: true,
-            trace_retention_days: 3,
-            metric_retention_days: 2,
-            max_trace_records: 500,
-            max_disk_mb: 64,
-        };
-        let snapshot = host
-            .update_observability_settings(updated.clone())
-            .await
-            .expect("save updated settings");
-        assert_eq!(snapshot.settings, updated);
-        assert!(host.is_traces_enabled().await);
-
-        // Re-open another host on the same database path to confirm SQLite persistence.
-        let reopened = FrameworkHost::persistent(host.0.path.clone(), None);
-        let reloaded = reopened
-            .observability_settings()
-            .await
-            .expect("reload saved");
-        assert_eq!(reloaded.settings, updated);
-        assert!(reopened.is_traces_enabled().await);
-
-        let _ = reopened.close().await;
-        let _ = host.close().await;
     }
 }

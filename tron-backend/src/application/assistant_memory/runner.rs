@@ -46,7 +46,7 @@ impl AssistantMemoryAgentRuntime for NativeAssistantMemoryAgentRuntime {
         let (model, route) = self
             .router
             .resolve_initial("", session, assistant, None)
-            .map_err(invalid)?;
+            .map_err(|error| invalid(error.to_string()))?;
         let invocation = self
             .invocation
             .clone()

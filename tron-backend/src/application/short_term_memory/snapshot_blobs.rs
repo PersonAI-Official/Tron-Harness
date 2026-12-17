@@ -1,18 +1,21 @@
-//! Content-addressed deduplicated storage for `tron.context-view` snapshot payloads.
+//! Bounded per-session context snapshots (`context_snapshots`) whose message
+//! and tool payloads are content-addressed through `context_snapshot_blobs`.
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     io::{Read, Write},
 };
 
 use eliteforge_agent_core as fw;
+use crate::adapters::outbound::persistence::sqlite::in_lists::InList;
 use eliteforge_agent_official_plugin_storage_local::SqliteDatabase;
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
+use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::domain::{
-    agent::{AgentMessage, AgentMessagePart, AgentRunContext, EffectiveTool},
+    agent::{AgentMessage, AgentMessagePart, EffectiveTool},
     short_term_memory::ShortTermMemoryError,
 };
 
@@ -176,47 +179,100 @@ fn decode_blob_value(encoding: &str, payload: &[u8]) -> Result<Value, ShortTermM
     .map_err(|_| ShortTermMemoryError::StorageFailure)
 }
 
-/// Persist any unseen blobs and the lightweight `tron.context-view` reference event in one SQLite transaction.
+/// Most recent context snapshots kept per session; older rows are pruned in
+/// the same transaction that writes a new one.
+pub(crate) const MAX_SESSION_SNAPSHOTS: usize = 20;
+
+/// Most parameters bound by one statement. The session takes one, so an `IN`
+/// list next to it holds at most one less; longer lists are split.
+const MAX_BOUND_PARAMS: usize = 500;
+const LIST_CHUNK: usize = MAX_BOUND_PARAMS - 1;
+
+/// One stored context snapshot: its per-session sequence, the assembled
+/// payload and the token budget breakdown recorded next to it.
+pub(crate) struct ContextSnapshot {
+    pub sequence: u64,
+    pub payload: Value,
+    pub budget_breakdown: Value,
+}
+
+/// Context snapshots of specific runs, for matching maintenance windows.
+pub(crate) struct RunSnapshot {
+    pub run_id: String,
+    pub created_at_ms: i64,
+    pub payload: Value,
+}
+
+/// Persist any unseen blobs and the lightweight snapshot row, then prune the
+/// session to [`MAX_SESSION_SNAPSHOTS`], all in one transaction. The session's
+/// deleted-run set is embedded so a later history edit invalidates the
+/// snapshot. Returns the snapshot's sequence (its creation time in ms).
 pub(super) async fn persist_snapshot(
     db: &SqliteDatabase,
-    sessions: &dyn fw::SessionLifecycleStore,
     session: &str,
-    context: &AgentRunContext,
+    run_code: Option<&str>,
     snapshot: PreparedContextSnapshot,
+    deleted_runs: &[fw::RunId],
 ) -> Result<u64, fw::StateError> {
-    let mut event = fw::SessionEvent::new(session, "tron.context-view", snapshot.payload);
-    event.run_id = fw::RunId::parse_str(&context.run_code).ok();
+    let mut payload = snapshot.payload;
+    if let Some(object) = payload.as_object_mut() {
+        object.insert(
+            "deletedRuns".into(),
+            Value::Array(deleted_runs.iter().map(|id| Value::String(id.to_string())).collect()),
+        );
+    }
+    let payload_json =
+        serde_json::to_string(&payload).map_err(|error| fw::StateError::Backend(error.to_string()))?;
+    let budget_breakdown_json = serde_json::to_string(&payload["budgetBreakdown"])
+        .map_err(|error| fw::StateError::Backend(error.to_string()))?;
     let blobs = snapshot.blobs;
     let session_id = session.to_owned();
+    let blobs_session = session_id.clone();
+    let run_id = run_code.map(str::to_owned);
     let created_at = chrono::Utc::now().timestamp_millis();
-    db.transaction(async move {
-        if !blobs.is_empty() {
-            let hashes_json = serde_json::to_string(
-                &blobs
+    let kept = MAX_SESSION_SNAPSHOTS as i64;
+    let sequence = db
+        .transaction(async move {
+            // Unseen blobs only. The lookup is split into bounded `IN` lists
+            // and prepared afresh, so statements of varying shape never fill
+            // the connection's statement cache.
+            let mut existing: HashSet<String> = HashSet::new();
+            for chunk in blobs.chunks(LIST_CHUNK) {
+                let hashes: Vec<String> = chunk
                     .iter()
-                    .map(|blob| blob.content_hash.as_str())
-                    .collect::<Vec<_>>(),
-            )
-            .map_err(|error| fw::StateError::Backend(error.to_string()))?;
-            db.call(move |connection| -> rusqlite::Result<()> {
-                let existing: HashSet<String> = {
-                    let mut query = connection.prepare_cached(
-                        "SELECT content_hash FROM context_snapshot_blobs WHERE session_code=?1 AND content_hash IN (SELECT value FROM json_each(?2))",
-                    )?;
-                    query
-                        .query_map(rusqlite::params![&session_id, &hashes_json], |row| {
-                            row.get(0)
-                        })?
-                        .collect::<rusqlite::Result<HashSet<_>>>()?
-                };
-                if existing.len() < blobs.len() {
-                    let mut insert = connection.prepare_cached(
-                        "INSERT OR IGNORE INTO context_snapshot_blobs (session_code, content_hash, kind, encoding, payload, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    .map(|blob| blob.content_hash.clone())
+                    .collect();
+                let read_session = blobs_session.clone();
+                let found = db
+                    .call_read(move |connection| -> rusqlite::Result<Vec<String>> {
+                        let selected = InList::new(2, hashes.iter().map(String::as_str));
+                        let mut query = connection.prepare(&format!(
+                            "SELECT content_hash FROM context_snapshot_blobs WHERE session_code=?1 AND content_hash IN ({})",
+                            selected.placeholders()
+                        ))?;
+                        let parameters = std::iter::once(rusqlite::types::Value::Text(
+                            read_session,
+                        ))
+                        .chain(selected.into_values());
+                        query
+                            .query_map(rusqlite::params_from_iter(parameters), |row| {
+                                row.get(0)
+                            })?
+                            .collect()
+                    })
+                    .await
+                    .map_err(|error| fw::StateError::Backend(error.to_string()))?;
+                existing.extend(found);
+            }
+            if existing.len() < blobs.len() {
+                db.call(move |connection| -> rusqlite::Result<()> {
+                    let mut insert = connection.prepare(
+                        "INSERT INTO context_snapshot_blobs (session_code, content_hash, kind, encoding, payload, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(session_code, content_hash) DO NOTHING",
                     )?;
                     for blob in blobs {
                         if !existing.contains(&blob.content_hash) {
                             insert.execute(rusqlite::params![
-                                &session_id,
+                                &blobs_session,
                                 blob.content_hash,
                                 blob.kind,
                                 blob.encoding,
@@ -225,16 +281,243 @@ pub(super) async fn persist_snapshot(
                             ])?;
                         }
                     }
+                    Ok(())
+                })
+                .await
+                .map_err(|error| fw::StateError::Backend(error.to_string()))?;
+            }
+            let sequence = db
+                .call(move |connection| -> rusqlite::Result<i64> {
+                    // Strictly increasing per session, so a sequence identifies one row.
+                    let latest: i64 = connection.query_row(
+                        "SELECT COALESCE(MAX(created_at_ms), 0) FROM context_snapshots WHERE session_id=?1",
+                        [&session_id],
+                        |row| row.get(0),
+                    )?;
+                    let sequence = created_at.max(latest.saturating_add(1));
+                    connection.execute(
+                        "INSERT INTO context_snapshots(id, session_id, run_id, step_id, budget_breakdown_json, payload_json, created_at_ms) VALUES (?1, ?2, ?3, NULL, ?4, ?5, ?6)",
+                        rusqlite::params![fw::RunId::new_v4().to_string(), session_id, run_id, budget_breakdown_json, payload_json, sequence],
+                    )?;
+                    // Prune the session to its newest snapshots, then the
+                    // blobs none of them references, in this same transaction.
+                    connection.execute(
+                        "DELETE FROM context_snapshots WHERE session_id=?1 AND id NOT IN (SELECT id FROM context_snapshots WHERE session_id=?1 ORDER BY created_at_ms DESC LIMIT ?2)",
+                        rusqlite::params![session_id, kept],
+                    )?;
+                    prune_orphan_blobs(connection, &session_id)?;
+                    Ok(sequence)
+                })
+                .await
+                .map_err(|error| fw::StateError::Backend(error.to_string()))?;
+            Ok(sequence as u64)
+        })
+        .await?;
+    Ok(sequence)
+}
+
+/// The blob hashes a snapshot payload references (`messageRefs`, `toolRefs`).
+/// `None` when the payload cannot be read. Format v1 payloads inline their
+/// content and reference no blobs.
+fn snapshot_blob_refs(payload: &str) -> Option<Vec<String>> {
+    let value: Value = serde_json::from_str(payload).ok()?;
+    let mut refs = Vec::new();
+    for key in ["messageRefs", "toolRefs"] {
+        match value.get(key) {
+            None => {}
+            Some(Value::Array(items)) => {
+                for item in items {
+                    refs.push(item.as_str()?.to_owned());
                 }
-                Ok(())
+            }
+            Some(_) => return None,
+        }
+    }
+    Some(refs)
+}
+
+/// Delete the blobs of `session` that none of its snapshots reference and
+/// return how many were removed. Snapshot payloads embed the hashes, so the
+/// live set is collected in Rust; an unreadable payload keeps every blob,
+/// since a missing blob would make that snapshot unreadable.
+fn prune_orphan_blobs(connection: &rusqlite::Connection, session: &str) -> rusqlite::Result<usize> {
+    let payloads: Vec<String> = {
+        let mut query =
+            connection.prepare("SELECT payload_json FROM context_snapshots WHERE session_id=?1")?;
+        query
+            .query_map([session], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let mut referenced: HashSet<String> = HashSet::new();
+    for payload in &payloads {
+        let Some(refs) = snapshot_blob_refs(payload) else {
+            return Ok(0);
+        };
+        referenced.extend(refs);
+    }
+    let stored: Vec<String> = {
+        let mut query = connection
+            .prepare("SELECT content_hash FROM context_snapshot_blobs WHERE session_code=?1")?;
+        query
+            .query_map([session], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let orphans: Vec<&String> = stored
+        .iter()
+        .filter(|hash| !referenced.contains(*hash))
+        .collect();
+    let mut removed = 0;
+    for chunk in orphans.chunks(LIST_CHUNK) {
+        let selected = InList::new(2, chunk.iter().map(|hash| hash.as_str()));
+        let placeholders = selected.placeholders().to_owned();
+        let parameters = std::iter::once(rusqlite::types::Value::Text(session.to_owned()))
+            .chain(selected.into_values());
+        removed += connection.execute(
+            &format!(
+                "DELETE FROM context_snapshot_blobs WHERE session_code=?1 AND content_hash IN ({placeholders})",
+            ),
+            rusqlite::params_from_iter(parameters),
+        )?;
+    }
+    Ok(removed)
+}
+
+/// Reclaim orphan blobs of every session, each in its own write transaction.
+/// Returns the number of blobs removed.
+pub(crate) async fn sweep_snapshot_blobs(db: &SqliteDatabase) -> Result<usize, fw::StateError> {
+    let sessions: Vec<String> = db
+        .call_read(move |connection| -> rusqlite::Result<Vec<String>> {
+            let mut query =
+                connection.prepare("SELECT DISTINCT session_code FROM context_snapshot_blobs")?;
+            query
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect()
+        })
+        .await
+        .map_err(|error| fw::StateError::Backend(error.to_string()))?;
+    let mut removed = 0;
+    for session in sessions {
+        removed += db
+            .call(move |connection| prune_orphan_blobs(connection, &session))
+            .await
+            .map_err(|error| fw::StateError::Backend(error.to_string()))?;
+    }
+    Ok(removed)
+}
+
+fn read_snapshot(row: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, String, String)> {
+    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+}
+
+fn parse_snapshot(row: Option<(i64, String, String)>) -> Result<Option<ContextSnapshot>, fw::StateError> {
+    row.map(|(sequence, payload_json, budget_json)| {
+        Ok(ContextSnapshot {
+            sequence: u64::try_from(sequence).map_err(|_| fw::StateError::Backend("snapshot sequence is invalid".into()))?,
+            payload: serde_json::from_str(&payload_json).map_err(|error| fw::StateError::Backend(error.to_string()))?,
+            budget_breakdown: serde_json::from_str(&budget_json).unwrap_or(Value::Null),
+        })
+    })
+    .transpose()
+}
+
+/// The newest snapshot of a session, if any.
+pub(crate) async fn latest_snapshot(
+    db: &SqliteDatabase,
+    session: &str,
+) -> Result<Option<ContextSnapshot>, fw::StateError> {
+    let session = session.to_owned();
+    parse_snapshot(
+        db.call_read(move |connection| {
+            connection
+                .query_row(
+                    "SELECT created_at_ms, payload_json, budget_breakdown_json FROM context_snapshots WHERE session_id=?1 ORDER BY created_at_ms DESC LIMIT 1",
+                    [session],
+                    read_snapshot,
+                )
+                .optional()
+        })
+        .await
+        .map_err(|error| fw::StateError::Backend(error.to_string()))?,
+    )
+}
+
+/// The newest snapshot of a session recorded at or before `sequence`.
+pub(crate) async fn snapshot_at_sequence(
+    db: &SqliteDatabase,
+    session: &str,
+    sequence: u64,
+) -> Result<Option<ContextSnapshot>, fw::StateError> {
+    let session = session.to_owned();
+    let before = i64::try_from(sequence).unwrap_or(i64::MAX);
+    parse_snapshot(
+        db.call_read(move |connection| {
+            connection
+                .query_row(
+                    "SELECT created_at_ms, payload_json, budget_breakdown_json FROM context_snapshots WHERE session_id=?1 AND created_at_ms<=?2 ORDER BY created_at_ms DESC LIMIT 1",
+                    params![session, before],
+                    read_snapshot,
+                )
+                .optional()
+        })
+        .await
+        .map_err(|error| fw::StateError::Backend(error.to_string()))?,
+    )
+}
+
+/// Every retained snapshot of the given runs, oldest first. The runs are
+/// looked up in bounded `IN` lists and merged by creation time.
+pub(crate) async fn run_snapshots(
+    db: &SqliteDatabase,
+    session: &str,
+    run_ids: &[String],
+) -> Result<Vec<RunSnapshot>, fw::StateError> {
+    let mut rows: Vec<(String, i64, String)> = Vec::new();
+    for chunk in run_ids.chunks(LIST_CHUNK) {
+        let selected = InList::new(2, chunk.iter().map(String::as_str));
+        let sql = format!(
+            "SELECT run_id, created_at_ms, payload_json FROM context_snapshots WHERE session_id=?1 AND run_id IN ({}) ORDER BY created_at_ms",
+            selected.placeholders()
+        );
+        let parameters = std::iter::once(rusqlite::types::Value::Text(session.to_owned()))
+            .chain(selected.into_values())
+            .collect::<Vec<_>>();
+        let found = db
+            .call_read(move |connection| {
+                connection
+                    .prepare(&sql)?
+                    .query_map(rusqlite::params_from_iter(parameters), |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, i64>(1)?,
+                            row.get::<_, String>(2)?,
+                        ))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()
             })
             .await
             .map_err(|error| fw::StateError::Backend(error.to_string()))?;
-        }
-        let stored = sessions.append_event(event).await?;
-        Ok(stored.sequence)
-    })
-    .await
+        rows.extend(found);
+    }
+    rows.sort_by_key(|(_, created_at_ms, _)| *created_at_ms);
+    rows.into_iter()
+        .map(|(run_id, created_at_ms, payload_json)| {
+            Ok(RunSnapshot {
+                run_id,
+                created_at_ms,
+                payload: serde_json::from_str(&payload_json)
+                    .map_err(|error| fw::StateError::Backend(error.to_string()))?,
+            })
+        })
+        .collect()
+}
+
+/// Deleted-run identities recorded in a snapshot when it was taken.
+pub(crate) fn snapshot_deleted_runs(snapshot: &ContextSnapshot) -> Vec<String> {
+    snapshot
+        .payload["deletedRuns"]
+        .as_array()
+        .map(|runs| runs.iter().filter_map(|run| run.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default()
 }
 
 /// Fetch only the requested hashes for `session_code` and reconstruct them in the exact order of `refs`.
@@ -253,27 +536,34 @@ pub(super) async fn load_ordered_values(
         .into_iter()
         .map(str::to_owned)
         .collect();
-    let hashes_json =
-        serde_json::to_string(&unique).map_err(|_| ShortTermMemoryError::StorageFailure)?;
-    let session = session_code.to_owned();
-    let rows = db
-        .call_read(
-            move |connection| -> rusqlite::Result<Vec<(String, String, Vec<u8>)>> {
-                let mut query = connection.prepare_cached(
-                    "SELECT content_hash, encoding, payload FROM context_snapshot_blobs WHERE session_code=?1 AND content_hash IN (SELECT value FROM json_each(?2))",
-                )?;
-                query
-                    .query_map(rusqlite::params![&session, &hashes_json], |row| {
-                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-                    })?
-                    .collect()
-            },
-        )
-        .await
-        .map_err(|_| ShortTermMemoryError::StorageFailure)?;
-    let mut by_hash = HashMap::with_capacity(rows.len());
-    for (hash, encoding, payload) in rows {
-        by_hash.insert(hash, decode_blob_value(&encoding, &payload)?);
+    // The lookup is split into bounded `IN` lists and prepared afresh: their
+    // count varies with every snapshot, so caching would only thrash.
+    let mut by_hash = HashMap::new();
+    for chunk in unique.chunks(LIST_CHUNK) {
+        let selected = InList::new(2, chunk.iter().map(String::as_str));
+        let sql = format!(
+            "SELECT content_hash, encoding, payload FROM context_snapshot_blobs WHERE session_code=?1 AND content_hash IN ({})",
+            selected.placeholders()
+        );
+        let parameters = std::iter::once(rusqlite::types::Value::Text(session_code.to_owned()))
+            .chain(selected.into_values())
+            .collect::<Vec<_>>();
+        let rows = db
+            .call_read(
+                move |connection| -> rusqlite::Result<Vec<(String, String, Vec<u8>)>> {
+                    let mut query = connection.prepare(&sql)?;
+                    query
+                        .query_map(rusqlite::params_from_iter(parameters), |row| {
+                            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                        })?
+                        .collect()
+                },
+            )
+            .await
+            .map_err(|_| ShortTermMemoryError::StorageFailure)?;
+        for (hash, encoding, payload) in rows {
+            by_hash.insert(hash, decode_blob_value(&encoding, &payload)?);
+        }
     }
     let mut ordered = Vec::with_capacity(refs.len());
     for hash in refs {

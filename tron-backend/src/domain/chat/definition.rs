@@ -218,6 +218,10 @@ pub enum ChatError {
     ArtifactNotFound,
     ArtifactChanged,
     ArtifactUnavailable,
+    PlanNotFound,
+    PlanRevisionConflict,
+    PlanContentTooLarge,
+    PlanInvalidInput(String),
     AnnotationsInvalid,
     RequestedSkillsInvalid,
     RequestedSkillForbidden,
@@ -256,6 +260,14 @@ impl Display for ChatError {
             Self::ArtifactNotFound => f.write_str("delivered file was not found"),
             Self::ArtifactChanged => f.write_str("delivered file changed after delivery"),
             Self::ArtifactUnavailable => f.write_str("delivered file is unavailable"),
+            Self::PlanNotFound => f.write_str("session plan was not found"),
+            Self::PlanRevisionConflict => {
+                f.write_str("session plan revision changed; reload before approving")
+            }
+            Self::PlanContentTooLarge => f.write_str("session plan content is too large"),
+            Self::PlanInvalidInput(message) => {
+                write!(f, "session plan input is invalid: {message}")
+            }
             Self::AttachmentInvalid(message) => write!(f, "chat attachment is invalid: {message}"),
             Self::AttachmentNotFound => f.write_str("chat attachment was not found"),
             Self::AnnotationsInvalid => f.write_str("invalid conversation annotations"),

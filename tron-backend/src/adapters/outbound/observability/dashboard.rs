@@ -8,7 +8,6 @@ impl DashboardRepository for TelemetryProjection {
     fn dashboard(&self, workspace: &str) -> Result<ObservabilityDashboard, ObservabilityError> {
         let q = TraceQuery {
             filters: Default::default(),
-            category: None,
             sorts: Vec::new(),
             sort_by: Default::default(),
             sort_direction: Default::default(),

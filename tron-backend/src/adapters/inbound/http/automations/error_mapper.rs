@@ -56,6 +56,11 @@ pub fn automation_error_response(error: AutomationError) -> Response {
             "CHAT_SESSION_RUN_ACTIVE",
             "error.chat.session_run_active",
         ),
+        AutomationError::ExecutionRunning => (
+            StatusCode::CONFLICT,
+            "AUTOMATION_EXECUTION_RUNNING",
+            "automations.execution_running",
+        ),
         AutomationError::StorageFailure => (
             StatusCode::INTERNAL_SERVER_ERROR,
             "AUTOMATION_STORAGE_FAILED",

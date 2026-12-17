@@ -6,8 +6,9 @@ import { useTranslation } from "react-i18next";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { requestApi } from "@/shared/api/httpClient";
 import { useProfileStore } from "@/store/profileStore";
-import { latestChatComposerMetrics } from "../model/chatComposerMetrics";
+import { latestChatComposerMetrics, mergeChatComposerMetrics } from "../model/chatComposerMetrics";
 import type { ContextAssemblySnapshot } from "../model/contextAssemblyReport";
+import { useChatHistoryUsage } from "../hooks/useChatHistoryUsage";
 import "./ChatComposerMetrics.css";
 
 const RING_RADIUS = 5.5;
@@ -64,9 +65,18 @@ export function ChatComposerMetrics({
   const metricsRef = useRef<HTMLDivElement>(null);
   const [hidden, setHidden] = useState(false);
   const enabled = visible && !hidden && Boolean(sessionCode);
+  // Reloaded sessions have no audit events; the session cache rate comes from
+  // the committed steps of `usage-summary`, shared with the context panel's read.
+  const history = useChatHistoryUsage(sessionCode ?? "", {
+    assistantCode: assistantCode ?? undefined,
+    workspaceCode,
+    enabled,
+    running,
+    refreshInterval: running && enabled ? 2_000 : false,
+  });
   // Poll inside the indicator so unchanged metrics never re-render the chat.
   // Keep only the aggregate in the cache, not the full session event history.
-  const { data: metrics } = useQuery({
+  const { data: live } = useQuery({
     queryKey: [...composerMetricsKey(sessionCode), userCode, workspaceCode, assistantCode],
     enabled,
     refetchInterval: running && enabled ? 2_000 : false,
@@ -90,6 +100,7 @@ export function ChatComposerMetrics({
       );
     },
   });
+  const metrics = useMemo(() => mergeChatComposerMetrics(live ?? null, history.view), [live, history.view]);
   useLayoutEffect(() => {
     const element = metricsRef.current;
     const addon = element?.parentElement;

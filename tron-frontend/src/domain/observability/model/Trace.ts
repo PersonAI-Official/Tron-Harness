@@ -52,7 +52,6 @@ export interface TraceQuery {
   status?: string | null;
   agentCode?: string | null;
   keywordAliases?: string[];
-  category?: "Page" | "Agent";
   sorts?: { field: TraceSortField; direction: "Asc" | "Desc" }[];
   sortBy?: TraceSortField;
   sortDirection?: "Asc" | "Desc";

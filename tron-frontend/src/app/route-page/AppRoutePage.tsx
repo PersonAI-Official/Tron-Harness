@@ -4,6 +4,8 @@ import { ProfileMenuLink } from "@/domain/profile/pages/LocalProfilesPage";
 import { UpdateNotification } from "@/domain/update/UpdateNotification";
 import { ReleaseNotesDialog } from "@/domain/update/ReleaseNotesDialog";
 import { SessionImportOnboardingPrompt } from "@/domain/session-import/components/SessionImportOnboardingPrompt";
+import { ModelSetupGuardProvider } from "@/domain/model/components/ModelSetupGuardProvider";
+import { useModelReadiness } from "@/domain/model/hooks/useModelReadiness";
 import { settingsNavigation } from "@/domain/settings/constants/settingsNavigation";
 import { SettingsShell } from "@/shared/layout/SettingsShell";
 import { TronShell } from "@/shared/layout/Shell";
@@ -123,6 +125,7 @@ export default function AppRoutePage() {
 }
 
 function WorkspaceRoutes() {
+  const readiness = useModelReadiness();
   useEffect(() => {
     void useAppShellStore.getState().loadShortcutDefaults().catch((error: unknown) => {
       console.warn("Unable to load shortcut defaults; using bundled defaults", error);
@@ -393,39 +396,43 @@ function WorkspaceRoutes() {
     const { route } = resolved;
     // Settings 页面不使用 keep-alive，直接渲染
     return (
-      <SettingsShell
-        activeItem={route.settingsNav ?? route.title}
-        contentClassName={route.shellConfig?.contentClassName}
-        items={scopedSettingsNavigation}
-      >
-        <MotionReveal preset="fade" replayKey={pathname} className="h-full">
-        <Routes>
-          <Route path={new URL(route.route, "https://tron.local").pathname} element={<SuspendedRoute>{ /^observability\./.test(route.pageId)
-            ? <PlatformWorkspaceScope inlineFilter={["observability.dashboard", "observability.logs", "observability.metrics", "observability.traces", "observability.traceDetail"].includes(route.pageId)} showScopeHelp={!["observability.dashboard", "observability.logs", "observability.traces", "observability.metrics"].includes(route.pageId)} allowAll={route.pageId.startsWith("observability.")}><resolved.Component key={routeRenderKey} /></PlatformWorkspaceScope>
-            : <resolved.Component key={routeRenderKey} /> }</SuspendedRoute>} />
-        </Routes>
-        </MotionReveal>
-      </SettingsShell>
+      <ModelSetupGuardProvider>
+        <SettingsShell
+          activeItem={route.settingsNav ?? route.title}
+          contentClassName={route.shellConfig?.contentClassName}
+          items={scopedSettingsNavigation}
+        >
+          <MotionReveal preset="fade" replayKey={pathname} className="h-full">
+          <Routes>
+            <Route path={new URL(route.route, "https://tron.local").pathname} element={<SuspendedRoute>{ /^observability\./.test(route.pageId)
+              ? <PlatformWorkspaceScope inlineFilter={["observability.dashboard", "observability.logs", "observability.metrics", "observability.traces", "observability.traceDetail"].includes(route.pageId)} showScopeHelp={!["observability.dashboard", "observability.logs", "observability.traces", "observability.metrics"].includes(route.pageId)} allowAll={route.pageId.startsWith("observability.")}><resolved.Component key={routeRenderKey} /></PlatformWorkspaceScope>
+              : <resolved.Component key={routeRenderKey} /> }</SuspendedRoute>} />
+          </Routes>
+          </MotionReveal>
+        </SettingsShell>
+      </ModelSetupGuardProvider>
     );
   }
 
   const route = resolved?.route;
   return (
-    <TronShell
-      activeItem={
-        route?.activeNav ?? resolveActiveItem(pathname)?.label ?? "Apps"
-      }
-      contentClassName={route?.shellConfig?.contentClassName}
-      searchPlaceholder={
-        route?.shellConfig?.searchPlaceholder
-          ? t("shell:placeholders.search")
-          : undefined
-      }
-      userMenuContent={<ProfileMenuLink />}
-    >
-      {cachedRouteContents}
-      {!resolved && pathname !== "/workspace" ? <ConsoleFallbackPage /> : null}
-      <SessionImportOnboardingPrompt enabled={pathname === "/workspace"} />
-    </TronShell>
+    <ModelSetupGuardProvider>
+      <TronShell
+        activeItem={
+          route?.activeNav ?? resolveActiveItem(pathname)?.label ?? "Apps"
+        }
+        contentClassName={route?.shellConfig?.contentClassName}
+        searchPlaceholder={
+          route?.shellConfig?.searchPlaceholder
+            ? t("shell:placeholders.search")
+            : undefined
+        }
+        userMenuContent={<ProfileMenuLink />}
+      >
+        {cachedRouteContents}
+        {!resolved && pathname !== "/workspace" ? <ConsoleFallbackPage /> : null}
+        <SessionImportOnboardingPrompt enabled={pathname === "/workspace" && Boolean(readiness.data?.chatReady)} />
+      </TronShell>
+    </ModelSetupGuardProvider>
   );
 }

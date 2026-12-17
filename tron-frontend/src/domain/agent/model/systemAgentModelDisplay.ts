@@ -72,6 +72,16 @@ export function duplicateModelDisambiguator(
   return candidate !== displayName.trim() ? candidate : trimmedModelName;
 }
 
+/**
+ * Strip a leading vendor label from a catalog model display name, such as the
+ * `DeepSeek: ` prefix in `DeepSeek: DeepSeek V4.1 Flash`.
+ */
+export function stripModelDisplayVendorPrefix(displayName: string): string {
+  const trimmed = displayName.trim();
+  const match = /^[^:：]+[:：]\s*(.+)$/.exec(trimmed);
+  return match?.[1].trim() || trimmed;
+}
+
 /** Build a multi-line tooltip with display name, provider, model ID, and vendor. */
 export function formatModelOptionTitle({
   displayName,

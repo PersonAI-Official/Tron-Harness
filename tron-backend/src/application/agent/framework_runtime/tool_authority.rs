@@ -37,6 +37,20 @@ fn framework_artifact_binding(
         )
 }
 
+/// The session plan pack is host infrastructure: its single `save_plan` tool is
+/// leased only for plan-mode root session runs, carries no product ACL entry
+/// and writes only the session's own `.tron/plan.md` document.
+fn framework_session_plan_binding(
+    extensions: &fw::Extensions,
+    descriptor: &fw::ToolDescriptor,
+) -> bool {
+    extensions
+        .get::<tron_harness_capability::SessionPlanRunOptions>()
+        .is_some()
+        && descriptor.id == tron_harness_capability::session_plan::TOOL_ID
+        && descriptor.call_name == tron_harness_capability::session_plan::TOOL_CALL_NAME
+}
+
 fn framework_a2ui_binding(extensions: &fw::Extensions, descriptor: &fw::ToolDescriptor) -> bool {
     eliteforge_agent_official_plugin_a2ui::negotiated(extensions)
         && (eliteforge_agent_official_plugin_a2ui::is_a2ui_tool(descriptor)
@@ -78,6 +92,7 @@ pub(crate) fn map_authorized_descriptor(
     }
     if framework_a2ui_binding(extensions, descriptor)
         || framework_artifact_binding(extensions, descriptor)
+        || framework_session_plan_binding(extensions, descriptor)
         || native_skill_descriptor(descriptor)
     {
         return Ok(EffectiveTool {
@@ -87,6 +102,8 @@ pub(crate) fn map_authorized_descriptor(
                     "skill"
                 } else if framework_artifact_binding(extensions, descriptor) {
                     "artifacts"
+                } else if framework_session_plan_binding(extensions, descriptor) {
+                    "plan"
                 } else {
                     "a2ui"
                 }
@@ -369,6 +386,7 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         if (!state.product_tool_authority.contains(name)
             && !framework_a2ui_binding(&run.extensions, &binding.descriptor)
             && !framework_artifact_binding(&run.extensions, &binding.descriptor)
+            && !framework_session_plan_binding(&run.extensions, &binding.descriptor)
             && !(self.skills.is_some() && native_skill_descriptor(&binding.descriptor)))
             || overridden_native_skill(&host, &state, &binding.descriptor)
         {
@@ -377,6 +395,7 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         if (self.skills.is_some() && native_skill_descriptor(&binding.descriptor))
             || framework_a2ui_binding(&run.extensions, &binding.descriptor)
             || framework_artifact_binding(&run.extensions, &binding.descriptor)
+            || framework_session_plan_binding(&run.extensions, &binding.descriptor)
         {
             return Ok(fw::ToolBindingAdmission::Allow);
         }
@@ -686,6 +705,7 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
             .product_tool_authority
             .contains(&invocation.descriptor.call_name)
             && !framework_artifact_binding(&invocation.run.extensions, invocation.descriptor)
+            && !framework_session_plan_binding(&invocation.run.extensions, invocation.descriptor)
             && !(framework_a2ui_binding(&invocation.run.extensions, invocation.descriptor)
                 && (!native_skill_descriptor(invocation.descriptor)
                     || invocation

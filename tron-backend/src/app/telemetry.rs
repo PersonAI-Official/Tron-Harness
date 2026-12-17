@@ -11,7 +11,7 @@ use eliteforge_agent_official_plugin_storage_local::TelemetryStoragePlugin;
 use eliteforge_agent_plugin_core::PluginContainer;
 use opentelemetry::{
     Context, KeyValue,
-    trace::{FutureExt, Span as _, SpanKind},
+    trace::{FutureExt, Span as _},
     trace::{TraceContextExt, Tracer, TracerProvider},
 };
 use std::{
@@ -49,18 +49,8 @@ pub(crate) fn record_error(
     }
 }
 
-/// Tron-specific observability indexes on top of the framework-neutral
-/// telemetry tables. The store's clear() drops and recreates its tables, which
-/// implicitly removes these indexes; replay this batch to restore them.
-const HOST_INDEXES: &str = "CREATE INDEX IF NOT EXISTS ef_telemetry_traces_workspace_time ON ef_telemetry_traces(json_extract(attributes,'$.\"tron.workspace.code\"'),started_at DESC,trace_id DESC);
-             CREATE INDEX IF NOT EXISTS ef_telemetry_agent_roots_time ON ef_telemetry_spans(json_extract(data,'$.startedAt') DESC,trace_id,span_id) WHERE json_extract(data,'$.name') IN ('tron.session.run','tron.assistant.execute');
-             CREATE INDEX IF NOT EXISTS ef_telemetry_agent_roots_workspace ON ef_telemetry_spans(json_extract(data,'$.attributes.\"tron.workspace.code\"'),json_extract(data,'$.startedAt') DESC,trace_id,span_id) WHERE json_extract(data,'$.name') IN ('tron.session.run','tron.assistant.execute');
-             CREATE INDEX IF NOT EXISTS ef_telemetry_agent_roots_session ON ef_telemetry_spans(json_extract(data,'$.attributes.\"tron.session.code\"'),json_extract(data,'$.startedAt') DESC,trace_id,span_id) WHERE json_extract(data,'$.name') IN ('tron.session.run','tron.assistant.execute');
-             CREATE INDEX IF NOT EXISTS ef_telemetry_page_roots_time ON ef_telemetry_traces(started_at DESC,trace_id) WHERE json_extract(attributes,'$.\"tron.trace.page\"')='true';";
-
 pub struct LocalTelemetry {
     pub(crate) store: Arc<dyn TelemetryStore>,
-    query_database: eliteforge_agent_official_plugin_storage_local::SqliteDatabase,
     pub(crate) runtime: Arc<OtelRuntimeService>,
     pub endpoint: String,
     pub(crate) authorization: String,
@@ -122,19 +112,9 @@ impl LocalTelemetry {
             .ok_or(ObservabilityError::Storage)?
             .0
             .clone();
-        let query_database = services
-            .get::<eliteforge_agent_official_plugin_storage_local::SqliteDatabase>()
-            .ok_or(ObservabilityError::Storage)?
-            .as_ref()
-            .clone();
-        // These indexes serve Tron-specific observability views. The reusable
-        // telemetry store owns only host-neutral schema and indexes.
-        query_database
-            .call(|connection| connection.execute_batch(HOST_INDEXES))
-            .await
-            .map_err(|_| ObservabilityError::Storage)?;
+        // Observability views only use the store's structured record queries,
+        // so Tron needs no private indexes on the host-neutral telemetry schema.
         Ok(Self {
-            query_database,
             store,
             runtime,
             endpoint: collector.endpoint.clone(),
@@ -161,18 +141,9 @@ impl LocalTelemetry {
     }
     pub fn service(&self) -> ObservabilityService {
         ObservabilityService(Arc::new(TelemetryProjection {
-            database: self.query_database.clone(),
             store: self.store.clone(),
             instance_id: self.runtime.instance_id.clone(),
         }))
-    }
-    /// Replay Tron-specific indexes after the store dropped and recreated the
-    /// host-neutral telemetry tables during a reset.
-    pub(crate) async fn recreate_host_indexes(&self) -> Result<(), ObservabilityError> {
-        self.query_database
-            .call(|connection| connection.execute_batch(HOST_INDEXES))
-            .await
-            .map_err(|_| ObservabilityError::Storage)
     }
     pub fn connection(&self) -> CollectorConnection {
         let settings = self.settings.read().unwrap_or_else(|e| e.into_inner());
@@ -228,6 +199,10 @@ impl LocalTelemetry {
         )
         .map_err(|_| ObservabilityError::Storage)
     }
+    /// Start one named background operation. Only agent execution roots are
+    /// persisted as traces (session runs register themselves through `begin`);
+    /// any other operation stays in-process and never reaches the trace
+    /// store, so telemetry only holds what users inspect in the trace page.
     pub(crate) fn begin_operation(
         &self,
         name: &str,
@@ -235,6 +210,9 @@ impl LocalTelemetry {
         attributes: Vec<KeyValue>,
     ) -> TraceGuard {
         if !self.traces_enabled.load(Ordering::Acquire) {
+            return TraceGuard::disabled();
+        }
+        if !AGENT_OPERATION_ROOTS.contains(&name) {
             return TraceGuard::disabled();
         }
         let tracer = self.runtime.traces.tracer("tron.background");
@@ -254,23 +232,6 @@ impl LocalTelemetry {
             parent,
             metadata,
         )
-    }
-
-    pub fn begin_http(&self, method: &str, path: &str, parent: &Context) -> Context {
-        if !self.traces_enabled.load(Ordering::Acquire) {
-            return Context::new();
-        }
-        let tracer = self.runtime.traces.tracer("tron.http");
-        let span = tracer
-            .span_builder(format!("{method} {path}"))
-            .with_kind(SpanKind::Server)
-            .with_attributes([
-                KeyValue::new("tron.trace.page", "true"),
-                KeyValue::new("http.request.method", method.to_owned()),
-                KeyValue::new("url.path", path.to_owned()),
-            ])
-            .start_with_context(&tracer, parent);
-        parent.with_value(self.runtime.clone()).with_span(span)
     }
 
     pub fn begin(
@@ -370,6 +331,10 @@ impl LocalTelemetry {
         }
     }
 }
+/// Background operations that are agent executions and therefore persisted.
+/// New execution entry points must be listed here to appear in traces.
+const AGENT_OPERATION_ROOTS: &[&str] = &["tron.assistant.execute", "tron.automation.execute"];
+
 pub struct TraceGuard(
     pub(super) Context,
     Option<Arc<dyn TelemetryStore>>,

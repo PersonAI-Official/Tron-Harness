@@ -311,6 +311,7 @@ export const shell = {
     selectorTitle: "领域选择器",
   },
   tabs: {
+    closeAll: "关闭所有标签页",
     closeLeft: "关闭左侧标签页",
     closeOthers: "关闭其他标签页",
     closeRight: "关闭右侧标签页",

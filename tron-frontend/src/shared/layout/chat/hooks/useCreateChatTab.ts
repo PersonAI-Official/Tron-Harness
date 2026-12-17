@@ -1,14 +1,17 @@
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
+import { useModelSetupGuard } from "@/domain/model/components/ModelSetupGuardProvider";
 import { useTabStore } from "@/store/tabStore";
 
 /** A draft is a local tab. Only the first submission creates a server session. */
 export function useCreateChatTab(workspaceCode: string, projectCode?: string, directoryCode?: string) {
   const navigate = useNavigate();
   const { t } = useTranslation("shell");
+  const { ensureChatModelReady } = useModelSetupGuard();
 
   function create(targetDirectoryCode = directoryCode, initialChatMessage?: string) {
     if (!workspaceCode) return;
+    if (!ensureChatModelReady()) return;
     const draftCode = crypto.randomUUID();
     const params = new URLSearchParams({ draftCode, workspaceCode });
     if (projectCode) params.set("projectCode", projectCode);

@@ -1,6 +1,7 @@
 //! Session-keyed collaboration metadata and completion outbox.
 //! The session_id is the Framework native identity; there is no separate Thread ID.
 use super::*;
+use crate::adapters::outbound::persistence::sqlite::in_lists::InList;
 use crate::domain::agent::{AgentCollaborationOwner, AgentExecutionScope};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
@@ -61,6 +62,16 @@ pub(in crate::application::agent::framework_runtime::host) fn owner(
 fn state_error(error: impl std::fmt::Display) -> fw::StateError {
     fw::StateError::Backend(error.to_string())
 }
+/// Scalar mirror of `summary.status`, stored next to the record for filtering.
+fn status_code(record: &ThreadRecord) -> String {
+    serde_json::to_value(&record.summary.status)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
 impl FrameworkHost {
     pub(super) async fn running_thread_ids(&self) -> Result<Vec<String>, fw::AgentError> {
         self.shared_database()
@@ -69,7 +80,7 @@ impl FrameworkHost {
                 let mut query = connection
                     .prepare(
                         "SELECT session_id FROM collaboration_threads \
-                 WHERE json_extract(record_json,'$.summary.status')='Running' ORDER BY session_id",
+                         WHERE status='Running' ORDER BY session_id",
                     )
                     .map_err(state_error)?;
                 query
@@ -90,20 +101,19 @@ impl FrameworkHost {
         if origins.is_empty() {
             return Ok(vec![]);
         }
-        let origins = serde_json::to_string(origins).map_err(failure)?;
+        let origins = origins.to_vec();
+        let list = InList::new(1, origins.iter().map(String::as_str));
+        let sql = format!(
+            "SELECT session_id FROM collaboration_threads \
+             WHERE status='Running' AND origin_session_code IN ({}) ORDER BY session_id",
+            list.placeholders()
+        );
         self.shared_database()
             .await?
             .call_read(move |connection| {
-                let mut query = connection
-                    .prepare(
-                        "SELECT session_id FROM collaboration_threads \
-                 WHERE json_extract(record_json,'$.summary.status')='Running' \
-                   AND json_extract(record_json,'$.originSessionCode') \
-                       IN (SELECT value FROM json_each(?1)) ORDER BY session_id",
-                    )
-                    .map_err(state_error)?;
+                let mut query = connection.prepare(&sql).map_err(state_error)?;
                 query
-                    .query_map([origins], |row| row.get(0))
+                    .query_map(list.params(), |row| row.get(0))
                     .map_err(state_error)?
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(state_error)
@@ -119,21 +129,19 @@ impl FrameworkHost {
         if origins.is_empty() {
             return Ok(vec![]);
         }
-        let origins = serde_json::to_string(origins).map_err(failure)?;
+        let origins = origins.to_vec();
+        let list = InList::new(1, origins.iter().map(String::as_str));
+        let sql = format!(
+            "SELECT DISTINCT origin_session_code FROM collaboration_threads \
+             WHERE status='Running' AND origin_session_code IN ({})",
+            list.placeholders()
+        );
         self.shared_database()
             .await?
             .call_read(move |connection| {
-                let mut query = connection
-                    .prepare(
-                        "SELECT DISTINCT json_extract(record_json,'$.originSessionCode') \
-                 FROM collaboration_threads \
-                 WHERE json_extract(record_json,'$.summary.status')='Running' \
-                   AND json_extract(record_json,'$.originSessionCode') \
-                       IN (SELECT value FROM json_each(?1))",
-                    )
-                    .map_err(state_error)?;
+                let mut query = connection.prepare(&sql).map_err(state_error)?;
                 query
-                    .query_map([origins], |row| row.get(0))
+                    .query_map(list.params(), |row| row.get(0))
                     .map_err(state_error)?
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(state_error)
@@ -148,18 +156,19 @@ impl FrameworkHost {
         if ids.is_empty() {
             return Ok(vec![]);
         }
-        let ids = serde_json::to_string(ids).map_err(failure)?;
+        let ids = ids.to_vec();
+        let list = InList::new(1, ids.iter().map(String::as_str));
+        let sql = format!(
+            "SELECT record_json FROM collaboration_threads \
+             WHERE session_id IN ({}) ORDER BY session_id",
+            list.placeholders()
+        );
         self.shared_database()
             .await?
             .call_read(move |connection| {
-                let mut query = connection
-                    .prepare(
-                        "SELECT record_json FROM collaboration_threads \
-                 WHERE session_id IN (SELECT value FROM json_each(?1)) ORDER BY session_id",
-                    )
-                    .map_err(state_error)?;
+                let mut query = connection.prepare(&sql).map_err(state_error)?;
                 query
-                    .query_map([ids], |row| row.get::<_, String>(0))
+                    .query_map(list.params(), |row| row.get::<_, String>(0))
                     .map_err(state_error)?
                     .map(|row| {
                         serde_json::from_str(&row.map_err(state_error)?).map_err(state_error)
@@ -211,6 +220,8 @@ impl FrameworkHost {
             .await
             .map_err(failure)
     }
+    /// Insert or compare-and-set the thread row. The scalar `revision` column
+    /// is the CAS token; `status` and `origin_session_code` mirror the record.
     pub(super) async fn persist_thread(
         &self,
         record: &mut ThreadRecord,
@@ -231,7 +242,10 @@ impl FrameworkHost {
         let user = next.user_code.clone();
         let kind = next.owner.kind.clone();
         let code = next.owner.code.clone();
+        let status = status_code(&next);
+        let origin = next.origin_session_code.clone();
         let revision = record.revision;
+        let next_revision = next.revision;
         let feedback = if next.feedback_pending {
             next.completion.as_ref().and_then(|(status, result)| {
                 next.summary.latest_run_id.map(|run_id| ThreadFeedback {
@@ -263,13 +277,22 @@ impl FrameworkHost {
         database.transaction(async {
         database.call(move |connection| {
             let changed = if create {
-                connection.execute("INSERT INTO collaboration_threads(session_id,workspace_code,user_code,owner_kind,owner_code,record_json) VALUES (?1,?2,?3,?4,?5,?6)", rusqlite::params![id,scope,user,kind,code,value])
+                connection.execute(
+                    "INSERT INTO collaboration_threads(session_id,workspace_code,user_code,owner_kind,owner_code,status,origin_session_code,revision,record_json,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                    rusqlite::params![id,scope,user,kind,code,status,origin,next_revision,value,now_ms()],
+                )
             } else {
-                connection.execute("UPDATE collaboration_threads SET record_json=?2,updated_at=CURRENT_TIMESTAMP WHERE session_id=?1 AND json_extract(record_json,'$.revision')=?3", rusqlite::params![id,value,revision])
+                connection.execute(
+                    "UPDATE collaboration_threads SET status=?2, origin_session_code=?3, revision=?4, record_json=?5, updated_at=?6 WHERE session_id=?1 AND revision=?7",
+                    rusqlite::params![id,status,origin,next_revision,value,now_ms(),revision],
+                )
             }.map_err(state_error)?;
             if changed != 1 { return Err(fw::StateError::Conflict); }
             if let Some((event_key,session_id,payload)) = feedback {
-                connection.execute("INSERT OR IGNORE INTO collaboration_thread_feedback(event_key,session_id,payload_json) VALUES (?1,?2,?3)",rusqlite::params![event_key,session_id,payload]).map_err(state_error)?;
+                connection.execute(
+                    "INSERT INTO collaboration_thread_feedback(event_key,session_id,payload_json,created_at) VALUES (?1,?2,?3,?4) ON CONFLICT DO NOTHING",
+                    rusqlite::params![event_key,session_id,payload,now_ms()],
+                ).map_err(state_error)?;
             }
             Ok(())
         }).await.map_err(state_error)

@@ -5,6 +5,9 @@ use eliteforge_agent_core as fw;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+/// Session context key holding the latest admitted tool inventory.
+const AUTHORIZED_TOOLS_KEY: &str = "tron.tools.authorized";
+
 fn update(previous: Option<&Value>, current: &Value) -> Option<Value> {
     if previous == Some(current) {
         return None;
@@ -51,16 +54,17 @@ impl ShortTermMemoryService {
         );
         let current = json!({"agentCode":context.agent_code,"userCode":context.user_code,"tools":descriptors.iter().map(|d| &d.call_name).collect::<Vec<_>>(),"revision":revision});
         let framework = self.framework().await?;
-        let events = framework
-            .events()
+        let sessions = framework
+            .sessions()
             .map_err(|_| ShortTermMemoryError::StorageFailure)?;
-        let previous = events
-            .latest_by_kind(session, "tron.tools.authorized")
+        // The latest inventory is the current value of one context key.
+        let stored = sessions
+            .read_context(session, AUTHORIZED_TOOLS_KEY)
             .await
             .map_err(error)?;
-        let previous = previous
+        let previous = stored
             .as_ref()
-            .map(|event| &event.payload)
+            .map(|(_, value)| value)
             .filter(|payload| {
                 payload["agentCode"] == current["agentCode"]
                     && payload["userCode"] == current["userCode"]
@@ -71,13 +75,13 @@ impl ShortTermMemoryService {
         // The first inventory already has fresh discovery instructions. Persist
         // its baseline without duplicating the entire tool list in the prompt.
         let changed = previous.is_some();
-        let mut event = fw::SessionEvent::new(session, "tron.tools.authorized", current);
-        event.run_id = fw::RunId::parse_str(&context.run_code).ok();
-        framework
-            .sessions()
-            .map_err(|_| ShortTermMemoryError::StorageFailure)?
-            .store
-            .append_event(event)
+        sessions
+            .write_context(
+                session,
+                AUTHORIZED_TOOLS_KEY,
+                stored.as_ref().map(|(revision, _)| *revision),
+                current,
+            )
             .await
             .map_err(error)?;
         Ok(changed.then_some(notice))

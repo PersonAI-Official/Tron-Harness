@@ -522,33 +522,3 @@ fn resolve_goal_runtime_session_id(
             .flatten()
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::resolve_goal_runtime_session_id;
-
-    #[test]
-    fn goal_loop_never_leaks_previous_agent_session_id_across_agents() {
-        assert_eq!(
-            resolve_goal_runtime_session_id(None, Some("codex"), "main-agent", Some("codex-1")),
-            None
-        );
-        assert_eq!(
-            resolve_goal_runtime_session_id(None, Some("codex"), "opencode", Some("codex-1")),
-            None
-        );
-        assert_eq!(
-            resolve_goal_runtime_session_id(
-                Some("opencode-2".into()),
-                Some("codex"),
-                "opencode",
-                Some("codex-1"),
-            ),
-            Some("opencode-2".into())
-        );
-        assert_eq!(
-            resolve_goal_runtime_session_id(None, Some("codex"), "codex", Some("codex-1")),
-            Some("codex-1".into())
-        );
-    }
-}

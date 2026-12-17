@@ -3,6 +3,10 @@ use axum::{Router, routing::get};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
+            "/api/v1/model-providers/readiness",
+            get(super::handler::get_model_readiness),
+        )
+        .route(
             "/api/v1/model-providers/select-options",
             get(super::handler::list_select_options),
         )

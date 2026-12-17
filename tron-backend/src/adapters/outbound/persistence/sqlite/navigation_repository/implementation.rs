@@ -84,18 +84,21 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
     }
 
     fn delete_domain(&mut self, domain_code: &str) -> Result<(), NavigationError> {
-        let changed = self
-            .connection
-            .execute(
-                "DELETE FROM navigation_domains WHERE domain_code = ?1",
-                [domain_code],
-            )
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let domain_id: Option<i64> = tx
+            .query_row("SELECT id FROM navigation_domains WHERE domain_code = ?1", [domain_code], |row| row.get(0))
+            .optional()
             .map_err(storage_error)?;
-        if changed == 0 {
-            Err(NavigationError::DomainNotFound)
-        } else {
-            Ok(())
-        }
+        let Some(domain_id) = domain_id else {
+            return Err(NavigationError::DomainNotFound);
+        };
+        // 旧物理外键的显式级联：菜单项与树翻译 → 树 → 领域翻译 → 领域，子表先于父表删除。
+        tx.execute("DELETE FROM navigation_menu_tree_items WHERE tree_id IN (SELECT id FROM navigation_menu_trees WHERE domain_id = ?1)", [domain_id]).map_err(storage_error)?;
+        tx.execute("DELETE FROM navigation_menu_tree_translations WHERE tree_id IN (SELECT id FROM navigation_menu_trees WHERE domain_id = ?1)", [domain_id]).map_err(storage_error)?;
+        tx.execute("DELETE FROM navigation_menu_trees WHERE domain_id = ?1", [domain_id]).map_err(storage_error)?;
+        tx.execute("DELETE FROM navigation_domain_translations WHERE domain_id = ?1", [domain_id]).map_err(storage_error)?;
+        tx.execute("DELETE FROM navigation_domains WHERE id = ?1", [domain_id]).map_err(storage_error)?;
+        tx.commit().map_err(storage_error)
     }
 
     fn list_menu_trees(&mut self) -> Result<Vec<NavigationMenuTree>, NavigationError> {
@@ -208,24 +211,26 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
     }
 
     fn delete_menu(&mut self, menu_code: &str) -> Result<(), NavigationError> {
-        let changed = self
-            .connection
-            .execute(
-                "DELETE FROM navigation_menus WHERE menu_code = ?1",
-                [menu_code],
-            )
-            .map_err(|error| {
-                if error.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) {
-                    NavigationError::MenuInUse
-                } else {
-                    NavigationError::StorageFailure
-                }
-            })?;
-        if changed == 0 {
-            Err(NavigationError::MenuNotFound)
-        } else {
-            Ok(())
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let menu_id: Option<i64> = tx
+            .query_row("SELECT id FROM navigation_menus WHERE menu_code = ?1", [menu_code], |row| row.get(0))
+            .optional()
+            .map_err(storage_error)?;
+        let Some(menu_id) = menu_id else {
+            return Err(NavigationError::MenuNotFound);
+        };
+        // 旧外键 `navigation_menu_tree_items.menu_id → navigation_menus(id) ON DELETE RESTRICT`
+        // 已拆除：被任意菜单树引用的菜单必须拒绝删除，而不是留下悬空节点。
+        let in_use: bool = tx
+            .query_row("SELECT EXISTS(SELECT 1 FROM navigation_menu_tree_items WHERE menu_id = ?1)", [menu_id], |row| row.get::<_, i64>(0))
+            .map(|value| value == 1)
+            .map_err(storage_error)?;
+        if in_use {
+            return Err(NavigationError::MenuInUse);
         }
+        tx.execute("DELETE FROM navigation_menu_translations WHERE menu_id = ?1", [menu_id]).map_err(storage_error)?;
+        tx.execute("DELETE FROM navigation_menus WHERE id = ?1", [menu_id]).map_err(storage_error)?;
+        tx.commit().map_err(storage_error)
     }
 
     fn menu_usage_count(&mut self, menu_code: &str) -> Result<i64, NavigationError> {
@@ -299,6 +304,15 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
         let tree_id = self.tree_id(domain_code)?;
         let item_id: i64 = self.connection.query_row("SELECT i.id FROM navigation_menu_tree_items i JOIN navigation_menus m ON m.id = i.menu_id WHERE i.tree_id = ?1 AND m.menu_code = ?2", params![tree_id, menu_code], |row| row.get(0)).optional().map_err(storage_error)?.ok_or(NavigationError::ItemNotFound)?;
         let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        // 旧外键 `navigation_menu_tree_items.parent_item_id → navigation_menu_tree_items(id) ON DELETE RESTRICT`
+        // 已拆除：仍有子项的节点不能删除，否则子项会悬空。
+        let has_children: bool = tx
+            .query_row("SELECT EXISTS(SELECT 1 FROM navigation_menu_tree_items WHERE parent_item_id = ?1)", [item_id], |row| row.get::<_, i64>(0))
+            .map(|value| value == 1)
+            .map_err(storage_error)?;
+        if has_children {
+            return Err(NavigationError::NonLeafItem);
+        }
         tx.execute(
             "DELETE FROM navigation_menu_tree_items WHERE id = ?1",
             [item_id],
@@ -417,16 +431,24 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
         &mut self,
         items: &[DefaultNavigationMenuTreeItem],
     ) -> Result<i64, NavigationError> {
+        use crate::adapters::outbound::persistence::sqlite::in_lists::InList;
         let tree_codes = items
             .iter()
             .map(|item| item.domain_code)
             .collect::<BTreeSet<_>>();
+        if tree_codes.is_empty() {
+            return Ok(0);
+        }
+        let selected = InList::new(1, tree_codes.iter().copied());
         let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
-        let selected =
-            serde_json::to_string(&tree_codes).map_err(|_| NavigationError::StorageFailure)?;
         let tree_ids = {
-            let mut q = tx.prepare("SELECT tree_code,id FROM navigation_menu_trees WHERE tree_code IN (SELECT value FROM json_each(?1))").map_err(storage_error)?;
-            q.query_map([&selected], |r| {
+            let mut q = tx
+                .prepare(&format!(
+                    "SELECT tree_code,id FROM navigation_menu_trees WHERE tree_code IN ({})",
+                    selected.placeholders()
+                ))
+                .map_err(storage_error)?;
+            q.query_map(selected.params(), |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
             })
             .map_err(storage_error)?
@@ -438,10 +460,14 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
         }
         let menus = {
             let codes = items.iter().map(|item| item.menu_code).collect::<Vec<_>>();
-            let codes =
-                serde_json::to_string(&codes).map_err(|_| NavigationError::StorageFailure)?;
-            let mut q = tx.prepare("SELECT menu_code,id FROM navigation_menus WHERE menu_code IN (SELECT value FROM json_each(?1))").map_err(storage_error)?;
-            q.query_map([codes], |r| {
+            let codes = InList::new(1, codes.iter().copied());
+            let mut q = tx
+                .prepare(&format!(
+                    "SELECT menu_code,id FROM navigation_menus WHERE menu_code IN ({})",
+                    codes.placeholders()
+                ))
+                .map_err(storage_error)?;
+            q.query_map(codes.params(), |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
             })
             .map_err(storage_error)?
@@ -449,8 +475,8 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
             .map_err(storage_error)?
         };
         let mut existing = {
-            let mut q = tx.prepare("SELECT i.tree_id,m.menu_code,i.id FROM navigation_menu_tree_items i JOIN navigation_menus m ON m.id=i.menu_id JOIN navigation_menu_trees t ON t.id=i.tree_id WHERE t.tree_code IN (SELECT value FROM json_each(?1))").map_err(storage_error)?;
-            q.query_map([selected], |r| {
+            let mut q = tx.prepare(&format!("SELECT i.tree_id,m.menu_code,i.id FROM navigation_menu_tree_items i JOIN navigation_menus m ON m.id=i.menu_id JOIN navigation_menu_trees t ON t.id=i.tree_id WHERE t.tree_code IN ({})",selected.placeholders())).map_err(storage_error)?;
+            q.query_map(selected.params(), |r| {
                 Ok((
                     (r.get::<_, i64>(0)?, r.get::<_, String>(1)?),
                     r.get::<_, i64>(2)?,

@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Combobox, ComboboxInput, ComboboxPopup, ComboboxList, ComboboxEmpty, ComboboxItem } from "@/components/ui/combobox";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/shared";
+import { notifyModelProvidersUpdated } from "@/shared/lib/shellEvents";
 import { fetchAutomaticRouters, updateAutomaticRouter, type AutomaticRouter, type RouteSources, type RouteSourceMode } from "../api/automaticRouterApi";
 
 export function AutomaticRoutersPage() {
@@ -54,7 +55,7 @@ function RouterEditor({ route }: { route: AutomaticRouter }) {
   async function save() {
     if (saving) return;
     setSaving(true);
-    try { await updateAutomaticRouter(route.kind, sources); setSaved(sources); toast.success(t("automaticRouters.saved")); }
+    try { await updateAutomaticRouter(route.kind, sources); setSaved(sources); notifyModelProvidersUpdated(); toast.success(t("automaticRouters.saved")); }
     catch (reason) { toast.error(reason instanceof Error ? reason.message : t("automaticRouters.failed")); }
     finally { setSaving(false); }
   }

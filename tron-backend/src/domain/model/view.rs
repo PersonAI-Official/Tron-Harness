@@ -1,9 +1,30 @@
 use super::{ModelProtocol, ModelType, ModelViewSourceKind};
 use crate::domain::model_provider::{
-    ModelProviderCode, ModelSelection, ProviderCatalogModelStatus,
+    ModelProviderCode, ModelSelection, ProviderCatalogModelStatus, ProviderConnectionStatus,
 };
 use crate::domain::reasoning::ReasoningEffort;
 use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ModelReadinessStatus {
+    Ready,
+    NoProvider,
+    NoAvailableModel,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelReadinessSummary {
+    pub status: ModelReadinessStatus,
+    pub chat_ready: bool,
+    pub auto_chat_ready: bool,
+    pub configured_provider_count: usize,
+    pub enabled_configured_provider_count: usize,
+    pub available_text_model_count: usize,
+    pub auto_chat_candidate_count: usize,
+    pub person_ai_pack_active: bool,
+    pub person_ai_status: Option<ProviderConnectionStatus>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,4 +1,13 @@
-use crate::domain::chat::{ChatError, ChatMessage, ChatSession, ChatUserInputRequest};
+use crate::domain::chat::{
+    ChatError, ChatMessage, ChatSession, ChatUserInputRequest, SessionPlanMetadata,
+};
+use std::future::Future;
+use std::pin::Pin;
+
+/// A session creation that runs on the caller's task, so it can join an
+/// ambient `SharedDatabase` transaction (a blocking helper would deadlock).
+pub type CreateSessionFuture =
+    Pin<Box<dyn Future<Output = Result<(), ChatError>> + Send>>;
 
 pub struct ChatSessionTitle {
     pub session_code: String,
@@ -46,6 +55,11 @@ pub trait ChatRepository: Send {
         codes: &[String],
     ) -> Result<std::collections::BTreeMap<String, u32>, ChatError>;
     fn create_session(&mut self, session: &ChatSession) -> Result<(), ChatError>;
+    /// `create_session` as a future for callers that already hold the storage
+    /// transaction. Implementations must not block internally.
+    fn create_session_future(&mut self, _session: ChatSession) -> CreateSessionFuture {
+        Box::pin(async { Err(ChatError::StorageFailure) })
+    }
     fn delete_session(&mut self, session_code: &str) -> Result<(), ChatError>;
     fn delete_expired_heartbeat_session(&mut self, session_code: &str) -> Result<(), ChatError> {
         self.delete_session(session_code)
@@ -174,6 +188,34 @@ pub trait ChatRepository: Send {
         std::collections::BTreeMap<String, Vec<crate::domain::chat::ArtifactRecord>>,
         ChatError,
     >;
+    /// Persisted plan metadata of one session, absent until `save_plan` runs.
+    fn get_session_plan(
+        &mut self,
+        session_code: &str,
+    ) -> Result<Option<SessionPlanMetadata>, ChatError>;
+    /// Insert the first plan revision or replace the current draft. Existing
+    /// records keep their identity, creation time and approval receipt while
+    /// `revision` is incremented and the status returns to `DRAFT`.
+    fn upsert_session_plan(
+        &mut self,
+        metadata: &SessionPlanMetadata,
+    ) -> Result<SessionPlanMetadata, ChatError>;
+    /// Atomically approve the current plan revision and leave plan mode. The
+    /// session's execution mode is preserved.
+    fn approve_session_plan_and_leave_plan_mode(
+        &mut self,
+        session_code: &str,
+        expected_revision: Option<i64>,
+        now_ms: i64,
+    ) -> Result<(SessionPlanMetadata, ChatSession), ChatError>;
+    /// Copy one persisted plan record (status, revision and approval receipt
+    /// included) to a branched session under a new plan identity.
+    fn copy_session_plan_record(
+        &mut self,
+        source_session_code: &str,
+        target_session_code: &str,
+        plan_id: &str,
+    ) -> Result<Option<SessionPlanMetadata>, ChatError>;
     fn list_messages(&mut self, session_code: &str) -> Result<Vec<ChatMessage>, ChatError>;
     fn list_user_input_requests(
         &mut self,

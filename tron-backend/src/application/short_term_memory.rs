@@ -13,7 +13,7 @@ mod dto;
 mod native_service;
 mod provider_config;
 mod redaction;
-mod snapshot_blobs;
+pub(crate) mod snapshot_blobs;
 mod tool_catalog_updates;
 pub use config::{
     CompactionPolicyConfig, ContextBlockBudgetConfig, ContextBlockBudgets, ContextBudgetConfig,

@@ -338,6 +338,21 @@ impl AutomationService {
         execution_code: &str,
     ) -> Result<AutomationExecutionListItem, AutomationError> {
         let _automation = self.get_automation_record(automation_code)?;
+        let running = self
+            .repository
+            .lock()
+            .expect("automation repository mutex poisoned")
+            .list_execution_records(automation_code)?
+            .into_iter()
+            .find(|record| record.execution_code == execution_code)
+            .is_some_and(|record| {
+                record.status == crate::domain::automation::AutomationExecutionStatus::Running
+            });
+        if running {
+            // The runner still writes its outcome back; deleting the row would
+            // strand the run without an execution record.
+            return Err(AutomationError::ExecutionRunning);
+        }
         let deleted_at = current_timestamp();
         let record = self
             .repository

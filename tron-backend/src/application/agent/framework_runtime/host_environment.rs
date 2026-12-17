@@ -689,9 +689,13 @@ impl FrameworkHost {
             let delivery_pack = tron_harness_capability::artifact_delivery_pack(
                 tron_harness_capability::ArtifactDeliveryConfig::default(),
             );
+            let session_plan_pack = tron_harness_capability::session_plan_pack(
+                tron_harness_capability::SessionPlanConfig::default(),
+            );
             builder = builder
                 .capability_pack(harness_pack)
-                .capability_pack(delivery_pack);
+                .capability_pack(delivery_pack)
+                .capability_pack(session_plan_pack);
         }
         if pack_active(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID) {
             let pack = eliteforge_agent_official_plugin_a2ui::A2uiPack::new()

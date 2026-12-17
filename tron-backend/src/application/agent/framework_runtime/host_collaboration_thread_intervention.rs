@@ -43,7 +43,7 @@ impl FrameworkHost {
                 .ok_or_else(|| failure("Agent Auto model router is unavailable"))?;
             let (model, _) = router
                 .resolve_initial(&record.workspace_code, id, &record.agent_code, None)
-                .map_err(failure)?;
+                .map_err(|error| failure(error.to_string()))?;
             model
         };
         let mut command: AgentInvocationCommand = serde_json::from_value(serde_json::json!({"prompt":"Prepare human Thread intervention","workspaceCode":record.workspace_code,"agentCode":record.agent_code,"model":model})).map_err(failure)?;

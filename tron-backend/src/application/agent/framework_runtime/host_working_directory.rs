@@ -1,6 +1,27 @@
 //! Stable product-owned working directories; never borrow the backend process cwd.
 use super::*;
 use crate::domain::agent::{AgentExecutionScope, AgentRunContext};
+use sha2::{Digest, Sha256};
+use std::io::Write;
+
+/// Session-owned plan location relative to the managed session directory.
+pub(crate) const SESSION_PLAN_RELATIVE_PATH: &str = ".tron/plan.md";
+
+fn plan_path_component_checked(path: &std::path::Path, label: &str) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => Err(format!(
+            "{label} must not be a symbolic link: {}",
+            path.display()
+        )),
+        Ok(metadata) if !metadata.is_dir() => Err(format!(
+            "{label} is not a directory: {}",
+            path.display()
+        )),
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(format!("could not inspect {label}: {error}")),
+    }
+}
 
 fn component(value: &str) -> String {
     if !value.is_empty()
@@ -271,5 +292,170 @@ impl FrameworkHost {
             .push(directory.clone());
         context.execution_scope.local_directory = Some(directory);
         Ok(())
+    }
+
+    /// Validate the managed directory chain used by the session plan and return
+    /// the plan path. Missing directories are valid for reads; symlinks or
+    /// non-directory ancestors are always rejected so the plan cannot escape its
+    /// managed session directory.
+    fn checked_session_plan_path(
+        &self,
+        user_code: Option<&str>,
+        session_code: &str,
+    ) -> Result<(PathBuf, PathBuf, bool), String> {
+        let session_code = session_code.trim();
+        if session_code.is_empty() {
+            return Err("session code must not be empty".into());
+        }
+        let root = self.0.path.with_extension("workspaces");
+        let sessions = root.join("sessions");
+        let session_dir = self.managed_working_directory("sessions", user_code, session_code);
+        let user_dir = session_dir
+            .parent()
+            .ok_or_else(|| "session working directory has no parent".to_owned())?
+            .to_path_buf();
+        let tron_dir = session_dir.join(".tron");
+        let mut complete = true;
+        for (path, label) in [
+            (&root, "workspace root"),
+            (&sessions, "sessions root"),
+            (&user_dir, "session user directory"),
+            (&session_dir, "session working directory"),
+            (&tron_dir, "session plan directory"),
+        ] {
+            if !plan_path_component_checked(path, label)? {
+                complete = false;
+                break;
+            }
+        }
+        let plan_path = tron_dir.join("plan.md");
+        if complete {
+            match fs::symlink_metadata(&plan_path) {
+                Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+                    return Err(format!(
+                        "session plan path is not a regular file: {}",
+                        plan_path.display()
+                    ));
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(format!("could not inspect session plan path: {error}"));
+                }
+            }
+        }
+        Ok((session_dir, plan_path, complete))
+    }
+
+    /// Managed path of the session's persisted plan (`<session>/.tron/plan.md`).
+    pub(crate) fn session_plan_path(
+        &self,
+        user_code: Option<&str>,
+        session_code: &str,
+    ) -> Result<PathBuf, String> {
+        self.checked_session_plan_path(user_code, session_code)
+            .map(|(_, plan_path, _)| plan_path)
+    }
+
+    /// Atomically replace the session's plan Markdown file. Returns
+    /// `(relative_path, sha256_hex, byte_size)`.
+    pub(crate) fn write_session_plan_file(
+        &self,
+        user_code: Option<&str>,
+        session_code: &str,
+        content: &str,
+    ) -> Result<(String, String, u64), String> {
+        let (session_dir, plan_path, complete) =
+            self.checked_session_plan_path(user_code, session_code)?;
+        let tron_dir = session_dir.join(".tron");
+        if !complete {
+            fs::create_dir_all(&tron_dir)
+                .map_err(|error| format!("could not prepare session plan directory: {error}"))?;
+            // Re-check after creation so a racing symlink cannot redirect the write.
+            for (path, label) in [
+                (&session_dir, "session working directory"),
+                (&tron_dir, "session plan directory"),
+            ] {
+                if !plan_path_component_checked(path, label)? {
+                    return Err(format!("{label} is unavailable after preparation"));
+                }
+            }
+            if let Ok(metadata) = fs::symlink_metadata(&plan_path)
+                && (metadata.file_type().is_symlink() || !metadata.is_file())
+            {
+                return Err(format!(
+                    "session plan path is not a regular file: {}",
+                    plan_path.display()
+                ));
+            }
+        }
+        let bytes = content.as_bytes();
+        let sha256_hex = format!("{:x}", Sha256::digest(bytes));
+        let byte_size = bytes.len() as u64;
+        let temp_path = tron_dir.join(".plan.md.tmp");
+        match fs::symlink_metadata(&temp_path) {
+            Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
+                return Err(format!(
+                    "session plan temporary path is a directory: {}",
+                    temp_path.display()
+                ));
+            }
+            Ok(_) => {
+                fs::remove_file(&temp_path).map_err(|error| {
+                    format!("could not clear session plan temporary file: {error}")
+                })?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("could not inspect session plan temporary file: {error}")),
+        }
+        let write_result = (|| -> Result<(), String> {
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp_path)
+                .map_err(|error| format!("could not create session plan temporary file: {error}"))?;
+            file.write_all(bytes)
+                .map_err(|error| format!("could not write session plan file: {error}"))?;
+            file.sync_all()
+                .map_err(|error| format!("could not flush session plan file: {error}"))?;
+            drop(file);
+            fs::rename(&temp_path, &plan_path)
+                .map_err(|error| format!("could not replace session plan file: {error}"))
+        })();
+        if write_result.is_err() {
+            let _ = fs::remove_file(&temp_path);
+        }
+        write_result?;
+        Ok((SESSION_PLAN_RELATIVE_PATH.to_owned(), sha256_hex, byte_size))
+    }
+
+    /// Read the session's plan Markdown, or `None` when it has not been written.
+    pub(crate) fn read_session_plan_file(
+        &self,
+        user_code: Option<&str>,
+        session_code: &str,
+    ) -> Result<Option<String>, String> {
+        let plan_path = self.session_plan_path(user_code, session_code)?;
+        match fs::read_to_string(&plan_path) {
+            Ok(content) => Ok(Some(content)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("could not read session plan file: {error}")),
+        }
+    }
+
+    /// Copy a persisted plan file to another session, used when branching a
+    /// conversation. Returns whether a source plan file existed.
+    pub(crate) fn copy_session_plan_file(
+        &self,
+        source_user: Option<&str>,
+        source_session: &str,
+        target_user: Option<&str>,
+        target_session: &str,
+    ) -> Result<bool, String> {
+        let Some(content) = self.read_session_plan_file(source_user, source_session)? else {
+            return Ok(false);
+        };
+        self.write_session_plan_file(target_user, target_session, &content)?;
+        Ok(true)
     }
 }

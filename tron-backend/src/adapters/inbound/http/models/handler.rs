@@ -3,11 +3,12 @@ use crate::{
     domain::reasoning::ReasoningEffort,
     domain::{
         model::{
-            ConfiguredProviderError, ModelProtocol, ModelSelectOption, ModelType,
-            ModelViewSourceKind,
+            ConfiguredProviderError, ModelProtocol, ModelReadinessStatus, ModelReadinessSummary,
+            ModelSelectOption, ModelType, ModelViewSourceKind,
         },
         model_provider::{
-            ModelProviderCode, ModelSelection, ProviderCatalogModelStatus, ProviderRouteCode,
+            ModelProviderCode, ModelSelection, ProviderCatalogModelStatus,
+            ProviderConnectionStatus, ProviderRouteCode,
         },
     },
     response::ApiResponse,
@@ -97,6 +98,54 @@ impl IntoResponse for ProviderModelOptionsError {
         )
             .into_response()
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelReadinessVo {
+    pub status: ModelReadinessStatus,
+    pub chat_ready: bool,
+    pub auto_chat_ready: bool,
+    pub configured_provider_count: usize,
+    pub enabled_configured_provider_count: usize,
+    pub available_text_model_count: usize,
+    pub auto_chat_candidate_count: usize,
+    pub person_ai_pack_active: bool,
+    pub person_ai_status: Option<ProviderConnectionStatus>,
+}
+
+impl From<ModelReadinessSummary> for ModelReadinessVo {
+    fn from(value: ModelReadinessSummary) -> Self {
+        Self {
+            status: value.status,
+            chat_ready: value.chat_ready,
+            auto_chat_ready: value.auto_chat_ready,
+            configured_provider_count: value.configured_provider_count,
+            enabled_configured_provider_count: value.enabled_configured_provider_count,
+            available_text_model_count: value.available_text_model_count,
+            auto_chat_candidate_count: value.auto_chat_candidate_count,
+            person_ai_pack_active: value.person_ai_pack_active,
+            person_ai_status: value.person_ai_status,
+        }
+    }
+}
+
+pub async fn get_model_readiness(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<ModelReadinessVo>>, ProviderModelOptionsError> {
+    let locale = SupportedLocale::from_request(
+        headers
+            .get("accept-language")
+            .and_then(|value| value.to_str().ok()),
+    );
+    let summary = state
+        .models
+        .chat_readiness()
+        .map_err(|_| ProviderModelOptionsError { locale })?;
+    Ok(Json(ApiResponse::protocol_success(ModelReadinessVo::from(
+        summary,
+    ))))
 }
 
 pub async fn list_select_options(

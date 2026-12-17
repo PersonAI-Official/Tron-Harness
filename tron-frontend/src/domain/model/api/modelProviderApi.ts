@@ -4,15 +4,11 @@ import type {
   ModelProviderCode,
   ProviderCatalogModelStatus,
   ProviderCatalogModelType,
+  ProviderConnectionStatus,
   ProviderModelQuality,
 } from "@/domain/model/model";
 
-export type ProviderConnectionStatus =
-  | "Disconnected"
-  | "PendingAuthorization"
-  | "Connected"
-  | "Degraded"
-  | "AuthRequired";
+export type { ProviderConnectionStatus };
 
 export type ProviderSyncStatus = "Running" | "Succeeded" | "Failed";
 export type ProviderCatalogProtocol =

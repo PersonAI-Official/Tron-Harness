@@ -38,9 +38,6 @@ export const observability = {
   sessionHelp: "这里指 Agent 会话，不是浏览器会话。对话及其他携带会话上下文的 Agent/PersonAI 调用会显示会话；普通页面和资源操作通常没有会话，显示 —。",
 
   trigger: "触发点",
-  chatTrigger: "对话",
-  appsTrigger: "应用管理",
-  filesTrigger: "文件资源",
   showFullTrace: "查看完整链路",
   showTriggerTrace: "回到当前触发点",
 

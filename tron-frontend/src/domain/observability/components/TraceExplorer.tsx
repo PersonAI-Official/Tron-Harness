@@ -1,4 +1,3 @@
-import { appRoutes } from "@/router/routes";
 import { InfoTooltip } from "@/components/info-tooltip/InfoTooltip";
 import { SelectItem } from "@/components/ui/select";
 import { triggerLabel } from "./traceTrigger";
@@ -20,10 +19,9 @@ import { formatTraceDuration, formatTraceTokens } from "./traceFormat";
 import type { TraceSortField, TraceSummary } from "../model/Trace";
 
 export function TraceExplorer({ workspaceCode }: { workspaceCode: string }) {
-  const { t, i18n } = useTranslation("observability");
+  const { t } = useTranslation("observability");
   const { currentLocale, formatDateTime, formatNumber } = useLocaleFormatters();
   const [params, setParams] = useSearchParams();
-  const category = "Agent" as const;
   const sessionCode = params.get("sessionCode") ?? "";
   const traceId = params.get("traceId") ?? "";
   const spanId = params.get("spanId") ?? "";
@@ -37,9 +35,8 @@ export function TraceExplorer({ workspaceCode }: { workspaceCode: string }) {
     setCurrent(1);
     setParams(next);
   };
-  const keywordAliases = keyword.trim() ? [...new Set(appRoutes
-    .filter((route) => triggerLabel(route.route, i18n).toLowerCase().includes(keyword.trim().toLowerCase()))
-    .flatMap((route) => [route.route.split("/:")[0], route.title]))] : [];
+  // Agent display names matching the keyword are added as aliases server-side.
+  const keywordAliases: string[] = [];
   const navigate = useNavigate();
   const [sessionInput, setSessionInput] = useState(sessionCode);
   const [spanInput, setSpanInput] = useState(spanId);
@@ -51,8 +48,7 @@ export function TraceExplorer({ workspaceCode }: { workspaceCode: string }) {
   const [sorts, setSorts] = useState<{ field: TraceSortField; direction: "Asc" | "Desc" }[]>([{ field: "StartedAt", direction: "Desc" }]);
   const list = useTraceList({
     sorts,
-    keyword, status: status || null, agentCode: category === "Agent" ? agentCode || null : null, keywordAliases,
-    category,
+    keyword, status: status || null, agentCode: agentCode || null, keywordAliases,
     workspaceCode,
     sessionCode,
     traceId,
@@ -66,7 +62,7 @@ export function TraceExplorer({ workspaceCode }: { workspaceCode: string }) {
     setSpanInput(spanId);
     setTraceInput(traceId);
     setCurrent(1);
-  }, [sessionCode, traceId, spanId, keyword, status, agentCode, category]);
+  }, [sessionCode, traceId, spanId, keyword, status, agentCode]);
   useEffect(() => {
     if (list.isSuccess) notifiedError.current = null;
     if (list.error && notifiedError.current !== list.error.message) {
@@ -168,11 +164,11 @@ export function TraceExplorer({ workspaceCode }: { workspaceCode: string }) {
         <SelectItem value="__all__">{t("allStates")}</SelectItem>
         {["Running", "Completed", "Error", "Cancelled", "Unknown", "Waiting", "Interrupted"].map((state) => <SelectItem key={state} value={state}>{t(`status.${state}`)}</SelectItem>)}
       </SelectInput>
-      {category === "Agent" && <SelectInput aria-label={t("agent")} className="w-48 max-w-full" value={agentCode || "__all__"} onValueChange={(value) => setFilter("agentCode", value === "__all__" ? "" : String(value))}>
+      <SelectInput aria-label={t("agent")} className="w-48 max-w-full" value={agentCode || "__all__"} onValueChange={(value) => setFilter("agentCode", value === "__all__" ? "" : String(value))}>
         <SelectItem value="__all__">{t("allAgents")}</SelectItem>
         {agentCode && !list.data?.agentOptions?.some((option) => option.code === agentCode) && <SelectItem value={agentCode}>{agentCode}</SelectItem>}
         {(list.data?.agentOptions ?? []).map((option) => <SelectItem key={option.code} value={option.code}>{option.name}</SelectItem>)}
-      </SelectInput>}
+      </SelectInput>
       <Button type="submit" >
         {t("search")}
       </Button>
@@ -233,7 +229,7 @@ export function TraceExplorer({ workspaceCode }: { workspaceCode: string }) {
         columns={[
           { id: "trigger", header: <span className="inline-flex items-center gap-1">{t("trigger")}<InfoTooltip ariaLabel={t("triggerHelpLabel")}>{t("triggerHelp")}</InfoTooltip></span>, width: "200px", render: (row) => (
             <Button variant="link" className="h-auto max-w-48 justify-start truncate p-0" onClick={() => select(row)}>
-              {triggerLabel(row.trigger || row.agentCode, i18n, category)}
+              {triggerLabel(row.trigger || row.agentCode)}
             </Button>
           ) },
           { id: "workspace", header: t("workspace"), width: "160px", render: (row) => <span className="block max-w-36 truncate" title={row.workspaceCode}>{row.workspaceCode || "—"}</span> },

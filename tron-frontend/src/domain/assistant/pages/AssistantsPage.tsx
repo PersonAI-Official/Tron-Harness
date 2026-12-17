@@ -10,6 +10,8 @@ import { useRightPanelTabs, useTabPanelConfig, useTabPanelScopeId } from "@/shar
 import { useTabStore } from "@/store/tabStore";
 import { AgentChatWindow } from "@/domain/chat/components/AgentChatWindow";
 import { ChatSubagentsPanel } from "@/domain/chat/components/ChatSubagentsPanel";
+import { ModelSetupGuideNotice } from "@/domain/model/components/ModelSetupGuide";
+import { useModelReadiness } from "@/domain/model/hooks/useModelReadiness";
 import { useChatSubagents } from "@/domain/chat/hooks/useChatSubagents";
 import { useChatHistoryLabels, useChatWorkRailLabels } from "@/domain/chat";
 import { createInternalChatAdapter } from "@tron/chat-internal-adapter";
@@ -46,6 +48,8 @@ function SessionChat({
   const getPageContext = useAssistantPageContext();
   const workRailLabels = useChatWorkRailLabels();
   const historyLabels = useChatHistoryLabels();
+  const readiness = useModelReadiness().data ?? null;
+  const modelBlocked = Boolean(readiness && (!readiness.chatReady || !readiness.autoChatReady));
   const adapter = useMemo(
     () =>
       createInternalChatAdapter({
@@ -62,7 +66,7 @@ function SessionChat({
   const config = useMemo(
     () => ({
       agentCode: session.agentCode ?? undefined,
-      disabledInput: readOnly,
+      disabledInput: readOnly || modelBlocked,
       showSessionList: false,
       showNewSession: false,
       floating: false,
@@ -71,13 +75,14 @@ function SessionChat({
       historyLabels,
       inputPlaceholder: t("assistant.messagePlaceholder"),
     }),
-    [session.agentCode, readOnly, title, workRailLabels, historyLabels, t]
+    [session.agentCode, readOnly, modelBlocked, title, workRailLabels, historyLabels, t]
   );
   const createSendInput = (
     current: ChatSession,
     content: string,
     attachments: NonNullable<SendChatMessageInput["attachments"]>
-  ): SendChatMessageInput => {
+  ): SendChatMessageInput | null => {
+    if (readOnly || modelBlocked) return null;
     const pageContext = getPageContext();
     return {
       content,
@@ -98,6 +103,13 @@ function SessionChat({
         initialSession={session}
         currentUserDisplayName={auth.session?.user.displayName || auth.session?.user.username || ""}
         createSendInput={createSendInput}
+        composerTop={!readOnly && modelBlocked && readiness ? (
+          <ModelSetupGuideNotice
+            readiness={readiness}
+            variant="composer"
+            mode="auto-route"
+          />
+        ) : undefined}
       />
     </div>
   );

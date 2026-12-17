@@ -169,42 +169,22 @@ impl ShortTermMemoryService {
             None => result,
         }
     }
+    /// Execution diagnostics never enter any session projection; they are
+    /// process diagnostics only.
     pub fn record_run_failed(
         &self,
         context: &AgentRunContext,
         reason: &str,
     ) -> Result<(), ShortTermMemoryError> {
-        if let Some(session) = &context.conversation_code {
-            self.append_display_event(
-                session,
-                Some(&context.run_code),
-                "tron.execution-diagnostic",
-                json!({"reason":super::redact_sensitive_text(reason)}),
-            )
-        } else {
-            Ok(())
+        if context.conversation_code.is_some() {
+            tracing::warn!(
+                session_code = ?context.conversation_code,
+                run_code = %context.run_code,
+                reason = %super::redact_sensitive_text(reason),
+                "agent execution failed"
+            );
         }
-    }
-    pub(crate) fn append_display_event(
-        &self,
-        session: &str,
-        run: Option<&str>,
-        kind: &str,
-        payload: Value,
-    ) -> Result<(), ShortTermMemoryError> {
-        blocking(async {
-            let mut event = fw::SessionEvent::new(session, kind, payload);
-            event.run_id = run.and_then(|s| fw::RunId::parse_str(s).ok());
-            self.framework()
-                .await?
-                .sessions()
-                .map_err(|_| ShortTermMemoryError::StorageFailure)?
-                .store
-                .append_event(event)
-                .await
-                .map_err(error)?;
-            Ok(())
-        })
+        Ok(())
     }
     fn read_context(&self, id: &str, key: &str) -> Result<Option<Value>, ShortTermMemoryError> {
         blocking(async {
@@ -318,16 +298,10 @@ impl ShortTermMemoryService {
             let value =
                 serde_json::to_value(&todos).map_err(|_| ShortTermMemoryError::StorageFailure)?;
             db.transaction(async {
+                // The context key is the only record of the working list.
                 sessions
-                    .write_context(&memory.session_code, "tron.todos", expected, value.clone())
+                    .write_context(&memory.session_code, "tron.todos", expected, value)
                     .await?;
-                let mut event = fw::SessionEvent::new(
-                    &memory.session_code,
-                    "tron.todo.updated",
-                    json!({"todos":value}),
-                );
-                event.run_id = fw::RunId::parse_str(&context.run_code).ok();
-                sessions.store.append_event(event).await?;
                 Ok(())
             })
             .await
@@ -465,9 +439,12 @@ impl ShortTermMemoryService {
     pub fn set_goal_with_operator(
         &self,
         command: SetGoalCommand,
-        user: Option<String>,
+        operator: Option<String>,
     ) -> Result<ShortTermMemoryGoalView, ShortTermMemoryError> {
         self.ensure_session(&command.session_code)?;
+        if let Some(operator) = operator.as_deref() {
+            tracing::info!(session_code = %command.session_code, operator, "goal set by operator");
+        }
         blocking(async {
             let framework = self.framework().await?;
             let goals = framework
@@ -490,18 +467,6 @@ impl ShortTermMemoryService {
                     crate::adapters::outbound::persistence::sqlite::SqliteChatRepository::enable_goal_auto_approve(
                         &self.host, &command.session_code,
                     ).await?;
-                    let mut event = fw::SessionEvent::new(
-                        &command.session_code,
-                        "tron.goal.operator",
-                        json!({"userCode":user}),
-                    );
-                    event.goal_id = Some(goal.id.clone());
-                    framework
-                        .sessions()
-                        .map_err(|e| fw::StateError::Backend(e.to_string()))?
-                        .store
-                        .append_event(event)
-                        .await?;
                     Ok(goal)
                 })
                 .await
@@ -753,18 +718,18 @@ impl ShortTermMemoryService {
                 .shared_database()
                 .await
                 .map_err(|_| ShortTermMemoryError::StorageFailure)?;
-            let sessions = self
+            let history = self
                 .framework()
                 .await?
-                .sessions()
-                .map_err(|_| ShortTermMemoryError::StorageFailure)?
-                .store;
+                .history()
+                .map_err(|_| ShortTermMemoryError::StorageFailure)?;
+            let deleted_runs = history.deleted_runs(session).await.map_err(error)?;
             super::snapshot_blobs::persist_snapshot(
                 &db,
-                sessions.as_ref(),
                 session,
-                context,
+                Some(&context.run_code),
                 snapshot,
+                &deleted_runs,
             )
             .await
             .map_err(error)
@@ -786,11 +751,11 @@ impl ShortTermMemoryService {
     ) -> Result<Option<Value>, ShortTermMemoryError> {
         self.ensure_session(id)?;
         blocking(async {
-            let last = self
-                .context_snapshot_event(id, snapshot_sequence)
-                .await?
-                .map(|event| event.payload);
-            let Some(view) = last else { return Ok(None) };
+            let snapshot = self
+                .context_snapshot(id, snapshot_sequence)
+                .await?;
+            let Some(snapshot) = snapshot else { return Ok(None) };
+            let view = snapshot.payload;
             let is_v2 = view.get("formatVersion").and_then(Value::as_u64)
                 == Some(super::snapshot_blobs::SNAPSHOT_FORMAT_VERSION);
             if block == "toolSchema" {
@@ -921,6 +886,13 @@ impl ShortTermMemoryService {
         };
         let selection = eliteforge_agent_framework::AgentSelection {
             agent_loop: Some("tron.summary-loop".into()),
+            // The host installs an external-agent provider whenever that pack is
+            // active; the builder requires an explicit choice once it exists.
+            external_agent: services
+                .providers::<fw::ExternalAgentService>()
+                .into_iter()
+                .next()
+                .map(str::to_owned),
             context_assembler: Some("tron.driver.context".into()),
             tool_policies: Some(vec![]),
             tool_providers: Some(vec![]),

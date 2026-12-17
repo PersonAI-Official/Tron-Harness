@@ -23,7 +23,7 @@ impl ModelProviderService {
                 let device_id = crab_serverapi::detect_device_id();
                 connection
                     .execute(
-                    "INSERT OR IGNORE INTO person_ai_device_identity(singleton_id, device_id) VALUES (1, ?1)",
+                    "INSERT INTO person_ai_device_identity(singleton_id, device_id) VALUES (1, ?1) ON CONFLICT DO NOTHING",
                     [&device_id],
                     )
                     .map_err(|_| ModelProviderError::Storage)?;

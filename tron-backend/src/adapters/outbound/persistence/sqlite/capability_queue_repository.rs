@@ -35,23 +35,24 @@ fn read_operation(
 
 fn read_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<CapabilityQueueItem> {
     Ok(CapabilityQueueItem {
-        id: row.get(0)?,
-        pack_id: row.get(1)?,
-        pack_name: row.get(2)?,
-        operation: read_operation(row, 3)?,
-        force: row.get(4)?,
-        release_id: row.get(5)?,
-        expected_installed_version: row.get(6)?,
-        expected_sha256: row.get(7)?,
-        locale: row.get(8)?,
-        created_at: row.get(9)?,
+        sequence: row.get(0)?,
+        id: row.get(1)?,
+        pack_id: row.get(2)?,
+        pack_name: row.get(3)?,
+        operation: read_operation(row, 4)?,
+        force: row.get(5)?,
+        release_id: row.get(6)?,
+        expected_installed_version: row.get(7)?,
+        expected_sha256: row.get(8)?,
+        locale: row.get(9)?,
+        created_at: row.get(10)?,
         status: CapabilityQueueStatus::Queued,
     })
 }
 
 fn items(connection: &Connection) -> Result<Vec<CapabilityQueueItem>, String> {
     let sql = format!(
-        "SELECT item_id,pack_id,pack_name,operation,force,release_id,expected_installed_version,expected_sha256,locale,created_at \
+        "SELECT sequence,item_id,pack_id,pack_name,operation,force,release_id,expected_installed_version,expected_sha256,locale,created_at \
          FROM capability_queue_items ORDER BY sequence LIMIT {CAPABILITY_QUEUE_LIMIT}"
     );
     let mut query = connection.prepare(&sql).map_err(failure)?;
@@ -124,7 +125,7 @@ impl CapabilityQueueRepository for SqliteCapabilityQueueRepository {
                 let existing = {
                     let mut query = transaction
                         .prepare(
-                            "SELECT item_id,pack_id,pack_name,operation,force,release_id,expected_installed_version,expected_sha256,locale,created_at \
+                            "SELECT sequence,item_id,pack_id,pack_name,operation,force,release_id,expected_installed_version,expected_sha256,locale,created_at \
                              FROM capability_queue_items WHERE pack_id=?1 AND operation=?2 LIMIT 1",
                         )
                         .map_err(failure)?;
@@ -165,9 +166,10 @@ impl CapabilityQueueRepository for SqliteCapabilityQueueRepository {
                 transaction
                     .execute(
                         "INSERT INTO capability_queue_items( \
-                             item_id,pack_id,pack_name,operation,force,release_id,expected_installed_version,expected_sha256,locale,created_at) \
-                         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                             sequence,item_id,pack_id,pack_name,operation,force,release_id,expected_installed_version,expected_sha256,locale,created_at) \
+                         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
                         params![
+                            item.sequence,
                             item.id,
                             item.pack_id,
                             item.pack_name,
@@ -201,6 +203,20 @@ impl CapabilityQueueRepository for SqliteCapabilityQueueRepository {
         self.0.call(
             move |connection| {
                 let transaction = connection.transaction().map_err(failure)?;
+                // The log entry keeps the queue item's order key. A retried
+                // completion finds no item and is a no-op (its log row exists).
+                let Some(sequence) = transaction
+                    .query_row(
+                        "SELECT sequence FROM capability_queue_items WHERE item_id=?1",
+                        [&item_id],
+                        |row| row.get::<_, i64>(0),
+                    )
+                    .optional()
+                    .map_err(failure)?
+                else {
+                    transaction.commit().map_err(failure)?;
+                    return Ok(());
+                };
                 transaction
                     .execute(
                         "DELETE FROM capability_queue_items WHERE item_id=?1",
@@ -210,10 +226,11 @@ impl CapabilityQueueRepository for SqliteCapabilityQueueRepository {
                 transaction
                     .execute(
                         "INSERT INTO capability_operation_log( \
-                             item_id,pack_id,pack_name,operation,force,succeeded,error,error_code,finished_at) \
-                         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) \
+                             sequence,item_id,pack_id,pack_name,operation,force,succeeded,error,error_code,finished_at) \
+                         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) \
                          ON CONFLICT(item_id) DO NOTHING",
                         params![
+                            sequence,
                             record.item_id,
                             record.pack_id,
                             record.pack_name,

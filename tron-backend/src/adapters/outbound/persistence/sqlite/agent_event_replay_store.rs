@@ -1,5 +1,6 @@
-//! AG-UI frames and delivery diagnostics use the Framework event abstraction.
-use super::framework_storage::blocking;
+//! AG-UI frames and delivery diagnostics of live streams. The journal is a
+//! bounded in-memory registry only: history reload after a restart comes from
+//! the Framework `HistoryService`, never from a replay table.
 use crate::{
     application::agent::{
         AgentAguiReplayStore, CanonicalRuntimeEvent, FrameworkHost,
@@ -12,295 +13,183 @@ use crate::{
     shared::event_bus::{BusEvent, EventSink},
 };
 use eliteforge_agent_core as fw;
-use eliteforge_agent_official_plugin_storage_local::SqliteDatabase;
 use std::{
-    collections::BTreeMap,
-    sync::{
-        Arc, Mutex, OnceLock,
-        mpsc::{SyncSender, sync_channel},
-    },
-    thread,
+    collections::{BTreeMap, HashMap, VecDeque},
+    sync::{Arc, Mutex, OnceLock},
 };
 
-const HEALTH: &str = "tron/presentation-health";
+/// Frames kept across every stream before the oldest ones are evicted.
+const MAX_FRAMES: usize = 32_768;
+/// Failure diagnostics kept per process, mirroring the former durable registry.
+const MAX_FAILURES: usize = 1024;
+const FAILURE_DETAIL_CHARS: usize = 512;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Category {
+    Audit,
+    Protocol,
+}
+
+struct Journal {
+    /// Frames per stream and category, in arrival order.
+    frames: HashMap<(String, Category), VecDeque<(String, Frame)>>,
+    /// Global arrival order of the stored frames, for eviction.
+    order: VecDeque<(String, Category)>,
+    total: usize,
+    failures: BTreeMap<String, String>,
+}
+#[derive(Clone)]
+enum Frame {
+    Audit(AgentAguiEvent),
+    Protocol(AgentAguiProtocolEvent),
+}
+impl Journal {
+    fn push(&mut self, key: &str, category: Category, identity: String, frame: Frame) {
+        let entry = self
+            .frames
+            .entry((key.to_owned(), category))
+            .or_default();
+        // A repeated delivery identity replaces its earlier frame.
+        if let Some(index) = entry.iter().position(|(stored, _)| *stored == identity) {
+            entry[index] = (identity, frame);
+            return;
+        }
+        entry.push_back((identity, frame));
+        self.order.push_back((key.to_owned(), category));
+        self.total += 1;
+        while self.total > MAX_FRAMES {
+            let Some((oldest_key, oldest_category)) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(frames) = self.frames.get_mut(&(oldest_key, oldest_category))
+                && frames.pop_front().is_some()
+            {
+                self.total -= 1;
+            }
+        }
+    }
+    fn frames(&self, key: &str, category: Category) -> Vec<Frame> {
+        self.frames
+            .get(&(key.to_owned(), category))
+            .map(|frames| frames.iter().map(|(_, frame)| frame.clone()).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// Bound Framework services: run liveness for unfinished-run diagnostics and
+/// the in-process registry for runs that have not reached storage yet.
 struct Storage {
-    sessions: Arc<dyn fw::SessionLifecycleStore>,
-    database: SqliteDatabase,
+    framework: eliteforge_agent_framework::Framework,
     native_run_active: Arc<dyn Fn(&str) -> bool + Send + Sync>,
 }
-pub struct SqliteAgentEventReplayStore {
-    storage: Arc<OnceLock<Storage>>,
-    failures: Arc<Mutex<BTreeMap<String, String>>>,
-    health_flush: SyncSender<()>,
+
+pub struct InMemoryAgentEventReplayStore {
+    storage: OnceLock<Storage>,
+    journal: Arc<Mutex<Journal>>,
 }
-impl SqliteAgentEventReplayStore {
-    pub fn new() -> Result<Self, String> {
-        let storage = Arc::new(OnceLock::<Storage>::new());
-        let failures = Arc::new(Mutex::new(BTreeMap::<String, String>::new()));
-        let (health_flush, signals) = sync_channel(1);
-        let worker_storage = storage.clone();
-        let worker_failures = failures.clone();
-        thread::Builder::new()
-            .name("tron-presentation-health".into())
-            .spawn(move || {
-                while signals.recv().is_ok() {
-                    let snapshot = worker_failures
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .clone();
-                    let Some(storage) = worker_storage.get() else {
-                        continue;
-                    };
-                    let result = blocking(storage.database.transaction(async {
-                        let keys=snapshot.keys().map(|key|format!("tron.replay-failure/{key}")).collect::<Vec<_>>();
-                        let selected=serde_json::to_string(&keys).map_err(|error|fw::StateError::Backend(error.to_string()))?;
-                        let existing=storage.database.call_read(move |c| {
-                            let mut q=c.prepare("SELECT key FROM ef_session_context WHERE session_id=?1 AND key IN (SELECT value FROM json_each(?2))")?;
-                            q.query_map(rusqlite::params![HEALTH,selected],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()
-                        }).await.map_err(|error|fw::StateError::Backend(error.to_string()))?;
-                        for (key, detail) in &snapshot {
-                            let context = format!("tron.replay-failure/{key}");
-                            if !existing.contains(&context) {
-                                storage
-                                    .sessions
-                                    .write_context(
-                                        HEALTH,
-                                        &context,
-                                        None,
-                                        serde_json::json!({"detail":detail}),
-                                    )
-                                    .await?;
-                            }
-                        }
-                        Ok(())
-                    }));
-                    if let Err(error) = result {
-                        tracing::error!("Framework replay diagnostics failed: {error}");
-                    }
-                }
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(Self {
-            storage,
-            failures,
-            health_flush,
-        })
+
+impl Default for InMemoryAgentEventReplayStore {
+    fn default() -> Self {
+        Self::new()
     }
-    pub fn connect(path: &str) -> Result<Self, String> {
-        let store = Self::new()?;
-        let host = if path == ":memory:" {
-            FrameworkHost::temporary(None).map_err(|e| e.to_string())?
-        } else {
-            FrameworkHost::persistent(path, None)
-        };
-        store.bind_framework(&host)?;
-        Ok(store)
+}
+
+impl InMemoryAgentEventReplayStore {
+    pub fn new() -> Self {
+        Self {
+            storage: OnceLock::new(),
+            journal: Arc::new(Mutex::new(Journal {
+                frames: HashMap::new(),
+                order: VecDeque::new(),
+                total: 0,
+                failures: BTreeMap::new(),
+            })),
+        }
+    }
+    /// Retained for callers that built the former SQLite store from a path;
+    /// the journal needs no database.
+    pub fn connect(_path: &str) -> Result<Self, String> {
+        Ok(Self::new())
     }
     pub fn bind_framework(&self, host: &FrameworkHost) -> Result<(), String> {
-        let database = blocking(host.shared_database()).map_err(|e| e.to_string())?;
-        let sessions = blocking(host.storage_framework())
-            .map_err(|e| e.to_string())?
-            .sessions()
-            .map_err(|e| e.to_string())?
-            .store;
-        blocking(async {
-            match sessions.get_session(HEALTH).await {
-                Ok(_) => {}
-                Err(fw::StateError::NotFound) => {
-                    let mut health = fw::SessionRecord::new("Presentation delivery diagnostics");
-                    health.id = HEALTH.into();
-                    sessions.create_session(health).await?;
-                }
-                Err(e) => return Err(e),
-            };
-            Ok::<_, fw::StateError>(())
-        })
-        .map_err(|e| e.to_string())?;
+        let framework = crate::adapters::outbound::persistence::sqlite::framework_storage::blocking(
+            host.storage_framework(),
+        )
+        .map_err(|error| error.to_string())?;
         self.storage
             .set(Storage {
-                sessions,
-                database,
+                framework,
                 native_run_active: host.native_run_observer(),
             })
-            .map_err(|_| "replay storage already bound".to_owned())?;
-        let _ = self.health_flush.try_send(());
-        Ok(())
+            .map_err(|_| "replay storage already bound".to_owned())
     }
     fn storage(&self) -> Result<&Storage, String> {
         self.storage
             .get()
             .ok_or_else(|| "Framework presentation storage is not bound".into())
     }
-    async fn session(storage: &Storage, key: &str) -> Result<String, fw::StateError> {
-        match storage.sessions.get_session(key).await {
-            Ok(s) => Ok(s.id),
-            Err(fw::StateError::NotFound) => {
-                if let Ok(id) = fw::RunId::parse_str(key) {
-                    if let Ok(run) = storage.sessions.get_run(id).await {
-                        return Ok(run.session_id);
-                    }
-                }
-                // A stream can start before its conversation session exists
-                // (warnings, early diagnostics). The replay journal owns its
-                // session keyed by the stream, shared with later runs.
-                let mut record = fw::SessionRecord::new("");
-                record.id = key.into();
-                storage.sessions.create_session(record).await.map(|s| s.id)
-            }
-            Err(e) => Err(e),
-        }
+    fn with_journal<T>(&self, operation: impl FnOnce(&mut Journal) -> T) -> T {
+        operation(
+            &mut self
+                .journal
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()),
+        )
     }
-    fn append(
-        &self,
-        key: &str,
-        identity: &str,
-        frames: Vec<(&str, serde_json::Value)>,
-    ) -> Result<(), String> {
-        let storage = self.storage()?;
-        blocking(storage.database.transaction(async {
-            let session = Self::session(storage, key).await?;
-            for (index, (category, frame)) in frames.into_iter().enumerate() {
-                let mut event = fw::SessionEvent::new(
-                    &session,
-                    format!("tron.agui.{category}"),
-                    serde_json::json!({"streamKey":key,"frame":frame}),
-                );
-                event.id = format!("tron.agui/{key}/{identity}/{category}/{index}");
-                event.run_id = fw::RunId::parse_str(key).ok().filter(|_| key != session);
-                storage.sessions.append_event(event).await?;
-            }
-            Ok(())
-        }))
-        .map_err(|e| e.to_string())
+    fn push(&self, key: &str, category: Category, identity: String, frame: Frame) {
+        self.with_journal(|journal| journal.push(key, category, identity, frame));
     }
     fn persist(&self, event: &BusEvent) -> Result<(), String> {
         let Some(key) = event.stream_key() else {
             return Ok(());
         };
-        let mut frames = vec![];
+        let identity = event.event_id.as_decimal_string();
         if let Some(frame) = translate_agui_event(key, event) {
-            frames.push((
-                "audit",
-                serde_json::to_value(frame).map_err(|e| e.to_string())?,
-            ));
+            self.push(
+                key,
+                Category::Audit,
+                identity.clone(),
+                Frame::Audit(frame),
+            );
         }
-        for frame in translate_protocol_events(key, event) {
-            frames.push((
-                "protocol",
-                serde_json::to_value(frame).map_err(|e| e.to_string())?,
-            ));
+        for (index, frame) in translate_protocol_events(key, event).into_iter().enumerate() {
+            self.push(
+                key,
+                Category::Protocol,
+                format!("{identity}/{index}"),
+                Frame::Protocol(frame),
+            );
         }
-        self.append(key, &event.event_id.as_decimal_string(), frames)
+        Ok(())
     }
-    fn replay<T: serde::de::DeserializeOwned + Send>(
+    fn audit_frames(&self, key: &str) -> Vec<AgentAguiEvent> {
+        self.with_journal(|journal| journal.frames(key, Category::Audit))
+            .into_iter()
+            .filter_map(|frame| match frame {
+                Frame::Audit(event) => Some(event),
+                Frame::Protocol(_) => None,
+            })
+            .collect()
+    }
+    fn protocol_frames(&self, key: &str) -> Vec<AgentAguiProtocolEvent> {
+        self.with_journal(|journal| journal.frames(key, Category::Protocol))
+            .into_iter()
+            .filter_map(|frame| match frame {
+                Frame::Protocol(event) => Some(event),
+                Frame::Audit(_) => None,
+            })
+            .collect()
+    }
+    /// Executions of `key` that announced a start without a terminal frame and
+    /// are no longer live anywhere: their presentation is incomplete.
+    async fn unfinished_presentation(
         &self,
+        storage: &Storage,
         key: &str,
-        category: &str,
-    ) -> Result<Vec<T>, String> {
-        if key.trim().is_empty() {
-            return Ok(vec![]);
-        }
-        let storage = self.storage()?;
-        blocking(async {
-            let session = match Self::session(storage, key).await {
-                Ok(s) => s,
-                Err(fw::StateError::NotFound) => return Ok(vec![]),
-                Err(e) => return Err(e.to_string()),
-            };
-            let mut after = 0;
-            let mut result = vec![];
-            let kind = format!("tron.agui.{category}");
-            loop {
-                let page = storage
-                    .sessions
-                    .list_events(&session, after, 1000)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                if page.is_empty() {
-                    break;
-                }
-                after = page.last().unwrap().sequence;
-                for event in page {
-                    if event.kind == kind && event.payload["streamKey"].as_str() == Some(key) {
-                        result.push(
-                            serde_json::from_value(event.payload["frame"].clone())
-                                .map_err(|e| e.to_string())?,
-                        );
-                    }
-                }
-            }
-            Ok(result)
-        })
-    }
-}
-impl AgentAguiReplayStore for SqliteAgentEventReplayStore {
-    fn append_protocol_event(
-        &self,
-        key: &str,
-        event: AgentAguiProtocolEvent,
-    ) -> Result<(), String> {
-        let identity =
-            protocol_event_identity(&event).unwrap_or_else(|| fw::RunId::new_v4().to_string());
-        let mut frames = vec![(
-            "protocol",
-            serde_json::to_value(&event).map_err(|e| e.to_string())?,
-        )];
-        if let Some(audit) = translate_native_agui_event(key, &event) {
-            frames.push((
-                "audit",
-                serde_json::to_value(audit).map_err(|e| e.to_string())?,
-            ));
-        }
-        self.append(key, &identity, frames)
-    }
-    fn record_delivery_failure(&self, key: &str, detail: &str) {
-        let mut failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
-        let key = if failures.len() >= 1024 && !failures.contains_key(key) {
-            ""
-        } else {
-            key
-        };
-        failures
-            .entry(key.into())
-            .or_insert_with(|| detail.chars().take(512).collect());
-        drop(failures);
-        if self.health_flush.try_send(()).is_err() {
-            // Full means a flush is already queued; the retained registry is authoritative.
-        }
-    }
-    fn replay_failure(&self, key: &str) -> Option<String> {
-        let failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(detail) = failures.get(key).or_else(|| failures.get("")) {
-            return Some(detail.clone());
-        }
-        drop(failures);
-        let storage = match self.storage() {
-            Ok(s) => s,
-            Err(e) => return Some(e),
-        };
-        let durable = blocking(async {
-            for key in [key, ""] {
-                match storage
-                    .sessions
-                    .read_context(HEALTH, &format!("tron.replay-failure/{key}"))
-                    .await
-                {
-                    Ok(Some((_, value))) => return value["detail"].as_str().map(str::to_owned),
-                    Ok(None) => {}
-                    Err(e) => return Some(e.to_string()),
-                }
-            }
-            None
-        });
-        if durable.is_some() {
-            return durable;
-        }
-        let frames: Vec<AgentAguiProtocolEvent> = match self.replay(key, "protocol") {
-            Ok(frames) => frames,
-            Err(error) => return Some(error),
-        };
+    ) -> Option<String> {
+        let frames = self.protocol_frames(key);
         let mut unfinished = BTreeMap::<String, String>::new();
-        for frame in frames {
+        for frame in &frames {
             let execution = frame.data["metadata"]["framework"]["executionId"]
                 .as_str()
                 .unwrap_or_default()
@@ -322,44 +211,87 @@ impl AgentAguiReplayStore for SqliteAgentEventReplayStore {
                 _ => {}
             }
         }
-        blocking(async {
-            let mut ids = Vec::new();
-            for run in unfinished.values() {
-                if (storage.native_run_active)(run) {
-                    continue;
-                }
-                match fw::RunId::parse_str(run) {
-                    Ok(id) => ids.push(id.to_string()),
-                    Err(_) => {
-                        return Some("native execution has no terminal presentation event".into());
-                    }
-                }
+        for run in unfinished.values() {
+            if (storage.native_run_active)(run) {
+                continue;
             }
-            if ids.is_empty() {
-                return None;
-            }
-            let selected = match serde_json::to_string(&ids) {
-                Ok(value) => value,
-                Err(error) => return Some(error.to_string()),
+            let Ok(id) = fw::RunId::parse_str(run) else {
+                return Some("native execution has no terminal presentation event".into());
             };
-            let live=match storage.database.call_read(move |c| {
-                let mut q=c.prepare("SELECT id FROM ef_runs WHERE id IN (SELECT value FROM json_each(?1)) AND status='RUNNING' AND lease_until>?2")?;
-                q.query_map(rusqlite::params![selected,fw::lifecycle_time_ms()],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()
-            }).await {Ok(live)=>live,Err(error)=>return Some(error.to_string())};
-            ids.iter()
-                .any(|id| !live.contains(id))
-                .then(|| "native execution has no terminal presentation event".into())
-        })
+            // A run the registry no longer holds may still own a live lease.
+            let live = match storage.framework.runs() {
+                Ok(runs) => match runs.get(id).await {
+                    Ok(run) => run.status == fw::ManagedRunStatus::Running
+                        && run.lease_until_ms > fw::lifecycle_time_ms(),
+                    Err(_) => false,
+                },
+                Err(_) => true,
+            };
+            if !live {
+                return Some("native execution has no terminal presentation event".into());
+            }
+        }
+        None
+    }
+}
+impl AgentAguiReplayStore for InMemoryAgentEventReplayStore {
+    fn append_protocol_event(
+        &self,
+        key: &str,
+        event: AgentAguiProtocolEvent,
+    ) -> Result<(), String> {
+        let identity =
+            protocol_event_identity(&event).unwrap_or_else(|| fw::RunId::new_v4().to_string());
+        self.push(key, Category::Protocol, identity.clone(), Frame::Protocol(event.clone()));
+        if let Some(audit) = translate_native_agui_event(key, &event) {
+            self.push(key, Category::Audit, identity, Frame::Audit(audit));
+        }
+        Ok(())
+    }
+    fn record_delivery_failure(&self, key: &str, detail: &str) {
+        self.with_journal(|journal| {
+            let key = if journal.failures.len() >= MAX_FAILURES && !journal.failures.contains_key(key) {
+                ""
+            } else {
+                key
+            };
+            journal
+                .failures
+                .entry(key.into())
+                .or_insert_with(|| detail.chars().take(FAILURE_DETAIL_CHARS).collect());
+        });
+    }
+    fn replay_failure(&self, key: &str) -> Option<String> {
+        let remembered = self.with_journal(|journal| {
+            journal
+                .failures
+                .get(key)
+                .or_else(|| journal.failures.get(""))
+                .cloned()
+        });
+        if remembered.is_some() {
+            return remembered;
+        }
+        let storage = self.storage();
+        let storage = match storage {
+            Ok(storage) => storage,
+            Err(error) => return Some(error),
+        };
+        crate::adapters::outbound::persistence::sqlite::framework_storage::blocking(
+            self.unfinished_presentation(storage, key),
+        )
     }
 
     fn replay_agui_events(&self, key: &str) -> Result<Vec<AgentAguiEvent>, String> {
-        self.replay(key, "audit")
+        self.storage()?;
+        Ok(self.audit_frames(key))
     }
     fn replay_protocol_events(&self, key: &str) -> Result<Vec<AgentAguiProtocolEvent>, String> {
-        self.replay(key, "protocol")
+        self.storage()?;
+        Ok(self.protocol_frames(key))
     }
 }
-impl EventSink for SqliteAgentEventReplayStore {
+impl EventSink for InMemoryAgentEventReplayStore {
     fn name(&self) -> &'static str {
         "framework_agui_replay"
     }
@@ -383,10 +315,10 @@ impl EventSink for SqliteAgentEventReplayStore {
         self.record_delivery_failure(key, detail);
     }
     fn handle(&self, event: Arc<BusEvent>) {
-        if let Err(e) = self.persist(&event) {
-            if let Some(key) = event.stream_key() {
-                self.record_delivery_failure(key, &e);
-            }
+        if let Err(error) = self.persist(&event)
+            && let Some(key) = event.stream_key()
+        {
+            self.record_delivery_failure(key, &error);
         }
     }
 }

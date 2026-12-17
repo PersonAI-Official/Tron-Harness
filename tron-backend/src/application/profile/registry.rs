@@ -106,7 +106,7 @@ impl ProfileRegistryService {
     }
 
     fn ensure_active(db: &Connection) -> Result<String, ProfileRegistryError> {
-        let first=db.query_row("SELECT profile_id FROM local_profiles ORDER BY active DESC,last_used DESC,rowid LIMIT 1",[],|r|r.get::<_,String>(0)).optional()?;
+        let first=db.query_row("SELECT profile_id FROM local_profiles ORDER BY active DESC,last_used DESC,profile_id LIMIT 1",[],|r|r.get::<_,String>(0)).optional()?;
         let id = match first {
             Some(id) => id,
             None => Self::insert(db, "Tron", None)?,
@@ -139,7 +139,7 @@ impl ProfileRegistryService {
 
     pub fn list(&self) -> Result<Vec<ProfileRecord>, ProfileRegistryError> {
         let db = self.lock()?;
-        let mut query=db.prepare("SELECT profile_id,display_name,avatar_url,active FROM local_profiles ORDER BY active DESC,last_used DESC,rowid")?;
+        let mut query=db.prepare("SELECT profile_id,display_name,avatar_url,active FROM local_profiles ORDER BY active DESC,last_used DESC,profile_id")?;
         let rows = query.query_map([], |r| {
             Ok(ProfileRecord {
                 profile_id: r.get(0)?,

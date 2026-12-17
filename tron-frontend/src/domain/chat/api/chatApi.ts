@@ -1,3 +1,5 @@
+import { requestApi, type ApiRequestOptions } from "@/shared/api/httpClient";
+
 export const chatApiEndpoints = {
   getSessionDirectoryContext: "GET /api/v1/chats/sessions/directory-context?sessionCode={sessionCode}",
   getSessionWorkspaces: "GET /api/v1/chats/sessions/workspaces",
@@ -10,6 +12,7 @@ export const chatApiEndpoints = {
   downloadChatSessionAttachment: "GET /api/v1/chats/sessions/{sessionCode}/attachments/{attachmentCode}",
   updateChatSession: "PATCH /api/v1/chats/sessions/{sessionCode}",
   listChatMessages: "GET /api/v1/chats/sessions/{sessionCode}/messages",
+  readChatUsageSummary: "GET /api/v1/chats/sessions/{sessionCode}/usage-summary",
   listChatUserInputRequests: "GET /api/v1/chats/sessions/{sessionCode}/user-input-requests",
   getChatSessionTodos: "GET /api/v1/chats/sessions/get-todos?sessionCode={sessionCode}",
   getChatContextDetail: "GET /api/v1/chats/sessions/get-context-detail?sessionCode={sessionCode}&blockCode={blockCode}",
@@ -33,3 +36,48 @@ export const chatApiEndpoints = {
   listAguiEvents: "GET /api/v1/agents/agui/streams/{streamKey}/events",
   listAguiProtocolEvents: "GET /api/v1/agents/agui/streams/{streamKey}/protocol-events",
 } as const;
+
+/** Usage and model of one finished model step. */
+export interface ChatStepUsage {
+  stepId: string;
+  runId: string;
+  model: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens: number | null;
+  reasoningTokens: number | null;
+  finishedAtMs: number | null;
+}
+
+/**
+ * `usage-summary`: the aggregated usage of every committed model step of a
+ * session, so clients render totals and cache-hit rates without paging the
+ * history. The totals cover every step; `latest` is the most recent one.
+ */
+export interface ChatUsageSummary {
+  inputTokens: number;
+  outputTokens: number;
+  /** Sums over the steps that reported them; 0 when no step did. */
+  cachedInputTokens: number;
+  reasoningTokens: number;
+  /** Finished model steps that reported usage. */
+  steps: number;
+  /** The most recent finished model step; null when no step reported usage. */
+  latest: ChatStepUsage | null;
+}
+
+/**
+ * Committed usage of an ordinary chat session; `null` when no step reported
+ * usage. The route is workspace-scoped: pass the session's workspace when it
+ * is known, otherwise the shared client adds the remembered one.
+ */
+export async function readChatUsageSummary(
+  sessionCode: string,
+  options: { workspaceCode?: string | null; signal?: AbortSignal } = {},
+): Promise<ChatUsageSummary | null> {
+  return requestApi<ChatUsageSummary | null>(chatApiEndpoints.readChatUsageSummary, {
+    pathParams: { sessionCode },
+    queryParams: options.workspaceCode ? { workspaceCode: options.workspaceCode } : undefined,
+    signal: options.signal,
+  });
+}

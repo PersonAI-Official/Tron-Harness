@@ -11,8 +11,12 @@ export interface SessionActivatedSkill {
 interface SessionActivityState {
   activatedSkills: Record<string, SessionActivatedSkill[]>;
   runtimeSignal: Record<string, number>;
+  planSignal: Record<string, number>;
+  artifactSignal: Record<string, number>;
   recordSkills: (sessionCode: string, skills: SessionActivatedSkill[]) => void;
   bumpRuntimeSignal: (sessionCode: string) => void;
+  bumpPlanSignal: (sessionCode: string) => void;
+  bumpArtifactSignal: (sessionCode: string) => void;
 }
 
 function mergeSkills(
@@ -44,6 +48,8 @@ function mergeSkills(
 export const useSessionActivityStore = create<SessionActivityState>((set) => ({
   activatedSkills: {},
   runtimeSignal: {},
+  planSignal: {},
+  artifactSignal: {},
   recordSkills: (sessionCode, skills) => {
     if (!sessionCode || !skills.length) return;
     set((state) => {
@@ -67,7 +73,30 @@ export const useSessionActivityStore = create<SessionActivityState>((set) => ({
       },
     }));
   },
+  bumpPlanSignal: (sessionCode) => {
+    if (!sessionCode) return;
+    set((state) => ({
+      planSignal: {
+        ...state.planSignal,
+        [sessionCode]: (state.planSignal[sessionCode] ?? 0) + 1,
+      },
+    }));
+  },
+  bumpArtifactSignal: (sessionCode) => {
+    if (!sessionCode) return;
+    set((state) => ({
+      artifactSignal: {
+        ...state.artifactSignal,
+        [sessionCode]: (state.artifactSignal[sessionCode] ?? 0) + 1,
+      },
+    }));
+  },
 }));
+
+const SESSION_PLAN_EVENT_NAME = "agent.session_plan";
+const SESSION_ARTIFACTS_EVENT_NAME = "agent.artifacts";
+const SESSION_PLAN_TOOL_NAME = "save_plan";
+const SESSION_ARTIFACTS_TOOL_NAME = "artifacts_present";
 
 const RUNTIME_TOOL_START_NAMES = new Set([
   "command_exec_stop",
@@ -171,26 +200,41 @@ export function observeSessionActivityEvent(
     type?: string;
     toolCallId?: string;
     toolCallName?: string;
+    toolName?: string;
     toolCallArgs?: unknown;
     delta?: unknown;
     activityType?: string;
     content?: unknown;
+    name?: string;
+    value?: unknown;
   },
   tracker: LiveActivityTracker,
 ) {
   if (!sessionCode) return;
   const type = typeof event.type === "string" ? event.type.toUpperCase() : "";
 
-  if (type === "TOOL_CALL_START" && event.toolCallId && event.toolCallName) {
+  if (type === "CUSTOM") {
+    if (event.name === SESSION_PLAN_EVENT_NAME) {
+      useSessionActivityStore.getState().bumpPlanSignal(sessionCode);
+      return;
+    }
+    if (event.name === SESSION_ARTIFACTS_EVENT_NAME) {
+      useSessionActivityStore.getState().bumpArtifactSignal(sessionCode);
+      return;
+    }
+  }
+
+  const startedToolName = event.toolCallName || event.toolName;
+  if (type === "TOOL_CALL_START" && event.toolCallId && startedToolName) {
     tracker.calls.set(event.toolCallId, {
-      name: event.toolCallName,
+      name: startedToolName,
       args: event.toolCallArgs,
     });
     if (tracker.calls.size > 512) {
       const oldest = tracker.calls.keys().next().value;
       if (oldest) tracker.calls.delete(oldest);
     }
-    if (RUNTIME_TOOL_START_NAMES.has(event.toolCallName)) {
+    if (RUNTIME_TOOL_START_NAMES.has(startedToolName)) {
       useSessionActivityStore.getState().bumpRuntimeSignal(sessionCode);
     }
     return;
@@ -219,11 +263,19 @@ export function observeSessionActivityEvent(
     return;
   }
 
-  if (type === "TOOL_CALL_RESULT" && event.toolCallId) {
-    const entry = tracker.calls.get(event.toolCallId);
-    const toolName = event.toolCallName || entry?.name;
+  if (type === "TOOL_CALL_RESULT") {
+    const entry = event.toolCallId ? tracker.calls.get(event.toolCallId) : undefined;
+    const toolName = event.toolCallName || event.toolName || entry?.name;
     const envelope = parseObject(event.content);
     const failed = envelope?.isError === true;
+
+    if (!failed && toolName === SESSION_PLAN_TOOL_NAME) {
+      useSessionActivityStore.getState().bumpPlanSignal(sessionCode);
+    }
+    if (!failed && toolName === SESSION_ARTIFACTS_TOOL_NAME) {
+      useSessionActivityStore.getState().bumpArtifactSignal(sessionCode);
+    }
+    if (!event.toolCallId) return;
 
     if (!toolName || RUNTIME_TOOL_RESULT_NAMES.has(toolName) || toolName === "batch") {
       useSessionActivityStore.getState().bumpRuntimeSignal(sessionCode);

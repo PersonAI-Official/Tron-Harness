@@ -38,7 +38,10 @@ fn platform_prompt_create_definition() -> ToolCatalogDefinition {
         ToolOperationKind::Command,
         schema(
             "agent.toolCatalog.tools.platform.prompt.create.description",
-            json!([{ "displayName": "Release summary", "category": "TEMPLATE", "promptBody": "Summarize {{release}}", "enabled": true, "variables": [{ "name": "release", "type": "STRING", "description": "Release name", "sourceKind": "MANAGED", "managedVariableKey": "RELEASE_NAME" }] }]),
+            json!([
+                { "displayName": "Release summary", "category": "TEMPLATE", "promptBody": "Summarize {{release}}", "enabled": true, "variables": [{ "name": "release", "type": "STRING", "description": "Release name", "sourceKind": "MANAGED", "managedVariableKey": "RELEASE_NAME" }] },
+                { "displayName": "User message summary", "category": "ACTION", "promptBody": "Summarize: {{user_message}}", "enabled": true, "variables": [{ "name": "user_message", "type": "STRING", "description": "The user's message", "sourceKind": "RUNTIME", "runtimeProvider": "CHAT_USER_MESSAGE" }] }
+            ]),
             platform_prompt_mutation_schema(true),
         ),
     )
@@ -74,19 +77,11 @@ fn platform_prompt_mutation_schema(create: bool) -> serde_json::Value {
         "promptBody": { "type": "string" },
         "description": { "type": "string" },
         "enabled": { "type": "boolean", "default": true },
-        "variables": { "type": "array", "items": {
-            "type": "object",
-            "required": ["name", "type", "description", "sourceKind"],
-            "properties": {
-                "name": { "type": "string" },
-                "type": { "type": "string", "enum": ["STRING", "NUMBER", "BOOLEAN", "JSON"] },
-                "description": { "type": "string" },
-                "sourceKind": { "type": "string", "enum": ["MANAGED", "RUNTIME"] },
-                "managedVariableKey": { "type": "string", "minLength": 1 },
-                "runtimeProvider": { "type": "string", "enum": ["AGENT_VISIBLE_DOMAINS", "CHAT_USER_MESSAGE", "TERMINAL_EXPLAIN_COMMAND", "TERMINAL_EXPLAIN_OUTPUT", "TERMINAL_CURRENT_COMMAND", "TERMINAL_USER_REQUEST", "TASK_CONTEXT", "RAG_TREE_TITLE", "RAG_TREE_SOURCE_TEXT", "RAG_TREE_CHILD_SUMMARIES"] }
-            },
-            "additionalProperties": false
-        }}
+        "variables": {
+            "type": "array",
+            "x-i18n-description-key": "agent.toolCatalog.tools.platform.prompt.variables.description",
+            "items": platform_prompt_variable_schema()
+        }
     });
     let required = if create {
         json!(["displayName", "category", "promptBody", "variables"])
@@ -108,6 +103,44 @@ fn platform_prompt_mutation_schema(create: bool) -> serde_json::Value {
         properties["expectedVersion"] = json!({ "type": "integer", "minimum": 1 });
     }
     json!({ "type": "object", "required": required, "properties": properties, "additionalProperties": false })
+}
+
+fn platform_prompt_variable_schema() -> serde_json::Value {
+    json!({
+        "type": "object",
+        "x-i18n-description-key": "agent.toolCatalog.tools.platform.prompt.variables.item",
+        "required": ["name", "type", "description", "sourceKind"],
+        "properties": {
+            "name": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "x-i18n-description-key": "agent.toolCatalog.tools.platform.prompt.variables.name" },
+            "type": { "type": "string", "enum": ["STRING", "NUMBER", "BOOLEAN", "JSON"], "x-i18n-description-key": "agent.toolCatalog.tools.platform.prompt.variables.type" },
+            "description": { "type": "string", "minLength": 1, "maxLength": 200, "x-i18n-description-key": "agent.toolCatalog.tools.platform.prompt.variables.descriptionText" },
+            "sourceKind": { "type": "string", "enum": ["MANAGED", "RUNTIME"], "x-i18n-description-key": "agent.toolCatalog.tools.platform.prompt.variables.sourceKind" },
+            "managedVariableKey": { "type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.tools.platform.prompt.variables.managedVariableKey" },
+            "runtimeProvider": { "type": "string", "enum": ["CHAT_USER_MESSAGE", "TERMINAL_USER_REQUEST", "TASK_CONTEXT"], "x-i18n-description-key": "agent.toolCatalog.tools.platform.prompt.variables.runtimeProvider" }
+        },
+        // Keep to the schema keywords already used by tool definitions
+        // (oneOf/not) so every model protocol accepts the contract.
+        // The three RUNTIME branches mirror the variables registered by
+        // builtin prompts; keep them in sync with builtin-prompts.json.
+        "oneOf": [
+            {
+                "properties": { "sourceKind": { "const": "MANAGED" } },
+                "required": ["managedVariableKey"],
+                "not": { "required": ["runtimeProvider"] }
+            },
+            {
+                "properties": { "sourceKind": { "const": "RUNTIME" } },
+                "required": ["runtimeProvider"],
+                "not": { "required": ["managedVariableKey"] },
+                "oneOf": [
+                    { "properties": { "name": { "const": "user_message" }, "type": { "const": "STRING" }, "runtimeProvider": { "const": "CHAT_USER_MESSAGE" } } },
+                    { "properties": { "name": { "const": "user_request" }, "type": { "const": "STRING" }, "runtimeProvider": { "const": "TERMINAL_USER_REQUEST" } } },
+                    { "properties": { "name": { "const": "task_context" }, "type": { "const": "STRING" }, "runtimeProvider": { "const": "TASK_CONTEXT" } } }
+                ]
+            }
+        ],
+        "additionalProperties": false
+    })
 }
 
 fn platform_mcp_page_definition() -> ToolCatalogDefinition {

@@ -282,6 +282,10 @@ impl TaskService {
                 .unwrap_or(if reopening { 0 } else { task.progress })
                 .min(100)
         };
+        if reopening {
+            // A reopened task runs again; the previous run's conclusion is stale.
+            task.execution_result = None;
+        }
         if task.status == crate::domain::task::CLOSED_STATUS_CODE {
             task.next_followup_at = None;
         } else if task.owner_assistant_code.is_some() && task.next_followup_at.is_none() {
@@ -311,6 +315,9 @@ impl TaskService {
             normalized_required(session_code.to_owned()).ok_or(TaskError::InvalidRequest)?;
         let execution_code =
             normalized_required(execution_code.to_owned()).ok_or(TaskError::InvalidRequest)?;
+
+        // A new execution invalidates the previous run's conclusion.
+        task.execution_result = None;
 
         if task.status == crate::domain::task::NOT_STARTED_STATUS_CODE {
             let flow = self.get_task_flow(&task.flow_code)?;

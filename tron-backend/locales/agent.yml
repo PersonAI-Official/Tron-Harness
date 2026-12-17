@@ -232,6 +232,14 @@ agent_runtime.context.block.topic_memo.description:
   en: "Notes and resource references attached to the current topic, prioritizing reference IDs before full metadata and notes. Placed in the static prefix ahead of history without LLM compression."
   zh-CN: "注入当前主题的备注说明与绑定资源引用；超预算时优先保留引用标识，再逐步容纳完整详情与备注。位于对话历史前的静态前缀区，不参与大模型压缩。"
 
+agent_runtime.context.block.session_plan.name:
+  en: "Session plan"
+  zh-CN: "会话计划"
+
+agent_runtime.context.block.session_plan.description:
+  en: "Persisted session plan (`.tron/plan.md`) for the current chat session. In plan mode it supplies the current draft or approved revision so planning continues from the saved plan; after approval it becomes the execution contract for later runs. Kept intact without LLM compression; truncated at character boundaries when over budget."
+  zh-CN: "当前会话持久化的计划文件（`.tron/plan.md`）。计划模式下注入当前草稿或已批准版本，使规划基于已保存的计划继续；批准后作为后续执行轮次的依据。不参与大模型压缩，超出预算时按字符边界截断。"
+
 agent_runtime.context.block.long_term_memory.name:
   en: "Long-term memory"
   zh-CN: "长期记忆"
@@ -348,6 +356,10 @@ agent_runtime.assistant.stale_task_reminder_skipped:
   en: "The task was adjusted, so the stale reminder was skipped"
   zh-CN: "任务已调整，旧提醒已跳过"
 
+agent_runtime.assistant.model_unavailable_skipped:
+  en: "PersonAI is disabled until a model provider and available chat model are configured"
+  zh-CN: "未配置模型供应商或可用对话模型，PersonAI 已禁用"
+
 agent_runtime.assistant.heartbeat.builtin_platform_check_name:
   en: "Tron Harness platform data check"
   zh-CN: "Tron Harness 平台数据检测"
@@ -439,6 +451,18 @@ agent_runtime.context.topic.reference_detail:
 agent_runtime.context.topic.notes_prefix:
   en: "Topic notes: "
   zh-CN: "主题说明："
+
+agent_runtime.context.session_plan.head:
+  en: "[Current session plan: \"%{title}\" — revision %{revision}, status %{status}, file: %{path}]"
+  zh-CN: "[当前会话计划：「%{title}」— 版本 %{revision}，状态 %{status}，文件：%{path}]"
+
+agent_runtime.context.session_plan.approved_guidance:
+  en: "The user approved the following session plan. Follow it as the execution contract: carry out the approved scope and steps, and if reality differs from the plan, explain the deviation and confirm before changing scope."
+  zh-CN: "用户已批准以下会话计划。请将其作为执行依据并严格遵循：按已批准的范围与步骤实施；若实际情况与计划不符，请说明偏差，并在变更范围前征得用户确认。"
+
+agent_runtime.context.session_plan.truncated:
+  en: "\n\n[The session plan was truncated to fit the context budget. Read %{path} for the complete plan.]"
+  zh-CN: "\n\n[会话计划因上下文预算限制被截断。请读取 %{path} 查看完整计划。]"
 
 agent_runtime.context.knowledge.retrieval_failed:
   en: "[Knowledge-base retrieval failed: %{error}. No evidence is available now; do not claim the material was verified.]"

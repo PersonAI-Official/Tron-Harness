@@ -130,6 +130,14 @@ impl ModelProviderService {
                 for code in codes {
                     clear_defaults(&transaction, &code)?;
                 }
+                // 旧外键 `configured_provider_models.provider_id → configured_model_providers(provider_id)
+                // ON DELETE CASCADE` 的显式实现：`model_code` 带唯一约束，残留行会让同名模型无法重建。
+                transaction
+                    .execute(
+                        "DELETE FROM configured_provider_models WHERE provider_id=?1",
+                        [&provider_id],
+                    )
+                    .map_err(|_| ConfiguredProviderError::Storage)?;
                 let removed = transaction
                     .execute(
                         "DELETE FROM configured_model_providers WHERE provider_id=?1",

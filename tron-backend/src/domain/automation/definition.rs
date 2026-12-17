@@ -234,6 +234,7 @@ pub enum AutomationError {
     InvalidStatus,
     ArchivedMutationDenied,
     SessionRunActive,
+    ExecutionRunning,
     StorageFailure,
 }
 
@@ -253,6 +254,7 @@ impl fmt::Display for AutomationError {
                 formatter.write_str("archived automation cannot be modified")
             }
             Self::SessionRunActive => formatter.write_str("linked chat session is running"),
+            Self::ExecutionRunning => formatter.write_str("automation execution is running"),
             Self::StorageFailure => formatter.write_str("automation storage failure"),
         }
     }

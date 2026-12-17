@@ -8,8 +8,9 @@
   font-size: var(--tron-system-font-size);
 }
 
-/* Keep session detail conversations and composers readable on ultrawide displays. */
-.tron-session-detail-chat .ef-chat__footer > * {
+/* Keep session detail conversations and composers readable on ultrawide displays.
+   The absolutely positioned jump button keeps its own centered width. */
+.tron-session-detail-chat .ef-chat__footer > :not(.ef-chat__jump) {
   width: min(100%, 72rem);
   margin-inline: auto;
 }

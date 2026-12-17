@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import { notifyModelProvidersUpdated } from "@/shared/lib/shellEvents";
 
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { useTabVisibility } from "@/components/editable-tabs";
@@ -26,6 +27,7 @@ function providerDetailPath(providerCode: string) {
 
 export function ModelProvidersPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
   const { t } = useTranslation("pages");
   const { formatDateTime } = useLocaleFormatters();
@@ -75,6 +77,7 @@ export function ModelProvidersPage() {
     setBusyCode(provider.providerCode);
     try {
       await operation();
+      notifyModelProvidersUpdated();
       toast.success(t(successKey));
       if (reload) await load();
       return true;
@@ -197,7 +200,7 @@ export function ModelProvidersPage() {
         title={t("modelProviders.titles.providers")}
         actions={
           <>
-          <Button disabled={Boolean(busyCode)} onClick={() => navigate("/settings/model-providers/new")}>
+          <Button disabled={Boolean(busyCode)} onClick={() => navigate("/settings/model-providers/new", { state: location.state })}>
             {t("configuredProviders.actions.add")}
           </Button>
           <Button
@@ -224,7 +227,7 @@ export function ModelProvidersPage() {
             t("modelProviders.empty.providers")
           )
         }
-        onRowClick={(provider) => { if (!actionInFlight.current) navigate(providerDetailPath(provider.providerCode)); }}
+        onRowClick={(provider) => { if (!actionInFlight.current) navigate(providerDetailPath(provider.providerCode), { state: location.state }); }}
         pagination={
           <span>
             {loading

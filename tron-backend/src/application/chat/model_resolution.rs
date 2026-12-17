@@ -61,9 +61,7 @@ pub(crate) fn prepare_send_model_with_host(
                     &runtime.agent_code,
                     request.reasoning_effort,
                 )
-                .map_err(|message| {
-                    ChatSendError::Agent(AgentInvocationError::RuntimeFailed(message))
-                })?;
+                .map_err(auto_route_send_error)?;
             return Ok(PreparedChatModel {
                 config: model,
                 auto_route: Some(auto_route),
@@ -105,9 +103,7 @@ pub(crate) fn prepare_send_model_with_host(
                             &runtime.agent_code,
                             request.reasoning_effort,
                         )
-                        .map_err(|message| {
-                            ChatSendError::Agent(AgentInvocationError::RuntimeFailed(message))
-                        })?;
+                        .map_err(auto_route_send_error)?;
                     return Ok(PreparedChatModel {
                         config: model,
                         auto_route: Some(auto_route),
@@ -175,6 +171,19 @@ pub(crate) struct PreparedChatModel {
     pub config: AgentModelConfig,
     pub auto_route: Option<crate::domain::agent::AutoModelRouteContext>,
     pub auto_router: Option<crate::application::model_router::AgentModelRouter>,
+}
+
+fn auto_route_send_error(
+    error: crate::application::chat_auto_model_router::AutoModelRouteError,
+) -> ChatSendError {
+    match error {
+        crate::application::chat_auto_model_router::AutoModelRouteError::NoAvailableModels => {
+            ChatSendError::Agent(AgentInvocationError::ModelRequired)
+        }
+        crate::application::chat_auto_model_router::AutoModelRouteError::Runtime(message) => {
+            ChatSendError::Agent(AgentInvocationError::RuntimeFailed(message))
+        }
+    }
 }
 
 impl PreparedChatModel {

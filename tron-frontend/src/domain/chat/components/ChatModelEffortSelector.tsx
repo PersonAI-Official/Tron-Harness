@@ -31,6 +31,7 @@ import {
   countNormalizedDisplayNames,
   duplicateModelDisambiguator,
   formatModelOptionTitle,
+  stripModelDisplayVendorPrefix,
 } from "@/domain/agent/model";
 import type { ModelSelection, ReasoningEffort } from "@/domain/model/model";
 import { cn } from "@/shared/lib/utils";
@@ -65,6 +66,7 @@ interface ChatModelEffortSelectorProps {
   emptyLabel: string;
   loading: boolean;
   models: ChatModelEffortModel[];
+  onConfigureModels?: () => void;
   onOpenChange?: (open: boolean) => void;
   onRefreshModels?: () => void;
   onSelectEffort: (effort: ReasoningEffort | null) => void;
@@ -132,6 +134,7 @@ export function ChatModelEffortSelector({
   emptyLabel,
   loading,
   models,
+  onConfigureModels,
   onOpenChange,
   onRefreshModels,
   onSelectEffort,
@@ -153,26 +156,19 @@ export function ChatModelEffortSelector({
       ? t("chat.management.modelSelector.autoName")
       : model.displayName
   );
+  const selectedModelDisplayName = (model: ChatModelEffortModel) => (
+    model.providerCode === "PersonAi"
+      ? stripModelDisplayVendorPrefix(modelDisplayName(model))
+      : modelDisplayName(model)
+  );
   const selectedModelLabel = loading
     ? t("chat.management.modelSelector.loading")
     : selectedModel
-      ? modelDisplayName(selectedModel)
+      ? selectedModelDisplayName(selectedModel)
       : emptyLabel;
   const selectedModelProvider = !loading && selectedModel && !isPersonAiAutoModel(selectedModel)
     ? selectedModel.accessPlatform?.trim() || null
     : null;
-  const duplicateDisplayNames = useMemo(
-    () => countNormalizedDisplayNames(
-      models.filter((model) => model.enabled && !isPersonAiAutoModel(model)),
-      (model) => model.displayName,
-    ),
-    [models],
-  );
-  const hasDuplicateSelectedDisplayName = Boolean(
-    selectedModelProvider
-      && selectedModel
-      && (duplicateDisplayNames.get(selectedModel.displayName.trim().toLowerCase()) ?? 0) > 1,
-  );
 
   const steps = useMemo<EffortStep[]>(() => {
     if (!effortOptions.length) return [];
@@ -290,15 +286,16 @@ export function ChatModelEffortSelector({
     setOpen(false);
   }
 
-  const triggerModelLabel = hasDuplicateSelectedDisplayName && selectedModelProvider
-    ? `${selectedModelProvider} / ${selectedModelLabel}`
-    : selectedModelLabel;
   const triggerTooltipModel = selectedModelProvider
     ? `${selectedModelProvider} / ${selectedModelLabel}`
     : selectedModelLabel;
   const triggerTitle = hasSlider ? `${triggerTooltipModel} · ${effortLabel}` : triggerTooltipModel;
 
   function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen && !loading && models.length === 0 && !onRefreshModels && onConfigureModels) {
+      onConfigureModels();
+      return;
+    }
     setOpen(nextOpen);
     onOpenChange?.(nextOpen);
   }
@@ -325,7 +322,7 @@ export function ChatModelEffortSelector({
             />
           }
         >
-          <span className="min-w-0 truncate font-medium">{triggerModelLabel}</span>
+          <span className="min-w-0 truncate font-medium">{selectedModelLabel}</span>
           {hasSlider ? (
             <>
               <span aria-hidden="true" className="flex-none text-[var(--color-outline)]">·</span>
@@ -403,9 +400,6 @@ export function ChatModelEffortSelector({
             >
               <span className="min-w-0 flex-1 truncate">
                 <span className="sr-only">{t("chat.management.modelSelector.currentModel")}</span>
-                {selectedModelProvider ? (
-                  <span className="text-[var(--color-on-surface-variant)]">{selectedModelProvider} / </span>
-                ) : null}
                 <span className="font-medium text-[var(--color-on-surface)]">{selectedModelLabel}</span>
               </span>
               <span className="flex-none text-[10px]">

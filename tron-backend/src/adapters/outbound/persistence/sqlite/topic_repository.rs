@@ -32,7 +32,9 @@ fn read(db: &Connection, project_code: &str) -> Result<TopicMemo, TopicError> {
         .optional()
         .map_err(|_| TopicError::StorageFailure)?;
     let (notes, revision) = details.unwrap_or_default();
-    let mut statement = db.prepare("SELECT reference_code,kind,target_code,connection_code,label,url FROM topic_references WHERE project_code=?1 ORDER BY rowid").map_err(|_| TopicError::StorageFailure)?;
+    // Reference codes embed the monotonic id sequence, so primary key order is
+    // the order in which the references were added.
+    let mut statement = db.prepare("SELECT reference_code,kind,target_code,connection_code,label,url FROM topic_references WHERE project_code=?1 ORDER BY reference_code").map_err(|_| TopicError::StorageFailure)?;
     let references = statement
         .query_map([project_code], |row| {
             let kind: String = row.get(1)?;

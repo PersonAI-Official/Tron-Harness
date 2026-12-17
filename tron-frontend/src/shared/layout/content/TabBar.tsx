@@ -28,6 +28,7 @@ export function TabBar({ className }: TabBarProps) {
   const { t } = useTranslation("shell");
   const navigate = useNavigate();
   const tabs = useTabStore((state) => state.tabs).filter((tab) => !tab.hide);
+  const closableTabs = tabs.filter((tab) => tab.closable);
   const activeTabId = useTabStore((state) => state.activeTabId);
   const closeTab = useTabStore((state) => state.closeTab);
   const removeTabs = useTabStore((state) => state.removeTabs);
@@ -72,6 +73,17 @@ export function TabBar({ className }: TabBarProps) {
     navigate(activeTab.path);
   };
 
+  const closeAllTabs = () => {
+    if (closableTabs.length === 0) return;
+    removeTabs(closableTabs.map((tab) => tab.id));
+    const { activeTabId: nextActiveTabId, tabs: nextTabs } =
+      useTabStore.getState();
+    const nextActiveTab = nextTabs.find((tab) => tab.id === nextActiveTabId);
+    if (nextActiveTab && !nextActiveTab.hide) {
+      navigate(nextActiveTab.path);
+    }
+  };
+
   if (tabs.length === 0) {
     return null;
   }
@@ -105,9 +117,11 @@ export function TabBar({ className }: TabBarProps) {
             closableLeftTabs={closableLeftTabs}
             closableRightTabs={closableRightTabs}
             closableOtherTabs={closableOtherTabs}
+            canCloseAll={closableTabs.length > 0}
             onActivate={() => handleTabClick(tab)}
             onClose={() => handleTabClose(tab.id)}
             onBatchClose={(tabIds) => closeTabsAndActivate(tabIds, tab)}
+            onCloseAll={closeAllTabs}
             onRefresh={() => refreshTab(tab.id)}
           />
         );
@@ -123,9 +137,11 @@ interface TabBarItemProps {
   closableLeftTabs: TabItem[];
   closableRightTabs: TabItem[];
   closableOtherTabs: TabItem[];
+  canCloseAll: boolean;
   onActivate: () => void;
   onClose: () => void;
   onBatchClose: (tabIds: string[]) => void;
+  onCloseAll: () => void;
   onRefresh: () => void;
 }
 
@@ -136,9 +152,11 @@ function TabBarItem({
   closableLeftTabs,
   closableRightTabs,
   closableOtherTabs,
+  canCloseAll,
   onActivate,
   onClose,
   onBatchClose,
+  onCloseAll,
   onRefresh,
 }: TabBarItemProps) {
   const { t } = useTranslation("shell");
@@ -206,6 +224,10 @@ function TabBarItem({
         >
           {t("tabs.closeOthers")}
           <ShortcutHint action="closeOtherTabs" />
+        </ContextMenuItem>
+        <ContextMenuItem disabled={!canCloseAll} onClick={onCloseAll}>
+          {t("tabs.closeAll")}
+          <ShortcutHint action="closeAllTabs" />
         </ContextMenuItem>
         <ContextMenuItem
           disabled={closableLeftTabs.length === 0}

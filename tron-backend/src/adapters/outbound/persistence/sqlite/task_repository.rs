@@ -3,6 +3,7 @@ mod paging;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::{
+    adapters::outbound::persistence::sqlite::in_lists::InList,
     application::task::{TaskReadRepository, TaskRelations, TaskRepository},
     domain::task::{
         PagedTaskRecords, Task, TaskCodeLink, TaskError, TaskExecutionRecord, TaskExecutionStatus,
@@ -347,8 +348,10 @@ impl SqliteTaskRepositorySql<'_> {
     }
 
     fn delete_task_flow(&mut self, flow_code: &str) -> Result<(), TaskError> {
-        let assigned: bool = self
-            .connection
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        // 旧外键 `workspace_task_flows.flow_code → task_flows(flow_code)`（RESTRICT 语义）的显式实现：
+        // 仍被工作区使用的流程不能删除，校验与删除在同一事务内完成。
+        let assigned: bool = transaction
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM workspace_task_flows WHERE flow_code = ?1)",
                 [flow_code],
@@ -358,10 +361,17 @@ impl SqliteTaskRepositorySql<'_> {
         if assigned {
             return Err(TaskError::FlowInUse);
         }
-        self.connection
+        // 旧外键 `task_flow_statuses.flow_code → task_flows(flow_code) ON DELETE CASCADE` 的显式实现。
+        transaction
+            .execute(
+                "DELETE FROM task_flow_statuses WHERE flow_code = ?1",
+                [flow_code],
+            )
+            .map_err(storage_error)?;
+        transaction
             .execute("DELETE FROM task_flows WHERE flow_code = ?1", [flow_code])
             .map_err(storage_error)?;
-        Ok(())
+        transaction.commit().map_err(storage_error)
     }
 
     fn workspace_task_flow_code(
@@ -446,9 +456,28 @@ impl SqliteTaskRepositorySql<'_> {
             rusqlite::TransactionBehavior::Immediate,
         )
         .map_err(storage_error)?;
+        // 旧外键 `tasks.parent_task_code → tasks(task_code)`（RESTRICT 语义）的显式实现：
+        // 仍有子任务的父任务不能删除，否则子任务的父引用悬空。
+        let has_subtasks: bool = transaction
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM tasks WHERE parent_task_code = ?1)",
+                [task_code],
+                |row| row.get(0),
+            )
+            .map_err(storage_error)?;
+        if has_subtasks {
+            return Err(TaskError::SubtaskExists);
+        }
         transaction
             .execute(
                 "DELETE FROM task_agent_links WHERE task_code = ?1",
+                [task_code],
+            )
+            .map_err(storage_error)?;
+        // 旧外键 `task_execution_records.task_code → tasks(task_code) ON DELETE CASCADE` 的显式实现。
+        transaction
+            .execute(
+                "DELETE FROM task_execution_records WHERE task_code = ?1",
                 [task_code],
             )
             .map_err(storage_error)?;
@@ -756,6 +785,9 @@ impl TaskRepository for SqliteTaskRepository {
                     for code in codes {
                         tx.execute("DELETE FROM task_agent_links WHERE task_code = ?1", [&code])
                             .map_err(storage_error)?;
+                        // 旧外键 `task_execution_records.task_code → tasks(task_code) ON DELETE CASCADE` 的显式实现。
+                        tx.execute("DELETE FROM task_execution_records WHERE task_code = ?1", [&code])
+                            .map_err(storage_error)?;
                         deleted += tx.execute("DELETE FROM tasks WHERE task_code = ?1", [&code])
                             .map_err(storage_error)?;
                     }
@@ -1059,12 +1091,15 @@ fn read_task_relations(
     if codes.is_empty() {
         return Ok(result);
     }
-    let selected = serde_json::to_string(codes).map_err(|_| TaskError::StorageFailure)?;
+    let selected = InList::new(1, codes.iter().map(String::as_str));
     let mut q = connection
-        .prepare("SELECT task_code,agent_code,linked_at FROM task_agent_links WHERE task_code IN (SELECT value FROM json_each(?1)) ORDER BY task_code,agent_code")
+        .prepare(&format!(
+            "SELECT task_code,agent_code,linked_at FROM task_agent_links WHERE task_code IN ({}) ORDER BY task_code,agent_code",
+            selected.placeholders()
+        ))
         .map_err(storage_error)?;
     let rows = q
-        .query_map([&selected], |r| {
+        .query_map(selected.params(), |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 TaskCodeLink {

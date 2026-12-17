@@ -128,8 +128,12 @@ async fn begin(
     auth: RequestAuthContext,
     request: Option<Json<BeginAwakeningRequest>>,
 ) -> Result<Json<ApiResponse<BeginAwakeningResponse>>, AssistantApiError> {
+    let main_code = s.assistants.main()?.assistant_code;
+    if !crate::app::assistant_runner::assistant_has_available_models(&s, &main_code)? {
+        return Err(AssistantError::ModelRequired.into());
+    }
     let (mut soul, play_entrance) = s.assistants.begin_awakening(
-        &s.assistants.main()?.assistant_code,
+        &main_code,
         &auth.user().user_code,
         &auth.locale,
     )?;

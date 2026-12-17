@@ -12,6 +12,7 @@ use super::handler::{
     patch_session, reorder_sessions, resolve_artifact, restore_session, send_message,
     steer_message, stream_message, upload_session_attachment,
 };
+use super::plan::{approve_session_plan, get_session_plan, list_session_artifacts};
 use super::run_control::{get_active_run, stop_run};
 use super::short_term_memory::{
     cancel_goal, clear_goal, create_compaction, get_context_detail, get_goal,
@@ -33,6 +34,19 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/chats/sessions/{session_code}/a2ui/actions/stream",post(super::a2ui::action))
         .route("/api/v1/chats/sessions/{session_code}/history/turns/{root_run_id}", axum::routing::delete(super::history_deletion::delete_turn))
         .route("/api/v1/chats/sessions/{session_code}/history/query", post(super::history::read_history))
+        .route("/api/v1/chats/sessions/{session_code}/usage-summary", get(super::usage::usage_summary))
+        .route(
+            "/api/v1/chats/sessions/{session_code}/plan",
+            get(get_session_plan),
+        )
+        .route(
+            "/api/v1/chats/sessions/{session_code}/plan/approve",
+            post(approve_session_plan),
+        )
+        .route(
+            "/api/v1/chats/sessions/{session_code}/artifacts",
+            get(list_session_artifacts),
+        )
         .route(
             "/api/v1/chats/sessions/{session_code}/artifacts/{run_code}/{item_code}/content",
             get(download_artifact),

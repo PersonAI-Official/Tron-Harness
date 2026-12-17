@@ -4,6 +4,10 @@ import {
   Bot,
   CircleAlert,
   CircleDot,
+  ClipboardList,
+  Download,
+  Eye,
+  FileText,
   Folder,
   GitBranch,
   LoaderCircle,
@@ -23,12 +27,24 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { formatArtifactSize } from "@personai/agent-ui-chat-core";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { useChatEffectiveSkillsQuery } from "@/domain/chat/hooks/useChatInputSuggestions";
 import { useSessionDirectoryContext } from "@/domain/chat/hooks/useSessionDirectoryContext";
 import type { ChatSubagent } from "@/domain/chat/model/ChatSubagent";
+import {
+  chatSessionPlanStatusVariant,
+  type ChatSessionArtifactItem,
+  type ChatSessionPlanDetail,
+} from "@/domain/chat/model/ChatSessionPlan";
 import type {
   ChatSession,
   ChatSessionGoalCommand,
@@ -44,6 +60,7 @@ import { cn } from "@/shared/lib/utils";
 import { ShinyText } from "@/shared/motion";
 
 const EMPTY_ACTIVATED_SKILLS: SessionActivatedSkill[] = [];
+const EMPTY_SESSION_ARTIFACTS: ChatSessionArtifactItem[] = [];
 const HOVER_REVEAL_CLASS = "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100";
 
 export interface OverviewQueryStatus {
@@ -103,22 +120,32 @@ function OverviewSection({
   icon,
   badge,
   defaultOpen = true,
+  expanded: controlledExpanded,
+  onExpandedChange,
   children,
 }: {
   title: ReactNode;
   icon: ReactNode;
   badge?: ReactNode;
   defaultOpen?: boolean;
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
   children: ReactNode;
 }) {
-  const [expanded, setExpanded] = useState(defaultOpen);
+  const [internalExpanded, setInternalExpanded] = useState(defaultOpen);
+  const expanded = controlledExpanded ?? internalExpanded;
+  const toggleExpanded = () => {
+    const next = !expanded;
+    if (controlledExpanded === undefined) setInternalExpanded(next);
+    onExpandedChange?.(next);
+  };
   return (
     <section>
       <button
         type="button"
         className="group flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-[var(--color-hover-surface)]/70"
         aria-expanded={expanded}
-        onClick={() => setExpanded((current) => !current)}
+        onClick={toggleExpanded}
       >
         <span className="shrink-0 text-[var(--color-on-surface-variant)]">{icon}</span>
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -148,6 +175,17 @@ export function ChatSessionOverviewPanel({
   goal: goalProp,
   goalBusy,
   goalStatus,
+  plan = null,
+  planLoading = false,
+  planError = null,
+  artifacts = EMPTY_SESSION_ARTIFACTS,
+  artifactsLoading = false,
+  artifactsError = null,
+  onOpenPlanDetail,
+  onPreviewArtifact,
+  onSaveArtifact,
+  onReloadPlan,
+  onReloadArtifacts,
   runtimeProcesses,
   subagents,
   onOpenSubagent,
@@ -167,6 +205,17 @@ export function ChatSessionOverviewPanel({
   goal?: ChatSessionGoalView | null;
   goalBusy?: boolean;
   goalStatus?: OverviewQueryStatus;
+  plan?: ChatSessionPlanDetail | null;
+  planLoading?: boolean;
+  planError?: string | null;
+  artifacts?: ChatSessionArtifactItem[];
+  artifactsLoading?: boolean;
+  artifactsError?: string | null;
+  onOpenPlanDetail?: () => void;
+  onPreviewArtifact?: (item: ChatSessionArtifactItem) => void;
+  onSaveArtifact?: (item: ChatSessionArtifactItem) => void;
+  onReloadPlan?: () => void;
+  onReloadArtifacts?: () => void;
   runtimeProcesses: SessionRuntimeProcessesState;
   subagents: { items: ChatSubagent[]; error: boolean; refresh: () => void };
   onOpenSubagent: (runId: string) => void;
@@ -204,6 +253,28 @@ export function ChatSessionOverviewPanel({
     syncedGoalSourceRef.current = goalDraftSource;
     setGoalDraft(goal?.goal.objectiveMarkdown ?? "");
   }, [creatingGoal, editingGoal, goal, goalDraftSource]);
+
+  // Plan & Artifacts: expand automatically when a plan first appears or an error needs attention.
+  const [planSectionExpanded, setPlanSectionExpanded] = useState(Boolean(plan));
+  const planSectionSessionRef = useRef(sessionCode);
+  const planSectionPlanIdRef = useRef(plan?.planId ?? "");
+
+  useEffect(() => {
+    const planId = plan?.planId ?? "";
+    if (planSectionSessionRef.current !== sessionCode) {
+      planSectionSessionRef.current = sessionCode;
+      planSectionPlanIdRef.current = "";
+      setPlanSectionExpanded(Boolean(plan));
+    }
+    if (planId && planId !== planSectionPlanIdRef.current) {
+      planSectionPlanIdRef.current = planId;
+      setPlanSectionExpanded(true);
+    }
+  }, [plan, sessionCode]);
+
+  useEffect(() => {
+    if (planError || artifactsError) setPlanSectionExpanded(true);
+  }, [artifactsError, planError]);
 
   const directoryContextQuery = useSessionDirectoryContext(
     sessionCode,
@@ -309,6 +380,8 @@ export function ChatSessionOverviewPanel({
   const standaloneDirInfo = directoryContextQuery.data.workingDirectoryInfo ?? null;
   const standaloneDirPath = standaloneDirInfo?.workingDirectory ?? directoryContextQuery.data.workingDirectory ?? null;
   const hasDirectoryContext = directories.length > 0 || Boolean(standaloneDirPath);
+  const showPlanArtifactsSection = Boolean(plan || planError || artifacts.length > 0 || artifactsError);
+  const planStatusLabel = plan ? t(`chat.management.planArtifacts.status.${plan.status}`) : "";
 
   return (
     <aside
@@ -334,6 +407,8 @@ export function ChatSessionOverviewPanel({
               goalStatus?.retry?.();
               subagents.refresh();
               void effectiveSkillsQuery.refetch();
+              onReloadPlan?.();
+              onReloadArtifacts?.();
             }}
           >
             <RefreshCw className={cn("size-3.5", runtimeProcesses.loading && "animate-spin")} />
@@ -696,6 +771,154 @@ export function ChatSessionOverviewPanel({
                 </li>
               ))}
             </ul>
+          </OverviewSection>
+        ) : null}
+
+        {/* 5. 计划与产物（存在 Plan / 产物 / 错误时显示，置于概览末尾） */}
+        {showPlanArtifactsSection ? (
+          <OverviewSection
+            title={t("chat.management.planArtifacts.title")}
+            icon={<ClipboardList className="size-3.5" />}
+            defaultOpen={Boolean(plan || planError)}
+            expanded={planSectionExpanded}
+            onExpandedChange={setPlanSectionExpanded}
+          >
+            <div className="space-y-3">
+              {planError ? (
+                <div role="alert" className="flex items-start justify-between gap-2 rounded-md bg-destructive/8 px-2 py-1.5 text-[11px] text-[var(--color-error)]">
+                  <span className="flex min-w-0 items-start gap-1">
+                    <CircleAlert aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+                    <span className="break-words">{planError}</span>
+                  </span>
+                  {onReloadPlan ? (
+                    <button type="button" className={smallActionBtn()} onClick={onReloadPlan}>
+                      {t("chat.management.planArtifacts.retry")}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {plan ? (
+                <button
+                  type="button"
+                  onClick={onOpenPlanDetail}
+                  disabled={!onOpenPlanDetail}
+                  className="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border border-[var(--color-outline-variant)]/70 bg-[var(--color-surface)] px-3 py-2 text-left transition hover:bg-[var(--color-hover-surface)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)] disabled:cursor-default"
+                >
+                  <span className="min-w-0 break-words text-[11px] font-medium leading-4 text-[var(--color-on-surface)]">
+                    {plan.title}
+                  </span>
+                  <Badge variant="secondary" className="h-4 shrink-0 rounded px-1.5 text-[10px]">
+                    v{plan.revision}
+                  </Badge>
+                  <Badge
+                    variant={chatSessionPlanStatusVariant(plan.status)}
+                    className="h-4 shrink-0 rounded px-1.5 text-[10px]"
+                  >
+                    {planStatusLabel}
+                  </Badge>
+                </button>
+              ) : planLoading ? (
+                <p role="status" className="inline-flex items-center gap-1.5 text-[11px] text-[var(--color-on-surface-variant)]">
+                  <LoaderCircle aria-hidden="true" className="size-3 motion-safe:animate-spin" />
+                  {t("chat.management.planReview.loading")}
+                </p>
+              ) : !planError ? (
+                <p className="text-[11px] text-[var(--color-on-surface-variant)]">
+                  {t("chat.management.planArtifacts.emptyPlan")}
+                </p>
+              ) : null}
+
+              {artifacts.length > 0 || artifactsError ? (
+                <div className={cn("space-y-1", plan && "border-t border-[var(--color-outline-variant)]/60 pt-2")}>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-[var(--color-on-surface)]">
+                      {t("chat.management.planArtifacts.artifactsTitle")}
+                    </span>
+                    {artifacts.length > 0 ? (
+                      <Badge variant="secondary" className="h-4 rounded px-1.5 text-[10px]">
+                        {artifacts.length}
+                      </Badge>
+                    ) : null}
+                    {artifactsLoading ? (
+                      <LoaderCircle
+                        aria-label={t("chat.management.planArtifacts.loading")}
+                        className="size-3 motion-safe:animate-spin text-[var(--color-on-surface-variant)]"
+                      />
+                    ) : null}
+                  </div>
+                  {artifactsError ? (
+                    <div role="alert" className="flex items-start justify-between gap-2 rounded-md bg-destructive/8 px-2 py-1.5 text-[11px] text-[var(--color-error)]">
+                      <span className="flex min-w-0 items-start gap-1">
+                        <CircleAlert aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+                        <span className="break-words">{artifactsError}</span>
+                      </span>
+                      {onReloadArtifacts ? (
+                        <button type="button" className={smallActionBtn()} onClick={onReloadArtifacts}>
+                          {t("chat.management.planArtifacts.retry")}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {artifacts.length > 0 ? (
+                    <ul className="space-y-0.5">
+                      {artifacts.map((item) => {
+                        const size = typeof item.byteSize === "number" ? formatArtifactSize(item.byteSize) : "";
+                        const previewLabel = t("chat.management.planArtifacts.previewLabel", { name: item.display });
+                        return (
+                          <li key={`${item.runCode}:${item.id}`}>
+                            <ContextMenu>
+                              <ContextMenuTrigger
+                                render={(
+                                  <button
+                                    type="button"
+                                    aria-label={previewLabel}
+                                    title={previewLabel}
+                                    disabled={!onPreviewArtifact}
+                                    onClick={() => onPreviewArtifact?.(item)}
+                                    className="flex w-full min-w-0 items-start gap-2 rounded-md px-1.5 py-1 text-left transition hover:bg-[var(--color-hover-surface)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)] disabled:cursor-default disabled:opacity-70"
+                                  >
+                                    <FileText aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-[var(--color-on-surface-variant)]" />
+                                    <span className="min-w-0 flex-1">
+                                      <span className="block truncate text-[11px] font-medium text-[var(--color-on-surface)]">
+                                        {item.display}
+                                      </span>
+                                      {size ? (
+                                        <span className="mt-0.5 block truncate text-[10px] text-[var(--color-on-surface)]">
+                                          {size}
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                  </button>
+                                )}
+                              />
+                              <ContextMenuContent>
+                                <ContextMenuItem
+                                  className="gap-1.5"
+                                  disabled={!onPreviewArtifact}
+                                  onClick={() => onPreviewArtifact?.(item)}
+                                >
+                                  <Eye aria-hidden="true" className="size-4" />
+                                  {t("chat.artifactPreview.preview")}
+                                </ContextMenuItem>
+                                <ContextMenuItem
+                                  className="gap-1.5"
+                                  disabled={!onSaveArtifact}
+                                  onClick={() => onSaveArtifact?.(item)}
+                                >
+                                  <Download aria-hidden="true" className="size-4" />
+                                  {t("chat.artifactPreview.save")}
+                                </ContextMenuItem>
+                              </ContextMenuContent>
+                            </ContextMenu>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </OverviewSection>
         ) : null}
       </div>

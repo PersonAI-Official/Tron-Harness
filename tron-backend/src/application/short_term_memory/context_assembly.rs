@@ -1,4 +1,4 @@
-use super::*;
+use super::{ShortTermMemoryService, native_service::error};
 use crate::adapters::outbound::persistence::sqlite::framework_storage::blocking;
 use crate::domain::short_term_memory::ShortTermMemoryError;
 use eliteforge_agent_core as fw;
@@ -29,37 +29,43 @@ pub fn context_assembly_error_descriptor(
     ContextAssemblyErrorDescriptor { code, message_key }
 }
 impl ShortTermMemoryService {
-    pub(crate) async fn context_snapshot_event(
+    /// The context snapshot at `sequence`, or the newest one of the session.
+    /// A snapshot taken before a turn was deleted no longer describes the
+    /// model context, so it is reported as absent.
+    pub(crate) async fn context_snapshot(
         &self,
         id: &str,
         sequence: Option<u64>,
-    ) -> Result<Option<fw::SessionEvent>, ShortTermMemoryError> {
-        let events = self
+    ) -> Result<Option<super::snapshot_blobs::ContextSnapshot>, ShortTermMemoryError> {
+        if sequence == Some(0) {
+            return Err(ShortTermMemoryError::GoalInvalid);
+        }
+        let db = self.host.shared_database().await.map_err(error)?;
+        let snapshot = match sequence {
+            Some(sequence) => {
+                super::snapshot_blobs::snapshot_at_sequence(&db, id, sequence).await
+            }
+            None => super::snapshot_blobs::latest_snapshot(&db, id).await,
+        }
+        .map_err(error)?;
+        let Some(snapshot) = snapshot else {
+            return Ok(None);
+        };
+        let deleted: Vec<String> = self
             .framework()
             .await?
-            .events()
-            .map_err(|_| ShortTermMemoryError::StorageFailure)?;
-        if let Some(sequence) = sequence {
-            if sequence == 0 {
-                return Err(ShortTermMemoryError::GoalInvalid);
-            }
-            Ok(events
-                .list(id, sequence - 1, 1)
-                .await
-                .map_err(|_| ShortTermMemoryError::StorageFailure)?
-                .into_iter()
-                .find(|event| event.sequence == sequence && event.kind == "tron.context-view"))
-        } else {
-            let view = events
-                .latest_by_kind(id, "tron.context-view")
-                .await
-                .map_err(|_| ShortTermMemoryError::StorageFailure)?;
-            let edit = events
-                .latest_by_kind(id, "tron.history-edited")
-                .await
-                .map_err(|_| ShortTermMemoryError::StorageFailure)?;
-            Ok(view.filter(|view| edit.is_none_or(|edit| view.sequence > edit.sequence)))
+            .history()
+            .map_err(|_| ShortTermMemoryError::StorageFailure)?
+            .deleted_runs(id)
+            .await
+            .map_err(error)?
+            .into_iter()
+            .map(|run| run.to_string())
+            .collect();
+        if !same_deleted_runs(&snapshot, &deleted) {
+            return Ok(None);
         }
+        Ok(Some(snapshot))
     }
     pub fn saved_context_assembly(
         &self,
@@ -68,17 +74,30 @@ impl ShortTermMemoryService {
     ) -> Result<Option<SavedContextAssembly>, ShortTermMemoryError> {
         self.ensure_session(id)?;
         blocking(async {
-            let Some(event) = self.context_snapshot_event(id, sequence).await? else {
+            let Some(snapshot) = self.context_snapshot(id, sequence).await? else {
                 return Ok(None);
             };
-            let report = serde_json::from_value(event.payload["contextReport"].clone())
+            let report = serde_json::from_value(snapshot.payload["contextReport"].clone())
                 .map_err(|_| ShortTermMemoryError::StorageFailure)?;
             Ok(Some(SavedContextAssembly {
-                sequence: event.sequence,
-                recorded_at: event.created_at_ms,
+                sequence: snapshot.sequence,
+                recorded_at: snapshot.sequence,
                 report,
-                budget_breakdown: event.payload["budgetBreakdown"].clone(),
+                budget_breakdown: snapshot.budget_breakdown,
             }))
         })
     }
+}
+
+/// Whether the session's deleted turns are exactly the ones the snapshot saw
+/// when it was taken; otherwise a history edit happened after it.
+fn same_deleted_runs(
+    snapshot: &super::snapshot_blobs::ContextSnapshot,
+    deleted_runs: &[String],
+) -> bool {
+    let mut recorded = super::snapshot_blobs::snapshot_deleted_runs(snapshot);
+    let mut current = deleted_runs.to_vec();
+    recorded.sort();
+    current.sort();
+    recorded == current
 }

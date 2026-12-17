@@ -3,7 +3,9 @@
 
 Checks:
   1. every `locales/*.yml` file is a strict `_version: 2` resource with exactly
-     the supported locale tags and no duplicate/empty entries;
+     the supported locale tags and no duplicate/empty entries; a file may
+     declare `# i18n:locales en` in its header to be English-only, otherwise
+     every supported locale is required;
   2. every statically referenced translation key exists in the resources,
      including `__i18n__<key>` input-schema example sentinels;
   3. `tron_i18n::t!` is only used through the shared API with an explicit
@@ -23,6 +25,8 @@ from pathlib import Path
 
 SUPPORTED_LOCALES = ("zh-CN", "en")
 LOCALE_FILE_SUFFIXES = (".yml", ".yaml")
+LOCALES_HEADER = re.compile(r"^#\s*i18n:locales\s+([A-Za-z\-,\s]+)\s*$")
+HEADER_SCAN_LINES = 12
 VERSION_LINE = re.compile(r"^_version:\s*(\d+)\s*$")
 KEY_LINE = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.\-]*):\s*$")
 ENTRY_LINE = re.compile(r"^\s{2}([A-Za-z0-9_\-]+):\s*\"(.*)\"\s*$")
@@ -61,12 +65,42 @@ def unescape(value: str) -> str:
     return "".join(out)
 
 
+def required_locales(path: Path, lines: list[str], errors: Error) -> tuple[str, ...]:
+    """Locales every key of this file must provide.
+
+    A header line `# i18n:locales en, zh-CN` narrows or reorders the default
+    (all supported locales). Other supported locales stay valid but optional.
+    """
+    for number, raw in enumerate(lines[:HEADER_SCAN_LINES], 1):
+        if not raw.lstrip().startswith("#"):
+            break
+        if match := LOCALES_HEADER.match(raw.rstrip()):
+            tags = tuple(
+                tag.strip() for tag in match.group(1).split(",") if tag.strip()
+            )
+            invalid = [tag for tag in tags if tag not in SUPPORTED_LOCALES]
+            if invalid:
+                errors.add(
+                    f"{path}:{number}: unsupported locale(s) {', '.join(invalid)} "
+                    f"in `# i18n:locales` (expected subset of "
+                    f"{', '.join(SUPPORTED_LOCALES)})"
+                )
+                return SUPPORTED_LOCALES
+            if not tags:
+                errors.add(f"{path}:{number}: `# i18n:locales` lists no locale")
+                return SUPPORTED_LOCALES
+            return tags
+    return SUPPORTED_LOCALES
+
+
 def parse_locale_file(path: Path, errors: Error) -> dict[str, dict[str, str]]:
     """Parse one strict `_version: 2` resource file."""
     messages: dict[str, dict[str, str]] = {}
     key: str | None = None
     seen_version = False
-    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    required = required_locales(path, lines, errors)
+    for number, raw in enumerate(lines, 1):
         line = raw.rstrip()
         where = f"{path}:{number}"
         if not line.strip() or line.lstrip().startswith("#"):
@@ -102,12 +136,16 @@ def parse_locale_file(path: Path, errors: Error) -> dict[str, dict[str, str]]:
             key = match.group(1)
             if key in messages:
                 errors.add(f"{where}: duplicate key `{key}` in this file")
+            else:
+                # Register immediately so a key without any locale entry is
+                # reported as missing its required locales instead of vanishing.
+                messages[key] = {}
             continue
         errors.add(f"{where}: unsupported locale resource syntax: {line.strip()!r}")
     if not seen_version:
         errors.add(f"{path}: missing `_version: 2` header")
     for key, entries in messages.items():
-        missing = [tag for tag in SUPPORTED_LOCALES if tag not in entries]
+        missing = [tag for tag in required if tag not in entries]
         if missing:
             errors.add(f"{path}: `{key}` is missing locale(s): {', '.join(missing)}")
     return messages
@@ -325,10 +363,17 @@ def main() -> int:
             errors.add(f"translation key `{key}` is used but not defined in locales/")
     if not errors.report("i18n check failed"):
         return 1
+    english_only = sorted(
+        path.name
+        for path in {Path(resource) for resource in resources.values()}
+        if required_locales(path, path.read_text(encoding="utf-8").splitlines(), Error())
+        != SUPPORTED_LOCALES
+    )
     print(
         f"i18n check passed: {len(resources)} keys across "
         f"{len(SUPPORTED_LOCALES)} locales ({', '.join(SUPPORTED_LOCALES)}), "
-        f"{len(used)} keys referenced from Rust sources"
+        f"{len(used)} keys referenced from Rust sources; English-only files: "
+        f"{', '.join(english_only) or 'none'}"
     )
     return 0
 
