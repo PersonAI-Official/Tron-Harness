@@ -2,7 +2,10 @@ use std::{
     collections::{BTreeMap, HashMap},
     io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -162,7 +165,7 @@ pub struct RegistryIndex {
 
 #[derive(Clone, Debug)]
 pub struct IndexFetchOutcome {
-    pub index: RegistryIndex,
+    pub index: Arc<RegistryIndex>,
     pub stale: bool,
 }
 
@@ -235,12 +238,20 @@ struct MemoryIndexCache {
     registry_url: String,
     etag: Option<String>,
     fetched_at: Instant,
-    index: RegistryIndex,
+    index: Arc<RegistryIndex>,
 }
 
 struct CachedReadme {
     fetched_at: Instant,
     content: Option<String>,
+}
+
+struct RefreshInFlightGuard<'a>(&'a AtomicBool);
+
+impl Drop for RefreshInFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 #[derive(Clone)]
@@ -254,6 +265,8 @@ struct RegistryInner {
     http_client: reqwest::Client,
     index_lock: Mutex<()>,
     index_cache: Mutex<Option<MemoryIndexCache>>,
+    index_refresh_in_flight: AtomicBool,
+    index_refresh_failed: AtomicBool,
     readme_cache: Mutex<HashMap<String, CachedReadme>>,
     download_semaphore: Semaphore,
 }
@@ -286,6 +299,8 @@ impl GitHubCapabilityRegistry {
                 http_client,
                 index_lock: Mutex::new(()),
                 index_cache: Mutex::new(None),
+                index_refresh_in_flight: AtomicBool::new(false),
+                index_refresh_failed: AtomicBool::new(false),
                 readme_cache: Mutex::new(HashMap::new()),
                 download_semaphore: Semaphore::new(MAX_CONCURRENT_DOWNLOADS),
             }),
@@ -298,6 +313,9 @@ impl GitHubCapabilityRegistry {
 
     pub async fn invalidate_cache(&self) {
         *self.inner.index_cache.lock().await = None;
+        self.inner
+            .index_refresh_failed
+            .store(false, Ordering::Release);
         self.inner.readme_cache.lock().await.clear();
         let path = self.index_cache_path();
         let _ = tokio::task::spawn_blocking(move || std::fs::remove_file(path)).await;
@@ -315,6 +333,71 @@ impl GitHubCapabilityRegistry {
     }
 
     pub async fn get_index(
+        &self,
+        force_refresh: bool,
+    ) -> Result<IndexFetchOutcome, CapabilityCenterError> {
+        if force_refresh {
+            return self.refresh_index(true).await;
+        }
+        let cfg = self.inner.runtime_config.snapshot().capability_center;
+        let ttl = Duration::from_secs(cfg.index_ttl_seconds);
+
+        if let Some(cached) = self.inner.index_cache.lock().await.as_ref()
+            && cached.registry_url == cfg.registry_url
+            && cached.fetched_at.elapsed() < ttl
+        {
+            return Ok(IndexFetchOutcome {
+                index: cached.index.clone(),
+                stale: false,
+            });
+        }
+
+        let disk_cache = self.read_disk_index_cache(&cfg.registry_url).await;
+        if let Some(disk) = &disk_cache
+            && disk_cache_fresh(disk.fetched_at_ms, cfg.index_ttl_seconds)
+        {
+            let memory = memory_cache_from_disk(disk);
+            let index = memory.index.clone();
+            *self.inner.index_cache.lock().await = Some(memory);
+            return Ok(IndexFetchOutcome {
+                index,
+                stale: false,
+            });
+        }
+
+        // A cold registry must not block the page on a network round-trip.
+        // Serve whatever is on disk immediately and revalidate in the background.
+        let memory = self
+            .inner
+            .index_cache
+            .lock()
+            .await
+            .as_ref()
+            .filter(|c| c.registry_url == cfg.registry_url)
+            .map(|c| c.index.clone());
+        let stale_index = match (memory, disk_cache) {
+            (Some(index), _) => Some(index),
+            (None, Some(disk)) => {
+                let memory = memory_cache_from_disk(&disk);
+                let index = memory.index.clone();
+                *self.inner.index_cache.lock().await = Some(memory);
+                Some(index)
+            }
+            (None, None) => None,
+        };
+        if let Some(index) = stale_index {
+            let stale = self.inner.index_refresh_failed.load(Ordering::Acquire);
+            self.spawn_background_refresh();
+            return Ok(IndexFetchOutcome { index, stale });
+        }
+
+        self.refresh_index(false).await
+    }
+
+    /// Fetch the registry index under the single-flight lock. Callers that
+    /// waited for a concurrent refresh re-check the cache before hitting the
+    /// network again.
+    async fn refresh_index(
         &self,
         force_refresh: bool,
     ) -> Result<IndexFetchOutcome, CapabilityCenterError> {
@@ -338,14 +421,11 @@ impl GitHubCapabilityRegistry {
             && let Some(disk) = &disk_cache
             && disk_cache_fresh(disk.fetched_at_ms, cfg.index_ttl_seconds)
         {
-            *self.inner.index_cache.lock().await = Some(MemoryIndexCache {
-                registry_url: cfg.registry_url.clone(),
-                etag: disk.etag.clone(),
-                fetched_at: Instant::now(),
-                index: disk.index.clone(),
-            });
+            let memory = memory_cache_from_disk(disk);
+            let index = memory.index.clone();
+            *self.inner.index_cache.lock().await = Some(memory);
             return Ok(IndexFetchOutcome {
-                index: disk.index.clone(),
+                index,
                 stale: false,
             });
         }
@@ -362,12 +442,16 @@ impl GitHubCapabilityRegistry {
 
         match self.fetch_remote_index(&cfg, etag.as_deref()).await {
             Ok(Some((index, new_etag))) => {
+                self.inner
+                    .index_refresh_failed
+                    .store(false, Ordering::Release);
                 let now_ms = chrono::Utc::now().timestamp_millis();
+                let index = Arc::new(index);
                 self.write_disk_index_cache(&DiskIndexCache {
                     registry_url: cfg.registry_url.clone(),
                     etag: new_etag.clone(),
                     fetched_at_ms: now_ms,
-                    index: index.clone(),
+                    index: (*index).clone(),
                 })
                 .await;
                 *self.inner.index_cache.lock().await = Some(MemoryIndexCache {
@@ -383,6 +467,9 @@ impl GitHubCapabilityRegistry {
             }
             Ok(None) => {
                 // HTTP 304 Not Modified: refresh TTL on cached index.
+                self.inner
+                    .index_refresh_failed
+                    .store(false, Ordering::Release);
                 if let Some(existing) = self
                     .inner
                     .index_cache
@@ -397,7 +484,7 @@ impl GitHubCapabilityRegistry {
                         registry_url: cfg.registry_url.clone(),
                         etag: existing.etag.clone(),
                         fetched_at_ms: chrono::Utc::now().timestamp_millis(),
-                        index: index.clone(),
+                        index: (*index).clone(),
                     };
                     self.write_disk_index_cache(&refreshed_disk).await;
                     return Ok(IndexFetchOutcome {
@@ -408,14 +495,15 @@ impl GitHubCapabilityRegistry {
                 if let Some(mut disk) = disk_cache {
                     disk.fetched_at_ms = chrono::Utc::now().timestamp_millis();
                     self.write_disk_index_cache(&disk).await;
+                    let index = Arc::new(disk.index);
                     *self.inner.index_cache.lock().await = Some(MemoryIndexCache {
                         registry_url: cfg.registry_url.clone(),
                         etag: disk.etag,
                         fetched_at: Instant::now(),
-                        index: disk.index.clone(),
+                        index: index.clone(),
                     });
                     return Ok(IndexFetchOutcome {
-                        index: disk.index,
+                        index,
                         stale: false,
                     });
                 }
@@ -424,6 +512,9 @@ impl GitHubCapabilityRegistry {
                 ))
             }
             Err(error) => {
+                self.inner
+                    .index_refresh_failed
+                    .store(true, Ordering::Release);
                 if let Some(cached) = self
                     .inner
                     .index_cache
@@ -441,11 +532,37 @@ impl GitHubCapabilityRegistry {
                 if let Some(disk) = disk_cache {
                     tracing::warn!(%error, "capability registry refresh failed; serving stale disk cache");
                     return Ok(IndexFetchOutcome {
-                        index: disk.index,
+                        index: Arc::new(disk.index),
                         stale: true,
                     });
                 }
                 Err(error)
+            }
+        }
+    }
+
+    fn spawn_background_refresh(&self) {
+        if self
+            .inner
+            .index_refresh_in_flight
+            .swap(true, Ordering::AcqRel)
+        {
+            return;
+        }
+        let registry = self.clone();
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn(async move {
+                    let _in_flight = RefreshInFlightGuard(&registry.inner.index_refresh_in_flight);
+                    if let Err(error) = registry.refresh_index(false).await {
+                        tracing::warn!(%error, "capability registry background refresh failed");
+                    }
+                });
+            }
+            Err(_) => {
+                self.inner
+                    .index_refresh_in_flight
+                    .store(false, Ordering::Release);
             }
         }
     }
@@ -1935,6 +2052,21 @@ fn disk_cache_fresh(fetched_at_ms: i64, ttl_seconds: u64) -> bool {
     let now_ms = chrono::Utc::now().timestamp_millis();
     let age_ms = now_ms.saturating_sub(fetched_at_ms);
     age_ms >= 0 && (age_ms as u64) < ttl_seconds.saturating_mul(1000)
+}
+
+/// Rebuild the in-memory cache entry while keeping the original fetch age, so
+/// the TTL expires when the on-disk cache does instead of restarting.
+fn memory_cache_from_disk(disk: &DiskIndexCache) -> MemoryIndexCache {
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let age_ms = now_ms.saturating_sub(disk.fetched_at_ms).max(0) as u64;
+    MemoryIndexCache {
+        registry_url: disk.registry_url.clone(),
+        etag: disk.etag.clone(),
+        fetched_at: Instant::now()
+            .checked_sub(Duration::from_millis(age_ms))
+            .unwrap_or_else(Instant::now),
+        index: Arc::new(disk.index.clone()),
+    }
 }
 
 pub fn is_hex_sha256(value: &str) -> bool {

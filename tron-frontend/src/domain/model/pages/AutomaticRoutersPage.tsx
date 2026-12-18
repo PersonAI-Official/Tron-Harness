@@ -64,7 +64,7 @@ function RouterEditor({ route }: { route: AutomaticRouter }) {
       <div className="flex items-center gap-2"><h2 className="font-semibold">{t(`automaticRouters.kinds.${route.kind}`)}</h2><InfoTooltip ariaLabel={`${t(`automaticRouters.kinds.${route.kind}`)} ${t("automaticRouters.source")}`}>{t(`automaticRouters.routeHelp.${route.kind}`)}</InfoTooltip></div>
       <Button disabled={saving || JSON.stringify(saved) === JSON.stringify(sources)} onClick={() => void save()}>{t("automaticRouters.save")}</Button>
     </div>
-    <div className="grid gap-4 md:grid-cols-[14rem_1fr]">
+    <div className="grid gap-4 md:grid-cols-[minmax(18rem,28rem)_1fr]">
       <Field label={t("automaticRouters.source")}>
         <SelectInput className="h-8 min-h-8 sm:min-h-8" value={sources.mode} disabled={saving} onValueChange={mode => { if (mode) setSources({ mode: mode as RouteSourceMode, providerIds: [], modelCodes: [] }); }}>
           {(["AllProviders", "SelectedProviders", "SelectedModels"] as const).map(mode => <SelectItem key={mode} value={mode}>{t(`automaticRouters.modes.${mode}`)}</SelectItem>)}

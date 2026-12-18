@@ -57,11 +57,30 @@ fn framework_a2ui_binding(extensions: &fw::Extensions, descriptor: &fw::ToolDesc
             || native_skill_descriptor(descriptor))
 }
 
-fn framework_artifact_read_binding(descriptor: &fw::ToolDescriptor) -> bool {
+pub(super) fn framework_session_file_read_binding(descriptor: &fw::ToolDescriptor) -> bool {
+    descriptor.id
+        == eliteforge_agent_capability_official_local_first::tools::DEFAULT_SESSION_FILE_READ_TOOL_ID
+        && descriptor.call_name
+            == eliteforge_agent_capability_official_local_first::tools::DEFAULT_SESSION_FILE_READ_CALL_NAME
+}
+
+pub(super) fn framework_artifact_read_binding(descriptor: &fw::ToolDescriptor) -> bool {
     descriptor.id
         == eliteforge_agent_capability_official_local_first::tools::DEFAULT_ARTIFACT_READ_TOOL_ID
         && descriptor.call_name
             == eliteforge_agent_capability_official_local_first::tools::DEFAULT_ARTIFACT_READ_CALL_NAME
+}
+
+/// The exposed `session_file_read` infrastructure tool and its hidden legacy
+/// alias `artifact_read`.
+pub(super) fn framework_offloaded_file_binding(descriptor: &fw::ToolDescriptor) -> bool {
+    framework_session_file_read_binding(descriptor) || framework_artifact_read_binding(descriptor)
+}
+
+/// Tron business tools kept callable only as hidden legacy aliases. They are
+/// never exposed in the default model catalog or gateway search.
+pub(super) fn hidden_legacy_product_tool(name: &str) -> bool {
+    name == "chat_attachment_read_text"
 }
 
 pub(crate) fn map_authorized_descriptor(
@@ -69,14 +88,15 @@ pub(crate) fn map_authorized_descriptor(
     descriptor: &fw::ToolDescriptor,
     extensions: &fw::Extensions,
 ) -> Result<EffectiveTool, fw::AgentError> {
-    // The stable gateway trio and `artifact_read` are host infrastructure, not business tools:
-    // they are always visible when tools are enabled and carry no product ACL entry.
+    // The stable gateway trio and the artifact read infrastructure are host
+    // infrastructure, not business tools: they are always visible when tools
+    // are enabled and carry no product ACL entry.
     if eliteforge_agent_core::is_gateway_descriptor(descriptor)
-        || framework_artifact_read_binding(descriptor)
+        || framework_offloaded_file_binding(descriptor)
     {
         return Ok(EffectiveTool {
             tool_name: descriptor.call_name.clone(),
-            domain_code: if framework_artifact_read_binding(descriptor) {
+            domain_code: if framework_offloaded_file_binding(descriptor) {
                 Some("context".into())
             } else {
                 None
@@ -268,9 +288,19 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         // the persisted platform tool table never scope or revoke it. Inner
         // tools are still fully checked below after envelope unwrapping.
         if eliteforge_agent_core::is_gateway_descriptor(&binding.descriptor)
-            || framework_artifact_read_binding(&binding.descriptor)
+            || framework_session_file_read_binding(&binding.descriptor)
         {
             return Ok(fw::ToolBindingAdmission::Allow);
+        }
+        // `artifact_read` survives only as a provider-marked hidden legacy
+        // alias. It is callable from historical transcripts but never exposed
+        // in the default model catalog.
+        if framework_artifact_read_binding(&binding.descriptor) {
+            return Ok(if binding.legacy_alias {
+                fw::ToolBindingAdmission::Allow
+            } else {
+                fw::ToolBindingAdmission::Exclude
+            });
         }
         let caller_scope = run.extensions.get::<fw::CallerInteractionScope>().is_some();
         if (binding.descriptor.id == "agent.ask_caller" && !caller_scope)
@@ -635,7 +665,7 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
         // (or the defensive execute executor) never requires product tool
         // authority, mirroring the admission-side exemption.
         if eliteforge_agent_core::is_gateway_descriptor(invocation.descriptor)
-            || framework_artifact_read_binding(invocation.descriptor)
+            || framework_offloaded_file_binding(invocation.descriptor)
         {
             return Ok(fw::ToolPolicyDecision::Allow);
         }

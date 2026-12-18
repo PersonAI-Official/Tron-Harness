@@ -2,7 +2,10 @@ use serde_json::json;
 
 use crate::domain::agent::{ToolAvailabilityState, ToolOperationKind};
 
-use super::{ToolCatalogDefinition, file_reference_schema, file_source_selector_schema, schema};
+use super::{
+    ToolCatalogDefinition, file_reference_schema, file_source_selector_schema,
+    saved_file_reference_schema, schema,
+};
 
 pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
     vec![
@@ -76,15 +79,20 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
             operation_kind: ToolOperationKind::Query,
             input_schema: schema(
                 "agent.toolCatalog.tools.chat_attachment.read_text.description",
-                json!([{ "attachmentCode": "ATTACHMENT-1", "startByte": 0, "maxBytes": 65536 }]),
+                json!([
+                    { "attachmentCode": "ATTACHMENT-1", "startByte": 0, "maxBytes": 65536 },
+                    { "fileRef": { "kind": "offloaded_output", "id": "00000000-0000-4000-8000-000000000000" }, "offset": 0, "maxBytes": 65536 }
+                ]),
                 json!({
                     "type": "object",
-                    "required": ["attachmentCode"],
                     "properties": {
+                        "fileRef": saved_file_reference_schema(),
                         "attachmentCode": { "type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.read_text.params.attachmentCode" },
                         "startByte": { "type": "integer", "minimum": 0, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.read_text.params.startByte" },
+                        "offset": { "type": "integer", "minimum": 0, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.read_text.params.offset" },
                         "maxBytes": { "type": "integer", "minimum": 1, "maximum": 262144, "default": 65536, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.read_text.params.maxBytes" }
                     },
+                    "allOf": [file_source_selector_schema("attachmentCode")],
                     "additionalProperties": false
                 }),
             ),
@@ -102,7 +110,10 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
             operation_kind: ToolOperationKind::Query,
             input_schema: schema(
                 "agent.toolCatalog.tools.chat_attachment.parse_json.description",
-                json!([{ "fileRef": {"kind":"session_attachment", "attachmentCode": "ATTACHMENT-1"}, "jsonPath": "/topics" }]),
+                json!([
+                    { "fileRef": {"kind":"session_attachment", "attachmentCode": "ATTACHMENT-1"}, "jsonPath": "/topics" },
+                    { "fileRef": {"kind":"offloaded_output", "id": "00000000-0000-4000-8000-000000000000"}, "jsonPath": "/items" }
+                ]),
                 json!({
                     "type": "object",
                     "properties": {
@@ -136,21 +147,15 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
                     "fileRef": { "kind": "session_attachment", "attachmentCode": "CHAT-ATTACH-1" },
                     "outputPath": "docs/images/wechat-pay.png",
                     "overwrite": true
+                }, {
+                    "fileRef": { "kind": "offloaded_output", "id": "00000000-0000-4000-8000-000000000000" },
+                    "outputPath": "docs/logs/command-stdout.txt"
                 }]),
                 json!({
                     "type": "object",
                     "required": ["outputPath"],
                     "properties": {
-                        "fileRef": {
-                            "type": "object",
-                            "required": ["kind", "attachmentCode"],
-                            "properties": {
-                                "kind": { "type": "string", "enum": ["session_attachment"], "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef.kind" },
-                                "attachmentCode": { "type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef.attachmentCode" }
-                            },
-                            "additionalProperties": false,
-                            "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.save.params.fileRef"
-                        },
+                        "fileRef": saved_file_reference_schema(),
                         "attachmentCode": { "type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.save.params.attachmentCode" },
                         "outputPath": { "type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.save.params.outputPath" },
                         "overwrite": { "type": "boolean", "default": false, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.save.params.overwrite" },

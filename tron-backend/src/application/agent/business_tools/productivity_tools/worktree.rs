@@ -27,9 +27,17 @@ async fn checked(
         ));
     }
     if ["stdout", "stderr"].iter().any(|stream| {
-        result[*stream]["hasMore"].as_bool() != Some(false)
-            || result[*stream]["droppedBytes"].as_u64() != Some(0)
-            || result[*stream]["captureStatus"].as_str() != Some("eof")
+        let page = &result[*stream];
+        let complete = page["hasMore"].as_bool() == Some(false)
+            // Bytes lost to ring eviction: the response is only a window.
+            && page["droppedBytes"].as_u64() == Some(0)
+            // A terminal Head + Tail preview still buffered an omitted prefix.
+            && page["omittedPrefixBytes"].as_u64() == Some(0)
+            && page["captureStatus"].as_str() == Some("eof")
+            // The byte span returned must cover the whole stream, not a tail.
+            && page["endCursor"].is_u64()
+            && page["returnedBytes"].as_u64() == page["endCursor"].as_u64();
+        !complete
     }) {
         return Err(error(
             t!(

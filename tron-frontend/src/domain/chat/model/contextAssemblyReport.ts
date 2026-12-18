@@ -8,10 +8,8 @@ export interface ContextAssemblyBlock {
   configuredTokens: number | null;
   allocatedTokens: number;
   finalTokens: number;
-  messageCount: number;
   outcome: string;
   reason?: string;
-  detailValue?: unknown;
 }
 
 export interface ContextAssemblySnapshot {
@@ -70,8 +68,7 @@ export function contextAssemblySnapshot(payload: Record<string, unknown> | null)
     const position = count(block.position);
     const allocatedTokens = count(block.allocated_tokens);
     const finalTokens = count(block.final_tokens);
-    const messageCount = count(block.final_message_count);
-    if (position === null || allocatedTokens === null || finalTokens === null || messageCount === null) return null;
+    if (position === null || allocatedTokens === null || finalTokens === null) return null;
     const outcome = typeof block.outcome === "string" ? block.outcome
       : record(block.outcome) ? Object.keys(block.outcome)[0] ?? "Kept" : "Kept";
     const outcomeDetail = record(block.outcome) ? block.outcome[outcome] : null;
@@ -86,26 +83,11 @@ export function contextAssemblySnapshot(payload: Record<string, unknown> | null)
       configuredTokens: count(block.configured_tokens),
       allocatedTokens,
       finalTokens,
-      messageCount,
       outcome,
       reason: record(outcomeDetail) && typeof outcomeDetail.reason === "string" ? outcomeDetail.reason : undefined,
     });
   }
   blocks.sort((left, right) => left.position - right.position);
-  const messages = Array.isArray(payload.messages) ? payload.messages : null;
-  // Use this exact request snapshot for previews, avoiding a separate query that
-  // could return a newer request or scan the entire session event history.
-  if (messages && blocks.reduce((total, block) => total + block.messageCount, 0) === messages.length) {
-    let offset = 0;
-    for (const block of blocks) {
-      block.detailValue = {
-        blockCode: block.id,
-        messages: messages.slice(offset, offset + block.messageCount),
-        ...(block.id === "application_context" || block.id === "execution_context" ? { executionScope: payload.executionScope } : {}),
-      };
-      offset += block.messageCount;
-    }
-  }
   const snapshot = {
     blocks,
     protocolTokens: count(report.protocol_tokens),

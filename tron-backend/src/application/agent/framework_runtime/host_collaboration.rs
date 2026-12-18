@@ -709,6 +709,9 @@ impl Runtime {
             .insert(fw::LiveInputSourceService(Arc::new(HostSteering {
                 control: None,
             })));
+        super::super::tools::attach_artifact_runtime(&host, context, &mut request.extensions)
+            .await
+            .map_err(failure)?;
         if let Some(resources) = &host.0.resources {
             request.extensions.insert(
                 eliteforge_agent_official_plugin_tools_local::CommandOutputCaptureService(

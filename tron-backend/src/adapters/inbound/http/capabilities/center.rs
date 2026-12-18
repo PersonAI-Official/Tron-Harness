@@ -132,7 +132,7 @@ async fn categories(
     auth: RequestAuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<CategoriesResponse>>, CapabilityCenterApiError> {
-    let categories = center::categories(&state.capability_registry, &auth.locale)
+    let categories = center::categories(&state.capability_registry)
         .await
         .map_err(|e| CapabilityCenterApiError(e, auth.locale))?;
     Ok(Json(ApiResponse::protocol_success(CategoriesResponse {
@@ -158,7 +158,7 @@ async fn refresh(
         .await
         .map_err(|e| CapabilityCenterApiError(e, auth.locale))?;
     Ok(Json(ApiResponse::protocol_success(RefreshResponse {
-        generated_at: outcome.index.generated_at,
+        generated_at: outcome.index.generated_at.clone(),
         pack_count: outcome.index.packs.len(),
         stale: outcome.stale,
     })))

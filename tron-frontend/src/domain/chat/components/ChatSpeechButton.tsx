@@ -61,7 +61,7 @@ export function ChatSpeechButton({ composer, active, scope, floating, onTranscri
   const busy = speech.state === "requesting" || speech.state === "transcribing";
   const recording = speech.state === "recording";
   const label = t(`voiceInput.${recording ? "stop" : busy ? speech.state : "start"}`);
-  return <div className="flex shrink-0 items-center gap-1">
+  return <div className="ml-auto flex shrink-0 items-center gap-1">
     <Tooltip>
       <TooltipTrigger render={<Button ref={button} type="button" variant="ghost" size="icon-sm" disabled={!active || disabled || busy}
         aria-label={label} aria-pressed={recording} onClick={() => { if (!composer.current?.disabled) void speech.toggle(); }}

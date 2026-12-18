@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ExternalLink, LoaderCircle, Search, Star } from "lucide-react";
+import { ExternalLink, LoaderCircle, Star } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -121,7 +121,7 @@ export function GithubInstallDialog({
         if (!busy) onOpenChange(next);
       }}
     >
-      <DialogContent className="sm:max-w-xl" showCloseButton={!busy}>
+      <DialogContent className="sm:max-w-2xl" showCloseButton={!busy}>
         <DialogHeader>
           <DialogTitle>{text("title")}</DialogTitle>
           <DialogDescription>{text("description")}</DialogDescription>
@@ -132,6 +132,7 @@ export function GithubInstallDialog({
             <div className="flex gap-2">
               <TextInput
                 data-dialog-enter="ignore"
+                className="min-w-0 flex-1"
                 value={repoInput}
                 disabled={busy}
                 placeholder="PersonAI-Official/eliteforge-capability-computer-use"
@@ -160,9 +161,7 @@ export function GithubInstallDialog({
                     aria-hidden="true"
                     className="animate-spin motion-reduce:animate-none"
                   />
-                ) : (
-                  <Search size={15} aria-hidden="true" />
-                )}
+                ) : null}
                 {text("fetch")}
               </Button>
             </div>

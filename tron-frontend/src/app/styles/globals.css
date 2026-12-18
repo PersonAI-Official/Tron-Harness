@@ -8,6 +8,18 @@
 
 @custom-variant dark (&:is(.dark *, [data-theme="matrix-dark"] *));
 
+/* @personai/agent-ui-chat-theme ships an unlayered `font: inherit` reset for
+   form controls. Unlayered rules outrank Tailwind's layered utilities, so a
+   native button ignores Button font size/weight classes while an
+   anchor-rendered Button keeps them. Return the property to the layered
+   cascade; Tailwind's preflight still inherits fonts for unstyled controls. */
+button,
+input,
+textarea,
+select {
+  font: revert-layer;
+}
+
 /* Native desktop chrome behaves like an app; content remains copyable. */
 html[data-tron-electron] {
   -webkit-user-select: none;

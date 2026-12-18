@@ -70,7 +70,7 @@ jsonwebtoken = "9"
 jsonschema = { version = "0.47", default-features = false }
 opendal = { version = "=0.57.0", default-features = false, features = ["blocking", "executors-tokio", "reqwest-rustls-tls", "services-s3"] }
 rand = "0.9.4"
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "gzip", "brotli", "deflate", "zstd"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rusqlite = { version = "0.37", features = ["bundled", "functions"] }
 fs2 = "0.4"
@@ -87,7 +87,7 @@ snowflaked = { version = "1.0.3", features = ["sync"] }
 socketioxide = { version = "0.18.6", features = ["state"] }
 tempfile = "3"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
-tower-http = { version = "0.6", features = ["cors"] }
+tower-http = { version = "0.6", features = ["cors", "compression-gzip", "compression-br", "compression-deflate", "compression-zstd"] }
 utoipa = { version = "5", features = ["axum_extras", "chrono", "yaml"] }
 utoipa-scalar = { version = "0.3", features = ["axum"] }
 unicode-normalization = "0.1"

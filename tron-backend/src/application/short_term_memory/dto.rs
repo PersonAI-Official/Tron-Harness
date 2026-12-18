@@ -79,8 +79,6 @@ pub struct PreparedContextSources {
 pub struct ContextBudgetBreakdown {
     /// Subset of prompt_prefix_tokens; kept separate for the context inspector.
     pub application_context_tokens: u32,
-    pub application_context_message_count: usize,
-    pub prompt_prefix_message_count: usize,
     pub prompt_prefix_tokens: u32,
     pub checkpoint_tokens: u32,
     pub working_state_tokens: u32,
@@ -105,8 +103,5 @@ pub struct ContextBudgetBreakdown {
     pub retained_history_ratio_bps: Option<u32>,
     pub effective_retained_history_tokens: Option<u32>,
     pub current_session_history_budget_tokens: Option<u32>,
-    pub history_source_message_count: Option<usize>,
-    pub raw_tail_message_count: Option<usize>,
-    pub compressed_history_message_count: Option<usize>,
     pub raw_tail_start_seq: Option<i64>,
 }

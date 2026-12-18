@@ -61,9 +61,10 @@ fn failed(error: impl ToString) -> fw::ToolError {
 /// The Framework allowlist only selects already admitted bindings; it never
 /// registers an executor or grants permission, so authorization and approval
 /// still decide whether each ID is actually present.
-pub(crate) const NATIVE_COMMAND_TOOLS: [(&str, &str); 2] = [
+pub(crate) const NATIVE_COMMAND_TOOLS: [(&str, &str); 3] = [
     ("system.command.exec", "command_exec"),
     ("system.command.task.stop", "command_exec_stop"),
+    ("system.command.task.write", "command_exec_write"),
 ];
 
 pub(crate) fn default_native_tool_ids() -> Vec<String> {
@@ -85,12 +86,55 @@ pub(crate) fn native_tool_whitelist(
 ) -> fw::NativeToolWhitelist {
     let mut whitelist = fw::NativeToolWhitelist::new();
     whitelist.insert(
-        eliteforge_agent_capability_official_local_first::tools::DEFAULT_ARTIFACT_READ_TOOL_ID,
+        eliteforge_agent_capability_official_local_first::tools::DEFAULT_SESSION_FILE_READ_TOOL_ID,
     );
+    let mut command_enabled = false;
     for id in ids {
+        if id == "system.command.exec" {
+            command_enabled = true;
+        }
         whitelist.insert(id);
     }
+    // The cursor/paging companion of `command_exec` is exposed natively
+    // whenever the selected scheme exposes `command_exec`. This only selects
+    // an already admitted, authorized binding; authority and approval still
+    // come from the run's effective catalog and policy.
+    if command_enabled {
+        whitelist.insert("system.command.task.write".to_owned());
+    }
     whitelist
+}
+
+/// Publish the storage services and trusted session set that framework
+/// file-reference tools (`session_file_read`, `search_grep`, offloaded output
+/// resolution) read from the run request extensions.
+pub(super) async fn attach_artifact_runtime(
+    host: &super::host::FrameworkHost,
+    context: &crate::domain::agent::AgentRunContext,
+    extensions: &mut fw::Extensions,
+) -> Result<(), fw::AgentError> {
+    let framework = host.storage_framework().await?;
+    let services = framework.services()?;
+    if let Some(store) =
+        services.get::<eliteforge_agent_capability_official_local_first::tools::ArtifactStoreService>()
+    {
+        extensions.insert(
+            eliteforge_agent_capability_official_local_first::tools::ArtifactStoreService(
+                store.0.clone(),
+            ),
+        );
+    }
+    if let Some(lifecycle) = services.get::<fw::SessionLifecycleStoreService>() {
+        extensions.insert(fw::SessionLifecycleStoreService(lifecycle.0.clone()));
+        // Framework tools read the raw lifecycle store from run extensions.
+        extensions.insert(lifecycle.0.clone());
+    }
+    // Current session plus the server-bound delegation origin; never a
+    // model-supplied session identifier.
+    extensions.insert(fw::AuthorizedArtifactSessions::new(
+        context.authorized_artifact_sessions(),
+    ));
+    Ok(())
 }
 
 /// Attach the catalog domain to a binding so the gateway's `domainCode` search
@@ -307,14 +351,21 @@ impl fw::ToolProvider for HarnessTools {
             // bindings, so setup failures and close reports remain native.
             run.own_resources(std::mem::take(&mut lease.resources));
             for mut binding in std::mem::take(&mut lease.tools) {
-                if !state
-                    .context
-                    .is_tool_authorized(&binding.descriptor.call_name)
+                let offloaded_file_infrastructure =
+                    authority::framework_offloaded_file_binding(&binding.descriptor);
+                if !offloaded_file_infrastructure
+                    && !state
+                        .context
+                        .is_tool_authorized(&binding.descriptor.call_name)
                     && state.context.tool_assignment.is_none()
                 {
                     continue;
                 }
-                binding.exposed &= state.context.tool_assignment.is_some()
+                // `session_file_read` is host infrastructure exposed beside
+                // the gateway; the legacy `artifact_read` alias stays hidden
+                // because its provider binding is not exposed.
+                binding.exposed &= offloaded_file_infrastructure
+                    || state.context.tool_assignment.is_some()
                     || state
                         .context
                         .tools
@@ -362,6 +413,11 @@ impl fw::ToolProvider for HarnessTools {
                     name: tool.tool_name.clone(),
                 },
             );
+            if authority::hidden_legacy_product_tool(&tool.tool_name) {
+                // Historical chats may still call this alias; new sessions must
+                // discover `session_file_read` instead.
+                binding = binding.hidden_legacy();
+            }
             binding.source.provider_id =
                 Some(crate::application::agent::tool_catalog::HARNESS_TOOL_PROVIDER_ID.to_owned());
             if tool.tool_name == crate::application::agent::CHAT_ASK_USER_TOOL {
@@ -387,11 +443,12 @@ impl fw::ToolProvider for HarnessTools {
             ) {
                 binding.descriptor = binding.descriptor.with_single_input();
             }
-            binding.exposed = state
-                .context
-                .tools
-                .iter()
-                .any(|candidate| candidate.tool_name == tool.tool_name);
+            binding.exposed = !authority::hidden_legacy_product_tool(&tool.tool_name)
+                && state
+                    .context
+                    .tools
+                    .iter()
+                    .any(|candidate| candidate.tool_name == tool.tool_name);
             // Match Tron's configured parallel execution policy. Catalog authority
             // and side effects remain checked again at the native service boundary.
             binding.parallel_safe = tool.tool_name != crate::application::agent::CHAT_ASK_USER_TOOL;
@@ -435,7 +492,12 @@ impl fw::Tool for HarnessTool {
             question["frameworkInteractionId"] = interaction.id.to_string().into();
             return Ok(fw::ToolOutput::text(question.to_string()).request_input(interaction));
         }
-        let context = host.state.lock().await.context.clone();
+        let mut context = host.state.lock().await.context.clone();
+        // Offloaded-output references are resolved by business tools that only
+        // receive `AgentRunContext`; attach the run-scoped, ownership-checking
+        // reader built from this run's framework services.
+        context.runtime_artifacts =
+            crate::application::agent::business_tools::artifact_access_from_run(run);
         let registry = host.harness.framework_registry();
         let harness = host.harness.clone();
         let name = self.name.clone();
@@ -784,11 +846,39 @@ impl local::FileReferenceReader for AttachmentReader {
         run: &fw::RunContext,
     ) -> Result<local::ReferencedFile, fw::ToolError> {
         let host = HostExecution::from_extensions(&run.extensions).map_err(failed)?;
-        let context = host.state.lock().await.context.clone();
+        let mut context = host.state.lock().await.context.clone();
+        context.runtime_artifacts =
+            crate::application::agent::business_tools::artifact_access_from_run(run);
         let resources = self.0.clone();
         tokio::task::spawn_blocking(move || {
             crate::application::agent::business_tools::framework_file_reference(
                 reference, &context, &resources, max_bytes,
+            )
+        })
+        .await
+        .map_err(failed)?
+        .map_err(failed)
+    }
+
+    async fn read_range(
+        &self,
+        reference: Value,
+        offset: u64,
+        max_bytes: usize,
+        run: &fw::RunContext,
+    ) -> Result<fw::ReferencedFileRange, fw::ToolError> {
+        let host = HostExecution::from_extensions(&run.extensions).map_err(failed)?;
+        let mut context = host.state.lock().await.context.clone();
+        context.runtime_artifacts =
+            crate::application::agent::business_tools::artifact_access_from_run(run);
+        let resources = self.0.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::application::agent::business_tools::framework_file_reference_range(
+                reference,
+                &context,
+                &resources,
+                offset,
+                max_bytes,
             )
         })
         .await

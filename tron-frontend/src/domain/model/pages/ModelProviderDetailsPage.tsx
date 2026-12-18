@@ -360,7 +360,7 @@ function ManagedProviderDetailsPage({ providerCode, displayName }: { providerCod
         actions={
           <>
             <Button
-              variant="secondary"
+              variant="outline"
               onClick={() =>
                 navigate(
                   `/settings/model-providers/catalog?providerCode=${providerCode}`,
@@ -371,7 +371,7 @@ function ManagedProviderDetailsPage({ providerCode, displayName }: { providerCod
               {t("modelProviders.actions.remoteModels")}
             </Button>
             <Button
-              variant="secondary"
+              variant="outline"
               onClick={() =>
                 navigate(
                   `/settings/model-providers/sync-runs?providerCode=${providerCode}`,
@@ -383,7 +383,7 @@ function ManagedProviderDetailsPage({ providerCode, displayName }: { providerCod
             </Button>
             <Button
               disabled={loading || Boolean(busy)}
-              variant="secondary"
+              variant="outline"
               onClick={() => void load()}
             >
 
@@ -418,7 +418,7 @@ function ManagedProviderDetailsPage({ providerCode, displayName }: { providerCod
             <Button
               disabled={!connectionReady || Boolean(busy)}
               size="sm"
-              variant="secondary"
+              variant="outline"
               onClick={() => void syncNow()}
             >
 
@@ -427,7 +427,7 @@ function ManagedProviderDetailsPage({ providerCode, displayName }: { providerCod
             {connectionReady && <Button
               disabled={Boolean(busy)}
               size="sm"
-              variant="secondary"
+              variant="outline"
               onClick={() => setDisconnectOpen(true)}
             >
 
@@ -449,7 +449,7 @@ function ManagedProviderDetailsPage({ providerCode, displayName }: { providerCod
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
-                variant="secondary"
+                variant="outline"
                 onClick={() =>
                   window.open(
                     authorization.loginUrl,
@@ -464,7 +464,7 @@ function ManagedProviderDetailsPage({ providerCode, displayName }: { providerCod
               <Button
                 disabled={checkingAuthorization}
                 size="sm"
-                variant="secondary"
+                variant="outline"
                 onClick={() => void checkAuthorization()}
               >
 

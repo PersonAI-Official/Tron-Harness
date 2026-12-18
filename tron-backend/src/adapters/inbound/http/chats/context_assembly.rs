@@ -54,7 +54,6 @@ struct BlockView {
     configured_tokens: Option<usize>,
     allocated_tokens: usize,
     final_tokens: usize,
-    message_count: usize,
     outcome: String,
     reason: Option<String>,
 }
@@ -95,7 +94,6 @@ impl From<SavedContextAssembly> for SnapshotView {
                         configured_tokens: block.configured_tokens,
                         allocated_tokens: block.allocated_tokens,
                         final_tokens: block.final_tokens,
-                        message_count: block.final_message_count,
                         outcome: outcome.into(),
                         reason,
                     }

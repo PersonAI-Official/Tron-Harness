@@ -5,6 +5,8 @@ mod platform_tools;
 mod productivity_tools;
 mod short_term_memory_tools;
 
+pub(crate) use file_access::artifact_access_from_run;
+
 use crate::domain::agent::{EffectiveTool, Tool, ToolError, ToolRegistry};
 use crate::{
     application::{
@@ -121,6 +123,95 @@ pub(crate) fn framework_file_reference(
             reference: source.reference,
         },
     )
+}
+
+/// Bounded range read used by `FileReferenceReader::read_range`. Session
+/// attachments stream the requested range from ResourceService instead of
+/// loading the whole file into memory.
+pub(crate) fn framework_file_reference_range(
+    reference: serde_json::Value,
+    context: &crate::domain::agent::AgentRunContext,
+    resources: &crate::application::resource::ResourceService,
+    offset: u64,
+    max_bytes: usize,
+) -> Result<
+    eliteforge_agent_core::ReferencedFileRange,
+    crate::domain::agent::ToolError,
+> {
+    let locale = context.locale.as_str();
+    match reference.get("kind").and_then(serde_json::Value::as_str) {
+        Some("session_attachment") => {
+            let attachment_code = reference
+                .get("attachmentCode")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|code| !code.is_empty())
+                .ok_or_else(|| {
+                    crate::domain::agent::ToolError::ExecutionFailed(
+                        tron_i18n::t!(
+                            "agent_runtime.tool.file_ref.attachment_code_required",
+                            locale = locale
+                        )
+                        .into_owned(),
+                    )
+                })?;
+            let (record, start, bytes) = file_access::read_session_attachment_range(
+                resources,
+                context,
+                attachment_code,
+                offset,
+                max_bytes as u64,
+            )
+            .map_err(|error| {
+                crate::domain::agent::ToolError::ExecutionFailed(
+                    tron_i18n::t!(
+                        "agent_runtime.tool.file_access.attachment_read_failed",
+                        locale = locale,
+                        attachment_code = attachment_code,
+                        detail = error
+                    ),
+                )
+            })?;
+            Ok(eliteforge_agent_core::ReferencedFileRange {
+                name: record.file_name.clone(),
+                reference: serde_json::json!({
+                    "kind": "session_attachment",
+                    "attachmentCode": record.attachment_code,
+                }),
+                size_bytes: record.byte_size,
+                offset: start,
+                bytes,
+            })
+        }
+        Some("offloaded_output") => {
+            let id = reference
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let range = file_access::read_offloaded_output_range(context, id, offset, max_bytes)?;
+            Ok(eliteforge_agent_core::ReferencedFileRange {
+                name: range.file_name,
+                reference: serde_json::json!({"kind": "offloaded_output", "id": id.trim()}),
+                size_bytes: range.size_bytes,
+                offset: range.offset,
+                bytes: range.bytes,
+            })
+        }
+        Some(kind) => Err(crate::domain::agent::ToolError::ExecutionFailed(
+            tron_i18n::t!(
+                "agent_runtime.tool.file_ref.range_read_unsupported",
+                locale = locale,
+                kind = kind
+            ),
+        )),
+        None => Err(crate::domain::agent::ToolError::ExecutionFailed(
+            tron_i18n::t!(
+                "agent_runtime.tool.file_ref.kind_required",
+                locale = locale
+            )
+            .into_owned(),
+        )),
+    }
 }
 
 /// Resolve a delegated task directory using exactly the caller's path authority.

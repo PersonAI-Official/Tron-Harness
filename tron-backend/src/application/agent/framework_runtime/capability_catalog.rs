@@ -309,38 +309,36 @@ fn builtin_pack_text_keys(id: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-fn builtin_pack_category_key(id: &str) -> Option<&'static str> {
+/// Canonical English category labels for built-in capability packs.
+///
+/// Registry categories use the same English labels, so shared buckets such as
+/// `tools` and `development` merge instead of appearing twice.
+fn builtin_pack_category(id: &str) -> Option<&'static str> {
     Some(match id {
-        "framework.local.scoped" | "framework.web" | "framework.media" => {
-            "capabilities.center.builtin_category.core_tools"
-        }
+        "framework.local.scoped" | "framework.web" | "framework.media" => "tools",
         "framework.external-agent"
         | eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK => {
-            "capabilities.center.builtin_category.agent_collaboration"
+            "agent collaboration"
         }
         eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID
         | eliteforge_agent_capability_official_development::PACK_ID
-        | "tron.harness" => "capabilities.center.builtin_category.development",
+        | "tron.harness" => "development",
         "framework.personai" | eliteforge_agent_capability_official_remote_access::PACK_ID => {
-            "capabilities.center.builtin_category.platform_services"
+            "platform services"
         }
         _ => return None,
     })
 }
 
-fn builtin_pack_category(id: &str, locale: &str) -> Option<String> {
-    builtin_pack_category_key(id).map(|key| tron_i18n::translate(locale, key).into_owned())
-}
-
-pub fn builtin_pack_categories(locale: &str) -> Vec<String> {
+pub fn builtin_pack_categories() -> Vec<String> {
     [
-        "capabilities.center.builtin_category.core_tools",
-        "capabilities.center.builtin_category.agent_collaboration",
-        "capabilities.center.builtin_category.development",
-        "capabilities.center.builtin_category.platform_services",
+        "tools",
+        "agent collaboration",
+        "development",
+        "platform services",
     ]
     .into_iter()
-    .map(|key| tron_i18n::translate(locale, key).into_owned())
+    .map(str::to_owned)
     .collect()
 }
 
@@ -493,7 +491,7 @@ fn capability_pack_entries(
             effective: true,
             builtin: true,
             kind: "capability".into(),
-            category: builtin_pack_category(id, locale),
+            category: builtin_pack_category(id).map(str::to_owned),
         },
     )
     .collect()

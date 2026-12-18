@@ -736,6 +736,38 @@ agent_runtime.tool.file_ref.attachment_code_required:
   en: "fileRef.attachmentCode is required"
   zh-CN: "需要 fileRef.attachmentCode"
 
+agent_runtime.tool.file_ref.offloaded_output_id_required:
+  en: "fileRef.id is required for an offloaded_output reference"
+  zh-CN: "offloaded_output 引用需要 fileRef.id"
+
+agent_runtime.tool.file_ref.offloaded_output_invalid_id:
+  en: "fileRef.id is not a valid offloaded output id"
+  zh-CN: "fileRef.id 不是有效的转存输出 ID"
+
+agent_runtime.tool.file_ref.offloaded_output_not_found:
+  en: "Offloaded output `%{id}` was not found in this session"
+  zh-CN: "当前会话中未找到转存输出 `%{id}`"
+
+agent_runtime.tool.file_ref.offloaded_output_too_large:
+  en: "The offloaded output exceeds the %{limit} byte input limit"
+  zh-CN: "转存输出超过 %{limit} 字节的输入上限"
+
+agent_runtime.tool.file_ref.offloaded_output_unavailable:
+  en: "Offloaded outputs are unavailable in this run; read them with session_file_read instead"
+  zh-CN: "当前运行无法解析转存输出；请改用 session_file_read 读取"
+
+agent_runtime.tool.file_ref.offloaded_output_read_failed:
+  en: "Reading the offloaded output failed: %{detail}"
+  zh-CN: "读取转存输出失败：%{detail}"
+
+agent_runtime.tool.file_ref.kind_required:
+  en: "fileRef.kind is required"
+  zh-CN: "需要 fileRef.kind"
+
+agent_runtime.tool.file_ref.range_read_unsupported:
+  en: "fileRef.kind `%{kind}` does not support bounded range reads"
+  zh-CN: "fileRef.kind `%{kind}` 不支持按范围读取"
+
 agent_runtime.tool.file_access.resource_storage_requires_reference:
   en: "Resource storage objects must be read through authorized resource references"
   zh-CN: "资源存储对象必须通过授权资源引用读取"
@@ -764,6 +796,10 @@ agent_runtime.tool.file_access.attachment_too_large:
   en: "The attachment exceeds the %{limit} byte input limit"
   zh-CN: "附件超过 %{limit} 字节的输入上限"
 
+agent_runtime.tool.file_access.offloaded_output_too_large:
+  en: "The offloaded output exceeds the %{limit} byte input limit"
+  zh-CN: "转存输出超过 %{limit} 字节的输入上限"
+
 agent_runtime.tool.attachment.read_failed:
   en: "Reading chat attachment `%{attachment_code}` failed: %{detail}"
   zh-CN: "读取聊天附件 `%{attachment_code}` 失败：%{detail}"
@@ -785,8 +821,12 @@ agent_runtime.tool.attachment.save_failed:
   zh-CN: "保存会话附件 `%{attachment_code}` 失败：%{detail}"
 
 agent_runtime.tool.attachment.session_attachment_ref_only:
-  en: "chat_attachment_save only accepts fileRef.kind = \"session_attachment\""
-  zh-CN: "chat_attachment_save 仅支持 fileRef.kind = \"session_attachment\""
+  en: "chat_attachment_save only accepts fileRef.kind = \"session_attachment\" or \"offloaded_output\""
+  zh-CN: "chat_attachment_save 仅支持 fileRef.kind = \"session_attachment\" 或 \"offloaded_output\""
+
+agent_runtime.tool.file_ref.session_or_offloaded_only:
+  en: "fileRef.kind must be \"session_attachment\" or \"offloaded_output\""
+  zh-CN: "fileRef.kind 必须是 \"session_attachment\" 或 \"offloaded_output\""
 
 agent_runtime.tool.attachment.invalid_file_name:
   en: "The attachment file name cannot be safely used as a single path segment"
@@ -1065,5 +1105,9 @@ agent_runtime.tool.command_capture.create_failed:
   zh-CN: "无法创建命令输出文件：%{detail}"
 
 agent_runtime.tool.command_capture.publish_failed:
-  en: "Could not save command output as a session attachment: %{detail}"
-  zh-CN: "无法将命令输出保存为会话附件：%{detail}"
+  en: "Could not save command output: %{detail}"
+  zh-CN: "无法保存命令输出：%{detail}"
+
+agent_runtime.tool.command_capture.artifact_store_unavailable:
+  en: "Automatic command output capture is unavailable because artifact or session storage is not configured"
+  zh-CN: "未配置转存或会话存储，无法自动保存命令输出"

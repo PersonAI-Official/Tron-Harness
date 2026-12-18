@@ -687,6 +687,7 @@ impl AgentRunContextBuilder {
                 ..Default::default()
             }),
             external_topic_snapshot: None,
+            runtime_artifacts: None,
             limits,
             messages: messages.into(),
             observations: Vec::new(),

@@ -86,7 +86,7 @@ fn attachment_context_text(attachment: &ChatMessageAttachment) -> String {
                 );
             if is_image {
                 return format!(
-                    "\nThis is a session image attachment, not a workspace path. Do not read it with text tools or search the host filesystem for it. To save or copy this image into the project workspace, call chat_attachment_save with attachmentCode=\"{attachment_code}\" (or fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}}) and outputPath."
+                    "\nThis is a session image attachment, not a workspace path. Do not read it with text tools or search the host filesystem for it. To save or copy this image into the project workspace, call chat_attachment_save with attachmentCode=\"{attachment_code}\" (or fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}}) and outputPath. To inspect its raw bytes in pages, call session_file_read with fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}}; binary content is returned as base64."
                 );
             }
             match extension.as_str() {
@@ -100,7 +100,7 @@ fn attachment_context_text(attachment: &ChatMessageAttachment) -> String {
                     "\nThis is a session attachment, not a workspace path. Use chat_attachment_parse_json with fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}} for complete JSON parsing, or save it into the workspace with chat_attachment_save."
                 ),
                 _ => format!(
-                    "\nThis is a session attachment, not a workspace path. For UTF-8 text use fs_read_text with fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}}; for JSON use chat_attachment_parse_json; to save or copy any file (including binary files) into the workspace, use chat_attachment_save with attachmentCode=\"{attachment_code}\" and outputPath. Do not pass the attachment code as path."
+                    "\nThis is a session attachment, not a workspace path. Read it with session_file_read using fileRef={{\"kind\":\"session_attachment\",\"attachmentCode\":\"{attachment_code}\"}} (supports paging with offset/maxBytes; non-UTF-8 content is returned as base64); for JSON use chat_attachment_parse_json; to save or copy any file (including binary files) into the workspace, use chat_attachment_save with attachmentCode=\"{attachment_code}\" and outputPath. Use fs_read_text only for workspace_path fileRefs inside the linked project, not for session attachments. Do not pass the attachment code as path."
                 ),
             }
         })

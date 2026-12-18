@@ -1,15 +1,6 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  GitBranch,
-  History,
-  ListChecks,
-  LoaderCircle,
-  PackageSearch,
-  RefreshCw,
-  Settings2,
-  Upload,
-} from "lucide-react";
+import { LoaderCircle, PackageSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SelectInput } from "@/components/forms";
 import { SelectItem } from "@/components/ui/select";
@@ -17,6 +8,7 @@ import { SearchField } from "@/components/search-field/SearchField";
 import { TablePagination } from "@/components/table-pagination";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useLocaleFormatters } from "@/shared/hooks/useLocaleFormatters";
+import { cn } from "@/shared/lib/utils";
 import { useCapabilityCenter } from "../hooks/useCapabilityCenter";
 import { useCapabilityQueue } from "../hooks/useCapabilityQueue";
 import { CapabilityCenterList } from "../components/CapabilityCenterList";
@@ -60,6 +52,12 @@ export function CapabilityPacksPage() {
   const data = page.data;
   const records = data?.records ?? [];
   const total = data?.total ?? 0;
+  const activeView =
+    query.status === "updatable"
+      ? "updatable"
+      : ["enabled", "disabled", "installed"].includes(query.status)
+        ? "installed"
+        : "all";
   const openDetail = (pack: CenterPack) => {
     mutation.reset();
     setSelected(pack);
@@ -68,28 +66,31 @@ export function CapabilityPacksPage() {
   return (
     <div data-theme-part="capability-packs-page" className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1" aria-label={text("view")}>
-          {(["all", "installed", "updatable"] as const).map((status) => (
-            <Button
-              key={status}
-              size="sm"
-              variant={
-                query.status === status ||
-                (status === "installed" &&
-                  ["enabled", "disabled"].includes(query.status))
-                  ? "secondary"
-                  : "ghost"
-              }
-              aria-pressed={
-                query.status === status ||
-                (status === "installed" &&
-                  ["enabled", "disabled"].includes(query.status))
-              }
-              onClick={() => filters({ status })}
-            >
-              {text(status === "all" ? "discover" : status)}
-            </Button>
-          ))}
+        <div
+          role="group"
+          aria-label={text("view")}
+          className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-1"
+        >
+          {(["all", "installed", "updatable"] as const).map((status) => {
+            const active = activeView === status;
+            return (
+              <Button
+                key={status}
+                size="sm"
+                variant="ghost"
+                aria-pressed={active}
+                onClick={() => filters({ status })}
+                className={cn(
+                  "rounded-md border border-transparent",
+                  active
+                    ? "bg-[var(--color-primary-container)] font-semibold text-[var(--color-on-primary-container)] hover:bg-[var(--color-primary-container)] hover:text-[var(--color-on-primary-container)]"
+                    : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] hover:text-[var(--color-on-surface)]"
+                )}
+              >
+                {text(status === "all" ? "discover" : status)}
+              </Button>
+            );
+          })}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -97,11 +98,9 @@ export function CapabilityPacksPage() {
             size="sm"
             onClick={() => setQueueOpen(true)}
           >
-            <ListChecks size={14} aria-hidden="true" />
             {text("queue.title")}({queue.query.data?.items.length ?? 0})
           </Button>
           <Button variant="outline" size="sm" onClick={() => setLogOpen(true)}>
-            <History size={14} aria-hidden="true" />
             {text("queue.log")}
           </Button>
           <input
@@ -123,7 +122,6 @@ export function CapabilityPacksPage() {
             disabled={busy}
             onClick={() => setGithubOpen(true)}
           >
-            <GitBranch size={14} aria-hidden="true" />
             {text("installFromGithub")}
           </Button>
           <Button
@@ -132,7 +130,6 @@ export function CapabilityPacksPage() {
             disabled={busy}
             onClick={() => input.current?.click()}
           >
-            <Upload size={14} aria-hidden="true" />
             {text("import")}
           </Button>
           <Button
@@ -141,7 +138,6 @@ export function CapabilityPacksPage() {
             disabled={page.isFetching || busy}
             onClick={() => void refresh()}
           >
-            <RefreshCw size={14} aria-hidden="true" />
             {text("refresh")}
           </Button>
           <Button
@@ -150,7 +146,6 @@ export function CapabilityPacksPage() {
             disabled={busy}
             onClick={() => setSettingsOpen(true)}
           >
-            <Settings2 size={14} aria-hidden="true" />
             {text("settingsButton")}
           </Button>
         </div>
@@ -195,12 +190,20 @@ export function CapabilityPacksPage() {
       <div className="grid min-w-0 gap-5 xl:grid-cols-[9rem_minmax(0,1fr)]">
         <nav
           aria-label={text("categories")}
-          className="flex min-w-0 flex-wrap content-start gap-1 xl:flex-col xl:items-stretch"
+          className="flex min-w-0 flex-wrap content-start gap-1 self-start rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-2 xl:flex-col xl:items-stretch"
         >
+          <p className="w-full px-2 pb-1 text-xs font-medium text-[var(--color-on-surface-variant)]">
+            {text("categories")}
+          </p>
           <Button
-            variant={!query.category ? "secondary" : "ghost"}
+            variant="ghost"
             size="sm"
-            className="justify-start"
+            className={cn(
+              "justify-start rounded-md border border-transparent",
+              !query.category
+                ? "bg-[var(--color-primary-container)] font-semibold text-[var(--color-on-primary-container)] hover:bg-[var(--color-primary-container)] hover:text-[var(--color-on-primary-container)]"
+                : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] hover:text-[var(--color-on-surface)]"
+            )}
             aria-pressed={!query.category}
             onClick={() => filters({ category: "" })}
           >
@@ -209,9 +212,14 @@ export function CapabilityPacksPage() {
           {categories.data?.categories.map((category) => (
             <Button
               key={category}
-              variant={query.category === category ? "secondary" : "ghost"}
+              variant="ghost"
               size="sm"
-              className="h-auto min-h-8 justify-start whitespace-normal break-words text-left"
+              className={cn(
+                "h-auto min-h-8 justify-start whitespace-normal break-words rounded-md border border-transparent text-left",
+                query.category === category
+                  ? "bg-[var(--color-primary-container)] font-semibold text-[var(--color-on-primary-container)] hover:bg-[var(--color-primary-container)] hover:text-[var(--color-on-primary-container)]"
+                  : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] hover:text-[var(--color-on-surface)]"
+              )}
               aria-pressed={query.category === category}
               onClick={() => filters({ category })}
             >

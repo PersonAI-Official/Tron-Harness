@@ -63,7 +63,7 @@ agent.toolCatalog.domains.automation.name:
   en: "Automation Tools"
 
 agent.toolCatalog.domains.chat_attachment.description:
-  en: "List session attachments, read bounded text chunks, parse complete JSON documents, and save arbitrary attachments (images, binaries, or text) into authorized workspace paths."
+  en: "List session attachments, parse complete JSON documents, and save arbitrary attachments (images, binaries, or text) into authorized workspace paths. Read session attachments and offloaded tool outputs with session_file_read."
 
 agent.toolCatalog.domains.chat_attachment.name:
   en: "Chat Attachment Tools"
@@ -240,13 +240,16 @@ agent.toolCatalog.productivity.params.expectedCount:
   en: "Required match count; defaults to 1."
 
 agent.toolCatalog.productivity.params.fileRef:
-  en: "Input file from a linked project directory or this chat session."
+  en: "Input file from a linked project directory, this chat session, or an offloaded tool output."
 
 agent.toolCatalog.productivity.params.fileRef.attachmentCode:
   en: "Attachment code shown in this chat's attachment context."
 
+agent.toolCatalog.productivity.params.fileRef.id:
+  en: "Id of an offloaded tool output (fileRef.kind = offloaded_output). Read the offloaded output with session_file_read."
+
 agent.toolCatalog.productivity.params.fileRef.kind:
-  en: "File source: workspace_path or session_attachment."
+  en: "File source: workspace_path, session_attachment, or offloaded_output."
 
 agent.toolCatalog.productivity.params.fileRef.path:
   en: "Path inside a linked project directory."
@@ -561,7 +564,7 @@ agent.toolCatalog.tools.chat_attachment.list.sampleResultSummary:
   en: "Returns attachment descriptors available in the current session."
 
 agent.toolCatalog.tools.chat_attachment.parse_json.description:
-  en: "Parse a project file or session attachment as JSON, return document statistics, and inspect an optional JSON Pointer."
+  en: "Parse a project file, session attachment, or offloaded tool output as JSON, return document statistics, and inspect an optional JSON Pointer."
 
 agent.toolCatalog.tools.chat_attachment.parse_json.name:
   en: "Parse chat attachment JSON"
@@ -579,16 +582,19 @@ agent.toolCatalog.tools.chat_attachment.parse_json.sampleResultSummary:
   en: "Returns full-document JSON statistics and a bounded selected value."
 
 agent.toolCatalog.tools.chat_attachment.read_text.description:
-  en: "Read a session attachment as bounded UTF-8 chunks. The attachment is not a workspace file."
+  en: "Legacy alias for reading a session attachment or an offloaded tool output as bounded chunks (binary content is returned as base64). Prefer session_file_read, which reads both session_attachment and offloaded_output fileRefs and pages with offset/maxBytes."
 
 agent.toolCatalog.tools.chat_attachment.read_text.name:
-  en: "Read chat attachment text"
+  en: "Read chat attachment text (legacy)"
 
 agent.toolCatalog.tools.chat_attachment.read_text.params.attachmentCode:
-  en: "Session attachment code from the chat attachment context."
+  en: "Legacy session attachment code from the chat attachment context; prefer fileRef."
 
 agent.toolCatalog.tools.chat_attachment.read_text.params.maxBytes:
   en: "Maximum chunk size; the server caps this at 262144 bytes."
+
+agent.toolCatalog.tools.chat_attachment.read_text.params.offset:
+  en: "Byte offset for the chunk; alias of startByte."
 
 agent.toolCatalog.tools.chat_attachment.read_text.params.startByte:
   en: "Byte offset for the chunk; use nextStartByte from the previous result."
@@ -597,7 +603,7 @@ agent.toolCatalog.tools.chat_attachment.read_text.sampleResultSummary:
   en: "Returns one text chunk with byte and line cursors for the next chunk."
 
 agent.toolCatalog.tools.chat_attachment.save.description:
-  en: "Save a session attachment (image, binary, or text file) verbatim into an authorized project workspace path."
+  en: "Save a session attachment or offloaded tool output (image, binary, or text file) verbatim into an authorized project workspace path."
 
 agent.toolCatalog.tools.chat_attachment.save.name:
   en: "Save chat attachment"
@@ -609,7 +615,7 @@ agent.toolCatalog.tools.chat_attachment.save.params.createParents:
   en: "Create missing parent directories under the authorized workspace before saving (default: true)."
 
 agent.toolCatalog.tools.chat_attachment.save.params.fileRef:
-  en: "Session attachment reference object: {\"kind\": \"session_attachment\", \"attachmentCode\": \"...\"}."
+  en: "Source reference: a session attachment {\"kind\": \"session_attachment\", \"attachmentCode\": \"...\"} or an offloaded tool output {\"kind\": \"offloaded_output\", \"id\": \"...\"}."
 
 agent.toolCatalog.tools.chat_attachment.save.params.outputPath:
   en: "Target workspace path or directory. When pointing to a directory or ending with a separator, the attachment's original file name is appended."

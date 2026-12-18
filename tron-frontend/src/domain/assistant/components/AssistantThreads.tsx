@@ -39,6 +39,7 @@ function AssistantThreadHistory({ assistantCode, thread, active }: { assistantCo
   const userInputLabels: ChatUserInputLabels = {
     ariaLabel: t("chat.userInput.ariaLabel"), progress: (current, total) => t("chat.userInput.progress", { current, total }),
     back: t("chat.userInput.back"), next: t("chat.userInput.next"), continue: t("chat.userInput.continue"),
+    confirm: t("chat.userInput.confirm"),
     approvalTitle: t("chat.userInput.approvalTitle"),
     approvalTool: t("chat.userInput.approvalTool"),
     approvalExecution: t("chat.userInput.approvalExecution"),

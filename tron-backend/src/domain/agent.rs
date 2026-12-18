@@ -34,7 +34,8 @@ pub use context::{
     AgentCollaborationOwner, AgentExecutionScope, AgentPageContext, AgentPageTarget,
     AgentPromptPrefixSource, AgentRunContext, AgentRunLimits, AgentShortTermMemoryRunContext,
     AgentToolAssignment, AutoModelCandidate, AutoModelRouteContext, EffectiveSkill, EffectiveTool,
-    EffectiveVariable, ToolExecutionMode,
+    EffectiveVariable, OffloadedArtifact, OffloadedArtifactError, OffloadedArtifactRange,
+    OffloadedArtifactReader, RuntimeArtifactAccess, ToolExecutionMode,
 };
 pub use error::AgentError;
 pub use history::{

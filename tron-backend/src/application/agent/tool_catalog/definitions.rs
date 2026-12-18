@@ -30,9 +30,48 @@ pub(super) fn file_reference_schema() -> Value {
                     "attachmentCode": {"type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef.attachmentCode"}
                 },
                 "additionalProperties": false
+            },
+            {
+                "type": "object",
+                "required": ["kind", "id"],
+                "properties": {
+                    "kind": {"type": "string", "enum": ["offloaded_output"], "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef.kind"},
+                    "id": {"type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef.id"}
+                },
+                "additionalProperties": false
             }
         ],
         "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef"
+    })
+}
+
+/// `chat_attachment_save` copies an authorized session file (an uploaded
+/// attachment or an offloaded tool output) into the workspace. Workspace paths
+/// are already in the workspace and are not a save source.
+pub(super) fn saved_file_reference_schema() -> Value {
+    json!({
+        "type": "object",
+        "oneOf": [
+            {
+                "type": "object",
+                "required": ["kind", "attachmentCode"],
+                "properties": {
+                    "kind": {"type": "string", "enum": ["session_attachment"], "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef.kind"},
+                    "attachmentCode": {"type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef.attachmentCode"}
+                },
+                "additionalProperties": false
+            },
+            {
+                "type": "object",
+                "required": ["kind", "id"],
+                "properties": {
+                    "kind": {"type": "string", "enum": ["offloaded_output"], "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef.kind"},
+                    "id": {"type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.productivity.params.fileRef.id"}
+                },
+                "additionalProperties": false
+            }
+        ],
+        "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.save.params.fileRef"
     })
 }
 

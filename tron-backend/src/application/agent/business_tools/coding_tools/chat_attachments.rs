@@ -5,6 +5,7 @@ use std::{
     sync::Arc,
 };
 
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -46,8 +47,10 @@ struct ChatAttachmentReadTextTool {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ChatAttachmentReadTextInput {
-    attachment_code: String,
-    start_byte: Option<usize>,
+    attachment_code: Option<String>,
+    file_ref: Option<Value>,
+    start_byte: Option<u64>,
+    offset: Option<u64>,
     max_bytes: Option<usize>,
 }
 
@@ -63,13 +66,23 @@ struct ChatAttachmentDescriptor {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ChatAttachmentTextOutput {
-    attachment: ChatAttachmentDescriptor,
-    start_byte: usize,
-    end_byte: usize,
-    next_start_byte: Option<usize>,
+    // Unified `session_file_read`-compatible page fields.
+    file_ref: Value,
+    size_bytes: u64,
+    offset: u64,
+    returned_bytes: usize,
+    next_offset: u64,
+    eof: bool,
+    encoding: &'static str,
+    content: String,
+    // Legacy `chat_attachment_read_text` fields for historical callers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachment: Option<ChatAttachmentDescriptor>,
+    start_byte: u64,
+    end_byte: u64,
+    next_start_byte: Option<u64>,
     end_of_file: bool,
     truncated: bool,
-    content: String,
 }
 
 impl Tool for ChatAttachmentReadTextTool {
@@ -85,69 +98,232 @@ impl Tool for ChatAttachmentReadTextTool {
         let locale = context.locale.as_str();
         let input: ChatAttachmentReadTextInput = parse_tool_input(request.input, locale)?;
         let max_bytes = bounded_limit(locale, input.max_bytes, DEFAULT_READ_BYTES, MAX_READ_BYTES)?;
-        let requested_start = input.start_byte.unwrap_or(0) as u64;
-        let range_start = requested_start.saturating_sub(3);
+        let requested_offset = input.offset.or(input.start_byte).unwrap_or(0);
         conversation_code(context)?;
-        let (record, range_start, bytes) =
-            super::super::file_access::read_session_attachment_range(
-                &self.resources,
+        let file_ref =
+            normalize_session_file_reference(locale, input.file_ref, input.attachment_code)?;
+        let page = read_unified_file_page(
+            locale,
+            context,
+            &self.resources,
+            &file_ref,
+            requested_offset,
+            max_bytes,
+        )?;
+        let decoded = decode_file_page(&page.bytes);
+        let next_offset = page.offset.saturating_add(decoded.returned_bytes as u64);
+        let eof = next_offset >= page.size_bytes;
+        json_observation(
+            self.name(),
+            &ChatAttachmentTextOutput {
+                file_ref: page.file_ref,
+                size_bytes: page.size_bytes,
+                offset: page.offset,
+                returned_bytes: decoded.returned_bytes,
+                next_offset,
+                eof,
+                encoding: decoded.encoding,
+                content: decoded.content,
+                attachment: page.attachment.as_ref().map(descriptor),
+                start_byte: page.offset,
+                end_byte: next_offset,
+                next_start_byte: (!eof).then_some(next_offset),
+                end_of_file: eof,
+                truncated: !eof,
+            },
+        )
+    }
+}
+
+struct UnifiedFilePage {
+    file_ref: Value,
+    size_bytes: u64,
+    offset: u64,
+    bytes: Vec<u8>,
+    attachment: Option<crate::domain::resource::ChatSessionAttachmentRecord>,
+}
+
+struct DecodedFilePage {
+    content: String,
+    encoding: &'static str,
+    returned_bytes: usize,
+}
+
+/// Normalize the legacy `attachmentCode` input and the unified `fileRef` input
+/// into one session file reference. Workspace paths are not session files.
+fn normalize_session_file_reference(
+    locale: &str,
+    file_ref: Option<Value>,
+    attachment_code: Option<String>,
+) -> Result<Value, ToolError> {
+    match (file_ref, attachment_code) {
+        (Some(_), Some(_)) => Err(ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.attachment.ambiguous_source",
+                locale = locale
+            )
+            .into_owned(),
+        )),
+        (None, None) => Err(ToolError::ExecutionFailed(
+            t!("agent_runtime.tool.attachment.required", locale = locale).into_owned(),
+        )),
+        (None, Some(code)) => {
+            let code = code.trim();
+            if code.is_empty() {
+                return Err(ToolError::ExecutionFailed(
+                    t!(
+                        "agent_runtime.tool.file_ref.attachment_code_required",
+                        locale = locale
+                    )
+                    .into_owned(),
+                ));
+            }
+            Ok(serde_json::json!({
+                "kind": "session_attachment",
+                "attachmentCode": code,
+            }))
+        }
+        (Some(value), None) => {
+            let reference: super::super::file_access::AgentFileRef =
+                serde_json::from_value(value).map_err(|error| {
+                    ToolError::ExecutionFailed(t!(
+                        "agent_runtime.tool.file_ref.invalid_reference",
+                        locale = locale,
+                        detail = error
+                    ))
+                })?;
+            match reference {
+                super::super::file_access::AgentFileRef::SessionAttachment { attachment_code } => {
+                    let code = attachment_code.trim();
+                    if code.is_empty() {
+                        return Err(ToolError::ExecutionFailed(
+                            t!(
+                                "agent_runtime.tool.file_ref.attachment_code_required",
+                                locale = locale
+                            )
+                            .into_owned(),
+                        ));
+                    }
+                    Ok(serde_json::json!({
+                        "kind": "session_attachment",
+                        "attachmentCode": code,
+                    }))
+                }
+                super::super::file_access::AgentFileRef::OffloadedOutput { id } => {
+                    let id = id.trim();
+                    if id.is_empty() {
+                        return Err(ToolError::ExecutionFailed(
+                            t!(
+                                "agent_runtime.tool.file_ref.offloaded_output_id_required",
+                                locale = locale
+                            )
+                            .into_owned(),
+                        ));
+                    }
+                    Ok(serde_json::json!({"kind": "offloaded_output", "id": id}))
+                }
+                super::super::file_access::AgentFileRef::WorkspacePath { .. } => {
+                    Err(ToolError::ExecutionFailed(
+                        t!(
+                            "agent_runtime.tool.file_ref.session_or_offloaded_only",
+                            locale = locale
+                        )
+                        .into_owned(),
+                    ))
+                }
+            }
+        }
+    }
+}
+
+fn read_unified_file_page(
+    locale: &str,
+    context: &AgentRunContext,
+    resources: &ResourceService,
+    file_ref: &Value,
+    requested_offset: u64,
+    max_bytes: usize,
+) -> Result<UnifiedFilePage, ToolError> {
+    match file_ref.get("kind").and_then(Value::as_str) {
+        Some("session_attachment") => {
+            let attachment_code = file_ref
+                .get("attachmentCode")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let (record, start, bytes) = super::super::file_access::read_session_attachment_range(
+                resources,
                 context,
-                input.attachment_code.trim(),
-                range_start,
-                max_bytes.saturating_add(3) as u64,
+                attachment_code,
+                requested_offset,
+                max_bytes as u64,
             )
             .map_err(|error| {
                 ToolError::ExecutionFailed(t!(
                     "agent_runtime.tool.attachment.read_failed",
                     locale = locale,
-                    attachment_code = input.attachment_code,
+                    attachment_code = attachment_code,
                     detail = error
                 ))
             })?;
-        if requested_start > record.byte_size {
-            return Err(ToolError::ExecutionFailed(t!(
-                "agent_runtime.tool.attachment.start_exceeds_size",
-                locale = locale,
-                start = requested_start,
-                size = record.byte_size
-            )));
+            Ok(UnifiedFilePage {
+                file_ref: serde_json::json!({
+                    "kind": "session_attachment",
+                    "attachmentCode": record.attachment_code,
+                }),
+                size_bytes: record.byte_size,
+                offset: start,
+                bytes,
+                attachment: Some(record),
+            })
         }
-        let text = std::str::from_utf8(&bytes).map_err(|_| {
-            ToolError::ExecutionFailed(t!(
-                "agent_runtime.tool.attachment.not_utf8",
-                locale = locale,
-                attachment_code = input.attachment_code
-            ))
-        })?;
-        let local_start = requested_start.saturating_sub(range_start) as usize;
-        let start = previous_char_boundary(text, local_start);
-        let requested_end = start.saturating_add(max_bytes).min(bytes.len());
-        let end = next_char_boundary(text, requested_end);
-        let content = text.get(start..end).ok_or_else(|| {
-            ToolError::ExecutionFailed(
-                t!(
-                    "agent_runtime.tool.attachment.invalid_chunk_boundary",
-                    locale = locale
-                )
-                .into_owned(),
+        Some("offloaded_output") => {
+            let id = file_ref.get("id").and_then(Value::as_str).unwrap_or_default();
+            let range = super::super::file_access::read_offloaded_output_range(
+                context,
+                id,
+                requested_offset,
+                max_bytes,
+            )?;
+            Ok(UnifiedFilePage {
+                file_ref: serde_json::json!({"kind": "offloaded_output", "id": id.trim()}),
+                size_bytes: range.size_bytes,
+                offset: range.offset,
+                bytes: range.bytes,
+                attachment: None,
+            })
+        }
+        _ => Err(ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.file_ref.session_or_offloaded_only",
+                locale = locale
             )
-        })?;
-        let global_start = range_start as usize + start;
-        let global_end = range_start as usize + end;
-        let end_of_file = global_end >= record.byte_size as usize;
+            .into_owned(),
+        )),
+    }
+}
 
-        json_observation(
-            self.name(),
-            &ChatAttachmentTextOutput {
-                attachment: descriptor(&record),
-                start_byte: global_start,
-                end_byte: global_end,
-                next_start_byte: (!end_of_file).then_some(global_end),
-                end_of_file,
-                truncated: !end_of_file,
-                content: content.to_string(),
-            },
-        )
+/// Match the framework `session_file_read` decoding: valid UTF-8 is text (a
+/// split trailing codepoint is left for the next page), other bytes are base64.
+fn decode_file_page(bytes: &[u8]) -> DecodedFilePage {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => DecodedFilePage {
+            content: text.to_owned(),
+            encoding: "utf8",
+            returned_bytes: bytes.len(),
+        },
+        Err(error) if error.error_len().is_none() && error.valid_up_to() > 0 => {
+            let returned_bytes = error.valid_up_to();
+            DecodedFilePage {
+                content: String::from_utf8_lossy(&bytes[..returned_bytes]).into_owned(),
+                encoding: "utf8",
+                returned_bytes,
+            }
+        }
+        Err(_) => DecodedFilePage {
+            content: base64::engine::general_purpose::STANDARD.encode(bytes),
+            encoding: "base64",
+            returned_bytes: bytes.len(),
+        },
     }
 }
 
@@ -381,13 +557,79 @@ struct ChatAttachmentSaveInput {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ChatAttachmentSaveOutput {
-    attachment: ChatAttachmentDescriptor,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachment: Option<ChatAttachmentDescriptor>,
     file_ref: Value,
     path: PathBuf,
     bytes_written: u64,
     overwritten: bool,
     created_parents: bool,
     sha256: String,
+}
+
+enum SaveSource {
+    SessionAttachment {
+        attachment_code: String,
+    },
+    OffloadedOutput {
+        id: String,
+        file_name: String,
+        bytes: Vec<u8>,
+    },
+}
+
+impl SaveSource {
+    fn label(&self) -> &str {
+        match self {
+            Self::SessionAttachment { attachment_code } => attachment_code,
+            Self::OffloadedOutput { id, .. } => id,
+        }
+    }
+
+    fn file_name(&self) -> Option<&str> {
+        match self {
+            Self::SessionAttachment { .. } => None,
+            Self::OffloadedOutput { file_name, .. } => Some(file_name),
+        }
+    }
+}
+
+fn parse_save_source(
+    locale: &str,
+    context: &AgentRunContext,
+    file_ref: Option<Value>,
+    attachment_code: Option<String>,
+) -> Result<SaveSource, ToolError> {
+    let reference = normalize_session_file_reference(locale, file_ref, attachment_code)?;
+    match reference.get("kind").and_then(Value::as_str) {
+        Some("session_attachment") => Ok(SaveSource::SessionAttachment {
+            attachment_code: reference
+                .get("attachmentCode")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        }),
+        Some("offloaded_output") => {
+            let id = reference
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let artifact = super::super::file_access::read_offloaded_output(context, &id)?;
+            Ok(SaveSource::OffloadedOutput {
+                id,
+                file_name: artifact.file_name,
+                bytes: artifact.bytes,
+            })
+        }
+        _ => Err(ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.file_ref.session_or_offloaded_only",
+                locale = locale
+            )
+            .into_owned(),
+        )),
+    }
 }
 
 impl Tool for ChatAttachmentSaveTool {
@@ -403,8 +645,8 @@ impl Tool for ChatAttachmentSaveTool {
         let locale = context.locale.as_str();
         let input: ChatAttachmentSaveInput = parse_tool_input(request.input, locale)?;
         conversation_code(context)?;
-        let attachment_code =
-            extract_session_attachment_code(locale, input.file_ref, input.attachment_code)?;
+        let source = parse_save_source(locale, context, input.file_ref, input.attachment_code)?;
+        let source_label = source.label();
         let overwrite = input.overwrite.unwrap_or(false);
         let create_parents = input.create_parents.unwrap_or(true);
         let scoped_resources = self.resources.for_agent_in_workspace(
@@ -415,7 +657,8 @@ impl Tool for ChatAttachmentSaveTool {
             locale,
             context,
             &scoped_resources,
-            &attachment_code,
+            source_label,
+            source.file_name(),
             &input.output_path,
             overwrite,
             create_parents,
@@ -433,7 +676,7 @@ impl Tool for ChatAttachmentSaveTool {
             ToolError::ExecutionFailed(t!(
                 "agent_runtime.tool.attachment.save_failed",
                 locale = locale,
-                attachment_code = attachment_code,
+                attachment_code = source_label,
                 detail = error
             ))
         })?;
@@ -463,30 +706,55 @@ impl Tool for ChatAttachmentSaveTool {
             ToolError::ExecutionFailed(t!(
                 "agent_runtime.tool.attachment.save_failed",
                 locale = locale,
-                attachment_code = attachment_code,
+                attachment_code = source_label,
                 detail = error
             ))
         })?;
         let mut writer = Sha256Writer::new(temp);
-        let record = super::super::file_access::copy_session_attachment_to_writer(
-            &self.resources,
-            context,
-            &attachment_code,
-            &mut writer,
-        )
-        .map_err(|error| {
-            ToolError::ExecutionFailed(t!(
-                "agent_runtime.tool.attachment.save_failed",
-                locale = locale,
-                attachment_code = attachment_code,
-                detail = error
-            ))
-        })?;
+        let (attachment, file_ref) = match &source {
+            SaveSource::SessionAttachment { attachment_code } => {
+                let record = super::super::file_access::copy_session_attachment_to_writer(
+                    &self.resources,
+                    context,
+                    attachment_code,
+                    &mut writer,
+                )
+                .map_err(|error| {
+                    ToolError::ExecutionFailed(t!(
+                        "agent_runtime.tool.attachment.save_failed",
+                        locale = locale,
+                        attachment_code = source_label,
+                        detail = error
+                    ))
+                })?;
+                (
+                    Some(descriptor(&record)),
+                    serde_json::json!({
+                        "kind": "session_attachment",
+                        "attachmentCode": record.attachment_code,
+                    }),
+                )
+            }
+            SaveSource::OffloadedOutput { id, bytes, .. } => {
+                writer.write_all(bytes).map_err(|error| {
+                    ToolError::ExecutionFailed(t!(
+                        "agent_runtime.tool.attachment.save_failed",
+                        locale = locale,
+                        attachment_code = source_label,
+                        detail = error
+                    ))
+                })?;
+                (
+                    None,
+                    serde_json::json!({"kind": "offloaded_output", "id": id}),
+                )
+            }
+        };
         writer.flush().map_err(|error| {
             ToolError::ExecutionFailed(t!(
                 "agent_runtime.tool.attachment.save_failed",
                 locale = locale,
-                attachment_code = attachment_code,
+                attachment_code = source_label,
                 detail = error
             ))
         })?;
@@ -495,7 +763,7 @@ impl Tool for ChatAttachmentSaveTool {
             ToolError::ExecutionFailed(t!(
                 "agent_runtime.tool.attachment.save_failed",
                 locale = locale,
-                attachment_code = attachment_code,
+                attachment_code = source_label,
                 detail = error
             ))
         })?;
@@ -516,22 +784,18 @@ impl Tool for ChatAttachmentSaveTool {
                 t!(
                     "agent_runtime.tool.attachment.save_failed",
                     locale = locale,
-                    attachment_code = attachment_code,
+                    attachment_code = source_label,
                     detail = error.error
                 )
             };
             return Err(ToolError::ExecutionFailed(message));
         }
 
-        let resolved_code = record.attachment_code.clone();
         json_observation(
             self.name(),
             &ChatAttachmentSaveOutput {
-                attachment: descriptor(&record),
-                file_ref: serde_json::json!({
-                    "kind": "session_attachment",
-                    "attachmentCode": resolved_code,
-                }),
+                attachment,
+                file_ref,
                 path: final_path,
                 bytes_written,
                 overwritten: existed && overwrite,
@@ -542,77 +806,12 @@ impl Tool for ChatAttachmentSaveTool {
     }
 }
 
-fn extract_session_attachment_code(
-    locale: &str,
-    file_ref: Option<Value>,
-    attachment_code: Option<String>,
-) -> Result<String, ToolError> {
-    match (file_ref, attachment_code) {
-        (Some(_), Some(_)) => Err(ToolError::ExecutionFailed(
-            t!(
-                "agent_runtime.tool.attachment.ambiguous_source",
-                locale = locale
-            )
-            .into_owned(),
-        )),
-        (None, None) => Err(ToolError::ExecutionFailed(
-            t!("agent_runtime.tool.attachment.required", locale = locale).into_owned(),
-        )),
-        (None, Some(code)) => {
-            let trimmed = code.trim();
-            if trimmed.is_empty() {
-                return Err(ToolError::ExecutionFailed(
-                    t!(
-                        "agent_runtime.tool.file_ref.attachment_code_required",
-                        locale = locale
-                    )
-                    .into_owned(),
-                ));
-            }
-            Ok(trimmed.to_owned())
-        }
-        (Some(value), None) => {
-            let reference: super::super::file_access::AgentFileRef = serde_json::from_value(value)
-                .map_err(|error| {
-                    ToolError::ExecutionFailed(t!(
-                        "agent_runtime.tool.file_ref.invalid_reference",
-                        locale = locale,
-                        detail = error
-                    ))
-                })?;
-            match reference {
-                super::super::file_access::AgentFileRef::SessionAttachment { attachment_code } => {
-                    let trimmed = attachment_code.trim();
-                    if trimmed.is_empty() {
-                        return Err(ToolError::ExecutionFailed(
-                            t!(
-                                "agent_runtime.tool.file_ref.attachment_code_required",
-                                locale = locale
-                            )
-                            .into_owned(),
-                        ));
-                    }
-                    Ok(trimmed.to_owned())
-                }
-                super::super::file_access::AgentFileRef::WorkspacePath { .. } => {
-                    Err(ToolError::ExecutionFailed(
-                        t!(
-                            "agent_runtime.tool.attachment.session_attachment_ref_only",
-                            locale = locale
-                        )
-                        .into_owned(),
-                    ))
-                }
-            }
-        }
-    }
-}
-
 fn prepare_save_target(
     locale: &str,
     context: &AgentRunContext,
     resources: &ResourceService,
-    attachment_code: &str,
+    source_label: &str,
+    source_file_name: Option<&str>,
     raw_output_path: &str,
     overwrite: bool,
     create_parents: bool,
@@ -622,22 +821,27 @@ fn prepare_save_target(
     let treats_as_directory =
         trimmed_output.ends_with('/') || trimmed_output.ends_with('\\') || target_path.is_dir();
     if treats_as_directory {
-        let (record, _, _) = super::super::file_access::read_session_attachment_range(
-            resources,
-            context,
-            attachment_code,
-            0,
-            0,
-        )
-        .map_err(|error| {
-            ToolError::ExecutionFailed(t!(
-                "agent_runtime.tool.attachment.read_failed",
-                locale = locale,
-                attachment_code = attachment_code,
-                detail = error
-            ))
-        })?;
-        let file_name = validate_attachment_file_name(locale, &record.file_name)?;
+        let file_name = match source_file_name {
+            Some(file_name) => validate_attachment_file_name(locale, file_name)?,
+            None => {
+                let (record, _, _) = super::super::file_access::read_session_attachment_range(
+                    resources,
+                    context,
+                    source_label,
+                    0,
+                    0,
+                )
+                .map_err(|error| {
+                    ToolError::ExecutionFailed(t!(
+                        "agent_runtime.tool.attachment.read_failed",
+                        locale = locale,
+                        attachment_code = source_label,
+                        detail = error
+                    ))
+                })?;
+                validate_attachment_file_name(locale, &record.file_name)?
+            }
+        };
         let joined = target_path.join(file_name);
         target_path = resolve_path(context, &joined.to_string_lossy())?;
     }
@@ -686,7 +890,7 @@ fn prepare_save_target(
             ToolError::ExecutionFailed(t!(
                 "agent_runtime.tool.attachment.save_failed",
                 locale = locale,
-                attachment_code = attachment_code,
+                attachment_code = source_label,
                 detail = error
             ))
         })?;
@@ -707,7 +911,7 @@ fn prepare_save_target(
         ToolError::ExecutionFailed(t!(
             "agent_runtime.tool.attachment.save_failed",
             locale = locale,
-            attachment_code = attachment_code,
+            attachment_code = source_label,
             detail = error
         ))
     })?;
@@ -747,7 +951,7 @@ fn prepare_save_target(
             return Err(ToolError::ExecutionFailed(t!(
                 "agent_runtime.tool.attachment.save_failed",
                 locale = locale,
-                attachment_code = attachment_code,
+                attachment_code = source_label,
                 detail = error
             )));
         }
@@ -862,20 +1066,6 @@ fn bounded_limit(
         ));
     }
     Ok(limit.min(maximum))
-}
-
-fn previous_char_boundary(text: &str, mut index: usize) -> usize {
-    while index > 0 && !text.is_char_boundary(index) {
-        index -= 1;
-    }
-    index
-}
-
-fn next_char_boundary(text: &str, mut index: usize) -> usize {
-    while index < text.len() && !text.is_char_boundary(index) {
-        index += 1;
-    }
-    index
 }
 
 fn collect_json_stats(value: &Value, depth: usize, stats: &mut JsonDocumentStats) {

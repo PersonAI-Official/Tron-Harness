@@ -453,6 +453,14 @@ impl AppState {
                     }
                 }
             });
+            // Warm the capability registry index in the background so the first
+            // open of the capability center does not wait on the network.
+            let warmed_registry = capability_registry.clone();
+            runtime.spawn(async move {
+                if let Err(error) = warmed_registry.get_index(false).await {
+                    tracing::warn!(%error, "capability registry index warmup failed");
+                }
+            });
         }
         agui_replay_store
             .bind_framework(&agent_framework)
@@ -773,7 +781,8 @@ fn build_router_inner(state: AppState, remote_only: bool) -> Result<Router, AppB
                 state,
                 crate::adapters::inbound::http::observability::log_application_request,
             ))
-            .layer(remote_access_cors_layer()));
+            .layer(remote_access_cors_layer())
+            .layer(response_compression_layer()));
     }
     let profile_routes = build_profile_routes();
     let terminal_gateway = terminal_socket::TerminalSocketGateway::new(state.terminal.clone())
@@ -808,10 +817,33 @@ fn build_router_inner(state: AppState, remote_only: bool) -> Result<Router, AppB
         .layer(axum::middleware::from_fn_with_state(
             state,
             crate::adapters::inbound::http::observability::log_application_request,
-        )))
+        ))
+        .layer(response_compression_layer()))
 }
 
 include!("app/builders.rs");
+
+/// Compress API and frontend responses when the caller advertises support.
+/// `DefaultPredicate` already skips SSE streams, images, gRPC and tiny bodies;
+/// binary payloads that are already compressed are excluded as well.
+fn response_compression_layer() -> tower_http::compression::CompressionLayer<
+    impl tower_http::compression::predicate::Predicate + Clone,
+> {
+    use tower_http::compression::{
+        CompressionLayer,
+        predicate::{DefaultPredicate, NotForContentType, Predicate},
+    };
+    CompressionLayer::new().compress_when(
+        DefaultPredicate::new()
+            .and(NotForContentType::const_new("application/zip"))
+            .and(NotForContentType::const_new("application/gzip"))
+            .and(NotForContentType::const_new("application/octet-stream"))
+            .and(NotForContentType::const_new("application/pdf"))
+            .and(NotForContentType::const_new("video/"))
+            .and(NotForContentType::const_new("audio/"))
+            .and(NotForContentType::const_new("font/")),
+    )
+}
 
 /// The mobile client sends bearer tokens and runs from a different origin when
 /// previewed in a browser, so mirror the request origin instead of pinning a

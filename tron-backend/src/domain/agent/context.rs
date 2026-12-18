@@ -1,7 +1,102 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::Arc;
 
 use super::{AgentKind, AgentMessage, AgentModelConfig, ToolObservation};
+
+/// Maximum number of sessions an offloaded output read may be authorized for.
+const MAX_AUTHORIZED_ARTIFACT_SESSIONS: usize = 8;
+
+/// Bytes and display name of a framework `offloaded_output` artifact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OffloadedArtifact {
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// A bounded range of one `offloaded_output` artifact plus the whole size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OffloadedArtifactRange {
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub offset: u64,
+    pub bytes: Vec<u8>,
+}
+
+/// Structured failure modes for reading an offloaded output artifact. Callers
+/// map these to localized messages; the reader never trusts model-supplied
+/// session identifiers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OffloadedArtifactError {
+    InvalidId,
+    NotFound,
+    TooLarge { limit: u64 },
+    Unavailable,
+    ReadFailed(String),
+}
+
+/// Trusted, run-scoped reader for framework `offloaded_output` artifacts.
+///
+/// Implementations are supplied by the native harness from the run's framework
+/// services and enforce session ownership on every read.
+pub trait OffloadedArtifactReader: Send + Sync {
+    fn read(&self, artifact_id: &str) -> Result<OffloadedArtifact, OffloadedArtifactError>;
+
+    /// Read `[offset, offset + max_bytes)` and report the whole artifact size.
+    fn read_range(
+        &self,
+        artifact_id: &str,
+        offset: u64,
+        max_bytes: usize,
+    ) -> Result<OffloadedArtifactRange, OffloadedArtifactError> {
+        let artifact = self.read(artifact_id)?;
+        let size_bytes = artifact.bytes.len() as u64;
+        let start = offset.min(size_bytes);
+        let end = start.saturating_add(max_bytes as u64).min(size_bytes);
+        Ok(OffloadedArtifactRange {
+            file_name: artifact.file_name,
+            size_bytes,
+            offset: start,
+            bytes: artifact.bytes[start as usize..end as usize].to_vec(),
+        })
+    }
+}
+
+/// Cheap handle stored on [`AgentRunContext`] without exposing the reader type.
+/// It is pointer-identity comparable and never serialized.
+#[derive(Clone)]
+pub struct RuntimeArtifactAccess(Arc<dyn OffloadedArtifactReader>);
+
+impl RuntimeArtifactAccess {
+    pub fn new(reader: Arc<dyn OffloadedArtifactReader>) -> Self {
+        Self(reader)
+    }
+
+    pub fn read(&self, artifact_id: &str) -> Result<OffloadedArtifact, OffloadedArtifactError> {
+        self.0.read(artifact_id)
+    }
+
+    pub fn read_range(
+        &self,
+        artifact_id: &str,
+        offset: u64,
+        max_bytes: usize,
+    ) -> Result<OffloadedArtifactRange, OffloadedArtifactError> {
+        self.0.read_range(artifact_id, offset, max_bytes)
+    }
+}
+
+impl std::fmt::Debug for RuntimeArtifactAccess {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("RuntimeArtifactAccess")
+    }
+}
+
+impl PartialEq for RuntimeArtifactAccess {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -221,6 +316,11 @@ pub struct AgentRunContext {
     /// Recomputed for the caller and never persisted as part of a saved run.
     #[serde(skip)]
     pub external_topic_snapshot: Option<String>,
+    /// Trusted run-scoped reader for framework `offloaded_output` artifacts.
+    /// Populated by the native harness from run services; never serialized and
+    /// never derived from model-supplied session identifiers.
+    #[serde(skip)]
+    pub runtime_artifacts: Option<RuntimeArtifactAccess>,
     pub limits: AgentRunLimits,
     /// Shared transcript snapshot. Clones across preparation, turn state and
     /// the model call are pointer copies instead of O(history) deep copies;
@@ -277,6 +377,37 @@ impl AgentRunContext {
                 .collaboration_owner
                 .as_ref()
                 .is_some_and(|owner| owner.kind == "ASSISTANT" && !owner.code.trim().is_empty())
+    }
+
+    /// Sessions whose framework artifacts this run may read: its own session
+    /// and a server-bound delegation origin. Never derived from tool input.
+    pub(crate) fn authorized_artifact_sessions(&self) -> Vec<String> {
+        let mut sessions = Vec::new();
+        if let Some(current) = self
+            .conversation_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|session| !session.is_empty())
+        {
+            sessions.push(current.to_owned());
+        }
+        if let Some(owner) = self.collaboration_owner.as_ref() {
+            let trusted_owner = (owner.kind == "USER"
+                && owner.code == self.user_code.as_deref().unwrap_or("system"))
+                || owner.kind == "ASSISTANT";
+            if trusted_owner
+                && let Some(origin) = owner
+                    .origin_session_code
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|origin| !origin.is_empty())
+                && !sessions.iter().any(|session| session == origin)
+            {
+                sessions.push(origin.to_owned());
+            }
+        }
+        sessions.truncate(MAX_AUTHORIZED_ARTIFACT_SESSIONS);
+        sessions
     }
 
     pub(crate) fn uses_platform_agent_definition(&self) -> bool {

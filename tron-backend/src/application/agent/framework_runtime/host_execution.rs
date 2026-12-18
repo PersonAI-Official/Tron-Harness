@@ -526,6 +526,9 @@ impl FrameworkHost {
                 }
             }
         }
+        super::super::tools::attach_artifact_runtime(self, &context, &mut request.extensions)
+            .await
+            .map_err(map_error)?;
         if let Some(resources) = &self.0.resources {
             request.extensions.insert(
                 eliteforge_agent_official_plugin_tools_local::CommandOutputCaptureService(

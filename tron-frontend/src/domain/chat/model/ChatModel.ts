@@ -116,8 +116,6 @@ export interface ChatTokenEstimateSnapshot {
 
 export interface ChatContextBudgetBreakdown {
   applicationContextTokens?: number;
-  applicationContextMessageCount?: number;
-  promptPrefixMessageCount?: number | null;
   promptPrefixTokens: number;
   checkpointTokens: number;
   workingStateTokens: number;
@@ -142,9 +140,6 @@ export interface ChatContextBudgetBreakdown {
   retainedHistoryRatioBps?: number | null;
   effectiveRetainedHistoryTokens?: number | null;
   currentSessionHistoryBudgetTokens?: number | null;
-  historySourceMessageCount?: number | null;
-  rawTailMessageCount?: number | null;
-  compressedHistoryMessageCount?: number | null;
   rawTailStartSeq?: number | null;
 }
 

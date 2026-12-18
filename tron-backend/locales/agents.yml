@@ -654,22 +654,6 @@ capabilities.center.settings_save_failed:
   en: "Failed to save capability center settings"
   zh-CN: "保存能力中心设置失败"
 
-capabilities.center.builtin_category.core_tools:
-  en: "Core Tools"
-  zh-CN: "核心工具"
-
-capabilities.center.builtin_category.agent_collaboration:
-  en: "Agent Collaboration"
-  zh-CN: "Agent 协同"
-
-capabilities.center.builtin_category.development:
-  en: "Development & Extensions"
-  zh-CN: "开发与扩展"
-
-capabilities.center.builtin_category.platform_services:
-  en: "Platform Services"
-  zh-CN: "平台服务"
-
 # --- Projects ---
 tron.projects.duplicate_name:
   en: "An active work topic with this name already exists in this workspace. Choose another name."

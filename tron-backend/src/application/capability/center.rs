@@ -270,8 +270,8 @@ pub async fn page(
     let local = installed(host, locale).await?;
     let errors = host.pack_errors();
     let index_result = registry.get_index(false).await;
-    let (remote_packs, mut incomplete) = match index_result {
-        Ok(outcome) => (Some(outcome.index.packs), outcome.stale),
+    let (remote_index, mut incomplete) = match index_result {
+        Ok(outcome) => (Some(outcome.index), outcome.stale),
         Err(error) => {
             if query.status == CenterStatus::All || query.status == CenterStatus::Updatable {
                 return Err(error);
@@ -283,14 +283,22 @@ pub async fn page(
     let mut records = Vec::new();
     match query.status {
         CenterStatus::All => {
-            let remote = remote_packs.unwrap_or_default();
-            for pack in &remote {
+            let remote = remote_index
+                .as_deref()
+                .map(|index| index.packs.as_slice())
+                .unwrap_or(&[]);
+            for pack in remote {
                 let local_pack = local.iter().find(|p| p.id == pack.pack_id);
-                records.push(CenterPack::from_registry_pack(
+                let record = CenterPack::from_registry_pack(
                     pack,
                     local_pack,
                     errors.get(&pack.pack_id).cloned(),
-                ));
+                );
+                // The store only lists packs that can run on this host (or are
+                // universal); platform-specific packs for other hosts stay hidden.
+                if record.compatible_with_current_platform {
+                    records.push(record);
+                }
             }
             let uninstalled = host.uninstalled_builtin_packs();
             let dir = host.pack_root().to_path_buf();
@@ -317,7 +325,10 @@ pub async fn page(
         | CenterStatus::Updatable
         | CenterStatus::Enabled
         | CenterStatus::Disabled => {
-            let remote = remote_packs.unwrap_or_default();
+            let remote = remote_index
+                .as_deref()
+                .map(|index| index.packs.as_slice())
+                .unwrap_or(&[]);
             for pack in local {
                 if (query.status == CenterStatus::Enabled && !pack.effective)
                     || (query.status == CenterStatus::Disabled && pack.effective)
@@ -353,6 +364,9 @@ pub async fn page(
             }
             if query.status != CenterStatus::Updatable {
                 incomplete &= records.iter().any(|r| r.update_check_failed);
+            }
+            if query.status == CenterStatus::Updatable {
+                records.retain(|r| r.compatible_with_current_platform);
             }
         }
     }
@@ -394,26 +408,23 @@ pub async fn page(
 
 pub async fn categories(
     registry: &GitHubCapabilityRegistry,
-    locale: &str,
 ) -> Result<Vec<String>, CapabilityCenterError> {
     let mut categories = Vec::new();
     if let Ok(outcome) = registry.get_index(false).await {
-        for category in outcome.index.categories {
-            if !categories.contains(&category) {
-                categories.push(category);
+        for category in &outcome.index.categories {
+            if !categories.contains(category) {
+                categories.push(category.clone());
             }
         }
-        for pack in outcome.index.packs {
-            if let Some(category) = pack.category
-                && !categories.contains(&category)
+        for pack in &outcome.index.packs {
+            if let Some(category) = &pack.category
+                && !categories.contains(category)
             {
-                categories.push(category);
+                categories.push(category.clone());
             }
         }
     }
-    for builtin in
-        crate::application::agent::framework_runtime::builtin_pack_categories(locale)
-    {
+    for builtin in crate::application::agent::framework_runtime::builtin_pack_categories() {
         if !categories.contains(&builtin) {
             categories.push(builtin);
         }

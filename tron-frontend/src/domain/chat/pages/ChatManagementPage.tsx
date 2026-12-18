@@ -454,7 +454,6 @@ export function normalizeContextBudgetBreakdown(parsed: Partial<ChatContextBudge
   return {
     checkpointBudgetTokens: tokenField(parsed.checkpointBudgetTokens),
     checkpointTokens: tokenField(parsed.checkpointTokens) ?? 0,
-    compressedHistoryMessageCount: tokenField(parsed.compressedHistoryMessageCount),
     compressedHistoryTokens: tokenField(parsed.compressedHistoryTokens) ?? 0,
     compactionTriggerRatioBps: tokenField(parsed.compactionTriggerRatioBps),
     compactionTriggerReached: Boolean(parsed.compactionTriggerReached),
@@ -464,17 +463,13 @@ export function normalizeContextBudgetBreakdown(parsed: Partial<ChatContextBudge
     effectiveInputBudget: tokenField(parsed.effectiveInputBudget),
     effectiveRetainedHistoryTokens: tokenField(parsed.effectiveRetainedHistoryTokens),
     estimatedInputTokens: parsed.estimatedInputTokens,
-    historySourceMessageCount: tokenField(parsed.historySourceMessageCount),
     inputBudgetExceeded: Boolean(parsed.inputBudgetExceeded),
     outputTokenReserve: tokenField(parsed.outputTokenReserve),
     applicationContextTokens: tokenField(parsed.applicationContextTokens) ?? 0,
-    applicationContextMessageCount: tokenField(parsed.applicationContextMessageCount) ?? 0,
-    promptPrefixMessageCount: tokenField(parsed.promptPrefixMessageCount),
     promptPrefixBudgetTokens: tokenField(parsed.promptPrefixBudgetTokens),
     promptPrefixMaxRatioBps: tokenField(parsed.promptPrefixMaxRatioBps),
     promptPrefixMaxTokens: tokenField(parsed.promptPrefixMaxTokens),
     promptPrefixTokens: tokenField(parsed.promptPrefixTokens) ?? 0,
-    rawTailMessageCount: tokenField(parsed.rawTailMessageCount),
     rawTailStartSeq: tokenField(parsed.rawTailStartSeq),
     rawTailTranscriptTokens: tokenField(parsed.rawTailTranscriptTokens) ?? 0,
     recentTranscriptTokens: tokenField(parsed.recentTranscriptTokens) ?? 0,
@@ -1388,7 +1383,6 @@ interface ContextMemoryBlockItem {
   name: string;
   description?: string;
   updateMode?: ContextBlockUpdateMode;
-  stat: string;
   tokens: number;
 }
 
@@ -1411,8 +1405,7 @@ export function buildReportedContextMemoryBlocks(
     code: block.id,
     placement: placements.get(block.id),
     colorIndex: index,
-    detailCode: block.detailValue !== undefined || snapshot.snapshotSequence ? detailAliases[block.id] ?? block.id : undefined,
-    detailValue: block.detailValue,
+    detailCode: snapshot.snapshotSequence ? detailAliases[block.id] ?? block.id : undefined,
     snapshotSequence: snapshot.snapshotSequence,
     order: index + 1,
     sources: block.sources.length > 1 || block.sources.some((id) => id !== block.id)
@@ -1426,7 +1419,6 @@ export function buildReportedContextMemoryBlocks(
     description: catalog?.get(block.id)?.description,
     updateMode: catalog?.get(block.id)?.updateMode,
     tokens: block.finalTokens,
-    stat: translate(prefix + "messageCount", { count: block.messageCount }),
     limitDescription: block.reason || (block.originalTokens !== null && block.originalTokens > block.finalTokens
       ? translate(prefix + "reductionStat", { original: formatCompactTokenCount(block.originalTokens), final: formatCompactTokenCount(block.finalTokens) }) : undefined),
   }));
@@ -1442,7 +1434,6 @@ export function buildReportedContextMemoryBlocks(
     name: label("protocol") === "protocol" ? translate(prefix + "protocolName") : label("protocol"),
     description: catalog?.get("protocol")?.description,
     updateMode: catalog?.get("protocol")?.updateMode,
-    stat: "",
     limitTokens: typeof protocolLimit === "number" && Number.isSafeInteger(protocolLimit) && protocolLimit >= 0
       ? protocolLimit : null,
     tokens: snapshot.protocolTokens,
@@ -1689,7 +1680,6 @@ function ContextMemoryBlockRow({ block, assistantCode, sessionCode }: { block: C
           <button type="button" disabled={!block.detailCode} onClick={() => setDialogOpen(true)} title={block.code === "protocol" ? undefined : block.limitDescription} className="group flex min-w-0 flex-wrap items-baseline gap-1 rounded text-left outline-none enabled:cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]">
             {block.order ? <span className="shrink-0 font-mono text-[10px] text-[var(--color-on-surface-variant)]">{block.order}.</span> : null}
             <span className="min-w-0 break-words text-xs font-semibold text-[var(--color-on-surface)] transition-colors group-hover:text-[var(--color-primary)]" title={block.code === "protocol" ? undefined : block.code}>{block.name}</span>
-            {block.stat ? <span className="shrink-0 text-[10px] text-[var(--color-on-surface-variant)]">· {block.stat}</span> : null}
           </button>
           <ContextBlockHelp name={block.name} description={block.description} updateMode={block.updateMode}>
             {block.sources?.length ? <div>
@@ -2074,6 +2064,7 @@ export function ChatManagementPage() {
     back: t("chat.userInput.back"),
     next: t("chat.userInput.next"),
     continue: t("chat.userInput.continue"),
+    confirm: t("chat.userInput.confirm"),
     approve: t("chat.userInput.approve"),
     approveAll: t("chat.userInput.approveAll"),
     rejectAll: t("chat.userInput.rejectAll"),

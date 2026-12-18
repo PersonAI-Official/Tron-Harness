@@ -2,21 +2,192 @@ use std::{
     collections::BTreeSet,
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
+use eliteforge_agent_capability_official_local_first::tools::{
+    ArtifactError, ArtifactId, ArtifactStore, ArtifactStoreService,
+};
+use eliteforge_agent_core as fw;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tron_i18n::t;
 
 use crate::{
     application::resource::ResourceService,
-    domain::agent::{AgentRunContext, ToolError},
+    domain::agent::{
+        AgentRunContext, OffloadedArtifact, OffloadedArtifactError, OffloadedArtifactRange,
+        OffloadedArtifactReader, RuntimeArtifactAccess, ToolError,
+    },
     domain::resource::{ChatSessionAttachmentRecord, ResourceError},
 };
 
 use super::coding_tools::resolve_path;
 
 const MAX_INPUT_FILE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_OFFLOADED_OUTPUT_BYTES: u64 = MAX_INPUT_FILE_BYTES;
+const MAX_AUTHORIZED_ARTIFACT_SESSIONS: usize = 8;
+
+fn artifact_error(error: ArtifactError) -> OffloadedArtifactError {
+    match error {
+        ArtifactError::InvalidId => OffloadedArtifactError::InvalidId,
+        ArtifactError::NotFound => OffloadedArtifactError::NotFound,
+        ArtifactError::TooLarge => OffloadedArtifactError::TooLarge {
+            limit: MAX_OFFLOADED_OUTPUT_BYTES,
+        },
+        other => OffloadedArtifactError::ReadFailed(other.to_string()),
+    }
+}
+
+/// Reads framework offloaded outputs for one run. It only reaches artifacts
+/// owned by the run's own session or by a trusted `AuthorizedArtifactSessions`
+/// entry captured from the server-bound request extensions.
+struct FrameworkOffloadedArtifacts {
+    store: Arc<dyn ArtifactStore>,
+    lifecycle: Arc<dyn fw::SessionLifecycleStore>,
+    sessions: Vec<String>,
+    handle: tokio::runtime::Handle,
+}
+
+async fn authorize_artifact(
+    lifecycle: &dyn fw::SessionLifecycleStore,
+    sessions: &[String],
+    id: &ArtifactId,
+) -> Result<(), OffloadedArtifactError> {
+    for session in sessions {
+        match lifecycle.has_artifact(session, id.as_str()).await {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(%error, "artifact ownership check failed");
+            }
+        }
+    }
+    Err(OffloadedArtifactError::NotFound)
+}
+
+fn offloaded_file_name(id: &ArtifactId) -> String {
+    let short = &id.as_str()[..id.as_str().len().min(8)];
+    format!("offloaded-output-{short}.txt")
+}
+
+impl OffloadedArtifactReader for FrameworkOffloadedArtifacts {
+    fn read(&self, artifact_id: &str) -> Result<OffloadedArtifact, OffloadedArtifactError> {
+        let id = ArtifactId::parse(artifact_id.trim()).map_err(|_| OffloadedArtifactError::InvalidId)?;
+        let store = self.store.clone();
+        let lifecycle = self.lifecycle.clone();
+        let sessions = self.sessions.clone();
+        // Business tools are synchronous and run on a blocking worker, so this
+        // handle drives the async ownership check and chunked read there.
+        self.handle.block_on(async move {
+            authorize_artifact(&*lifecycle, &sessions, &id).await?;
+            let cancellation = tokio_util::sync::CancellationToken::new();
+            let chunk_size = store.max_read_bytes().max(1);
+            let first = store
+                .read(&id, 0, chunk_size, cancellation.clone())
+                .await
+                .map_err(artifact_error)?;
+            let size = first.metadata.size_bytes;
+            if size > MAX_OFFLOADED_OUTPUT_BYTES {
+                return Err(OffloadedArtifactError::TooLarge {
+                    limit: MAX_OFFLOADED_OUTPUT_BYTES,
+                });
+            }
+            let mut bytes = Vec::with_capacity(size as usize);
+            bytes.extend_from_slice(&first.bytes);
+            let mut offset = first.next_offset();
+            while offset < size {
+                let chunk = store
+                    .read(&id, offset, chunk_size, cancellation.clone())
+                    .await
+                    .map_err(artifact_error)?;
+                if chunk.bytes.is_empty() {
+                    break;
+                }
+                bytes.extend_from_slice(&chunk.bytes);
+                offset = chunk.next_offset();
+            }
+            Ok(OffloadedArtifact {
+                file_name: offloaded_file_name(&id),
+                bytes,
+            })
+        })
+    }
+
+    fn read_range(
+        &self,
+        artifact_id: &str,
+        offset: u64,
+        max_bytes: usize,
+    ) -> Result<OffloadedArtifactRange, OffloadedArtifactError> {
+        let id = ArtifactId::parse(artifact_id.trim()).map_err(|_| OffloadedArtifactError::InvalidId)?;
+        let store = self.store.clone();
+        let lifecycle = self.lifecycle.clone();
+        let sessions = self.sessions.clone();
+        self.handle.block_on(async move {
+            authorize_artifact(&*lifecycle, &sessions, &id).await?;
+            let cancellation = tokio_util::sync::CancellationToken::new();
+            let chunk_size = store.max_read_bytes().max(1);
+            let mut bytes = Vec::new();
+            let mut cursor = offset;
+            let mut size_bytes = 0u64;
+            loop {
+                if bytes.len() >= max_bytes {
+                    break;
+                }
+                let request = (max_bytes - bytes.len()).min(chunk_size).max(1);
+                let chunk = store
+                    .read(&id, cursor, request, cancellation.clone())
+                    .await
+                    .map_err(artifact_error)?;
+                size_bytes = chunk.metadata.size_bytes;
+                if chunk.bytes.is_empty() {
+                    break;
+                }
+                bytes.extend_from_slice(&chunk.bytes);
+                cursor = chunk.next_offset();
+                if cursor >= size_bytes {
+                    break;
+                }
+            }
+            Ok(OffloadedArtifactRange {
+                file_name: offloaded_file_name(&id),
+                size_bytes,
+                offset,
+                bytes,
+            })
+        })
+    }
+}
+
+/// Build the run-scoped offloaded-output reader from the framework services
+/// published on the run request. The model never supplies session ids.
+pub(crate) fn artifact_access_from_run(run: &fw::RunContext) -> Option<RuntimeArtifactAccess> {
+    let store = run.extensions.get::<ArtifactStoreService>()?;
+    let lifecycle = run.extensions.get::<fw::SessionLifecycleStoreService>()?;
+    let mut sessions = vec![run.session_id.clone()];
+    if let Some(authorized) = run.extensions.get::<fw::AuthorizedArtifactSessions>() {
+        for session in authorized
+            .0
+            .iter()
+            .map(|value| value.trim())
+            .filter(|value| !value.is_empty())
+        {
+            if sessions.len() >= MAX_AUTHORIZED_ARTIFACT_SESSIONS {
+                break;
+            }
+            if !sessions.iter().any(|candidate| candidate == session) {
+                sessions.push(session.to_owned());
+            }
+        }
+    }
+    Some(RuntimeArtifactAccess::new(Arc::new(FrameworkOffloadedArtifacts {
+        store: store.0.clone(),
+        lifecycle: lifecycle.0.clone(),
+        sessions,
+        handle: tokio::runtime::Handle::current(),
+    })))
+}
 
 fn active_session_code(context: &AgentRunContext) -> Result<&str, ResourceError> {
     context
@@ -146,6 +317,9 @@ pub(super) enum AgentFileRef {
         #[serde(rename = "attachmentCode")]
         attachment_code: String,
     },
+    OffloadedOutput {
+        id: String,
+    },
 }
 
 #[derive(Debug)]
@@ -155,6 +329,92 @@ pub(super) struct ResolvedInputFile {
     pub workspace_path: Option<PathBuf>,
     pub reference: Value,
     pub attachment_record: Option<crate::domain::resource::ChatSessionAttachmentRecord>,
+}
+
+fn offloaded_output_reader<'a>(
+    context: &'a AgentRunContext,
+    id: &'a str,
+) -> Result<(&'a RuntimeArtifactAccess, &'a str), ToolError> {
+    let locale = context.locale.as_str();
+    let id = id.trim();
+    if id.is_empty() {
+        return Err(ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.file_ref.offloaded_output_id_required",
+                locale = locale
+            )
+            .into_owned(),
+        ));
+    }
+    let reader = context.runtime_artifacts.as_ref().ok_or_else(|| {
+        ToolError::ExecutionFailed(
+            t!(
+                "agent_runtime.tool.file_ref.offloaded_output_unavailable",
+                locale = locale
+            )
+            .into_owned(),
+        )
+    })?;
+    Ok((reader, id))
+}
+
+fn offloaded_output_error(
+    locale: &str,
+    id: &str,
+    error: OffloadedArtifactError,
+) -> ToolError {
+    ToolError::ExecutionFailed(match error {
+        OffloadedArtifactError::InvalidId => t!(
+            "agent_runtime.tool.file_ref.offloaded_output_invalid_id",
+            locale = locale
+        )
+        .into_owned(),
+        OffloadedArtifactError::NotFound => t!(
+            "agent_runtime.tool.file_ref.offloaded_output_not_found",
+            locale = locale,
+            id = id
+        ),
+        OffloadedArtifactError::TooLarge { limit } => t!(
+            "agent_runtime.tool.file_ref.offloaded_output_too_large",
+            locale = locale,
+            limit = limit
+        ),
+        OffloadedArtifactError::Unavailable => t!(
+            "agent_runtime.tool.file_ref.offloaded_output_unavailable",
+            locale = locale
+        )
+        .into_owned(),
+        OffloadedArtifactError::ReadFailed(detail) => t!(
+            "agent_runtime.tool.file_ref.offloaded_output_read_failed",
+            locale = locale,
+            detail = detail
+        ),
+    })
+}
+
+/// Resolve an `offloaded_output` reference through the run-scoped artifact
+/// reader, which checks session ownership before reading bytes.
+pub(super) fn read_offloaded_output(
+    context: &AgentRunContext,
+    id: &str,
+) -> Result<OffloadedArtifact, ToolError> {
+    let (reader, id) = offloaded_output_reader(context, id)?;
+    reader
+        .read(id)
+        .map_err(|error| offloaded_output_error(context.locale.as_str(), id, error))
+}
+
+/// Bounded range read of an `offloaded_output` that reports the whole size.
+pub(super) fn read_offloaded_output_range(
+    context: &AgentRunContext,
+    id: &str,
+    offset: u64,
+    max_bytes: usize,
+) -> Result<OffloadedArtifactRange, ToolError> {
+    let (reader, id) = offloaded_output_reader(context, id)?;
+    reader
+        .read_range(id, offset, max_bytes)
+        .map_err(|error| offloaded_output_error(context.locale.as_str(), id, error))
 }
 
 pub(super) fn resolve_input_file(
@@ -331,6 +591,24 @@ pub(super) fn resolve_input_file_bounded(
                     "attachmentCode":record.attachment_code,
                 }),
                 attachment_record: Some(record),
+            })
+        }
+        AgentFileRef::OffloadedOutput { id } => {
+            let id = id.trim();
+            let artifact = read_offloaded_output(context, id)?;
+            if artifact.bytes.len() as u64 > limit {
+                return Err(ToolError::ExecutionFailed(t!(
+                    "agent_runtime.tool.file_access.offloaded_output_too_large",
+                    locale = locale,
+                    limit = limit
+                )));
+            }
+            Ok(ResolvedInputFile {
+                file_name: artifact.file_name,
+                bytes: artifact.bytes,
+                workspace_path: None,
+                reference: json!({"kind":"offloaded_output","id":id}),
+                attachment_record: None,
             })
         }
     }

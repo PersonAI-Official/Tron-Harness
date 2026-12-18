@@ -337,8 +337,8 @@ export function WorkspaceManagementPage() {
                 </Field>
                 {archived ? null : (
                   <Field className="min-w-0 xl:col-span-2" label={flowT("aria.flow", "Workflow")} required>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <SelectInput className="min-w-0 max-w-sm" aria-label={flowT("aria.flow", "Workflow")} value={flowCode} disabled={flowLoading || saving || flows.length === 0 || (mode === "edit" && !boundFlowCode)} onValueChange={(value) => { if (value) setFlowCode(value); }}>
+                    <div className="grid gap-2 xl:grid-cols-2 xl:gap-x-5">
+                      <SelectInput className="min-w-0 w-full" aria-label={flowT("aria.flow", "Workflow")} value={flowCode} disabled={flowLoading || saving || flows.length === 0 || (mode === "edit" && !boundFlowCode)} onValueChange={(value) => { if (value) setFlowCode(value); }}>
                         {flows.map((flow) => <SelectItem key={flow.flowCode} value={flow.flowCode}>{taskFlowDisplayName(flow, flowT)}</SelectItem>)}
                       </SelectInput>
                       {mode === "edit" && detail && flowCode !== boundFlowCode ? <Button variant="outline" disabled={saving || flowLoading || !boundFlowCode} onClick={() => setFlowConfirmOpen(true)}>{flowT("actions.switch", "Switch")}</Button> : null}

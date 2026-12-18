@@ -106,14 +106,6 @@ pub(super) fn update(
         config.context.providers.history.target_ratio_bps,
     );
     projection.effective_retained_history_tokens = Some(history_target);
-    let count = |id: &str| {
-        window
-            .report
-            .blocks
-            .iter()
-            .find(|block| block.id == id)
-            .map_or(0, |block| block.final_message_count)
-    };
     {
         // Native storage no longer prepares a product budget report. Project the
         // final Framework assembly report for the inspector on every model call.
@@ -123,8 +115,6 @@ pub(super) fn update(
         report.context_window_limit = projection.context_window_limit;
         report.output_token_reserve = projection.output_token_reserve;
         report.application_context_tokens = tokens("execution_context");
-        report.application_context_message_count = count("execution_context");
-        report.prompt_prefix_message_count = count(fw::INSTRUCTIONS_BLOCK);
         report.prompt_prefix_tokens = tokens(fw::INSTRUCTIONS_BLOCK);
         report.checkpoint_tokens = 0;
         report.working_state_tokens = tokens("execution_context");
@@ -148,14 +138,6 @@ pub(super) fn update(
             .blocks
             .iter()
             .find(|block| block.id == fw::HISTORY_BLOCK);
-        report.raw_tail_message_count = history_report.map(|block| block.final_message_count);
-        report.history_source_message_count = Some(input.history.messages.len());
-        report.compressed_history_message_count = Some(
-            report
-                .history_source_message_count
-                .unwrap_or(0)
-                .saturating_sub(report.raw_tail_message_count.unwrap_or(0)),
-        );
         report.compressed_history_tokens = history_report.map_or(0, |block| {
             block
                 .original_tokens
