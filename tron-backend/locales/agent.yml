@@ -542,55 +542,59 @@ agent_runtime.tool.authority.changed_after_admission:
 
 agent_runtime.capability.plugin.external_agent:
   en: "External Agent Binding"
-  zh-CN: "外部 Agent 绑定"
+  zh-CN: "External Agent Binding"
 
 agent_runtime.capability.plugin.external_agent_loop:
   en: "External Agent Loop"
-  zh-CN: "外部 Agent 执行循环"
+  zh-CN: "External Agent Loop"
 
 agent_runtime.capability.plugin.scoped_terminal_service:
   en: "Scoped Terminal Service"
-  zh-CN: "授权终端服务"
+  zh-CN: "Scoped Terminal Service"
 
 agent_runtime.capability.plugin.scoped_local_tools:
   en: "Scoped Local Tools"
-  zh-CN: "授权本地工具"
+  zh-CN: "Scoped Local Tools"
 
 agent_runtime.capability.plugin.agent_collaboration_tools:
   en: "Agent Collaboration Tools"
-  zh-CN: "Agent 协作工具"
+  zh-CN: "Agent Collaboration Tools"
 
 agent_runtime.capability.plugin.a2ui_interfaces:
   en: "A2UI Interfaces"
-  zh-CN: "A2UI 交互界面"
+  zh-CN: "A2UI Interfaces"
 
 agent_runtime.capability.plugin.personai_services:
   en: "PersonAI Services"
-  zh-CN: "PersonAI 服务"
+  zh-CN: "PersonAI Services"
 
 agent_runtime.capability.plugin.tool_discovery:
   en: "Tool Discovery"
-  zh-CN: "工具发现"
+  zh-CN: "Tool Discovery"
 
 agent_runtime.capability.plugin.web_tools:
   en: "Web Tools"
-  zh-CN: "网页工具"
+  zh-CN: "Web Tools"
 
 agent_runtime.capability.plugin.media_tools:
   en: "Media Tools"
-  zh-CN: "媒体工具"
+  zh-CN: "Media Tools"
 
 agent_runtime.capability.plugin.tron_business_tools:
   en: "Tron Business Tools"
-  zh-CN: "Tron 业务工具"
+  zh-CN: "Tron Business Tools"
 
 agent_runtime.capability.plugin.tron_tool_permissions:
   en: "Tron Tool Permissions"
-  zh-CN: "Tron 工具权限"
+  zh-CN: "Tron Tool Permissions"
 
 agent_runtime.capability.plugin.context_assembly:
   en: "Context Assembly"
-  zh-CN: "上下文组装"
+  zh-CN: "Context Assembly"
+
+agent_runtime.capability.plugin.auto_routing:
+  en: "Auto Routing"
+  zh-CN: "Auto Routing"
 
 agent_runtime.capability.external_provider:
   en: "External"
@@ -602,35 +606,35 @@ agent_runtime.capability.imported_package_description:
 
 agent_runtime.capability.pack.external_agent.name:
   en: "External Agent"
-  zh-CN: "外部 Agent"
+  zh-CN: "External Agent"
 
 agent_runtime.capability.pack.external_agent.description:
   en: "External Agent Invocation and Session Bridge"
-  zh-CN: "外部 Agent 调用与会话桥接"
+  zh-CN: "External Agent Invocation and Session Bridge"
 
-agent_runtime.capability.pack.scoped_local.name:
-  en: "Scoped Local Tools"
-  zh-CN: "授权本地工具"
+agent_runtime.capability.pack.local_first.name:
+  en: "Local First"
+  zh-CN: "Local First"
 
-agent_runtime.capability.pack.scoped_local.description:
-  en: "Scoped filesystem, command and shared PTY capabilities"
-  zh-CN: "受控的文件系统、命令与共享 PTY 能力"
+agent_runtime.capability.pack.local_first.description:
+  en: "Scoped filesystem, command, shared PTY, public webpage and media capabilities"
+  zh-CN: "Scoped filesystem, command, shared PTY, public webpage and media capabilities"
 
 agent_runtime.capability.pack.agent_collaboration.name:
   en: "Agent Collaboration"
-  zh-CN: "Agent 协作"
+  zh-CN: "Agent Collaboration"
 
 agent_runtime.capability.pack.agent_collaboration.description:
   en: "Named child-agent delegation and independent threads"
-  zh-CN: "具名子智能体委派与独立线程"
+  zh-CN: "Named child-agent delegation and independent threads"
 
 agent_runtime.capability.pack.a2ui.name:
   en: "A2UI Interfaces"
-  zh-CN: "A2UI 交互界面"
+  zh-CN: "A2UI Interfaces"
 
 agent_runtime.capability.pack.a2ui.description:
   en: "Optional interactive cards, forms, guidance and skills for A2UI v0.9.1 clients"
-  zh-CN: "面向 A2UI v0.9.1 客户端的可选交互卡片、表单、指引与技能"
+  zh-CN: "Optional interactive cards, forms, guidance and skills for A2UI v0.9.1 clients"
 
 agent_runtime.capability.pack.personai.name:
   en: "PersonAI"
@@ -638,39 +642,23 @@ agent_runtime.capability.pack.personai.name:
 
 agent_runtime.capability.pack.personai.description:
   en: "Web search, image generation and task querying with host credentials"
-  zh-CN: "使用宿主凭据的网页搜索、图片生成与任务查询"
-
-agent_runtime.capability.pack.web.name:
-  en: "Web Fetch"
-  zh-CN: "网页读取"
-
-agent_runtime.capability.pack.web.description:
-  en: "Read public webpage text"
-  zh-CN: "读取公开网页文本"
-
-agent_runtime.capability.pack.media.name:
-  en: "Media"
-  zh-CN: "媒体"
-
-agent_runtime.capability.pack.media.description:
-  en: "Read scoped images and PDF files or attachments"
-  zh-CN: "读取授权范围内的图片与 PDF 文件或附件"
+  zh-CN: "Web search, image generation and task querying with host credentials"
 
 agent_runtime.capability.pack.development.name:
   en: "EliteForge Agent Development"
-  zh-CN: "EliteForge Agent 开发"
+  zh-CN: "EliteForge Agent Development"
 
 agent_runtime.capability.pack.development.description:
   en: "Framework and Agent UI development skills, including the Tron capability scaffold generator"
-  zh-CN: "Framework 与 Agent UI 开发技能，包含 Tron 能力脚手架生成器"
+  zh-CN: "Framework and Agent UI development skills, including the Tron capability scaffold generator"
 
 agent_runtime.capability.pack.remote_access.name:
   en: "Remote Access"
-  zh-CN: "远程访问"
+  zh-CN: "Remote Access"
 
 agent_runtime.capability.pack.remote_access.description:
   en: "Mobile pairing, short-lived access tokens and remote listener management for PersonAI products"
-  zh-CN: "PersonAI 产品的移动端配对、短期访问令牌与远程监听管理"
+  zh-CN: "Mobile pairing, short-lived access tokens and remote listener management for PersonAI products"
 
 agent_runtime.capability.pack.tron_harness.name:
   en: "Tron Harness"
@@ -678,7 +666,15 @@ agent_runtime.capability.pack.tron_harness.name:
 
 agent_runtime.capability.pack.tron_harness.description:
   en: "Tron context, business tool policy and bundled theme / self-learning skills"
-  zh-CN: "Tron 上下文、业务工具策略及内置主题 / 自主学习技能"
+  zh-CN: "Tron context, business tool policy and bundled theme / self-learning skills"
+
+agent_runtime.capability.pack.auto_routing.name:
+  en: "Auto Routing"
+  zh-CN: "Auto Routing"
+
+agent_runtime.capability.pack.auto_routing.description:
+  en: "Provider-neutral automatic model routing policies"
+  zh-CN: "Provider-neutral automatic model routing policies"
 
 agent_runtime.tool.input.invalid:
   en: "Tool input is invalid: %{detail}"
@@ -1111,3 +1107,39 @@ agent_runtime.tool.command_capture.publish_failed:
 agent_runtime.tool.command_capture.artifact_store_unavailable:
   en: "Automatic command output capture is unavailable because artifact or session storage is not configured"
   zh-CN: "未配置转存或会话存储，无法自动保存命令输出"
+
+agent_runtime.capability.pack.external_agent.readme:
+  en: "# External Agent\n\nConnect an external Agent to Tron through a host adapter, with an external execution loop running the task.\n\n## Contents\n- HostExternalAgent: host-side external Agent adapter for session bridging.\n- framework.loop: independent external execution loop that preserves native session ownership and observation events.\n\n## Usage\n- Enable this implementation under Capability Configuration → External Agent.\n- Run the session with the external Agent runtime; the host passes context across.\n- Disabling this pack removes both the external Agent adapter and framework.loop.\n\n## Notes\n- External execution depends on the matching external Agent service and credentials; it cannot start without them."
+  zh-CN: "# External Agent\n\nConnect an external Agent to Tron through a host adapter, with an external execution loop running the task.\n\n## Contents\n- HostExternalAgent: host-side external Agent adapter for session bridging.\n- framework.loop: independent external execution loop that preserves native session ownership and observation events.\n\n## Usage\n- Enable this implementation under Capability Configuration → External Agent.\n- Run the session with the external Agent runtime; the host passes context across.\n- Disabling this pack removes both the external Agent adapter and framework.loop.\n\n## Notes\n- External execution depends on the matching external Agent service and credentials; it cannot start without them."
+
+agent_runtime.capability.pack.local_first.readme:
+  en: "# Local First\n\nScoped local tools plus public webpage and media reading.\n\n## Contents\n- Scoped local tools: file read/write, search, command execution and shared interactive terminal (ScopedLocalToolsPlugin).\n- Web Fetch: read public webpage text through web_read.\n- Media: read scoped images and PDF files.\n- PtyService: shared interactive terminal sessions.\n\n## Usage\n- Authorize the tools an Agent needs in its tool permissions first.\n- File and command scope is determined by the current working directory and authorization policy.\n- Disabling this pack removes all of the tool providers above, PtyService and related resources."
+  zh-CN: "# Local First\n\nScoped local tools plus public webpage and media reading.\n\n## Contents\n- Scoped local tools: file read/write, search, command execution and shared interactive terminal (ScopedLocalToolsPlugin).\n- Web Fetch: read public webpage text through web_read.\n- Media: read scoped images and PDF files.\n- PtyService: shared interactive terminal sessions.\n\n## Usage\n- Authorize the tools an Agent needs in its tool permissions first.\n- File and command scope is determined by the current working directory and authorization policy.\n- Disabling this pack removes all of the tool providers above, PtyService and related resources."
+
+agent_runtime.capability.pack.agent_collaboration.readme:
+  en: "# Agent Collaboration\n\nChild-agent delegation and independent collaboration threads for Agents.\n\n## Contents\n- Child agents: discover named agents, delegate tasks, query/wait/read results, send follow-ups and cancel tasks.\n- Collaboration threads: create independent threads, send messages, wait, answer and close.\n\n## Usage\n- Enable AgentToolsPlugin under the Tools extension point in Capability Configuration.\n- Grant the matching tools to Agents that need collaboration."
+  zh-CN: "# Agent Collaboration\n\nChild-agent delegation and independent collaboration threads for Agents.\n\n## Contents\n- Child agents: discover named agents, delegate tasks, query/wait/read results, send follow-ups and cancel tasks.\n- Collaboration threads: create independent threads, send messages, wait, answer and close.\n\n## Usage\n- Enable AgentToolsPlugin under the Tools extension point in Capability Configuration.\n- Grant the matching tools to Agents that need collaboration."
+
+agent_runtime.capability.pack.a2ui.readme:
+  en: "# A2UI Interfaces\n\nInteractive cards, forms, guidance and skills for A2UI clients.\n\n## Contents\n- Tools: a2ui.publish (publish a surface) and a2ui.request_input (collect user input).\n- Context and skills: negotiated A2UI guidance and the a2ui-interface skill.\n- Resources: component catalogs, protocol definitions and examples.\n\n## Usage\n- Clients must support the A2UI protocol and complete capability negotiation in the session.\n- Disabling the pack removes the A2UI tools, skill and context contribution together."
+  zh-CN: "# A2UI Interfaces\n\nInteractive cards, forms, guidance and skills for A2UI clients.\n\n## Contents\n- Tools: a2ui.publish (publish a surface) and a2ui.request_input (collect user input).\n- Context and skills: negotiated A2UI guidance and the a2ui-interface skill.\n- Resources: component catalogs, protocol definitions and examples.\n\n## Usage\n- Clients must support the A2UI protocol and complete capability negotiation in the session.\n- Disabling the pack removes the A2UI tools, skill and context contribution together."
+
+agent_runtime.capability.pack.personai.readme:
+  en: "# PersonAI\n\nAccess PersonAI services with the host account identity.\n\n## Contents\n- Tools: web search, image generation and asynchronous task querying.\n- Model catalog sync and model execution capabilities.\n- Auto routing: selects available models by quality tier.\n\n## Usage\n- Connect your PersonAI account in Model Providers first.\n- After connecting, PersonAI models and tools can be used in sessions."
+  zh-CN: "# PersonAI\n\nAccess PersonAI services with the host account identity.\n\n## Contents\n- Tools: web search, image generation and asynchronous task querying.\n- Model catalog sync and model execution capabilities.\n- Auto routing: selects available models by quality tier.\n\n## Usage\n- Connect your PersonAI account in Model Providers first.\n- After connecting, PersonAI models and tools can be used in sessions."
+
+agent_runtime.capability.pack.development.readme:
+  en: "# EliteForge Agent Development\n\nBuilt-in Framework and Agent UI development skills.\n\n## Contents\n- Framework integration, Agent UI integration and UI theme skills.\n- Capability pack development skill, including the Tron capability pack scaffold generator.\n\n## Usage\n- After enabling, grant the skills to Agents in Skills.\n- Skills provide development guidance and reference material on demand."
+  zh-CN: "# EliteForge Agent Development\n\nBuilt-in Framework and Agent UI development skills.\n\n## Contents\n- Framework integration, Agent UI integration and UI theme skills.\n- Capability pack development skill, including the Tron capability pack scaffold generator.\n\n## Usage\n- After enabling, grant the skills to Agents in Skills.\n- Skills provide development guidance and reference material on demand."
+
+agent_runtime.capability.pack.remote_access.readme:
+  en: "# Remote Access\n\nMobile pairing, short-lived access tokens and remote listener management.\n\n## Contents\n- framework.remote-access.manage tool.\n- remote-access skill.\n\n## Usage\n- Enable Remote Access in Settings and pair the mobile client.\n- An authorized Agent uses this tool to manage pairing and listener state."
+  zh-CN: "# Remote Access\n\nMobile pairing, short-lived access tokens and remote listener management.\n\n## Contents\n- framework.remote-access.manage tool.\n- remote-access skill.\n\n## Usage\n- Enable Remote Access in Settings and pair the mobile client.\n- An authorized Agent uses this tool to manage pairing and listener state."
+
+agent_runtime.capability.pack.auto_routing.readme:
+  en: "# Auto Routing\n\nProvider-neutral automatic model routing policies.\n\n## Contents\n- AutoRoutingPlugin: default routing for chat, text generation, embedding, multimodal embedding and rerank operations.\n- Selects a model from host-provided candidates with a stable policy and does not interpret provider labels.\n\n## Usage\n- Enabled by default. When disabled, specify a model explicitly or supply host-defined routing."
+  zh-CN: "# Auto Routing\n\nProvider-neutral automatic model routing policies.\n\n## Contents\n- AutoRoutingPlugin: default routing for chat, text generation, embedding, multimodal embedding and rerank operations.\n- Selects a model from host-provided candidates with a stable policy and does not interpret provider labels.\n\n## Usage\n- Enabled by default. When disabled, specify a model explicitly or supply host-defined routing."
+
+agent_runtime.capability.pack.tron_harness.readme:
+  en: "# Tron Harness\n\nTron context, business tools and tool permission policy.\n\n## Contents\n- Tron business tools (tron.harness.tools).\n- Tron context and bounded context preparation (framework.context-assembler).\n- Platform tool permissions and risk approval (tron.harness.tool-permissions).\n- Bundled self-learning and theme specification skills.\n- Runtime support such as artifact delivery and plan-mode sessions.\n\n## Settings\n- Smart risk assessment (smartToolPolicy): when enabled, uses the session model to assess command risk and asks for confirmation when unclear; when disabled, uses static assessment.\n\n## Usage\n- Configure Tron tools and approval rules for each Agent under Tool Permissions.\n- Tron context is injected within the context budget when a run starts."
+  zh-CN: "# Tron Harness\n\nTron context, business tools and tool permission policy.\n\n## Contents\n- Tron business tools (tron.harness.tools).\n- Tron context and bounded context preparation (framework.context-assembler).\n- Platform tool permissions and risk approval (tron.harness.tool-permissions).\n- Bundled self-learning and theme specification skills.\n- Runtime support such as artifact delivery and plan-mode sessions.\n\n## Settings\n- Smart risk assessment (smartToolPolicy): when enabled, uses the session model to assess command risk and asks for confirmation when unclear; when disabled, uses static assessment.\n\n## Usage\n- Configure Tron tools and approval rules for each Agent under Tool Permissions.\n- Tron context is injected within the context budget when a run starts."

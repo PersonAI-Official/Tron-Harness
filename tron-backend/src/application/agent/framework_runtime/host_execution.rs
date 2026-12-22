@@ -19,6 +19,7 @@ impl FrameworkHost {
                 .extensions
                 .get::<eliteforge_agent_official_plugin_a2ui::A2uiRunOptions>()
                 .is_some()
+                && self.is_implementation_enabled("agent.a2ui.skills")
             {
                 names.insert(eliteforge_agent_official_plugin_a2ui::A2UI_SKILL_NAME.into());
             }
@@ -155,10 +156,8 @@ impl FrameworkHost {
                     })
             });
         let a2ui_options = a2ui_options.filter(|_| {
-            self.0
-                .tools_enabled
-                .load(std::sync::atomic::Ordering::Acquire)
-                && self.is_pack_active(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID)
+            self.is_pack_active(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID)
+                && self.is_implementation_enabled("agent.a2ui")
         });
         let key = fw::ConversationKey::new(&session);
         let snapshot = agent.conversation(&key).await.map_err(map_error)?;
@@ -181,9 +180,7 @@ impl FrameworkHost {
                 .unwrap_or(false);
         let mut request = fw::RunRequest::new(&session, input).with_locale(context.locale.as_str());
         if let Some(control) = steering.as_ref() {
-            request
-                .extensions
-                .insert(control.execution_mode_state());
+            request.extensions.insert(control.execution_mode_state());
         }
         if compact {
             request.extensions.insert(fw::ContextCompactionRequest);
@@ -472,12 +469,7 @@ impl FrameworkHost {
         }
         .attach(&mut request)
         .map_err(map_error)?;
-        if self
-            .0
-            .tools_enabled
-            .load(std::sync::atomic::Ordering::Acquire)
-            && let Some(workspace_root) = artifact_root.clone()
-        {
+        if let Some(workspace_root) = artifact_root.clone() {
             request
                 .extensions
                 .insert(tron_harness_capability::ArtifactsRunOptions {
@@ -485,11 +477,7 @@ impl FrameworkHost {
                     collector: artifact_collector.clone(),
                 });
         }
-        if self
-            .0
-            .tools_enabled
-            .load(std::sync::atomic::Ordering::Acquire)
-            && let Some(session_code) = plan_session_code
+        if let Some(session_code) = plan_session_code
             && context.tool_execution_mode == crate::domain::agent::ToolExecutionMode::Plan
         {
             // Trusted per-run lease gate: only a root session run in plan mode
@@ -541,7 +529,8 @@ impl FrameworkHost {
                     resources.clone(),
                 ))));
         }
-        let command_completions = eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session);
+        let command_completions =
+            eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session);
         self.register_command_completions(&session, command_completions.clone());
         request.extensions.insert(command_completions);
         request

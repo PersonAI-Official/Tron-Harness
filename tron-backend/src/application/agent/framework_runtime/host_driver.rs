@@ -3,9 +3,11 @@ use super::*;
 impl FrameworkHost {
     pub(super) async fn build_driver(&self, external: bool) -> Result<Agent, fw::AgentError> {
         let framework = self.framework().await?;
-        let (packs, extensions) = self.capability_state();
+        let packs = self.capability_packs();
+        let implementations = self.implementation_state();
+        let selected = self.selected_implementation_state();
         let mut selection = self
-            .main_selection(&framework, &packs, &extensions)
+            .main_selection(&framework, &packs, &implementations, &selected)
             .map_err(fw::AgentError::InvalidConfiguration)?;
         selection.agent_loop = Some(
             if external {

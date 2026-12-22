@@ -21,8 +21,8 @@ pub(crate) struct ContextLayoutContributorInfo {
 
 mod assistant_context;
 
-mod tools;
 pub(crate) mod goal_autonomy;
+mod tools;
 
 mod capability_catalog;
 mod host;
@@ -42,11 +42,11 @@ impl From<crate::domain::agent::AgentError> for NativeResumeError {
 
 mod host_remote_access;
 pub use capability_catalog::{
-    CapabilityPackInfo, ExtensionImplementationInfo, builtin_pack_categories,
-    builtin_pack_plugin_ids, capability_pack_catalog, capability_pack_catalog_with_state,
-    capability_pack_installed, extension_implementation_catalog,
-    extension_implementation_catalog_with_state, install_capability_pack,
-    installed_capability_packs, installed_extension_implementations,
+    CapabilityPackInfo, ExtensionImplementationInfo, ExtensionImplementationStatus,
+    ExtensionSelectionMode, builtin_pack_categories, builtin_pack_plugin_ids,
+    capability_pack_catalog, capability_pack_catalog_with_state, capability_pack_installed,
+    extension_implementation_catalog, extension_implementation_catalog_with_state,
+    install_capability_pack, installed_capability_packs, installed_extension_implementations,
     installed_extension_implementations_with_uninstalled, query_installed_capability_packs,
     query_installed_capability_packs_with_uninstalled,
 };
@@ -54,7 +54,10 @@ pub use host::{
     AssistantThreadCatalogItem, CapabilityQueueEnqueueError, CapabilityQueueSnapshot,
     FrameworkHost, SubagentRecord, SubagentView, ThreadFeedback, ThreadFeedbackSink,
 };
-pub(crate) use host::{PendingSudoInput, SudoInputError};
+pub(crate) use host::{
+    ImplementationToggleError, PackConfigurationError, PackConfigurationSnapshot, PendingSudoInput,
+    SudoInputError,
+};
 
 mod external;
 mod external_handoff;

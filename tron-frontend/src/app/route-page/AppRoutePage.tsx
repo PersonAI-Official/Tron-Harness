@@ -62,6 +62,14 @@ function routeRenderKeyForLocation(
     parameters.delete("mode");
     return `${pathname}?${parameters.toString()}`;
   }
+  if (pageId === "settings.capabilityPackDetail") {
+    // The detail page owns its `tab` query; switching tabs must keep the
+    // mounted page and its loaded pack instead of remounting and re-fetching.
+    const parameters = new URLSearchParams(search);
+    parameters.delete("tab");
+    const remaining = parameters.toString();
+    return remaining ? `${pathname}?${remaining}` : pathname;
+  }
   return usesInPlaceSearch(pageId) ? pathname : `${pathname}${search}`;
 }
 

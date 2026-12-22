@@ -1,6 +1,7 @@
 use crate::{
     app::AppState,
     application::agent::{
+        PackConfigurationError, PackConfigurationSnapshot,
         installed_extension_implementations_with_uninstalled,
         query_installed_capability_packs_with_uninstalled,
     },
@@ -38,90 +39,149 @@ pub fn routes() -> Router<AppState> {
             put(set_pack_enabled),
         )
         .route(
+            "/api/v1/capabilities/packs/{id}/configuration",
+            get(get_pack_configuration)
+                .put(update_pack_configuration)
+                .delete(reset_pack_configuration)
+                .layer(DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
             "/api/v1/capabilities/extensions",
             get(list_extension_implementations),
         )
         .route(
-            "/api/v1/capabilities/extensions/{point}/enabled",
-            put(set_extension_enabled),
+            "/api/v1/capabilities/extensions/{point}/implementations/{implementation_id}/enabled",
+            put(set_extension_implementation_enabled),
         )
-        .route(
-            "/api/v1/capabilities/extensions/tool-policy/config",
-            get(get_tool_policy_config).put(update_tool_policy_config),
-        )
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PackConfigurationVo {
+    pack_id: String,
+    configurable: bool,
+    schema: Option<serde_json::Value>,
+    value: serde_json::Value,
+    default_value: serde_json::Value,
+    configured_secret_paths: Vec<String>,
+    effective: bool,
+    last_error: Option<String>,
+}
+
+impl From<PackConfigurationSnapshot> for PackConfigurationVo {
+    fn from(snapshot: PackConfigurationSnapshot) -> Self {
+        Self {
+            pack_id: snapshot.pack_id,
+            configurable: snapshot.configurable,
+            schema: snapshot.schema,
+            value: snapshot.value,
+            default_value: snapshot.default_value,
+            configured_secret_paths: snapshot.configured_secret_paths,
+            effective: snapshot.effective,
+            last_error: snapshot.last_error,
+        }
+    }
+}
+
+type GetPackConfigurationVo = PackConfigurationVo;
+type UpdatePackConfigurationVo = PackConfigurationVo;
+type ResetPackConfigurationVo = PackConfigurationVo;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UpdatePackConfigurationRequest {
+    value: serde_json::Value,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct UpdateToolPolicyConfigRequest {
-    smart: bool,
+struct SetExtensionImplementationEnabledRequest {
+    enabled: bool,
 }
 
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GetToolPolicyConfigVo {
-    smart: bool,
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct UpdateToolPolicyConfigVo {
-    smart: bool,
-}
-
-async fn get_tool_policy_config(
-    State(state): State<AppState>,
-) -> Json<ApiResponse<GetToolPolicyConfigVo>> {
-    Json(ApiResponse::protocol_success(GetToolPolicyConfigVo {
-        smart: state.agent_framework.tool_policy_smart(),
-    }))
-}
-
-async fn update_tool_policy_config(
+async fn get_pack_configuration(
     auth: crate::adapters::inbound::http::auth::RequestAuthContext,
     State(state): State<AppState>,
-    request: Result<Json<UpdateToolPolicyConfigRequest>, axum::extract::rejection::JsonRejection>,
+    Path(id): Path<String>,
+) -> Response {
+    match state
+        .agent_framework
+        .pack_configuration_snapshot(&id, &auth.locale)
+    {
+        Ok(snapshot) => {
+            let vo: GetPackConfigurationVo = snapshot.into();
+            Json(ApiResponse::protocol_success(vo)).into_response()
+        }
+        Err(error) => pack_configuration_failure(error, &auth.locale),
+    }
+}
+
+async fn update_pack_configuration(
+    auth: crate::adapters::inbound::http::auth::RequestAuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    request: Result<Json<UpdatePackConfigurationRequest>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     let request = match request {
         Ok(Json(request)) => request,
         Err(_) => {
-            return tool_policy_failure(
-                StatusCode::BAD_REQUEST,
-                crate::application::capability::error::TOOL_POLICY_INVALID,
+            return pack_configuration_failure(
+                PackConfigurationError::Invalid("request body must contain a JSON value".into()),
                 &auth.locale,
             );
         }
     };
     match state
         .agent_framework
-        .set_tool_policy_smart(request.smart)
+        .update_pack_configuration(&id, request.value, &auth.locale)
         .await
     {
-        Ok(()) => Json(ApiResponse::protocol_success(UpdateToolPolicyConfigVo {
-            smart: request.smart,
-        }))
-        .into_response(),
-        Err(error) => {
-            tracing::error!(%error, "failed to persist tool policy configuration");
-            tool_policy_failure(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                crate::application::capability::error::TOOL_POLICY_SAVE_FAILED,
-                &auth.locale,
-            )
+        Ok(snapshot) => {
+            let vo: UpdatePackConfigurationVo = snapshot.into();
+            Json(ApiResponse::protocol_success(vo)).into_response()
         }
+        Err(error) => pack_configuration_failure(error, &auth.locale),
     }
 }
 
-fn tool_policy_failure(
-    status: StatusCode,
-    descriptor: crate::application::capability::error::ApplicationErrorDescriptor,
-    locale: &str,
+async fn reset_pack_configuration(
+    auth: crate::adapters::inbound::http::auth::RequestAuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
 ) -> Response {
-    let message_key = match descriptor.message_key {
-        "tron.capability.tool_policy_invalid" => "tron.capability.tool_policy_invalid",
-        _ => "tron.capability.tool_policy_save_failed",
+    match state
+        .agent_framework
+        .reset_pack_configuration(&id, &auth.locale)
+        .await
+    {
+        Ok(snapshot) => {
+            let vo: ResetPackConfigurationVo = snapshot.into();
+            Json(ApiResponse::protocol_success(vo)).into_response()
+        }
+        Err(error) => pack_configuration_failure(error, &auth.locale),
+    }
+}
+
+fn pack_configuration_failure(error: PackConfigurationError, locale: &str) -> Response {
+    use crate::application::capability::error;
+    let (status, descriptor) = match &error {
+        PackConfigurationError::NotFound => (StatusCode::NOT_FOUND, error::PACK_CONFIG_NOT_FOUND),
+        PackConfigurationError::NotConfigurable => {
+            (StatusCode::BAD_REQUEST, error::PACK_NOT_CONFIGURABLE)
+        }
+        PackConfigurationError::Invalid(_) => (StatusCode::BAD_REQUEST, error::PACK_CONFIG_INVALID),
+        PackConfigurationError::SaveFailed(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            error::PACK_CONFIG_SAVE_FAILED,
+        ),
     };
-    let message = tron_i18n::t!(message_key, locale = locale);
+    let mut message = tron_i18n::translate(locale, descriptor.message_key).into_owned();
+    match error {
+        PackConfigurationError::Invalid(detail) | PackConfigurationError::SaveFailed(detail) => {
+            message = format!("{message}: {detail}");
+        }
+        _ => {}
+    }
     (
         status,
         Json(ApiResponse::protocol_error(descriptor.code, message)),
@@ -206,12 +266,15 @@ async fn list_extension_implementations(
 }
 
 async fn list_extension_implementations_for(state: AppState, locale: &str) -> Response {
-    let (packs, extensions) = state.agent_framework.capability_state();
+    let packs = state.agent_framework.capability_packs();
+    let implementations = state.agent_framework.implementation_state();
+    let selected = state.agent_framework.selected_implementation_state();
     let uninstalled = state.agent_framework.uninstalled_builtin_packs();
     match installed_extension_implementations_with_uninstalled(
         state.agent_framework.pack_root(),
         &packs,
-        &extensions,
+        &implementations,
+        &selected,
         locale,
         &uninstalled,
     ) {
@@ -221,6 +284,71 @@ async fn list_extension_implementations_for(state: AppState, locale: &str) -> Re
             "CAPABILITY_LIST_FAILED",
             error,
         ),
+    }
+}
+
+async fn set_extension_implementation_enabled(
+    auth: crate::adapters::inbound::http::auth::RequestAuthContext,
+    State(state): State<AppState>,
+    Path((point, implementation_id)): Path<(String, String)>,
+    request: Result<
+        Json<SetExtensionImplementationEnabledRequest>,
+        axum::extract::rejection::JsonRejection,
+    >,
+) -> Response {
+    let request = match request {
+        Ok(Json(request)) => request,
+        Err(_) => {
+            return failure(
+                StatusCode::BAD_REQUEST,
+                "CAPABILITY_INVALID_REQUEST",
+                tron_i18n::translate(&auth.locale, "capabilities.invalid_request").into_owned(),
+            );
+        }
+    };
+    match state
+        .agent_framework
+        .set_extension_implementation_enabled(
+            &point,
+            &implementation_id,
+            request.enabled,
+            &auth.locale,
+        )
+        .await
+    {
+        Ok(records) => Json(ApiResponse::success(records)).into_response(),
+        Err(error) => {
+            use crate::application::agent::ImplementationToggleError;
+            let (status, descriptor) = match &error {
+                ImplementationToggleError::NotFound => (
+                    StatusCode::NOT_FOUND,
+                    crate::application::capability::error::EXTENSION_IMPL_NOT_FOUND,
+                ),
+                ImplementationToggleError::Required => (
+                    StatusCode::CONFLICT,
+                    crate::application::capability::error::EXTENSION_IMPL_REQUIRED,
+                ),
+                ImplementationToggleError::PackDisabled => (
+                    StatusCode::CONFLICT,
+                    crate::application::capability::error::EXTENSION_IMPL_PACK_DISABLED,
+                ),
+                ImplementationToggleError::Failed(_) => {
+                    return failure(
+                        StatusCode::CONFLICT,
+                        "CAPABILITY_RECONFIGURE_FAILED",
+                        error.to_string(),
+                    );
+                }
+            };
+            (
+                status,
+                Json(ApiResponse::protocol_error(
+                    descriptor.code,
+                    tron_i18n::translate(&auth.locale, descriptor.message_key).into_owned(),
+                )),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -307,35 +435,7 @@ async fn set_pack_enabled(
         Err(error) => failure(StatusCode::CONFLICT, "CAPABILITY_RECONFIGURE_FAILED", error),
     }
 }
-async fn set_extension_enabled(
-    auth: crate::adapters::inbound::http::auth::RequestAuthContext,
-    State(state): State<AppState>,
-    Path(point): Path<String>,
-    Json(request): Json<EnabledRequest>,
-) -> Response {
-    if !matches!(
-        point.as_str(),
-        "model" | "tool" | "observe" | "context" | "runtime" | "storage"
-    ) {
-        return failure(
-            StatusCode::NOT_FOUND,
-            "EXTENSION_POINT_NOT_FOUND",
-            tron_i18n::t!(
-                "capabilities.extension_point_not_found",
-                locale = &auth.locale
-            )
-            .into_owned(),
-        );
-    }
-    match state
-        .agent_framework
-        .set_extension_enabled(&point, request.enabled)
-        .await
-    {
-        Ok(()) => list_extension_implementations_for(state, &auth.locale).await,
-        Err(error) => failure(StatusCode::CONFLICT, "CAPABILITY_RECONFIGURE_FAILED", error),
-    }
-}
+
 async fn import_pack(
     auth: crate::adapters::inbound::http::auth::RequestAuthContext,
     State(state): State<AppState>,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Package } from "lucide-react";
 import { useParams, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -9,6 +9,7 @@ import { MarkdownContent } from "@/components/markdown-content/MarkdownContent";
 import { capabilityDescription, capabilityPackDetails } from "../model/capabilityDescription";
 import { PageHeader, SurfaceCard } from "@/shared";
 import { getCapabilityPack, type CapabilityPackRecord } from "../api/capabilityApi";
+import { CapabilityPackSettingsPanel } from "../components/CapabilityPackSettingsPanel";
 
 const CONTENT_KIND_ORDER = [
   "Tool", "Skill", "Resource", "Page", "Navigation", "Mcp", "Runtime", "Context", "Policy",
@@ -19,8 +20,10 @@ const NAVIGATION_KINDS = new Set(["NavigationDomain", "NavigationMenu", "Navigat
 
 export function CapabilityPackDetailPage() {
   const { packId } = useParams<{ packId: string }>();
-  const [searchParams] = useSearchParams();
-  const backSearch = searchParams.toString();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const backParams = new URLSearchParams(searchParams);
+  backParams.delete("tab");
+  const backSearch = backParams.toString();
   const backHref = backSearch
     ? `/settings/capability-packs?${backSearch}`
     : "/settings/capability-packs";
@@ -28,6 +31,8 @@ export function CapabilityPackDetailPage() {
   const [record, setRecord] = useState<CapabilityPackRecord>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const activePackId = useRef(packId);
+  activePackId.current = packId;
   const pageT = (key: string) => t(`pages:capabilityManagement.${key}`);
 
   useEffect(() => {
@@ -43,6 +48,19 @@ export function CapabilityPackDetailPage() {
     return () => controller.abort();
   }, [packId, i18n.resolvedLanguage]);
 
+  const handleSaved = useCallback(() => {
+    const requestedPackId = packId ?? "";
+    if (!requestedPackId) return;
+    setError(undefined);
+    getCapabilityPack(requestedPackId).then((next) => {
+      if (activePackId.current !== requestedPackId) return;
+      if (next) setRecord(next);
+    }).catch((reason: unknown) => {
+      if (activePackId.current !== requestedPackId) return;
+      setError(reason instanceof Error ? reason.message : String(reason));
+    });
+  }, [packId]);
+
   const groups = new Map<string, NonNullable<CapabilityPackRecord["contents"]>>();
   for (const item of record?.contents ?? []) {
     const kind = NAVIGATION_KINDS.has(item.kind) ? "Navigation" : item.kind;
@@ -57,13 +75,35 @@ export function CapabilityPackDetailPage() {
   const contentGroups = kinds.map((kind) => ({ kind, items: groups.get(kind) ?? [] })).filter(({ items }) => items.length > 0);
   const defaultKind = contentGroups.find(({ items }) => items.length > 0)?.kind ?? CONTENT_KIND_ORDER[0];
   const readme = record?.readme?.trim();
+  const configurable = record?.configurable === true;
+  const availableTabs = [
+    ...(readme ? ["readme"] : []),
+    ...(configurable ? ["settings"] : []),
+    ...contentGroups.map(({ kind }) => kind),
+  ];
+  const requestedTab = searchParams.get("tab");
+  const defaultTab = readme ? "readme" : defaultKind;
+  const selectedTab = requestedTab && availableTabs.includes(requestedTab) ? requestedTab : defaultTab;
+
+  const handleTabChange = (value: unknown) => {
+    if (typeof value !== "string") return;
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.set("tab", value);
+      return next;
+    }, { replace: true, preventScrollReset: true });
+  };
 
   return <div data-theme-part="capability-pack-detail-page" className="space-y-4">
     <PageHeader className="mb-0" title={record?.name ?? pageT("details")} breadcrumbs={[
       { label: t("shell:settings.items.capabilityPacks"), href: backHref },
       { label: record?.name ?? pageT("details") },
     ]} />
-    {loading ? <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">{pageT("loading")}</p> : error ? <SurfaceCard role="alert" className="text-sm text-[var(--color-error)]">{pageT("loadFailed")}: {error}</SurfaceCard> : !record ? <SurfaceCard>{pageT("notFound")}</SurfaceCard> : <div className="flex min-w-0 flex-col gap-4">
+    {loading && !record ? <p role="status" className="text-sm text-[var(--color-on-surface-variant)]">{pageT("loading")}</p> : null}
+    {error && !record ? <SurfaceCard role="alert" className="text-sm text-[var(--color-error)]">{pageT("loadFailed")}: {error}</SurfaceCard> : null}
+    {!loading && !error && !record ? <SurfaceCard>{pageT("notFound")}</SurfaceCard> : null}
+    {record ? <div className="flex min-w-0 flex-col gap-4">
+      {error ? <SurfaceCard role="alert" className="text-sm text-[var(--color-error)]">{pageT("loadFailed")}: {error}</SurfaceCard> : null}
       <SurfaceCard className="space-y-3 p-4">
         <div className="flex items-start gap-3"><Package size={24} className="shrink-0" /><div className="min-w-0 flex-1"><h1 className="text-lg font-semibold">{record.name}</h1><p className="mt-1 break-all font-mono text-xs text-[var(--color-on-surface-variant)]">{record.id}</p></div><Badge variant={record.effective ? "success" : "outline"}>{pageT(record.effective ? "effective" : "inactive")}</Badge></div>
         <MarkdownContent className="max-w-4xl text-sm leading-6 text-[var(--color-on-surface-variant)]" content={capabilityPackDetails(t, record.id, record.description)} />
@@ -73,9 +113,14 @@ export function CapabilityPackDetailPage() {
           {([["provider", record.provider], ["updatedAt", record.updatedAt ?? "—"]] as const).map(([key, value]) => <div key={key}><dt className="text-[var(--color-on-surface-variant)]">{pageT(key)}</dt><dd className="mt-1 break-words font-medium">{value}</dd></div>)}
         </dl>
       </SurfaceCard>
-      <Tabs key={record.id} defaultValue={readme ? "readme" : defaultKind} className="min-w-0">
+      {record.lastError ? <SurfaceCard role="alert" className="border-[var(--color-error)]/30 bg-[var(--color-error-container)] text-sm text-[var(--color-on-error-container)]">
+        <p className="font-medium">{pageT("lastErrorTitle")}</p>
+        <p className="mt-1 whitespace-pre-wrap break-words">{record.lastError}</p>
+      </SurfaceCard> : null}
+      <Tabs key={record.id} value={selectedTab} onValueChange={handleTabChange} className="min-w-0">
         <TabsList aria-label={pageT("contents")} className="max-w-full flex-wrap justify-start gap-1 box-border! group-data-horizontal/tabs:h-auto">
           {readme && <TabsTrigger value="readme" className="flex-none px-2 2xl:px-3">README</TabsTrigger>}
+          {configurable && <TabsTrigger value="settings" className="flex-none px-2 2xl:px-3">{pageT("settings.tab")}</TabsTrigger>}
           {contentGroups.map(({ kind, items }) => <TabsTrigger key={kind} value={kind} className="flex-none gap-2 px-2 2xl:px-3">
             {t(`pages:capabilityManagement.contentKinds.${kind}`, { defaultValue: kind })}
             <span className="font-mono text-xs text-[var(--color-on-surface-variant)]">{items.length}</span>
@@ -83,8 +128,11 @@ export function CapabilityPackDetailPage() {
         </TabsList>
         {readme && <TabsContent value="readme">
           <SurfaceCard className="min-w-0 p-4 sm:p-6">
-            <MarkdownContent ariaLabel="README" content={readme} />
+            <MarkdownContent ariaLabel="README" content={readme} untrustedExternal />
           </SurfaceCard>
+        </TabsContent>}
+        {configurable && <TabsContent value="settings">
+          <CapabilityPackSettingsPanel packId={record.id} onSaved={handleSaved} />
         </TabsContent>}
         {contentGroups.map(({ kind, items }) => <TabsContent key={kind} value={kind}>
           {items.length === 0 ? <SurfaceCard className="text-sm text-[var(--color-on-surface-variant)]">{pageT("emptyContents")}</SurfaceCard> :
@@ -101,7 +149,6 @@ export function CapabilityPackDetailPage() {
             })}</ul>}
         </TabsContent>)}
       </Tabs>
-
-    </div>}
+    </div> : null}
   </div>;
 }

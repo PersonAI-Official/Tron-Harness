@@ -50,7 +50,7 @@ async fn frontend_resource(config: AppConfig, uri_path: &str, include_body: bool
         if is_file(&candidate).await {
             return file_response(candidate, include_body).await;
         }
-        if looks_like_file_request(uri_path) {
+        if is_static_asset_request(uri_path) {
             return frontend_not_found().into_response();
         }
     }
@@ -116,20 +116,30 @@ fn frontend_not_found() -> impl IntoResponse {
     )
 }
 
-fn looks_like_file_request(uri_path: &str) -> bool {
+/// Only requests for build output (or a known static extension) should 404 when
+/// missing. SPA routes may contain dots, e.g. a capability pack id such as
+/// `tron.computer-use.macos-aarch64`, and must still fall back to `index.html`.
+fn is_static_asset_request(uri_path: &str) -> bool {
+    if uri_path.starts_with("/assets/") {
+        return true;
+    }
     uri_path
         .rsplit('/')
         .next()
         .and_then(|segment| Path::new(segment).extension())
-        .is_some()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| content_type_for_extension(extension).is_some())
 }
 
 fn content_type(path: &Path) -> &'static str {
-    let Some(extension) = path.extension().and_then(|value| value.to_str()) else {
-        return "application/octet-stream";
-    };
+    path.extension()
+        .and_then(|value| value.to_str())
+        .and_then(content_type_for_extension)
+        .unwrap_or("application/octet-stream")
+}
 
-    match extension.to_ascii_lowercase().as_str() {
+fn content_type_for_extension(extension: &str) -> Option<&'static str> {
+    Some(match extension.to_ascii_lowercase().as_str() {
         "css" => "text/css; charset=utf-8",
         "gif" => "image/gif",
         "html" | "htm" => "text/html; charset=utf-8",
@@ -145,6 +155,6 @@ fn content_type(path: &Path) -> &'static str {
         "webp" => "image/webp",
         "woff" => "font/woff",
         "woff2" => "font/woff2",
-        _ => "application/octet-stream",
-    }
+        _ => return None,
+    })
 }

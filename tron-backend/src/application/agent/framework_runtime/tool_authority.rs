@@ -212,20 +212,17 @@ fn revoke_tool_authority(state: &mut super::super::model::HostRunState, name: &s
 }
 
 pub(crate) struct ToolCatalogPolicy {
-    tools_enabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
     management: Option<crate::application::agent::AgentManagementService>,
     skills: Option<crate::application::skill::SkillRegistryService>,
     host: super::super::host::WeakFrameworkHost,
 }
 impl ToolCatalogPolicy {
     pub(crate) fn shared(
-        tools_enabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
         management: Option<crate::application::agent::AgentManagementService>,
         skills: Option<crate::application::skill::SkillRegistryService>,
         host: super::super::host::WeakFrameworkHost,
     ) -> Self {
         Self {
-            tools_enabled,
             management,
             skills,
             host,
@@ -275,12 +272,6 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
     ) -> Result<fw::ToolBindingAdmission, fw::AgentError> {
         if run.extensions.get::<fw::NonInteractive>().is_some()
             && super::super::goal_autonomy::interaction_tool(&binding.descriptor)
-        {
-            return Ok(fw::ToolBindingAdmission::Exclude);
-        }
-        if !self
-            .tools_enabled
-            .load(std::sync::atomic::Ordering::Acquire)
         {
             return Ok(fw::ToolBindingAdmission::Exclude);
         }
@@ -644,18 +635,6 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
             return Ok(fw::ToolPolicyDecision::Deny(
                 t!(
                     "agent_runtime.goal.interaction_disabled",
-                    locale = tron_harness_capability::run_locale(invocation.run)
-                )
-                .into_owned(),
-            ));
-        }
-        if !self
-            .tools_enabled
-            .load(std::sync::atomic::Ordering::Acquire)
-        {
-            return Ok(fw::ToolPolicyDecision::Deny(
-                t!(
-                    "agent_runtime.tool.authority.extension_disabled",
                     locale = tron_harness_capability::run_locale(invocation.run)
                 )
                 .into_owned(),

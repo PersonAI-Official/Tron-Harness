@@ -1,17 +1,5 @@
 import { requestApi } from "@/shared/api/httpClient";
 
-export interface ToolPolicyConfig {
-  smart: boolean;
-}
-
-export function getToolPolicyConfig(signal?: AbortSignal) {
-  return requestApi<ToolPolicyConfig>("GET /api/v1/capabilities/extensions/tool-policy/config", { signal });
-}
-
-export function updateToolPolicyConfig(smart: boolean) {
-  return requestApi<ToolPolicyConfig>("PUT /api/v1/capabilities/extensions/tool-policy/config", { body: { smart } });
-}
-
 export interface CapabilityPackRecord {
   id: string;
   name: string;
@@ -24,6 +12,7 @@ export interface CapabilityPackRecord {
   effective: boolean;
   lastError: string | null;
   kind: "capability" | "plugin";
+  configurable: boolean;
   contents: CapabilityContentRecord[];
 }
 
@@ -35,16 +24,37 @@ export interface CapabilityContentRecord {
   provides?: string[];
 }
 
+export type ExtensionSelectionMode = "MultipleOptional" | "SingleRequired";
+
+export type ExtensionImplementationStatus = "Effective" | "Disabled" | "PackDisabled" | "Required";
+
 export interface ExtensionImplementationRecord {
+  implementationId: string;
   extensionPoint: string;
+  rawExtensionPoint: string;
   extensionName: string;
   implementation: string;
   description: string;
   providerPackId: string;
+  providerPackName: string;
   provider: string;
+  providerPackExists: boolean;
+  providerPackConfigurable: boolean;
+  selectionMode: ExtensionSelectionMode;
+  status: ExtensionImplementationStatus;
+  packEnabled: boolean;
+  canToggle: boolean;
+}
+
+export interface PackConfigurationSnapshot {
+  packId: string;
+  configurable: boolean;
+  schema: Record<string, unknown> | null;
+  value: unknown;
+  defaultValue: unknown;
+  configuredSecretPaths: string[];
   effective: boolean;
-  enabled: boolean;
-  configuration: "Required" | "Extension" | "CapabilityPack";
+  lastError: string | null;
 }
 
 export function listCapabilityPacks(signal?: AbortSignal) {
@@ -85,13 +95,34 @@ export function listExtensionImplementations(signal?: AbortSignal) {
   );
 }
 
-export function setExtensionEnabled(extensionPoint: string, enabled: boolean) {
+export function setExtensionImplementationEnabled(extensionPoint: string, implementationId: string, enabled: boolean) {
   return requestApi<ExtensionImplementationRecord[]>(
-    "PUT /api/v1/capabilities/extensions/{point}/enabled",
+    "PUT /api/v1/capabilities/extensions/{point}/implementations/{implementationId}/enabled",
     {
-      pathParams: { point: extensionPoint },
+      pathParams: { point: extensionPoint, implementationId },
       body: { enabled },
     }
+  );
+}
+
+export function getCapabilityPackConfiguration(packId: string, signal?: AbortSignal) {
+  return requestApi<PackConfigurationSnapshot>(
+    "GET /api/v1/capabilities/packs/{id}/configuration",
+    { pathParams: { id: packId }, signal }
+  );
+}
+
+export function updateCapabilityPackConfiguration(packId: string, value: unknown) {
+  return requestApi<PackConfigurationSnapshot>(
+    "PUT /api/v1/capabilities/packs/{id}/configuration",
+    { pathParams: { id: packId }, body: { value } }
+  );
+}
+
+export function resetCapabilityPackConfiguration(packId: string) {
+  return requestApi<PackConfigurationSnapshot>(
+    "DELETE /api/v1/capabilities/packs/{id}/configuration",
+    { pathParams: { id: packId } }
   );
 }
 

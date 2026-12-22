@@ -51,10 +51,9 @@ fn failure(error: impl std::fmt::Display) -> fw::AgentError {
 }
 
 fn enabled(host: &FrameworkHost) -> bool {
-    let (_, extensions) = host.capability_state();
     host.is_pack_active(
         eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK,
-    ) && extensions.get("tool").copied().unwrap_or(true)
+    ) && host.is_implementation_enabled("tools.agents")
 }
 
 pub(super) fn authorize_tools(host: &FrameworkHost, context: &mut AgentRunContext) {
@@ -478,8 +477,8 @@ impl Runtime {
                 .ok_or_else(|| failure("managed caller prompt is disabled"))?
         } else {
             crate::domain::prompt::builtin_prompt_text("agent.collaboration-caller")
-            .ok_or_else(|| failure("bundled caller prompt is missing"))?
-            .to_owned()
+                .ok_or_else(|| failure("bundled caller prompt is missing"))?
+                .to_owned()
         };
         let caller_guidance = crate::domain::agent::AgentMessage::system(caller_guidance)
             .with_instruction_origin(fw::InstructionOrigin::Plugin);
@@ -701,7 +700,8 @@ impl Runtime {
             agent_code: context.agent_code.clone(),
         }
         .attach(&mut request)?;
-        let command_completions = eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session);
+        let command_completions =
+            eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session);
         host.register_command_completions(&session, command_completions.clone());
         request.extensions.insert(command_completions);
         request

@@ -6,8 +6,12 @@ use std::{
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 struct CapabilityState {
+    #[serde(default)]
     packs: BTreeMap<String, bool>,
-    extensions: BTreeMap<String, bool>,
+    #[serde(default)]
+    implementations: BTreeMap<String, bool>,
+    #[serde(default)]
+    selected_implementations: BTreeMap<String, String>,
     #[serde(default)]
     uninstalled_builtins: BTreeSet<String>,
     #[serde(default)]
@@ -50,45 +54,42 @@ pub(super) fn load_capability_state(
 ) -> (
     BTreeMap<String, bool>,
     BTreeMap<String, bool>,
+    BTreeMap<String, String>,
     BTreeSet<String>,
 ) {
     fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<CapabilityState>(&bytes).ok())
-        .map(|state| (state.packs, state.extensions, state.uninstalled_builtins))
+        .map(|state| {
+            (
+                state.packs,
+                state.implementations,
+                state.selected_implementations,
+                state.uninstalled_builtins,
+            )
+        })
         .unwrap_or_default()
 }
 
-pub(super) fn persist_capability_state(
+pub(super) fn persist_pack_state(
     path: &Path,
     packs: &BTreeMap<String, bool>,
-    extensions: &BTreeMap<String, bool>,
+    uninstalled_builtins: &BTreeSet<String>,
 ) -> Result<(), String> {
-    let previous = read_state(path)?;
-    let state = CapabilityState {
-        packs: packs.clone(),
-        extensions: extensions.clone(),
-        uninstalled_builtins: previous.uninstalled_builtins,
-        configurations: previous.configurations,
-        failures: previous.failures,
-    };
+    let mut state = read_state(path)?;
+    state.packs = packs.clone();
+    state.uninstalled_builtins = uninstalled_builtins.clone();
     write_state(path, &state)
 }
 
-pub(super) fn persist_capability_state_with_uninstalled(
+pub(super) fn persist_implementation_state(
     path: &Path,
-    packs: &BTreeMap<String, bool>,
-    extensions: &BTreeMap<String, bool>,
-    uninstalled_builtins: &BTreeSet<String>,
+    implementations: &BTreeMap<String, bool>,
+    selected_implementations: &BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let previous = read_state(path)?;
-    let state = CapabilityState {
-        packs: packs.clone(),
-        extensions: extensions.clone(),
-        uninstalled_builtins: uninstalled_builtins.clone(),
-        configurations: previous.configurations,
-        failures: previous.failures,
-    };
+    let mut state = read_state(path)?;
+    state.implementations = implementations.clone();
+    state.selected_implementations = selected_implementations.clone();
     write_state(path, &state)
 }
 

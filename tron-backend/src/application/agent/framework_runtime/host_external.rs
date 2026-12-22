@@ -81,9 +81,9 @@ impl FrameworkHost {
         )
         .await
         .map_err(|e| AgentInvocationError::RuntimeFailed(e.to_string()))?;
-        let (_, extensions) = self.capability_state();
         if !self.is_pack_active("framework.external-agent")
-            || !extensions.get("runtime").copied().unwrap_or(true)
+            || !self.is_implementation_enabled("framework.loop")
+            || !self.is_implementation_enabled("framework.external-agent")
         {
             return Err(AgentInvocationError::RuntimeFailed(
                 "external runtime is disabled".into(),
@@ -360,12 +360,22 @@ impl FrameworkHost {
         );
         binding.save(&native).await?;
         if result.status == fw::RunStatus::Completed
-            && let (Some(agent_code), Some(native_session_id)) =
-                (agent_code, native.system_agent_session_id.as_deref().or(native_session_id))
+            && let (Some(agent_code), Some(native_session_id)) = (
+                agent_code,
+                native
+                    .system_agent_session_id
+                    .as_deref()
+                    .or(native_session_id),
+            )
         {
             external_handoff::write_cursor(
-                &framework, &session, &adapter_key, agent_code, native_session_id,
-                cursor_revision, &context.run_code,
+                &framework,
+                &session,
+                &adapter_key,
+                agent_code,
+                native_session_id,
+                cursor_revision,
+                &context.run_code,
             )
             .await?;
         }

@@ -88,8 +88,11 @@ pub(super) fn installed_contents(
 pub(super) fn builtin_tool_descriptors(id: &str) -> Vec<eliteforge_agent_core::ToolDescriptor> {
     use eliteforge_agent_official_plugin_tools_agents::*;
     match id {
-        "framework.local.scoped" => {
-            eliteforge_agent_official_plugin_tools_local::local_tool_catalog()
+        "framework.local-first" => {
+            let mut tools = eliteforge_agent_official_plugin_tools_local::local_tool_catalog();
+            tools.push(eliteforge_agent_official_plugin_tools_web::web_read_descriptor());
+            tools.extend(eliteforge_agent_official_plugin_tools_media::media_tool_catalog());
+            tools
         }
         "framework.tool-pack.agent-collaboration" => vec![
             AskCallerTool::descriptor(),
@@ -111,8 +114,6 @@ pub(super) fn builtin_tool_descriptors(id: &str) -> Vec<eliteforge_agent_core::T
         ],
         "framework.a2ui" => eliteforge_agent_official_plugin_a2ui::tool_descriptors(),
         "framework.personai" => eliteforge_agent_capability_official_personai::personai_tool_catalog(),
-        "framework.web" => vec![eliteforge_agent_official_plugin_tools_web::web_read_descriptor()],
-        "framework.media" => eliteforge_agent_official_plugin_tools_media::media_tool_catalog(),
         tron_harness_capability::PACK_ID => harness_tool_descriptors(),
         eliteforge_agent_capability_official_remote_access::PACK_ID => {
             vec![eliteforge_agent_capability_official_remote_access::tool_descriptor()]
@@ -226,7 +227,7 @@ pub(super) fn builtin_contents(id: &str, locale: &str) -> Vec<CapabilityContentI
                 "Per-component schemas for the negotiated minimal catalog",
             ),
         ],
-        "framework.local.scoped" => &[("PtyService", "Shared scoped PTY sessions")],
+        "framework.local-first" => &[("PtyService", "Shared scoped PTY sessions")],
         "framework.personai" => &[
             ("PersonAiConnection", "Account-bound PersonAI connection"),
             ("PersonAiServices", "PersonAI API clients"),
@@ -315,6 +316,10 @@ fn plugin_content(id: &str, contents: &[CapabilityContentInfo]) -> CapabilityCon
             "Assemble bounded context for agent execution",
             &["TronContext + bounded context preparation"],
         ),
+        "official.plugin.auto-routing" => (
+            "Register provider-neutral automatic routing policies",
+            &["AutoRoutingPlugin"],
+        ),
         _ => ("", &[]),
     };
     let mut item = content("Plugin", id, description);
@@ -362,6 +367,7 @@ fn plugin_name_key(id: &str) -> Option<&'static str> {
         "tron.harness.tools" => "agent_runtime.capability.plugin.tron_business_tools",
         "tron.harness.tool-permissions" => "agent_runtime.capability.plugin.tron_tool_permissions",
         "framework.context-assembler" => "agent_runtime.capability.plugin.context_assembly",
+        "official.plugin.auto-routing" => "agent_runtime.capability.plugin.auto_routing",
         _ => return None,
     })
 }
@@ -369,18 +375,22 @@ fn plugin_name_key(id: &str) -> Option<&'static str> {
 pub(super) fn builtin_plugins(id: &str) -> &'static [&'static str] {
     match id {
         "framework.external-agent" => &["framework.external-agent", "framework.loop"],
-        "framework.local.scoped" => &["framework.pty.service", "framework.local.scoped.tools"],
+        "framework.local-first" => &[
+            "framework.pty.service",
+            "framework.local.scoped.tools",
+            "framework.web.tools",
+            "framework.media.tools",
+        ],
         "framework.tool-pack.agent-collaboration" => &["tools.agents"],
         "framework.a2ui" => &["agent.a2ui"],
         "framework.personai" => &["capability.personai", "capability.personai.auto-routers"],
-        "framework.web" => &["framework.web.tools"],
-        "framework.media" => &["framework.media.tools"],
         "tron.harness" => &[
             "tron.harness.tools",
             "tron.harness.tool-permissions",
             "framework.context-assembler",
         ],
         "framework.remote-access" => &["framework.remote-access.tools"],
+        "auto-routing" => &["official.plugin.auto-routing"],
         _ => &[],
     }
 }

@@ -1,4 +1,4 @@
-﻿use crate::application::agent::tool_framework::FrameworkToolRegistryExt;
+use crate::application::agent::tool_framework::FrameworkToolRegistryExt;
 mod tool_access;
 use std::{collections::HashMap, sync::Arc};
 use tool_access::PreparedToolAccess;
@@ -524,16 +524,18 @@ impl AgentRunContextBuilder {
         let supports_user_input_requests = supports_user_input_requests && !autonomous_goal;
         if autonomous_goal {
             for catalog in [&mut tools, &mut effective_tools] {
-                catalog.retain(|tool| !super::super::framework_runtime::goal_autonomy::interaction_call(&tool.tool_name));
+                catalog.retain(|tool| {
+                    !super::super::framework_runtime::goal_autonomy::interaction_call(
+                        &tool.tool_name,
+                    )
+                });
             }
         }
 
         // Standalone registries create a default host with tools enabled.
-        let gateway_enabled = matches!(resolved_agent.runtime_type, AgentRuntimeType::React)
-            && self
-                .framework_host
-                .as_ref()
-                .is_none_or(|host| host.gateway_enabled());
+        // chat_ask_user, tool discovery and the gateway are host infrastructure:
+        // they stay ready regardless of optional tool provider switches.
+        let gateway_enabled = matches!(resolved_agent.runtime_type, AgentRuntimeType::React);
         if gateway_enabled
             && requested_conversation_code.is_some()
             && supports_user_input_requests
@@ -656,7 +658,9 @@ impl AgentRunContextBuilder {
         let mut context = AgentRunContext {
             tool_execution_mode: if autonomous_goal {
                 crate::domain::agent::ToolExecutionMode::AutoApprove
-            } else { self.tool_execution_mode },
+            } else {
+                self.tool_execution_mode
+            },
             system_agent_fast_mode: resolved_agent.system_fast_mode,
             collaboration_owner: self.collaboration_owner.clone(),
             agent_code: Some(resolved_agent.agent_code.clone()),
@@ -716,7 +720,9 @@ impl AgentRunContextBuilder {
                 ) {
                     context.external_topic_snapshot = Some(match service.get(user, project) {
                         Ok(memo) => crate::application::topic::external_snapshot(&memo),
-                        Err(_) => "[涓婚淇℃伅涓嶅彲鐢紝璇峰嬁鍋囧畾宸茶鍙栦富棰樿祫鏂欍€俔".into(),
+                        Err(_) => {
+                            "[涓婚淇℃伅涓嶅彲鐢紝璇峰嬁鍋囧畾宸茶鍙栦富棰樿祫鏂欍€俔".into()
+                        }
                     });
                 }
             }

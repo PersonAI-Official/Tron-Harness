@@ -16,13 +16,17 @@ pub use execution_context::{
 };
 pub use framework_runtime::{
     AssistantThreadCatalogItem, CapabilityPackInfo, CapabilityQueueEnqueueError,
-    CapabilityQueueSnapshot, ExtensionImplementationInfo, FrameworkHost, SubagentRecord,
-    SubagentView, ThreadFeedback, ThreadFeedbackSink, builtin_pack_plugin_ids,
-    capability_pack_catalog, capability_pack_catalog_with_state, capability_pack_installed,
+    CapabilityQueueSnapshot, ExtensionImplementationInfo, ExtensionImplementationStatus,
+    ExtensionSelectionMode, FrameworkHost, SubagentRecord, SubagentView, ThreadFeedback,
+    ThreadFeedbackSink, builtin_pack_plugin_ids, capability_pack_catalog,
+    capability_pack_catalog_with_state, capability_pack_installed,
     extension_implementation_catalog, extension_implementation_catalog_with_state,
     install_capability_pack, installed_capability_packs, installed_extension_implementations,
     installed_extension_implementations_with_uninstalled, query_installed_capability_packs,
     query_installed_capability_packs_with_uninstalled,
+};
+pub(crate) use framework_runtime::{
+    ImplementationToggleError, PackConfigurationError, PackConfigurationSnapshot,
 };
 mod history;
 mod invocation;
@@ -53,7 +57,8 @@ pub(crate) use agui_stream::{
     ProtocolFrameMeta, ProtocolFrameReadBatch, SharedProtocolFrame, extract_frame_meta,
 };
 pub use business_tools::{
-    CHAT_ASK_USER_TOOL, ask_user_definition, register_default_agent_tools, tool_record_to_effective_tool,
+    CHAT_ASK_USER_TOOL, ask_user_definition, register_default_agent_tools,
+    tool_record_to_effective_tool,
 };
 pub use canonical_event::CanonicalRuntimeEvent;
 pub use dto::{AgentInvocationCommand, AgentInvocationResult, AgentPageContext, AgentPageTarget};

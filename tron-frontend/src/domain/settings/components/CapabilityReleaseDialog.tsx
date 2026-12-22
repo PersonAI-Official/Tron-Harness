@@ -1,12 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import {
-  AlertCircle,
-  ExternalLink,
-  LoaderCircle,
-  ShieldAlert,
-} from "lucide-react";
+import { ExternalLink, LoaderCircle } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -111,10 +106,6 @@ export function CapabilityReleaseDialog({
     displayPack.platforms,
     text("universal")
   );
-  const showThirdPartyWarning =
-    data != null &&
-    (data.pack.source === "third_party" || data.signingKeyId == null);
-
   return (
     <Dialog
       open
@@ -385,34 +376,6 @@ export function CapabilityReleaseDialog({
                   <MarkdownContent content={data.readme} untrustedExternal />
                 </details>
               )}
-              {showThirdPartyWarning && (
-                <div className="flex items-start gap-2 rounded-md border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 p-3 text-xs leading-5">
-                  <ShieldAlert
-                    size={16}
-                    aria-hidden="true"
-                    className="mt-0.5 shrink-0 text-[var(--color-warning)]"
-                  />
-                  <p>
-                    {data.pack.source === "third_party"
-                      ? text("thirdPartyNotice")
-                      : text("unsignedOfficialNotice")}
-                  </p>
-                </div>
-              )}
-              <div className="flex items-start gap-2 rounded-md bg-[var(--color-surface-container)] p-3 text-xs leading-5 text-[var(--color-on-surface-variant)]">
-                <AlertCircle
-                  size={16}
-                  aria-hidden="true"
-                  className="mt-0.5 shrink-0"
-                />
-                <p>
-                  {text(
-                    data.pack.installedVersion && !data.pack.enabled
-                      ? "updateDisabledNotice"
-                      : "installNotice"
-                  )}
-                </p>
-              </div>
               {data.installBlockReason && (
                 <p
                   role="status"

@@ -534,13 +534,53 @@ tron.personAi.request_failed:
   zh-CN: "Person-AI 请求失败"
 
 # --- Capability packs (settings surface) ---
-tron.capability.tool_policy_invalid:
-  en: "Provide a valid Smart setting."
-  zh-CN: "请提供有效的 Smart 开关状态"
+tron.capability.pack_config_not_found:
+  en: "Capability pack was not found."
+  zh-CN: "未找到该能力包。"
 
-tron.capability.tool_policy_save_failed:
-  en: "Unable to save tool policy settings. Please retry."
-  zh-CN: "工具权限策略保存失败，请重试"
+tron.capability.pack_not_configurable:
+  en: "This capability pack has no configurable settings."
+  zh-CN: "该能力包没有可配置项。"
+
+tron.capability.pack_config_invalid:
+  en: "Configuration is invalid."
+  zh-CN: "配置内容无效。"
+
+tron.capability.pack_config_save_failed:
+  en: "Failed to save configuration. Please retry."
+  zh-CN: "配置保存失败，请重试。"
+
+tron.capability.extension_impl_not_found:
+  en: "Extension implementation was not found."
+  zh-CN: "未找到该扩展实现。"
+
+tron.capability.extension_impl_required:
+  en: "This extension implementation is required and cannot be disabled."
+  zh-CN: "该扩展实现为核心必选项，不能停用。"
+
+tron.capability.extension_impl_pack_disabled:
+  en: "Enable the capability pack that provides this implementation first."
+  zh-CN: "请先启用提供该实现的能力包。"
+
+tron.capability.pack_config.harness.smart_tool_policy.title:
+  en: "Smart risk assessment"
+  zh-CN: "Smart risk assessment"
+
+tron.capability.pack_config.harness.smart_tool_policy.description:
+  en: "Use the conversation model to assess command risk. Unclear cases ask for confirmation; static assessment applies when disabled."
+  zh-CN: "Use the conversation model to assess command risk. Unclear cases ask for confirmation; static assessment applies when disabled."
+
+tron.capability.pack_config.computer_use.lock_directory.title:
+  en: "Lock directory"
+  zh-CN: "锁文件目录"
+
+tron.capability.pack_config.computer_use.lock_directory.description:
+  en: "Directory used by computer-use drivers to coordinate running sessions."
+  zh-CN: "Computer Use 驱动用于协调运行中会话的目录。"
+
+capabilities.invalid_request:
+  en: "Invalid request body."
+  zh-CN: "请求内容无效。"
 
 tron.capability.pack_unavailable:
   en: "This pack was withdrawn or does not exist. Refresh the capability center. Your installed pack is unchanged."
@@ -553,10 +593,6 @@ tron.capability.release_unavailable:
 capabilities.pack_not_installed:
   en: "capability pack is not installed"
   zh-CN: "能力包未安装"
-
-capabilities.extension_point_not_found:
-  en: "extension point was not found"
-  zh-CN: "扩展点不存在"
 
 capabilities.package_too_large:
   en: "package exceeds 128 MiB"

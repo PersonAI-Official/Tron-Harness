@@ -5,14 +5,39 @@ pub struct ApplicationErrorDescriptor {
     pub message_key: &'static str,
 }
 
-pub const TOOL_POLICY_SAVE_FAILED: ApplicationErrorDescriptor = ApplicationErrorDescriptor {
-    code: "101038001",
-    message_key: "tron.capability.tool_policy_save_failed",
+pub const PACK_CONFIG_NOT_FOUND: ApplicationErrorDescriptor = ApplicationErrorDescriptor {
+    code: "101038013",
+    message_key: "tron.capability.pack_config_not_found",
 };
 
-pub const TOOL_POLICY_INVALID: ApplicationErrorDescriptor = ApplicationErrorDescriptor {
-    code: "101038002",
-    message_key: "tron.capability.tool_policy_invalid",
+pub const PACK_NOT_CONFIGURABLE: ApplicationErrorDescriptor = ApplicationErrorDescriptor {
+    code: "101038014",
+    message_key: "tron.capability.pack_not_configurable",
+};
+
+pub const PACK_CONFIG_INVALID: ApplicationErrorDescriptor = ApplicationErrorDescriptor {
+    code: "101038015",
+    message_key: "tron.capability.pack_config_invalid",
+};
+
+pub const PACK_CONFIG_SAVE_FAILED: ApplicationErrorDescriptor = ApplicationErrorDescriptor {
+    code: "101038016",
+    message_key: "tron.capability.pack_config_save_failed",
+};
+
+pub const EXTENSION_IMPL_NOT_FOUND: ApplicationErrorDescriptor = ApplicationErrorDescriptor {
+    code: "101038017",
+    message_key: "tron.capability.extension_impl_not_found",
+};
+
+pub const EXTENSION_IMPL_REQUIRED: ApplicationErrorDescriptor = ApplicationErrorDescriptor {
+    code: "101038018",
+    message_key: "tron.capability.extension_impl_required",
+};
+
+pub const EXTENSION_IMPL_PACK_DISABLED: ApplicationErrorDescriptor = ApplicationErrorDescriptor {
+    code: "101038019",
+    message_key: "tron.capability.extension_impl_pack_disabled",
 };
 
 #[derive(Debug, Clone)]

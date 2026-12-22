@@ -50,6 +50,9 @@ enum PreparedInstall {
         expected_signing_key_id: Option<String>,
     },
     WaitingForIdle,
+    /// The target release is already on disk, typically because a previous
+    /// attempt was interrupted after the package files were committed.
+    AlreadyInstalled,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -407,6 +410,17 @@ impl FrameworkHost {
         let local = crate::application::capability::center::installed(self, &item.locale)
             .await
             .map_err(|e| e.localized_message(&item.locale))?;
+        let local_version = local
+            .iter()
+            .find(|p| p.id == detail.pack_id)
+            .map(|p| p.version.clone());
+        if local_version.as_deref() == Some(detail.version.as_str()) {
+            // The target release is already installed. This is the state left
+            // behind when an earlier attempt (or the app itself) was stopped
+            // after the package was committed. Resume the install bookkeeping
+            // instead of reporting the release as not newer.
+            return Ok(PreparedInstall::AlreadyInstalled);
+        }
         if let Err(block) =
             crate::application::capability::center::validate_release(&detail, &local)
         {
@@ -414,12 +428,7 @@ impl FrameworkHost {
                 crate::application::capability::center::install_block_message(block, &item.locale),
             );
         }
-        if local
-            .iter()
-            .find(|p| p.id == detail.pack_id)
-            .map(|p| &p.version)
-            != item.expected_installed_version.as_ref()
-        {
+        if local_version.as_deref() != item.expected_installed_version.as_deref() {
             return Err(tron_i18n::t!(
                 "capabilities.center.version_changed",
                 locale = item.locale.as_str()
@@ -473,6 +482,9 @@ impl FrameworkHost {
         }
         match self.prepare_capability_install(item).await? {
             PreparedInstall::WaitingForIdle => Ok(None),
+            PreparedInstall::AlreadyInstalled => {
+                Ok(Some(self.finish_interrupted_install(item).await?))
+            }
             PreparedInstall::Ready {
                 bytes,
                 manifest,
@@ -500,6 +512,22 @@ impl FrameworkHost {
                 Ok(Some(pack.effective))
             }
         }
+    }
+
+    /// Finish bookkeeping for an install whose target release is already on
+    /// disk. The package files were committed before the interruption, so the
+    /// remaining work is clearing the failure notice and making sure the pack
+    /// is enabled again.
+    async fn finish_interrupted_install(
+        &self,
+        item: &CapabilityQueueItem,
+    ) -> Result<bool, String> {
+        self.clear_pack_failure(&item.pack_id);
+        if self.is_pack_active(&item.pack_id) {
+            return Ok(true);
+        }
+        self.set_pack_enabled(&item.pack_id, true).await?;
+        Ok(self.is_pack_active(&item.pack_id))
     }
 
     /// Execute waiting operations in order until the queue is empty, the remote

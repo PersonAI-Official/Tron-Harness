@@ -147,68 +147,83 @@ prompts.storage_failed:
 # --- Capability extension implementation descriptions (settings surface) ---
 capabilities.extension.model.connection.description:
   en: "Connects Tron model routing and token estimation to the Framework model extension."
-  zh-CN: "将 Tron 的模型路由与 Token 估算接入框架模型扩展。"
+  zh-CN: "Connects Tron model routing and token estimation to the Framework model extension."
 
 capabilities.extension.tools.local_scoped.description:
   en: "Provides workspace-scoped filesystem, command and shared PTY capabilities."
-  zh-CN: "提供限定工作空间范围内的文件系统、命令和共享 PTY 能力。"
+  zh-CN: "Provides workspace-scoped filesystem, command and shared PTY capabilities."
 
 capabilities.extension.tools.harness.description:
   en: "Tron-specific business tools with run-scope authorization and platform risk approval."
-  zh-CN: "Tron 专属业务工具，提供运行范围授权和平台风险审批。"
+  zh-CN: "Tron-specific business tools with run-scope authorization and platform risk approval."
 
 capabilities.extension.tool_policy.description:
   en: "Platform tool permissions and risk approval."
-  zh-CN: "平台工具权限与风险审批。"
+  zh-CN: "Platform tool permissions and risk approval."
 
 capabilities.extension.tools.collaboration.description:
   en: "Child-agent and independent thread tools."
-  zh-CN: "子智能体与独立线程工具。"
+  zh-CN: "Child-agent and independent thread tools."
 
 capabilities.extension.tools.a2ui.description:
   en: "Publish, expand and manage interactive surfaces."
-  zh-CN: "发布、展开和管理交互界面。"
+  zh-CN: "Publish, expand and manage interactive surfaces."
 
 capabilities.extension.skill.development.description:
   en: "Embedded Framework integration, Agent UI integration and UI theme guidance."
-  zh-CN: "内置框架集成、Agent UI 集成与界面主题指南。"
+  zh-CN: "Embedded Framework integration, Agent UI integration and UI theme guidance."
 
 capabilities.extension.skill.a2ui.description:
   en: "A2UI interface instructions and reference resources."
-  zh-CN: "A2UI 界面编写说明与参考资料。"
+  zh-CN: "A2UI interface instructions and reference resources."
 
 capabilities.extension.context.a2ui.description:
   en: "Negotiated A2UI catalog and usage guidance."
-  zh-CN: "协商后的 A2UI 目录与使用指南。"
+  zh-CN: "Negotiated A2UI catalog and usage guidance."
 
 capabilities.extension.tools.personai.description:
   en: "Account-bound remote tools."
-  zh-CN: "绑定账户的远程工具。"
+  zh-CN: "Account-bound remote tools."
 
 capabilities.extension.tools.web.description:
   en: "Public webpage fetching."
-  zh-CN: "公开网页抓取。"
+  zh-CN: "Public webpage fetching."
 
 capabilities.extension.tools.media.description:
   en: "Scoped image and PDF readers."
-  zh-CN: "限定范围的图像与 PDF 读取工具。"
+  zh-CN: "Scoped image and PDF readers."
 
 capabilities.extension.observe.audit.description:
   en: "Records tool-call audit events for runtime observation."
-  zh-CN: "记录工具调用审计事件，用于运行时观测。"
+  zh-CN: "Records tool-call audit events for runtime observation."
 
 capabilities.extension.context.harness.description:
   en: "Prepares Tron conversation context within a bounded token budget."
-  zh-CN: "在限定 Token 预算内准备 Tron 会话上下文。"
+  zh-CN: "Prepares Tron conversation context within a bounded token budget."
 
 capabilities.extension.external_agent.host.description:
   en: "Host adapter for external Agent execution and session bridging."
-  zh-CN: "外部智能体执行与会话桥接的宿主适配器。"
+  zh-CN: "Host adapter for external Agent execution and session bridging."
 
 capabilities.extension.external_agent.runtime.description:
   en: "Independent external execution with native session ownership and observation events."
-  zh-CN: "具备原生会话所有权与观测事件的独立外部执行。"
+  zh-CN: "Independent external execution with native session ownership and observation events."
 
 capabilities.extension.storage.local.description:
   en: "Local-first storage: SQLite for structured records and the filesystem for artifacts."
-  zh-CN: "本地优先存储：结构化记录使用 SQLite，制品使用文件系统。"
+  zh-CN: "Local-first storage: SQLite for structured records and the filesystem for artifacts."
+capabilities.extension.tools.remote_access.description:
+  en: "Mobile pairing, access tokens and remote listener controls."
+  zh-CN: "Mobile pairing, access tokens and remote listener controls."
+
+capabilities.extension.model.connection.name:
+  en: "Tron Model Connection"
+  zh-CN: "Tron Model Connection"
+
+capabilities.extension.observe.audit.name:
+  en: "Tool Audit"
+  zh-CN: "Tool Audit"
+
+capabilities.extension.storage.local.name:
+  en: "Local Storage"
+  zh-CN: "Local Storage"
