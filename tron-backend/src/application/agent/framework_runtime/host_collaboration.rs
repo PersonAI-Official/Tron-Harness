@@ -543,6 +543,9 @@ impl Runtime {
                 .insert(tron_harness_capability::TronPlanMode);
         }
         request.extensions.insert(fw::CallerInteractionScope);
+        // Sub-agent runs lease external-account credentials through the same
+        // broker as the parent run, scoped to the trusted caller identity.
+        host.attach_external_account_broker(context, &mut request.extensions);
         // Capture the active caller tool span before SDK-owned tasks are started.
         let trace_parent = opentelemetry::Context::current();
         request

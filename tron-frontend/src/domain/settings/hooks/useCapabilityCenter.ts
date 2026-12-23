@@ -200,8 +200,8 @@ export function useCapabilityCenter() {
     if (lock.current) return { ok: false as const, error: null };
     lock.current = true;
     try {
-      await mutation.mutateAsync(action);
-      return { ok: true as const };
+      const result = await mutation.mutateAsync(action);
+      return { ok: true as const, result };
     } catch (error) {
       return { ok: false as const, error };
     } finally {

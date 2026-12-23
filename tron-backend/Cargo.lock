@@ -1422,6 +1422,7 @@ dependencies = [
  "ed25519-dalek",
  "eliteforge-agent-context-contracts",
  "eliteforge-agent-core",
+ "eliteforge-agent-external-account",
  "eliteforge-agent-plugin-core",
  "fs2",
  "futures",
@@ -1510,6 +1511,16 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+]
+
+[[package]]
+name = "eliteforge-agent-external-account"
+version = "1.0.13"
+dependencies = [
+ "async-trait",
+ "eliteforge-agent-core",
+ "serde",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -6348,6 +6359,7 @@ dependencies = [
  "eliteforge-agent-capability-runtime",
  "eliteforge-agent-connector",
  "eliteforge-agent-core",
+ "eliteforge-agent-external-account",
  "eliteforge-agent-framework",
  "eliteforge-agent-official-plugin-a2ui",
  "eliteforge-agent-official-plugin-agui",

@@ -56,6 +56,22 @@ export interface CenterPage {
   updateCheckIncomplete: boolean;
 }
 
+export type CenterDependencyStatus =
+  | "installed"
+  | "will_install"
+  | "upgrade_required"
+  | "missing";
+
+/** A manifest dependency resolved against the registry and local installs. */
+export interface ResolvedDependency {
+  packId: string;
+  name: string;
+  requiredVersion: string;
+  resolvedVersion: string | null;
+  resolvedReleaseId: string | null;
+  status: CenterDependencyStatus;
+}
+
 export interface CenterDetail {
   pack: CenterPack;
   manifest: {
@@ -63,12 +79,104 @@ export interface CenterDetail {
     permissions?: string[];
     dependencies?: { id: string; version: string }[];
   };
+  /** Absent on older backends; read through `readResolvedDependencies`. */
+  resolvedDependencies?: ResolvedDependency[];
   readme: string | null;
   releaseNotes: string | null;
   signingKeyId: string | null;
   sha256: string;
   installable: boolean;
   installBlockReason: string | null;
+}
+
+/** A queue item created by a center install, in topological order. */
+export interface CenterEnqueuedPack {
+  packId: string;
+  packName: string;
+  /** Queue snapshots stringify item ids, so accept either shape. */
+  queueItemId: number | string;
+}
+
+export interface CenterInstallResult {
+  packId: string;
+  version: string;
+  enabled: boolean;
+  itemId?: string;
+  status?: "pending" | "succeeded" | "failed";
+  /** Absent on older backends; read through `readEnqueuedPacks`. */
+  enqueued?: CenterEnqueuedPack[];
+}
+
+export type CapabilityPackDependencyStatus =
+  | "installed"
+  | "missing"
+  | "incompatible";
+
+export interface CapabilityPackDependency {
+  packId: string;
+  name: string;
+  requiredVersion: string;
+  installedVersion: string | null;
+  status: CapabilityPackDependencyStatus;
+}
+
+export interface CapabilityPackDependent {
+  packId: string;
+  name: string;
+  enabled: boolean;
+}
+
+export interface CapabilityExternalAccount {
+  accountKind: string;
+  required: boolean;
+  scopes: string[];
+}
+
+/** Relation fields added to `CapabilityPackInfo`; all optional on the wire. */
+export interface CapabilityPackRelations {
+  dependencies?: CapabilityPackDependency[];
+  dependents?: CapabilityPackDependent[];
+  externalAccounts?: CapabilityExternalAccount[];
+}
+
+export function readResolvedDependencies(detail: unknown): ResolvedDependency[] {
+  const list = (detail as CenterDetail | null | undefined)?.resolvedDependencies;
+  return Array.isArray(list)
+    ? list.filter(
+        (item) => item != null && typeof item.packId === "string"
+      )
+    : [];
+}
+
+export function readEnqueuedPacks(result: unknown): CenterEnqueuedPack[] {
+  const list = (result as CenterInstallResult | null | undefined)?.enqueued;
+  return Array.isArray(list)
+    ? list.filter(
+        (item) =>
+          item != null &&
+          typeof item.packId === "string" &&
+          item.queueItemId != null
+      )
+    : [];
+}
+
+export function readPackRelations(
+  record: unknown
+): Required<CapabilityPackRelations> {
+  const relations = (record as CapabilityPackRelations | null | undefined) ?? {};
+  const list = <T,>(value: T[] | undefined, valid: (item: T) => boolean): T[] =>
+    Array.isArray(value) ? value.filter((item) => item != null && valid(item)) : [];
+  return {
+    dependencies: list(relations.dependencies, (item) => typeof item.packId === "string"),
+    dependents: list(relations.dependents, (item) => typeof item.packId === "string"),
+    externalAccounts: list(relations.externalAccounts, (item) => typeof item.accountKind === "string").map(
+      (item) => ({
+        ...item,
+        required: item.required === true,
+        scopes: Array.isArray(item.scopes) ? item.scopes : [],
+      })
+    ),
+  };
 }
 
 export interface CenterVersions {
@@ -205,16 +313,13 @@ export async function installCenterRelease(
   expectedInstalledVersion: string | null,
   expectedSha256: string
 ) {
-  const result = await requestApi<{
-    packId: string;
-    version: string;
-    enabled: boolean;
-    itemId?: string;
-    status?: "pending" | "succeeded" | "failed";
-  }>("POST /api/v1/capabilities/center/releases/{id}/install", {
-    pathParams: { id },
-    body: { expectedInstalledVersion, expectedSha256 },
-  });
+  const result = await requestApi<CenterInstallResult>(
+    "POST /api/v1/capabilities/center/releases/{id}/install",
+    {
+      pathParams: { id },
+      body: { expectedInstalledVersion, expectedSha256 },
+    }
+  );
   if (result.status !== "pending") {
     window.dispatchEvent(new Event("tron:navigation-updated"));
   }

@@ -16,6 +16,7 @@ use crate::adapters::inbound::http::{
     automations::routes as automation_routes,
     capabilities::routes as capability_routes,
     chats::routes::routes as chat_routes,
+    external_accounts::routes as external_account_routes,
     mcp::routes::management_routes as mcp_management_routes,
     models::routes::routes as model_routes,
     navigation::routes as navigation_routes,
@@ -48,6 +49,7 @@ pub(super) fn build_protected_routes(state: &AppState) -> Router<AppState> {
         .merge(automation_routes())
         .merge(capability_routes())
         .merge(chat_routes())
+        .merge(external_account_routes())
         .merge(crate::adapters::inbound::http::observability::routes())
         .merge(agent_routes())
         .merge(crate::adapters::inbound::http::assistants::routes())

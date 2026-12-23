@@ -742,6 +742,35 @@ impl FrameworkHost {
             .into_iter()
             .map(|p| p.manifest.id)
             .collect::<std::collections::BTreeSet<_>>();
+        fn walk_included(
+            pack: &Arc<dyn fw::CapabilityPack>,
+            visit: &mut impl FnMut(&Arc<dyn fw::CapabilityPack>),
+        ) {
+            for child in pack.included_packs() {
+                visit(&child);
+                walk_included(&child, visit);
+            }
+        }
+        fn plugin_ids(pack: &Arc<dyn fw::CapabilityPack>) -> Vec<String> {
+            fw::CapabilityPack::plugins(pack.as_ref())
+                .iter()
+                .map(|p| p.id().to_owned())
+                .collect()
+        }
+        // A managed pack `include`s its resolved dependency graph, so a package
+        // that another assembled pack depends on must not also be selected on
+        // its own: the Framework rejects a pack that appears twice in the
+        // selection closure. Such packages still load (through their dependent)
+        // and keep their plugin mapping below.
+        //
+        // Phase 1 selects every active package. Only dependencies of packages
+        // that actually assemble are covered in phase 2, so a dependency whose
+        // only consumer failed to assemble is still loaded on its own.
+        let mut roots: Vec<(
+            String,
+            Arc<dyn fw::CapabilityPack>,
+            std::collections::BTreeSet<String>,
+        )> = Vec::new();
         for package in &packages {
             if Self::builtin_pack(package)
                 || self.pack_unavailable(package)
@@ -750,39 +779,11 @@ impl FrameworkHost {
                 continue;
             }
             let candidate = (|| -> Result<_, String> {
-                let managed = self.select_installed_pack(&manager, package)?;
-                let enabled_implementations: Vec<String> = managed
-                    .installed()
-                    .manifest
-                    .implementations
-                    .iter()
-                    .filter(|implementation| self.is_implementation_enabled(&implementation.id))
-                    .map(|implementation| implementation.id.clone())
-                    .collect();
-                let backend_skills =
-                    managed
-                        .installed()
-                        .manifest
-                        .implementations
-                        .iter()
-                        .any(|implementation| {
-                            implementation.extension == "framework.skills"
-                                && self.is_implementation_enabled(&implementation.id)
-                        });
-                let managed = managed
-                    .contributions(
-                        eliteforge_agent_capability_runtime::CapabilityContributionSelection {
-                            implementations: Some(enabled_implementations),
-                            mcp: Some(vec![]),
-                            // A package-provided SkillProvider owns runtime parsing;
-                            // keep its directories for the registry, not a second
-                            // filesystem provider with different frontmatter rules.
-                            skills: backend_skills.then_some(vec![]),
-                            ..Default::default()
-                        },
-                    )
-                    .map_err(|e| e.to_string())?;
-                Ok(managed)
+                // Contribution switches are applied per package inside the
+                // selection, including the included dependency graph, and the
+                // runtime build suppresses backend skill sources so the root
+                // needs no second pass here.
+                self.select_installed_pack_for_runtime(&manager, package)
             })();
             let managed = match candidate {
                 Ok(managed) => managed,
@@ -791,14 +792,31 @@ impl FrameworkHost {
                     continue;
                 }
             };
-            installed.insert(
-                package.clone(),
-                fw::CapabilityPack::plugins(&managed)
-                    .iter()
-                    .map(|p| p.id().to_owned())
-                    .collect(),
-            );
-            builder = builder.capability_pack(managed);
+            let managed: Arc<dyn fw::CapabilityPack> = Arc::new(managed);
+            let mut included_ids = std::collections::BTreeSet::new();
+            walk_included(&managed, &mut |child| {
+                included_ids.insert(child.id().to_owned());
+            });
+            roots.push((package.clone(), managed, included_ids));
+        }
+        // Phase 2: a package covered by an assembled root enters only through
+        // that root; every other root is selected explicitly. The first pack to
+        // register a child owns its plugin mapping.
+        let covered = roots
+            .iter()
+            .flat_map(|(_, _, included_ids)| included_ids.iter().cloned())
+            .collect::<std::collections::BTreeSet<_>>();
+        for (package, managed, _) in roots {
+            if covered.contains(&package) {
+                continue;
+            }
+            installed.insert(package, plugin_ids(&managed));
+            walk_included(&managed, &mut |child| {
+                installed
+                    .entry(child.id().to_owned())
+                    .or_insert_with(|| plugin_ids(child));
+            });
+            builder = builder.capability_pack_arc(managed);
         }
         *self.0.installed_packs.write().unwrap() = installed;
         Ok(builder)

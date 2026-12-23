@@ -11,9 +11,14 @@ use super::{
     tools::{AttachmentReader, HarnessTools, LocalScope, ToolAudit},
 };
 use crate::application::agent::{ActiveRunControl, ModelStreamSink, runtime::ReactAgent};
+use crate::application::external_account::{
+    ExternalAccountRuntimeSnapshot, ExternalAccountRuntimeSource, ExternalAccountService,
+    HostExternalAccountBroker, PackAccountRequirement, RegisteredEngine, RegisteredProvider,
+};
 use crate::domain::agent::{AgentError, AgentRunContext, AgentRunResult};
 use command_capture::CommandCapture;
 use eliteforge_agent_core as fw;
+use eliteforge_agent_external_account::{OAUTH2_ENGINE_EXTENSION, OAuth2Engine};
 use eliteforge_agent_framework::{Agent, AgentSelection, Framework};
 
 use eliteforge_agent_official_plugin_tools_local::FileReferenceReaderService;
@@ -100,20 +105,16 @@ use capability_state::{load_capability_state, persist_implementation_state, pers
 pub struct FrameworkHost(Arc<Host>);
 
 #[derive(Clone, Default)]
-pub(in crate::application::agent::framework_runtime) struct WeakFrameworkHost(
-    std::sync::Weak<Host>,
-);
+pub(crate) struct WeakFrameworkHost(std::sync::Weak<Host>);
 
 impl WeakFrameworkHost {
-    pub(in crate::application::agent::framework_runtime) fn upgrade(
-        &self,
-    ) -> Option<FrameworkHost> {
+    pub(crate) fn upgrade(&self) -> Option<FrameworkHost> {
         self.0.upgrade().map(FrameworkHost)
     }
 }
 
 impl FrameworkHost {
-    pub(in crate::application::agent::framework_runtime) fn weak(&self) -> WeakFrameworkHost {
+    pub(crate) fn weak(&self) -> WeakFrameworkHost {
         WeakFrameworkHost(Arc::downgrade(&self.0))
     }
 }
@@ -185,12 +186,55 @@ struct Host {
     memories: OnceCell<Arc<dyn eliteforge_agent_core::LongTermMemory>>,
     topics: OnceCell<crate::application::topic::TopicService>,
     integrations: OnceCell<crate::application::connector::IntegrationService>,
+    /// Bumped whenever the runtime assembly is replaced; lazy caches
+    /// (external account registry) compare against it.
+    runtime_generation: Arc<std::sync::atomic::AtomicU64>,
+    external_accounts: OnceCell<Arc<ExternalAccountService>>,
     collaboration_builder:
         OnceCell<std::sync::Weak<crate::application::agent::AgentRunContextBuilder>>,
     collaboration_threads: collaboration::Threads,
     collaboration_children: collaboration::Children,
     thread_feedback: OnceCell<Arc<dyn ThreadFeedbackSink>>,
     _temporary: Option<tempfile::TempDir>,
+}
+
+/// Weak reference to the host for the external account registry; the service
+/// is owned by the host, so the reverse link must not keep it alive.
+struct ExternalAccountRuntimeHandle {
+    host: WeakFrameworkHost,
+}
+
+#[async_trait::async_trait]
+impl ExternalAccountRuntimeSource for ExternalAccountRuntimeHandle {
+    fn generation(&self) -> u64 {
+        self.host
+            .upgrade()
+            .map(|host| host.runtime_generation())
+            .unwrap_or(u64::MAX)
+    }
+
+    fn packs(&self) -> BTreeMap<String, bool> {
+        self.host
+            .upgrade()
+            .map(|host| host.capability_packs())
+            .unwrap_or_default()
+    }
+
+    async fn snapshot(
+        &self,
+    ) -> Result<
+        ExternalAccountRuntimeSnapshot,
+        crate::domain::external_account::ExternalAccountServiceError,
+    > {
+        match self.host.upgrade() {
+            Some(host) => host.external_account_snapshot().await,
+            None => Err(
+                crate::domain::external_account::ExternalAccountServiceError::EngineUnavailable(
+                    "framework host is closed".into(),
+                ),
+            ),
+        }
+    }
 }
 
 /// Rejections for single-implementation extension toggles.
@@ -652,6 +696,129 @@ impl FrameworkHost {
         self.0.topics.get().cloned()
     }
 
+    /// Owns external account connections for this host. Bound once after the
+    /// Framework exists; the service only keeps a weak handle on the host.
+    pub fn bind_external_accounts(
+        &self,
+        service: Arc<ExternalAccountService>,
+    ) -> Result<(), AgentError> {
+        self.0.external_accounts.set(service).map_err(|_| {
+            AgentError::InvalidConfiguration("external account service is already bound".into())
+        })
+    }
+
+    pub(crate) fn external_accounts(&self) -> Option<Arc<ExternalAccountService>> {
+        self.0.external_accounts.get().cloned()
+    }
+
+    pub(crate) fn runtime_generation(&self) -> u64 {
+        self.0
+            .runtime_generation
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Weak-handle view of the runtime for the external account registry.
+    pub(crate) fn external_account_runtime(&self) -> Arc<dyn ExternalAccountRuntimeSource> {
+        Arc::new(ExternalAccountRuntimeHandle { host: self.weak() })
+    }
+
+    /// Providers, account requirements and engines of the enabled packs, read
+    /// under the runtime admission lock so a concurrent pack change cannot
+    /// interleave.
+    pub(crate) async fn external_account_snapshot(
+        &self,
+    ) -> Result<
+        ExternalAccountRuntimeSnapshot,
+        crate::domain::external_account::ExternalAccountServiceError,
+    > {
+        use crate::domain::external_account::ExternalAccountServiceError;
+        let lease = self
+            .runtime_framework()
+            .await
+            .map_err(|error| ExternalAccountServiceError::EngineUnavailable(error.to_string()))?;
+        let registry = lease
+            .services()
+            .map_err(|error| ExternalAccountServiceError::EngineUnavailable(error.to_string()))?;
+        let generation = self.runtime_generation();
+        let packs = self.capability_packs();
+        let installed = self.0.installed_packs.read().unwrap().clone();
+        let plugin_pack = installed
+            .iter()
+            .flat_map(|(pack, plugins)| {
+                plugins
+                    .iter()
+                    .map(move |plugin| (plugin.clone(), pack.clone()))
+            })
+            .collect::<BTreeMap<String, String>>();
+        let engines = registry
+            .extension_providers::<dyn OAuth2Engine>()
+            .into_iter()
+            .zip(registry.extensions::<dyn OAuth2Engine>())
+            .map(|(implementation_id, engine)| RegisteredEngine {
+                pack_id: plugin_pack.get(implementation_id).cloned(),
+                implementation_id: implementation_id.to_owned(),
+                engine,
+            })
+            .collect::<Vec<_>>();
+        let selected_engine = self
+            .selected_implementation_state()
+            .get(OAUTH2_ENGINE_EXTENSION)
+            .cloned();
+        let manifests = latest_installed_manifests(&self.0.pack_root)
+            .map_err(|error| ExternalAccountServiceError::EngineUnavailable(error))?;
+        let mut providers = Vec::new();
+        let mut requirements = Vec::new();
+        for (_, _, manifest) in manifests {
+            if !self.is_pack_active(&manifest.id) {
+                continue;
+            }
+            providers.extend(manifest.oauth2_providers.iter().cloned().map(|spec| {
+                RegisteredProvider {
+                    pack_id: manifest.id.clone(),
+                    pack_name: manifest.name.clone(),
+                    spec,
+                }
+            }));
+            requirements.extend(
+                manifest
+                    .external_accounts
+                    .iter()
+                    .cloned()
+                    .map(|requirement| PackAccountRequirement {
+                        pack_id: manifest.id.clone(),
+                        pack_name: manifest.name.clone(),
+                        requirement,
+                    }),
+            );
+        }
+        Ok(ExternalAccountRuntimeSnapshot {
+            generation,
+            packs,
+            providers,
+            requirements,
+            engines,
+            selected_engine,
+        })
+    }
+
+    /// Publishes the run-scoped external account broker with the identity of
+    /// this run; packages resolve it from `RunContext::extensions`.
+    pub(crate) fn attach_external_account_broker(
+        &self,
+        context: &AgentRunContext,
+        extensions: &mut fw::Extensions,
+    ) {
+        let Some(service) = self.external_accounts() else {
+            return;
+        };
+        let broker = HostExternalAccountBroker::new(
+            service,
+            context.user_code.clone(),
+            context.workspace_code.clone(),
+        );
+        extensions.insert(broker.arc());
+    }
+
     /// Effective pack switches: a pack blocked by a runtime failure is not
     /// reported as active even if its persisted switch is on.
     pub fn capability_packs(&self) -> BTreeMap<String, bool> {
@@ -784,6 +951,9 @@ impl FrameworkHost {
             }
             self.0.framework.take();
         }
+        self.0
+            .runtime_generation
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         Ok(())
     }
     pub async fn import_pack(
@@ -1673,6 +1843,8 @@ impl FrameworkHost {
             memories: OnceCell::new(),
             topics: OnceCell::new(),
             integrations: OnceCell::new(),
+            runtime_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            external_accounts: OnceCell::new(),
             agent_management: OnceCell::new(),
             collaboration_builder: OnceCell::new(),
             collaboration_threads: Default::default(),
@@ -1748,6 +1920,8 @@ impl FrameworkHost {
             memories: OnceCell::new(),
             topics: OnceCell::new(),
             integrations: OnceCell::new(),
+            runtime_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            external_accounts: OnceCell::new(),
             agent_management: OnceCell::new(),
             collaboration_builder: OnceCell::new(),
             collaboration_threads: Default::default(),

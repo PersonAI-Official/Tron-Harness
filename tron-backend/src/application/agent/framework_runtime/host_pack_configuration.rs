@@ -277,10 +277,32 @@ fn validate_configuration(schema: &Value, value: &Value) -> Result<(), String> {
 }
 
 impl FrameworkHost {
+    /// Selection used by the skill registry and per-pack discovery: the
+    /// package's skill directories stay visible so the registry can scan them.
     pub(super) fn select_installed_pack(
         &self,
         manager: &eliteforge_agent_capability_runtime::CapabilityPackManager,
         id: &str,
+    ) -> Result<eliteforge_agent_capability_runtime::ManagedCapabilityPack, String> {
+        self.select_installed_pack_with(manager, id, false)
+    }
+
+    /// Selection used to build the runtime Framework: a package-provided
+    /// SkillProvider owns runtime parsing, so the backend's own `framework.skills`
+    /// implementation does not also contribute a filesystem skill source.
+    pub(super) fn select_installed_pack_for_runtime(
+        &self,
+        manager: &eliteforge_agent_capability_runtime::CapabilityPackManager,
+        id: &str,
+    ) -> Result<eliteforge_agent_capability_runtime::ManagedCapabilityPack, String> {
+        self.select_installed_pack_with(manager, id, true)
+    }
+
+    fn select_installed_pack_with(
+        &self,
+        manager: &eliteforge_agent_capability_runtime::CapabilityPackManager,
+        id: &str,
+        suppress_backend_skills: bool,
     ) -> Result<eliteforge_agent_capability_runtime::ManagedCapabilityPack, String> {
         use eliteforge_agent_capability_runtime::CapabilityPackageConfiguration;
         let graph = manager
@@ -298,18 +320,54 @@ impl FrameworkHost {
             if !pack.manifest.config_schema.is_null() {
                 validate_configuration(&pack.manifest.config_schema, &value)?;
             }
+            let pack_id = pack.manifest.id.clone();
+            let contributions =
+                self.package_contribution_selection(&pack.manifest, suppress_backend_skills);
+            // Contribution switches apply to every package in the graph, so a
+            // dependency reached only through its consumer still honours a
+            // disabled implementation (for example the OAuth2 engine toggle).
             configurations.insert(
-                pack.manifest.id,
+                pack_id,
                 CapabilityPackageConfiguration {
                     version,
                     value,
-                    contributions: None,
+                    contributions: Some(contributions),
                 },
             );
         }
         manager
             .select_configured(id, &semver::VersionReq::STAR, "tron", configurations)
             .map_err(|e| e.to_string())
+    }
+
+    /// Implementation, MCP and skill contributions of one package under the
+    /// host's implementation switches. `suppress_backend_skills` clears the
+    /// backend skill selection for runtime assembly only; the skill registry
+    /// must keep it so it can scan the package's skill directories.
+    pub(super) fn package_contribution_selection(
+        &self,
+        manifest: &eliteforge_agent_capability_runtime::CapabilityPackManifest,
+        suppress_backend_skills: bool,
+    ) -> eliteforge_agent_capability_runtime::CapabilityContributionSelection {
+        let enabled_implementations: Vec<String> = manifest
+            .implementations
+            .iter()
+            .filter(|implementation| self.is_implementation_enabled(&implementation.id))
+            .map(|implementation| implementation.id.clone())
+            .collect();
+        let backend_skills = manifest.implementations.iter().any(|implementation| {
+            implementation.extension == "framework.skills"
+                && self.is_implementation_enabled(&implementation.id)
+        });
+        eliteforge_agent_capability_runtime::CapabilityContributionSelection {
+            implementations: Some(enabled_implementations),
+            mcp: Some(vec![]),
+            // A package-provided SkillProvider owns runtime parsing; keep its
+            // directories for the registry, not a second filesystem provider
+            // with different frontmatter rules.
+            skills: (suppress_backend_skills && backend_skills).then_some(vec![]),
+            ..Default::default()
+        }
     }
 
     /// Schema for a pack, with localized titles for built-in packs and the

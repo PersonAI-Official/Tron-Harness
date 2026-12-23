@@ -1,0 +1,1158 @@
+//! External account use cases: provider catalog, browser authorization,
+//! encrypted storage, single-flight token refresh and run-scoped leases.
+//!
+//! The service never hands out refresh tokens. Access tokens leave the
+//! service only as short-lived [`ExternalCredentialLease`] values requested by
+//! capability packs through the broker.
+
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::{Arc, Mutex},
+};
+
+use eliteforge_agent_external_account::{
+    ExternalAccountGrant, ExternalAccountSummary, ExternalCredentialLease,
+    ExternalCredentialRequest, ExternalScopeDescriptor, OAuth2BeginRequest, OAuth2ExchangeRequest,
+    OAuth2RefreshRequest, OAuth2RevokeRequest, SecretValue,
+};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::{
+    application::{
+        external_account::{
+            ExternalAccountRegistry, ExternalAccountRuntimeSnapshot, ExternalAccountRuntimeSource,
+            RegisteredProvider, SqliteExternalAccountStore,
+        },
+        variable::VariableCipher,
+    },
+    domain::{
+        external_account::{
+            AUTHORIZATION_SESSION_TTL_MILLIS, CredentialsEncrypt, EXTERNAL_ACCOUNT_CODE_PREFIX,
+            EXTERNAL_ACCOUNT_SESSION_CODE_PREFIX, ExternalAccount, ExternalAccountAuthSession,
+            ExternalAccountCredentials, ExternalAccountDraft, ExternalAccountIdentity,
+            ExternalAccountServiceError, ExternalAccountSessionStatus, ExternalAccountStatus,
+            ExternalAccountStore, PLATFORM_WORKSPACE_CODE, session_encryption_aad,
+        },
+        variable::EncryptedVariableValue,
+    },
+    shared::id::IdGenerator,
+};
+
+pub const OAUTH_CALLBACK_PATH: &str = "/api/v1/external-accounts/oauth/callback";
+const ENVELOPE_PREFIX: &str = "enc:v1:";
+const DEFAULT_TOKEN_TYPE: &str = "Bearer";
+/// Finished authorization sessions are pruned after one day.
+const SESSION_RETENTION_MILLIS: i64 = 24 * 60 * 60 * 1000;
+
+fn now_millis() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+fn sha256_hex(value: &str) -> String {
+    hex::encode(Sha256::digest(value.as_bytes()))
+}
+
+/// Where the browser returns after the provider authorization.
+#[derive(Clone)]
+pub struct ExternalAccountRedirectConfig {
+    /// Port of the main HTTP listener. Desktop builds redirect to loopback.
+    pub http_port: u16,
+    /// Live remote-access settings; `publicBaseUrl` is the public origin of a
+    /// web deployment when configured.
+    pub remote_access: Arc<std::sync::RwLock<crate::config::RemoteAccessConfig>>,
+}
+
+impl ExternalAccountRedirectConfig {
+    pub fn redirect_uri(&self) -> String {
+        let public = self
+            .remote_access
+            .read()
+            .ok()
+            .and_then(|config| {
+                let value = config.public_base_url.trim();
+                (!value.is_empty()).then(|| value.trim_end_matches('/').to_owned())
+            })
+            .filter(|value| !value.is_empty());
+        let origin = public.unwrap_or_else(|| format!("http://127.0.0.1:{}", self.http_port));
+        format!("{origin}{OAUTH_CALLBACK_PATH}")
+    }
+}
+
+/// How a browser callback ended; the HTTP adapter renders the matching page.
+#[derive(Debug)]
+pub enum OAuthCallbackOutcome {
+    Completed(ExternalAccountView),
+    Failed(String),
+    Expired,
+    /// Unknown or already consumed `state`; no session is reported.
+    Rejected,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalAccountRequiredPackView {
+    pub pack_id: String,
+    pub pack_name: String,
+    pub scopes: Vec<String>,
+    pub required: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalAccountProviderView {
+    pub provider_id: String,
+    pub account_kind: String,
+    pub display_name: String,
+    pub pack_id: String,
+    pub pack_name: String,
+    pub engine_ready: bool,
+    /// True for a synthesized entry: the pack that declared this provider is
+    /// disabled or uninstalled and only residual accounts keep it visible.
+    pub orphan: bool,
+    pub scopes: Vec<ExternalScopeDescriptor>,
+    pub required_by_packs: Vec<ExternalAccountRequiredPackView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalAccountUsedByPackView {
+    pub pack_id: String,
+    pub pack_name: String,
+}
+
+/// Redacted account description. No credential material is ever included.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalAccountView {
+    pub account_code: String,
+    pub account_kind: String,
+    pub provider_id: String,
+    pub display_name: String,
+    pub display_label: String,
+    pub is_default: bool,
+    pub status: ExternalAccountStatus,
+    pub granted_scopes: Vec<String>,
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub used_by_packs: Vec<ExternalAccountUsedByPackView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalAccountAuthorizationSessionView {
+    pub session_id: String,
+    pub authorize_url: String,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalAccountAuthorizationStateView {
+    pub session_id: String,
+    pub status: ExternalAccountSessionStatus,
+    pub account: Option<ExternalAccountView>,
+    pub error_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalAccountDisconnectView {
+    pub account_code: String,
+    pub disconnected: bool,
+}
+
+#[derive(Clone)]
+pub struct ExternalAccountService {
+    store: Arc<dyn ExternalAccountStore>,
+    cipher: Arc<dyn VariableCipher>,
+    ids: Arc<dyn IdGenerator>,
+    registry: ExternalAccountRegistry,
+    redirect: ExternalAccountRedirectConfig,
+    /// One refresh lock per account code; concurrent callers of the same
+    /// account wait for one token rotation.
+    refresh_locks: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+}
+
+impl ExternalAccountService {
+    pub fn connect(
+        database_url: &str,
+        cipher: Arc<dyn VariableCipher>,
+        ids: Arc<dyn IdGenerator>,
+        redirect: ExternalAccountRedirectConfig,
+        runtime: Arc<dyn ExternalAccountRuntimeSource>,
+    ) -> Result<Self, ExternalAccountServiceError> {
+        let store = SqliteExternalAccountStore::open(database_url)?;
+        Ok(Self {
+            store: Arc::new(store),
+            cipher,
+            ids,
+            registry: ExternalAccountRegistry::new(runtime),
+            redirect,
+            refresh_locks: Arc::new(Mutex::new(HashMap::new())),
+        })
+    }
+
+    /// Path of the public OAuth2 callback relative to the HTTP origin.
+    pub fn oauth_callback_path(&self) -> &'static str {
+        OAUTH_CALLBACK_PATH
+    }
+
+    /// OAuth2 providers declared by enabled packs, followed by one synthesized
+    /// entry per `(account_kind, provider_id)` of the caller's connected
+    /// accounts that no enabled pack declares any more. Those orphan entries
+    /// keep disabled or uninstalled account packs visible so the residual
+    /// accounts can still be disconnected.
+    pub async fn list_providers(
+        &self,
+        user_code: &str,
+        workspace_code: &str,
+    ) -> Result<Vec<ExternalAccountProviderView>, ExternalAccountServiceError> {
+        require_owner(user_code)?;
+        let snapshot = self.registry.current().await?;
+        let mut providers: Vec<ExternalAccountProviderView> = snapshot
+            .providers
+            .iter()
+            .map(|provider| ExternalAccountProviderView {
+                provider_id: provider.spec.id.clone(),
+                account_kind: provider.spec.account_kind.clone(),
+                display_name: provider.spec.display_name.clone(),
+                pack_id: provider.pack_id.clone(),
+                pack_name: provider.pack_name.clone(),
+                engine_ready: snapshot.engine_for(&provider.pack_id).is_some(),
+                orphan: false,
+                scopes: provider.spec.scopes.clone(),
+                required_by_packs: required_pack_views(
+                    Some(snapshot.as_ref()),
+                    &provider.spec.account_kind,
+                ),
+            })
+            .collect();
+        let accounts = self
+            .store
+            .list_accounts(user_code, &lookup_scopes(workspace_code))?;
+        let mut orphans = BTreeSet::new();
+        for account in &accounts {
+            // Provider ids are the registry key; an active provider with the
+            // same id always wins so the list never repeats a provider.
+            if snapshot.provider(&account.provider_id).is_none() {
+                orphans.insert((account.account_kind.clone(), account.provider_id.clone()));
+            }
+        }
+        providers.extend(orphans.into_iter().map(|(account_kind, provider_id)| {
+            ExternalAccountProviderView {
+                pack_id: provider_id.clone(),
+                pack_name: provider_id.clone(),
+                provider_id,
+                display_name: account_kind.clone(),
+                account_kind,
+                engine_ready: false,
+                orphan: true,
+                scopes: Vec::new(),
+                required_by_packs: Vec::new(),
+            }
+        }));
+        Ok(providers)
+    }
+
+    /// Redacted accounts of one owner inside a workspace.
+    pub async fn list_accounts(
+        &self,
+        user_code: &str,
+        workspace_code: &str,
+    ) -> Result<Vec<ExternalAccountView>, ExternalAccountServiceError> {
+        require_owner(user_code)?;
+        let accounts = self
+            .store
+            .list_accounts(user_code, &lookup_scopes(workspace_code))?;
+        // Pack names are cosmetic here; an unavailable runtime lists accounts
+        // without consumers instead of failing the page.
+        let snapshot = self.registry.current().await.ok();
+        Ok(accounts
+            .into_iter()
+            .map(|account| account_view(snapshot.as_deref(), &account))
+            .collect())
+    }
+
+    /// Connected accounts of one kind for the Framework broker.
+    pub async fn list_account_summaries(
+        &self,
+        user_code: &str,
+        workspace_code: &str,
+        account_kind: &str,
+    ) -> Result<Vec<ExternalAccountSummary>, ExternalAccountServiceError> {
+        require_owner(user_code)?;
+        let snapshot = self.registry.current().await.ok();
+        Ok(self
+            .store
+            .list_accounts(user_code, &lookup_scopes(workspace_code))?
+            .into_iter()
+            .filter(|account| account.account_kind == account_kind)
+            .map(|account| ExternalAccountSummary {
+                account_code: account.account_code.clone(),
+                account_kind: account.account_kind.clone(),
+                display_name: provider_display_name(snapshot.as_deref(), &account.provider_id),
+                display_label: account.display_label.clone(),
+                is_default: account.is_default,
+                status: account.status.storage_value().to_ascii_lowercase(),
+            })
+            .collect())
+    }
+
+    /// Starts a browser authorization: merges the scopes every enabled
+    /// consumer needs, builds the authorize URL and stores only the hash of
+    /// the one-time state together with the encrypted PKCE verifier.
+    pub async fn start_authorization(
+        &self,
+        user_code: &str,
+        workspace_code: &str,
+        provider_id: &str,
+        requested_scopes: Vec<String>,
+        target_account_code: Option<&str>,
+    ) -> Result<ExternalAccountAuthorizationSessionView, ExternalAccountServiceError> {
+        require_owner(user_code)?;
+        let workspace_code = normalize_workspace(workspace_code);
+        let (provider, engine) = self.registry.provider_with_engine(provider_id).await?;
+        let scopes = self
+            .requested_scopes(
+                user_code,
+                &workspace_code,
+                &provider,
+                requested_scopes,
+                target_account_code,
+            )
+            .await?;
+        let now = now_millis();
+        let redirect_uri = self.redirect.redirect_uri();
+        let begin = engine
+            .begin_authorize(&OAuth2BeginRequest {
+                provider: provider.spec.clone(),
+                redirect_uri: redirect_uri.clone(),
+                scopes: scopes.clone(),
+                state: None,
+            })
+            .await
+            .map_err(ExternalAccountServiceError::from)?;
+        let session_id = format!("{EXTERNAL_ACCOUNT_SESSION_CODE_PREFIX}-{}", self.next_id()?);
+        let ephemeral_encrypted = self.encrypt(
+            begin.pkce_verifier.expose(),
+            session_encryption_aad(&session_id).as_bytes(),
+        )?;
+        let session = ExternalAccountAuthSession {
+            session_id: session_id.clone(),
+            state_hash: sha256_hex(&begin.state),
+            workspace_code,
+            owner_user_code: user_code.to_owned(),
+            account_kind: provider.spec.account_kind.clone(),
+            provider_id: provider.spec.id.clone(),
+            target_account_code: target_account_code
+                .filter(|code| !code.trim().is_empty())
+                .map(str::to_owned),
+            redirect_uri,
+            requested_scopes: scopes,
+            ephemeral_encrypted: Some(ephemeral_encrypted),
+            status: ExternalAccountSessionStatus::Pending,
+            result_account_code: None,
+            error_message: None,
+            expires_at: now + AUTHORIZATION_SESSION_TTL_MILLIS,
+            created_at: now,
+            updated_at: now,
+        };
+        if let Err(error) = self.store.prune_sessions(now - SESSION_RETENTION_MILLIS) {
+            tracing::warn!(%error, "authorization session pruning failed");
+        }
+        self.store.insert_session(&session)?;
+        Ok(ExternalAccountAuthorizationSessionView {
+            session_id,
+            authorize_url: begin.authorize_url,
+            expires_at: session.expires_at,
+        })
+    }
+
+    /// Session state for the polling client that started it.
+    pub async fn authorization_state(
+        &self,
+        user_code: &str,
+        session_id: &str,
+    ) -> Result<ExternalAccountAuthorizationStateView, ExternalAccountServiceError> {
+        require_owner(user_code)?;
+        let session = self
+            .store
+            .find_session(session_id)?
+            .filter(|session| session.owner_user_code == user_code)
+            .ok_or(ExternalAccountServiceError::SessionNotFound)?;
+        let now = now_millis();
+        let status = session.reported_status(now);
+        let account = match (&status, &session.result_account_code) {
+            (ExternalAccountSessionStatus::Completed, Some(code)) => {
+                self.store
+                    .find_account(user_code, &lookup_scopes(&session.workspace_code), code)?
+            }
+            _ => None,
+        };
+        let snapshot = self.registry.current().await.ok();
+        Ok(ExternalAccountAuthorizationStateView {
+            session_id: session.session_id,
+            status,
+            account: account.map(|account| account_view(snapshot.as_deref(), &account)),
+            error_message: session.error_message,
+        })
+    }
+
+    /// Consumes the one-time state, exchanges the code and stores the grant.
+    pub async fn handle_oauth_callback(
+        &self,
+        state: Option<&str>,
+        code: Option<&str>,
+        error: Option<&str>,
+        error_description: Option<&str>,
+    ) -> OAuthCallbackOutcome {
+        let Some(state) = state.filter(|state| !state.trim().is_empty()) else {
+            return OAuthCallbackOutcome::Rejected;
+        };
+        let now = now_millis();
+        let session = match self.store.consume_session(&sha256_hex(state), now) {
+            Ok(session) => session,
+            Err(ExternalAccountServiceError::SessionExpired) => {
+                return OAuthCallbackOutcome::Expired;
+            }
+            Err(_) => return OAuthCallbackOutcome::Rejected,
+        };
+        if let Some(description) = error_description.filter(|value| !value.trim().is_empty()) {
+            return self.fail_callback(&session, description, now).await;
+        }
+        if let Some(error) = error.filter(|value| !value.trim().is_empty()) {
+            return self.fail_callback(&session, error, now).await;
+        }
+        let exchanged = async {
+            let (provider, engine) = self
+                .registry
+                .provider_with_engine(&session.provider_id)
+                .await?;
+            let verifier = self.decrypt(
+                session
+                    .ephemeral_encrypted
+                    .as_deref()
+                    .ok_or(ExternalAccountServiceError::SessionRejected)?,
+                session_encryption_aad(&session.session_id).as_bytes(),
+            )?;
+            let code = code
+                .filter(|code| !code.trim().is_empty())
+                .ok_or_else(|| {
+                    ExternalAccountServiceError::InvalidRequest(
+                        "authorization code is missing".into(),
+                    )
+                })?
+                .to_owned();
+            let grant = engine
+                .exchange_code(&OAuth2ExchangeRequest {
+                    provider: provider.spec.clone(),
+                    code,
+                    pkce_verifier: SecretValue::new(verifier),
+                    redirect_uri: session.redirect_uri.clone(),
+                })
+                .await
+                .map_err(ExternalAccountServiceError::from)?;
+            if grant.account_kind != session.account_kind {
+                return Err(ExternalAccountServiceError::InvalidRequest(format!(
+                    "provider returned a {} account for a {} authorization",
+                    grant.account_kind, session.account_kind
+                )));
+            }
+            Ok::<_, ExternalAccountServiceError>(grant)
+        }
+        .await;
+        let grant = match exchanged {
+            Ok(grant) => grant,
+            Err(error) => return self.fail_callback(&session, &error.to_string(), now).await,
+        };
+        let new_code = match self.next_id() {
+            Ok(id) => format!("{EXTERNAL_ACCOUNT_CODE_PREFIX}-{id}"),
+            Err(error) => return self.fail_callback(&session, &error.to_string(), now).await,
+        };
+        let account = self.store.complete_session(
+            &session,
+            &self.account_draft(&session, &grant),
+            &new_code,
+            self.credential_encryptor(grant),
+            now,
+        );
+        match account {
+            Ok(account) => {
+                let snapshot = self.registry.current().await.ok();
+                OAuthCallbackOutcome::Completed(account_view(snapshot.as_deref(), &account))
+            }
+            Err(error) => {
+                let _ = self
+                    .store
+                    .fail_session(&session.session_id, &error.to_string(), now);
+                OAuthCallbackOutcome::Failed(error.to_string())
+            }
+        }
+    }
+
+    pub async fn set_default(
+        &self,
+        user_code: &str,
+        workspace_code: &str,
+        account_code: &str,
+    ) -> Result<ExternalAccountView, ExternalAccountServiceError> {
+        require_owner(user_code)?;
+        let workspace_code = normalize_workspace(workspace_code);
+        let account =
+            self.store
+                .set_default(user_code, &workspace_code, account_code, now_millis())?;
+        let snapshot = self.registry.current().await.ok();
+        Ok(account_view(snapshot.as_deref(), &account))
+    }
+
+    /// Revokes the grant at the provider when possible, then deletes the
+    /// record. Without `force` a failed revocation keeps the account.
+    pub async fn disconnect(
+        &self,
+        user_code: &str,
+        workspace_code: &str,
+        account_code: &str,
+        force: bool,
+    ) -> Result<ExternalAccountDisconnectView, ExternalAccountServiceError> {
+        require_owner(user_code)?;
+        let workspace_code = normalize_workspace(workspace_code);
+        let account = self
+            .store
+            .find_account(user_code, &lookup_scopes(&workspace_code), account_code)?
+            .ok_or(ExternalAccountServiceError::AccountNotFound)?;
+        if let Some(failure) = self.revoke(&account).await {
+            if !force {
+                return Err(ExternalAccountServiceError::RevokeFailed {
+                    account_code: account.account_code.clone(),
+                    source: Box::new(failure),
+                });
+            }
+            tracing::warn!(
+                account_code = %account.account_code,
+                kind = failure.kind(),
+                "forced disconnect skipped provider revocation"
+            );
+        }
+        // Delete inside the scope the account lives in: a platform account
+        // found through a workspace lookup would otherwise survive.
+        self.store
+            .delete_account(user_code, &account.workspace_code, &account.account_code)?;
+        Ok(ExternalAccountDisconnectView {
+            account_code: account.account_code,
+            disconnected: true,
+        })
+    }
+
+    /// Issues a short-lived access token after ownership, scope and state
+    /// checks. Expiring or forced requests rotate the token under a
+    /// per-account lock.
+    pub async fn acquire_credential(
+        &self,
+        user_code: &str,
+        workspace_code: &str,
+        request: &ExternalCredentialRequest,
+    ) -> Result<ExternalCredentialLease, ExternalAccountServiceError> {
+        require_owner(user_code)?;
+        let scopes = lookup_scopes(workspace_code);
+        let now = now_millis();
+        let account = match request
+            .account_code
+            .as_deref()
+            .filter(|code| !code.trim().is_empty())
+        {
+            Some(code) => self
+                .store
+                .find_account(user_code, &scopes, code)?
+                .ok_or(ExternalAccountServiceError::AccountNotFound)?,
+            None => self
+                .store
+                .find_account_of_kind(user_code, &scopes, &request.account_kind)?
+                .ok_or(ExternalAccountServiceError::NotConnected {
+                    account_kind: request.account_kind.clone(),
+                })?,
+        };
+        if account.account_kind != request.account_kind {
+            return Err(ExternalAccountServiceError::InvalidRequest(format!(
+                "account {} is a {} account",
+                account.account_code, account.account_kind
+            )));
+        }
+        let missing: Vec<String> = request
+            .scopes
+            .iter()
+            .filter(|scope| !account.granted_scopes.contains(scope))
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            return Err(ExternalAccountServiceError::InsufficientScopes {
+                account_kind: account.account_kind.clone(),
+                missing_scopes: missing,
+            });
+        }
+        check_usable(&account)?;
+        if !request.force_refresh && account.access_token_usable(now) {
+            let credentials = self.decrypt_account(&account)?;
+            return Ok(lease(&account, &credentials));
+        }
+        self.refresh_account(user_code, &scopes, &account, request)
+            .await
+    }
+
+    async fn refresh_account(
+        &self,
+        user_code: &str,
+        scopes: &[String],
+        observed: &ExternalAccount,
+        request: &ExternalCredentialRequest,
+    ) -> Result<ExternalCredentialLease, ExternalAccountServiceError> {
+        let lock = self.refresh_lock(&observed.account_code);
+        let _guard = lock.lock().await;
+        // The wait may have taken a whole OAuth round trip: read the clock
+        // and the record again instead of trusting the earlier snapshot.
+        let now = now_millis();
+        let account = self
+            .store
+            .find_account(user_code, scopes, &observed.account_code)?
+            .ok_or(ExternalAccountServiceError::AccountNotFound)?;
+        check_usable(&account)?;
+        // Another caller may have rotated the token while this one waited. A
+        // forced request whose 401 predates that rotation reuses the fresh
+        // token too, so N concurrent rejections cost one refresh, not N.
+        let rotated_while_waiting = account.credentials_encrypted != observed.credentials_encrypted;
+        if account.access_token_usable(now) && (!request.force_refresh || rotated_while_waiting) {
+            let credentials = self.decrypt_account(&account)?;
+            return Ok(lease(&account, &credentials));
+        }
+        let credentials = self.decrypt_account(&account)?;
+        let Some(refresh_token) = credentials
+            .refresh_token
+            .as_deref()
+            .filter(|token| !token.trim().is_empty())
+        else {
+            let reason = "the account has no refresh token; authorize again";
+            self.store.mark_account_status(
+                &account.account_code,
+                ExternalAccountStatus::AuthRequired,
+                Some(reason),
+                now,
+            )?;
+            return Err(reauthorization(&account, reason));
+        };
+        let (provider, engine) = self
+            .registry
+            .provider_with_engine(&account.provider_id)
+            .await?;
+        let expected = account.credentials_encrypted.clone();
+        match engine
+            .refresh_token(&OAuth2RefreshRequest {
+                provider: provider.spec.clone(),
+                refresh_token: SecretValue::new(refresh_token.to_owned()),
+                scopes: None,
+            })
+            .await
+        {
+            Ok(grant) => {
+                let mut granted_scopes = account.granted_scopes.clone();
+                for scope in &grant.granted_scopes {
+                    if !granted_scopes.contains(scope) {
+                        granted_scopes.push(scope.clone());
+                    }
+                }
+                let expires_at = token_expiry(&grant, now);
+                let encrypted = self.encrypt(
+                    &credential_payload(&grant, expires_at, Some(refresh_token)),
+                    account.encryption_aad().as_bytes(),
+                )?;
+                let swapped = self.store.compare_and_swap_credentials(
+                    &account.account_code,
+                    expected.as_deref(),
+                    &encrypted,
+                    expires_at,
+                    &granted_scopes,
+                    now,
+                )?;
+                if !swapped {
+                    tracing::info!(
+                        account_code = %account.account_code,
+                        "external account credentials were replaced concurrently; reusing them"
+                    );
+                }
+                let latest = self
+                    .store
+                    .find_account(user_code, scopes, &account.account_code)?
+                    .ok_or(ExternalAccountServiceError::AccountNotFound)?;
+                let credentials = self.decrypt_account(&latest)?;
+                Ok(lease(&latest, &credentials))
+            }
+            Err(error) => {
+                let reason = refresh_failure_reason(&error);
+                match classify_refresh_failure(&error) {
+                    RefreshFailure::Reauthorize => {
+                        self.store.mark_account_status(
+                            &account.account_code,
+                            ExternalAccountStatus::AuthRequired,
+                            Some(&reason),
+                            now,
+                        )?;
+                        Err(reauthorization(&account, &reason))
+                    }
+                    RefreshFailure::Revoked => {
+                        self.store.mark_account_status(
+                            &account.account_code,
+                            ExternalAccountStatus::Revoked,
+                            Some(&reason),
+                            now,
+                        )?;
+                        Err(reauthorization(&account, &reason))
+                    }
+                    // Outages, rate limits and transport errors leave the
+                    // stored grant untouched for the next attempt.
+                    RefreshFailure::Transient => Err(error.into()),
+                }
+            }
+        }
+    }
+
+    /// Best-effort revocation at the provider; `None` when nothing could or
+    /// needed to be revoked.
+    async fn revoke(&self, account: &ExternalAccount) -> Option<ExternalAccountServiceError> {
+        let snapshot = match self.registry.current().await {
+            Ok(snapshot) => snapshot,
+            Err(error) => return Some(error),
+        };
+        let Some(provider) = snapshot.provider(&account.provider_id) else {
+            return None;
+        };
+        let Some(engine) = snapshot.engine_for(&provider.pack_id) else {
+            return None;
+        };
+        let credentials = match self.decrypt_account(account) {
+            Ok(credentials) => credentials,
+            Err(error) => return Some(error),
+        };
+        let token = credentials
+            .refresh_token
+            .filter(|token| !token.trim().is_empty())
+            .unwrap_or(credentials.access_token);
+        engine
+            .revoke_token(&OAuth2RevokeRequest {
+                provider: provider.spec.clone(),
+                token: SecretValue::new(token),
+            })
+            .await
+            .err()
+            .map(ExternalAccountServiceError::from)
+    }
+
+    async fn fail_callback(
+        &self,
+        session: &ExternalAccountAuthSession,
+        message: &str,
+        now: i64,
+    ) -> OAuthCallbackOutcome {
+        if let Err(error) = self.store.fail_session(&session.session_id, message, now) {
+            tracing::warn!(error = %error, "failed to record the authorization failure");
+        }
+        OAuthCallbackOutcome::Failed(message.to_owned())
+    }
+
+    /// Scope set of an authorization: provider defaults, everything enabled
+    /// consumer packs need, the scopes an incremental target already had and
+    /// the caller's explicit request.
+    async fn requested_scopes(
+        &self,
+        user_code: &str,
+        workspace_code: &str,
+        provider: &RegisteredProvider,
+        requested: Vec<String>,
+        target_account_code: Option<&str>,
+    ) -> Result<Vec<String>, ExternalAccountServiceError> {
+        let snapshot = self.registry.current().await?;
+        let declared: BTreeSet<&str> = provider
+            .spec
+            .scopes
+            .iter()
+            .map(|scope| scope.id.as_str())
+            .collect();
+        for scope in &requested {
+            if scope.trim().is_empty() {
+                return Err(ExternalAccountServiceError::InvalidRequest(
+                    "requested scopes must not be empty".into(),
+                ));
+            }
+            if !declared.is_empty() && !declared.contains(scope.as_str()) {
+                return Err(ExternalAccountServiceError::InvalidRequest(format!(
+                    "scope {scope} is not declared by provider {}",
+                    provider.spec.id
+                )));
+            }
+        }
+        let mut scopes: BTreeSet<String> = provider.spec.default_scopes.iter().cloned().collect();
+        scopes.extend(snapshot.required_scopes(&provider.spec.account_kind));
+        if let Some(target) = target_account_code.filter(|code| !code.trim().is_empty())
+            && let Some(account) =
+                self.store
+                    .find_account(user_code, &lookup_scopes(workspace_code), target)?
+        {
+            if account.account_kind != provider.spec.account_kind
+                || account.provider_id != provider.spec.id
+            {
+                return Err(ExternalAccountServiceError::InvalidRequest(
+                    "target account belongs to another provider".into(),
+                ));
+            }
+            scopes.extend(account.granted_scopes.iter().cloned());
+        }
+        scopes.extend(requested);
+        Ok(scopes.into_iter().collect())
+    }
+
+    fn account_draft(
+        &self,
+        session: &ExternalAccountAuthSession,
+        grant: &ExternalAccountGrant,
+    ) -> ExternalAccountDraft {
+        // A provider that reports granted scopes is authoritative: a scope
+        // the user unchecked at the consent page is not recorded as granted.
+        // Only providers that report nothing fall back to what was requested.
+        let granted = if grant.granted_scopes.is_empty() {
+            session.requested_scopes.clone()
+        } else {
+            grant.granted_scopes.clone()
+        };
+        ExternalAccountDraft {
+            identity: ExternalAccountIdentity {
+                workspace_code: session.workspace_code.clone(),
+                owner_user_code: session.owner_user_code.clone(),
+                account_kind: session.account_kind.clone(),
+                provider_id: session.provider_id.clone(),
+                external_subject: grant.subject.clone(),
+            },
+            display_label: grant.display_label.clone(),
+            granted_scopes: granted,
+        }
+    }
+
+    /// Builds the encrypting closure the store runs inside its transaction,
+    /// once the final account code is known.
+    fn credential_encryptor(&self, grant: ExternalAccountGrant) -> CredentialsEncrypt {
+        let cipher = self.cipher.clone();
+        let now = now_millis();
+        Box::new(move |account: &ExternalAccount| {
+            let expires_at = token_expiry(&grant, now);
+            // A re-authorization whose grant carries no refresh token keeps
+            // the one already stored instead of erasing it.
+            let payload = credential_payload(
+                &grant,
+                expires_at,
+                stored_refresh_token(cipher.as_ref(), account).as_deref(),
+            );
+            let encrypted = cipher
+                .encrypt(&payload, account.encryption_aad().as_bytes())
+                .map_err(|_| ExternalAccountServiceError::EncryptionUnavailable)?;
+            let encoded = format!(
+                "{ENVELOPE_PREFIX}{}",
+                serde_json::to_string(&encrypted)
+                    .map_err(|_| ExternalAccountServiceError::Storage)?
+            );
+            Ok((encoded, expires_at))
+        })
+    }
+
+    fn encrypt(&self, plaintext: &str, aad: &[u8]) -> Result<String, ExternalAccountServiceError> {
+        let encrypted = self
+            .cipher
+            .encrypt(plaintext, aad)
+            .map_err(|_| ExternalAccountServiceError::EncryptionUnavailable)?;
+        serde_json::to_string(&encrypted)
+            .map(|json| format!("{ENVELOPE_PREFIX}{json}"))
+            .map_err(|_| ExternalAccountServiceError::Storage)
+    }
+
+    fn decrypt(&self, encoded: &str, aad: &[u8]) -> Result<String, ExternalAccountServiceError> {
+        decrypt_with(self.cipher.as_ref(), encoded, aad)
+    }
+
+    fn decrypt_account(
+        &self,
+        account: &ExternalAccount,
+    ) -> Result<ExternalAccountCredentials, ExternalAccountServiceError> {
+        let encoded = account
+            .credentials_encrypted
+            .as_deref()
+            .ok_or(ExternalAccountServiceError::EncryptionUnavailable)?;
+        let plain = self.decrypt(encoded, account.encryption_aad().as_bytes())?;
+        serde_json::from_str(&plain).map_err(|_| ExternalAccountServiceError::EncryptionUnavailable)
+    }
+
+    fn next_id(&self) -> Result<String, ExternalAccountServiceError> {
+        self.ids
+            .next_id()
+            .map(|id| id.as_decimal_string())
+            .map_err(|_| ExternalAccountServiceError::Storage)
+    }
+
+    fn refresh_lock(&self, account_code: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.refresh_locks
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .entry(account_code.to_owned())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    }
+}
+
+enum RefreshFailure {
+    Reauthorize,
+    Revoked,
+    Transient,
+}
+
+fn classify_refresh_failure(
+    error: &eliteforge_agent_external_account::ExternalAccountError,
+) -> RefreshFailure {
+    use eliteforge_agent_external_account::ExternalAccountError;
+    match error {
+        ExternalAccountError::ReauthorizationRequired { .. } | ExternalAccountError::Forbidden => {
+            RefreshFailure::Reauthorize
+        }
+        ExternalAccountError::Invalid(message) | ExternalAccountError::Provider(message) => {
+            let message = message.to_ascii_lowercase();
+            if message.contains("revok") {
+                RefreshFailure::Revoked
+            } else if message.contains("invalid_grant")
+                || message.contains("invalid grant")
+                || message.contains("expired")
+            {
+                RefreshFailure::Reauthorize
+            } else {
+                RefreshFailure::Transient
+            }
+        }
+        ExternalAccountError::EngineNotInstalled
+        | ExternalAccountError::NotConnected { .. }
+        | ExternalAccountError::InsufficientScopes { .. }
+        | ExternalAccountError::RateLimited => RefreshFailure::Transient,
+    }
+}
+
+fn refresh_failure_reason(
+    error: &eliteforge_agent_external_account::ExternalAccountError,
+) -> String {
+    match error {
+        eliteforge_agent_external_account::ExternalAccountError::ReauthorizationRequired {
+            reason,
+            ..
+        } => reason.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn token_expiry(grant: &ExternalAccountGrant, now: i64) -> Option<i64> {
+    grant
+        .expires_in
+        .filter(|seconds| *seconds > 0)
+        .map(|seconds| now.saturating_add((seconds as i64).saturating_mul(1000)))
+}
+
+/// Credential JSON of a grant. A grant without a refresh token inherits
+/// `fallback_refresh_token`, so a refresh or re-authorization never erases a
+/// refresh token the provider did not rotate (RFC 6749 §6).
+fn credential_payload(
+    grant: &ExternalAccountGrant,
+    expires_at: Option<i64>,
+    fallback_refresh_token: Option<&str>,
+) -> String {
+    let payload = ExternalAccountCredentials {
+        access_token: grant.access_token.expose().to_owned(),
+        refresh_token: grant
+            .refresh_token
+            .as_ref()
+            .filter(|token| !token.is_empty())
+            .map(|token| token.expose().to_owned())
+            .or_else(|| {
+                fallback_refresh_token
+                    .filter(|token| !token.trim().is_empty())
+                    .map(str::to_owned)
+            }),
+        token_type: DEFAULT_TOKEN_TYPE.to_owned(),
+        expires_at,
+    };
+    serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into())
+}
+
+fn decrypt_with(
+    cipher: &dyn VariableCipher,
+    encoded: &str,
+    aad: &[u8],
+) -> Result<String, ExternalAccountServiceError> {
+    let payload = encoded
+        .trim()
+        .strip_prefix(ENVELOPE_PREFIX)
+        .ok_or(ExternalAccountServiceError::EncryptionUnavailable)?;
+    let encrypted: EncryptedVariableValue = serde_json::from_str(payload)
+        .map_err(|_| ExternalAccountServiceError::EncryptionUnavailable)?;
+    cipher
+        .decrypt(&encrypted, aad)
+        .map_err(|_| ExternalAccountServiceError::EncryptionUnavailable)
+}
+
+/// Refresh token of the credentials already stored for `account`. A record
+/// without credentials yields `None`; unreadable credentials also yield
+/// `None` so a fresh authorization is not blocked by an old blob, but the
+/// failure is logged because the new grant then has no refresh token.
+fn stored_refresh_token(cipher: &dyn VariableCipher, account: &ExternalAccount) -> Option<String> {
+    let encoded = account.credentials_encrypted.as_deref()?;
+    let plain = match decrypt_with(cipher, encoded, account.encryption_aad().as_bytes()) {
+        Ok(plain) => plain,
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                account_code = %account.account_code,
+                "stored credentials are unreadable; the new grant keeps no refresh token"
+            );
+            return None;
+        }
+    };
+    let credentials: ExternalAccountCredentials = match serde_json::from_str(&plain) {
+        Ok(credentials) => credentials,
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                account_code = %account.account_code,
+                "stored credentials are malformed; the new grant keeps no refresh token"
+            );
+            return None;
+        }
+    };
+    credentials
+        .refresh_token
+        .filter(|token| !token.trim().is_empty())
+}
+
+fn lease(
+    account: &ExternalAccount,
+    credentials: &ExternalAccountCredentials,
+) -> ExternalCredentialLease {
+    ExternalCredentialLease {
+        account_code: account.account_code.clone(),
+        token_type: if credentials.token_type.trim().is_empty() {
+            DEFAULT_TOKEN_TYPE.to_owned()
+        } else {
+            credentials.token_type.clone()
+        },
+        bearer_token: SecretValue::new(credentials.access_token.clone()),
+        expires_at: account
+            .access_expires_at
+            .or(credentials.expires_at)
+            .unwrap_or(0)
+            .max(0) as u64,
+    }
+}
+
+fn check_usable(account: &ExternalAccount) -> Result<(), ExternalAccountServiceError> {
+    match account.status {
+        ExternalAccountStatus::Connected => Ok(()),
+        ExternalAccountStatus::Revoked => Err(reauthorization(
+            account,
+            "the grant was revoked at the provider; authorize again",
+        )),
+        ExternalAccountStatus::AuthRequired => Err(reauthorization(
+            account,
+            account
+                .last_error
+                .as_deref()
+                .unwrap_or("authorization is required again"),
+        )),
+    }
+}
+
+fn reauthorization(account: &ExternalAccount, reason: &str) -> ExternalAccountServiceError {
+    ExternalAccountServiceError::ReauthorizationRequired {
+        account_code: account.account_code.clone(),
+        reason: reason.to_owned(),
+    }
+}
+
+/// Lookup scopes of a run or request: the given workspace first, then the
+/// platform scope where the settings page connects accounts.
+fn lookup_scopes(workspace_code: &str) -> Vec<String> {
+    let workspace_code = normalize_workspace(workspace_code);
+    let mut scopes = vec![workspace_code];
+    if scopes[0] != PLATFORM_WORKSPACE_CODE {
+        scopes.push(PLATFORM_WORKSPACE_CODE.to_owned());
+    }
+    scopes
+}
+
+fn normalize_workspace(workspace_code: &str) -> String {
+    match workspace_code.trim() {
+        "" => PLATFORM_WORKSPACE_CODE.to_owned(),
+        value => value.to_owned(),
+    }
+}
+
+fn require_owner(user_code: &str) -> Result<(), ExternalAccountServiceError> {
+    if user_code.trim().is_empty() {
+        Err(ExternalAccountServiceError::Forbidden)
+    } else {
+        Ok(())
+    }
+}
+
+fn provider_display_name(
+    snapshot: Option<&ExternalAccountRuntimeSnapshot>,
+    provider_id: &str,
+) -> String {
+    snapshot
+        .and_then(|snapshot| snapshot.provider(provider_id))
+        .map(|provider| provider.spec.display_name.clone())
+        .unwrap_or_else(|| provider_id.to_owned())
+}
+
+fn required_pack_views(
+    snapshot: Option<&ExternalAccountRuntimeSnapshot>,
+    account_kind: &str,
+) -> Vec<ExternalAccountRequiredPackView> {
+    snapshot
+        .map(|snapshot| snapshot.requirements_for(account_kind))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|entry| ExternalAccountRequiredPackView {
+            pack_id: entry.pack_id.clone(),
+            pack_name: entry.pack_name.clone(),
+            scopes: entry.requirement.scopes.clone(),
+            required: entry.requirement.required,
+        })
+        .collect()
+}
+
+fn account_view(
+    snapshot: Option<&ExternalAccountRuntimeSnapshot>,
+    account: &ExternalAccount,
+) -> ExternalAccountView {
+    ExternalAccountView {
+        account_code: account.account_code.clone(),
+        account_kind: account.account_kind.clone(),
+        provider_id: account.provider_id.clone(),
+        display_name: provider_display_name(snapshot, &account.provider_id),
+        display_label: account.display_label.clone(),
+        is_default: account.is_default,
+        status: account.status,
+        granted_scopes: account.granted_scopes.clone(),
+        last_error: account.last_error.clone(),
+        created_at: account.created_at,
+        updated_at: account.updated_at,
+        used_by_packs: snapshot
+            .map(|snapshot| snapshot.requirements_for(&account.account_kind))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| ExternalAccountUsedByPackView {
+                pack_id: entry.pack_id.clone(),
+                pack_name: entry.pack_name.clone(),
+            })
+            .collect(),
+    }
+}

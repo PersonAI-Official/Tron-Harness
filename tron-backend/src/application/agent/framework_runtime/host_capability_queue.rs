@@ -1,11 +1,14 @@
 use super::FrameworkHost;
 use crate::application::assistant::NotificationInput;
+use crate::application::capability::center::CapabilityInstallRequest;
 use crate::application::capability::{
     CAPABILITY_CENTER_INSTALL_INCOMPLETE, CAPABILITY_QUEUE_ERROR_LIMIT,
     CAPABILITY_QUEUE_NAME_LIMIT, CAPABILITY_UNINSTALL_BUSY, CAPABILITY_UNINSTALL_INCOMPLETE,
     CAPABILITY_UNINSTALL_REFERENCED, CapabilityEnqueueRecord, CapabilityOperationRecord,
     CapabilityQueueItem, CapabilityQueueOperation, CapabilityQueueOutcome, CapabilityQueueStatus,
 };
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 const BUSY_MESSAGES: [&str; 3] = [
     "internal agent is busy",
@@ -29,6 +32,104 @@ pub struct CapabilityQueueSnapshot {
 struct QueueFailure {
     message: String,
     code: Option<String>,
+}
+
+/// Process-local linkage of queue items submitted as one dependency-aware
+/// install batch, so the runner can fail the rest of a batch when one item
+/// fails.
+///
+/// `CapabilityQueueItem` is persisted with a fixed column set, so the linkage
+/// deliberately stays in memory: after a restart every pending item is retried
+/// on its own. Item IDs come from the process-wide identity generator, so one
+/// process-wide ledger serves every profile.
+#[derive(Default)]
+struct InstallBatchLedger {
+    next_batch_id: u64,
+    /// Queued item id → batch id.
+    items: HashMap<String, u64>,
+    /// Batch id → item ids still expected to run.
+    batches: HashMap<u64, Vec<String>>,
+    /// Batch id → name of the pack whose install failed first.
+    failed: HashMap<u64, String>,
+}
+
+fn install_batch_ledger() -> &'static Mutex<InstallBatchLedger> {
+    static LEDGER: OnceLock<Mutex<InstallBatchLedger>> = OnceLock::new();
+    LEDGER.get_or_init(|| Mutex::new(InstallBatchLedger::default()))
+}
+
+impl InstallBatchLedger {
+    fn register(&mut self, item_ids: Vec<String>) -> u64 {
+        self.next_batch_id += 1;
+        let batch_id = self.next_batch_id;
+        for item_id in &item_ids {
+            self.items.insert(item_id.clone(), batch_id);
+        }
+        self.batches.insert(batch_id, item_ids);
+        batch_id
+    }
+
+    fn forget(&mut self, item_id: &str) {
+        let Some(batch_id) = self.items.remove(item_id) else {
+            return;
+        };
+        if let Some(items) = self.batches.get_mut(&batch_id) {
+            items.retain(|id| id != item_id);
+            if items.is_empty() {
+                self.batches.remove(&batch_id);
+                self.failed.remove(&batch_id);
+            }
+        }
+    }
+
+    /// Marks the item's batch failed and lists its sibling item ids that are
+    /// still expected to run.
+    fn fail(&mut self, item_id: &str, pack_name: &str) -> Vec<String> {
+        let Some(batch_id) = self.items.get(item_id).copied() else {
+            return Vec::new();
+        };
+        self.failed
+            .entry(batch_id)
+            .or_insert_with(|| pack_name.to_owned());
+        self.batches
+            .get(&batch_id)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter(|id| id.as_str() != item_id)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Name of the pack whose failed install stopped the item's batch.
+    fn failed_predecessor(&self, item_id: &str) -> Option<String> {
+        let batch_id = self.items.get(item_id)?;
+        self.failed.get(batch_id).cloned()
+    }
+}
+
+fn lock_install_batches() -> std::sync::MutexGuard<'static, InstallBatchLedger> {
+    install_batch_ledger()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn dependency_failed_message(locale: &str, failed_pack_name: &str) -> String {
+    tron_i18n::t!(
+        "capabilities.queue.dependency_failed",
+        locale = locale,
+        name = failed_pack_name
+    )
+}
+
+fn dependency_referenced_message(locale: &str, dependent_names: &[String]) -> String {
+    tron_i18n::t!(
+        "capabilities.uninstall_dependency_referenced",
+        locale = locale,
+        names = dependent_names.join(", ")
+    )
 }
 
 /// Clears the in-memory "running" marker on every exit path, including the
@@ -153,9 +254,19 @@ impl FrameworkHost {
         }
     }
 
+    fn next_sequence(&self) -> Result<i64, CapabilityQueueEnqueueError> {
+        self.0
+            .id_provider
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .next_id()
+            .map(|id| id.value())
+            .map_err(|error| CapabilityQueueEnqueueError::Unavailable(error.to_string()))
+    }
+
     /// Persist one operation intent. Identical pending operations are returned
     /// as-is, so a double click cannot create duplicate work; a forced uninstall
-    /// upgrades a waiting non-forced uninstall.
+    /// or disable upgrades a waiting non-forced one.
     pub fn enqueue_capability_operation(
         &self,
         pack_id: &str,
@@ -165,19 +276,15 @@ impl FrameworkHost {
         locale: &str,
     ) -> Result<(CapabilityQueueItem, bool), CapabilityQueueEnqueueError> {
         let item = CapabilityQueueItem {
-            sequence: self
-                .0
-                .id_provider
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .next_id()
-                .map_err(|error| CapabilityQueueEnqueueError::Unavailable(error.to_string()))?
-                .value(),
+            sequence: self.next_sequence()?,
             id: eliteforge_agent_core::SessionRecord::new("").id,
             pack_id: pack_id.to_owned(),
             pack_name: Self::normalize_pack_name(pack_id, pack_name),
             operation,
-            force: operation == CapabilityQueueOperation::Uninstall && force,
+            force: matches!(
+                operation,
+                CapabilityQueueOperation::Uninstall | CapabilityQueueOperation::Disable
+            ) && force,
             release_id: None,
             expected_installed_version: None,
             expected_sha256: None,
@@ -199,15 +306,75 @@ impl FrameworkHost {
         expected_sha256: &str,
         locale: &str,
     ) -> Result<(CapabilityQueueItem, bool), CapabilityQueueEnqueueError> {
-        let item = CapabilityQueueItem {
-            sequence: self
-                .0
-                .id_provider
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .next_id()
-                .map_err(|error| CapabilityQueueEnqueueError::Unavailable(error.to_string()))?
-                .value(),
+        let item = self.install_queue_item(
+            pack_id,
+            pack_name,
+            release_id,
+            expected_installed_version,
+            expected_sha256,
+            locale,
+        )?;
+        self.enqueue_queue_item(item)
+    }
+
+    /// Enqueue one dependency-aware install batch in the given topological
+    /// order and link its items so a failed install fails the rest of the batch.
+    /// The linkage is registered before anything is persisted, so the runner
+    /// sees it even when it picks up the first item immediately.
+    pub fn enqueue_capability_install_batch(
+        &self,
+        requests: &[CapabilityInstallRequest<'_>],
+        locale: &str,
+    ) -> Result<Vec<(CapabilityQueueItem, bool)>, CapabilityQueueEnqueueError> {
+        let mut items = Vec::with_capacity(requests.len());
+        for request in requests {
+            items.push(self.install_queue_item(
+                request.pack_id,
+                request.pack_name,
+                request.release_id,
+                request.expected_installed_version.clone(),
+                request.expected_sha256,
+                locale,
+            )?);
+        }
+        let item_ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
+        lock_install_batches().register(item_ids.clone());
+        let mut enqueued = Vec::with_capacity(items.len());
+        for (index, item) in items.into_iter().enumerate() {
+            let item_id = item_ids[index].clone();
+            match self.enqueue_queue_item(item) {
+                Ok((existing, was_empty)) => {
+                    if existing.id != item_id {
+                        // A pending install for the pack already existed; the
+                        // freshly built item was never persisted.
+                        lock_install_batches().forget(&item_id);
+                    }
+                    enqueued.push((existing, was_empty));
+                }
+                Err(error) => {
+                    // Queued items keep their linkage; forget the rest.
+                    let mut ledger = lock_install_batches();
+                    for item_id in &item_ids[index..] {
+                        ledger.forget(item_id);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Ok(enqueued)
+    }
+
+    fn install_queue_item(
+        &self,
+        pack_id: &str,
+        pack_name: &str,
+        release_id: &str,
+        expected_installed_version: Option<String>,
+        expected_sha256: &str,
+        locale: &str,
+    ) -> Result<CapabilityQueueItem, CapabilityQueueEnqueueError> {
+        Ok(CapabilityQueueItem {
+            sequence: self.next_sequence()?,
             id: eliteforge_agent_core::SessionRecord::new("").id,
             pack_id: pack_id.to_owned(),
             pack_name: Self::normalize_pack_name(pack_id, Some(pack_name)),
@@ -219,8 +386,7 @@ impl FrameworkHost {
             locale: locale.to_owned(),
             created_at: chrono::Utc::now().timestamp_millis(),
             status: CapabilityQueueStatus::Queued,
-        };
-        self.enqueue_queue_item(item)
+        })
     }
 
     fn capability_downloads_dir(&self) -> std::path::PathBuf {
@@ -421,8 +587,11 @@ impl FrameworkHost {
             // instead of reporting the release as not newer.
             return Ok(PreparedInstall::AlreadyInstalled);
         }
+        // Dependencies are resolved transitively; the queue installs them in
+        // front of this item within the same batch.
         if let Err(block) =
-            crate::application::capability::center::validate_release(&detail, &local)
+            crate::application::capability::center::validate_release(&detail, registry, &local)
+                .await
         {
             return Err(
                 crate::application::capability::center::install_block_message(block, &item.locale),
@@ -544,6 +713,14 @@ impl FrameworkHost {
             let Some(item) = pending.into_iter().next() else {
                 return Ok(());
             };
+            // An earlier item of the same install batch failed while this one
+            // was still being submitted: fail it without running.
+            if item.operation == CapabilityQueueOperation::Install
+                && let Some(predecessor) = lock_install_batches().failed_predecessor(&item.id)
+            {
+                self.complete_skipped_install(&item, service, &predecessor)?;
+                continue;
+            }
             // Reconfiguring while a run is active is rejected by the operations
             // below. Install can still download and stage while Agents are busy,
             // then wait for idle before importing into the runtime.
@@ -570,6 +747,9 @@ impl FrameworkHost {
                     error = %failure.message,
                     "queued capability operation skipped"
                 );
+                if item.operation == CapabilityQueueOperation::Install {
+                    self.fail_install_batch(&item, service)?;
+                }
                 continue;
             }
             let outcome: Result<Option<bool>, String> = {
@@ -604,6 +784,7 @@ impl FrameworkHost {
                 Ok(Some(enabled)) => {
                     if item.operation == CapabilityQueueOperation::Install {
                         self.remove_staged_download(&item.id);
+                        lock_install_batches().forget(&item.id);
                     }
                     let record = self.capability_queue_record(&item, true, None, None);
                     service.complete(&item.id, &record)?;
@@ -630,6 +811,7 @@ impl FrameworkHost {
                     service.complete(&item.id, &record)?;
                     if item.operation == CapabilityQueueOperation::Install {
                         self.notify_capability_queue_result(&item, Err(&message));
+                        self.fail_install_batch(&item, service)?;
                     }
                     tracing::warn!(
                         pack = %item.pack_id,
@@ -639,6 +821,61 @@ impl FrameworkHost {
                     );
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// Complete `item` as failed because `failed_pack_name`'s install in the
+    /// same batch failed first; the item never runs.
+    fn complete_skipped_install(
+        &self,
+        item: &CapabilityQueueItem,
+        service: &crate::application::capability::CapabilityQueueService,
+        failed_pack_name: &str,
+    ) -> Result<(), String> {
+        let message = dependency_failed_message(&item.locale, failed_pack_name);
+        self.remove_staged_download(&item.id);
+        self.record_pack_failure(&item.pack_id, message.clone(), false);
+        let record = self.capability_queue_record(
+            item,
+            false,
+            Some(message.clone()),
+            Some(CAPABILITY_CENTER_INSTALL_INCOMPLETE.into()),
+        );
+        service.complete(&item.id, &record)?;
+        self.notify_capability_queue_result(item, Err(&message));
+        lock_install_batches().forget(&item.id);
+        tracing::warn!(
+            pack = %item.pack_id,
+            failed_pack = failed_pack_name,
+            "queued capability install skipped after a failed dependency"
+        );
+        Ok(())
+    }
+
+    /// Fail every still-queued item that shares the failed item's install batch.
+    /// Items submitted after this point are caught by the head check in
+    /// [`Self::process_capability_queue`].
+    fn fail_install_batch(
+        &self,
+        item: &CapabilityQueueItem,
+        service: &crate::application::capability::CapabilityQueueService,
+    ) -> Result<(), String> {
+        let siblings = {
+            let mut ledger = lock_install_batches();
+            let siblings = ledger.fail(&item.id, &item.pack_name);
+            ledger.forget(&item.id);
+            siblings
+        };
+        if siblings.is_empty() {
+            return Ok(());
+        }
+        let pending = service.items()?;
+        for sibling in pending
+            .into_iter()
+            .filter(|sibling| siblings.contains(&sibling.id))
+        {
+            self.complete_skipped_install(&sibling, service, &item.pack_name)?;
         }
         Ok(())
     }
@@ -720,7 +957,7 @@ impl FrameworkHost {
                         .then(|| CAPABILITY_UNINSTALL_INCOMPLETE.to_string()),
                 });
             }
-            return None;
+            return self.enabled_dependent_failure(item).await;
         }
         let root = self.0.pack_root.clone();
         let pack_id = item.pack_id.clone();
@@ -740,7 +977,7 @@ impl FrameworkHost {
         let failure_code = (item.operation == CapabilityQueueOperation::Uninstall)
             .then(|| CAPABILITY_UNINSTALL_INCOMPLETE.to_string());
         match installed {
-            Ok(Ok(true)) => None,
+            Ok(Ok(true)) => self.enabled_dependent_failure(item).await,
             Ok(Ok(false)) => Some(QueueFailure {
                 message: tron_i18n::t!(
                     "capabilities.queue.pack_missing",
@@ -758,6 +995,52 @@ impl FrameworkHost {
                 code: failure_code,
             }),
         }
+    }
+
+    /// Removing or disabling a pack that enabled installed packs still depend
+    /// on needs an explicit force; the failure keeps the referenced code so the
+    /// UI can offer it.
+    async fn enabled_dependent_failure(&self, item: &CapabilityQueueItem) -> Option<QueueFailure> {
+        if item.force
+            || !matches!(
+                item.operation,
+                CapabilityQueueOperation::Uninstall | CapabilityQueueOperation::Disable
+            )
+        {
+            return None;
+        }
+        let dependents = match crate::application::capability::center::enabled_dependents_of(
+            self,
+            &item.locale,
+            &item.pack_id,
+        )
+        .await
+        {
+            Ok(dependents) => dependents,
+            Err(error) => {
+                // Without the manifest catalog the check cannot decide; let the
+                // runtime's own reference checks run instead of blocking.
+                tracing::warn!(
+                    %error,
+                    pack = %item.pack_id,
+                    "installed pack catalog unavailable; skipping dependent check"
+                );
+                return None;
+            }
+        };
+        if dependents.is_empty() {
+            return None;
+        }
+        Some(QueueFailure {
+            message: dependency_referenced_message(
+                &item.locale,
+                &dependents
+                    .iter()
+                    .map(|(_, name)| name.clone())
+                    .collect::<Vec<_>>(),
+            ),
+            code: Some(CAPABILITY_UNINSTALL_REFERENCED.into()),
+        })
     }
 
     /// Maps a runtime failure to the log's localized message and stable code.

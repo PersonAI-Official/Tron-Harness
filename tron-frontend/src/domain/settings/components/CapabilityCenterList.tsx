@@ -107,10 +107,8 @@ export function CapabilityCenterList({
                     )}
                     {pack.updateAvailable ? (
                       <Badge variant="warning">{text("updatable")}</Badge>
-                    ) : pack.installedVersion ? (
-                      <Badge variant={pack.enabled ? "success" : "outline"}>
-                        {text(pack.enabled ? "enabled" : "disabled")}
-                      </Badge>
+                    ) : pack.installedVersion && !pack.enabled ? (
+                      <Badge variant="outline">{text("disabled")}</Badge>
                     ) : null}
                     {queued && (
                       <Badge variant="info">
@@ -122,9 +120,11 @@ export function CapabilityCenterList({
                       </Badge>
                     )}
                     {pack.category && (
-                      <span className="break-words text-xs text-[var(--color-on-surface-variant)]">
-                        {pack.category}
-                      </span>
+                      <Badge variant="outline">
+                        {t(`capabilityCenter.categoryNames.${pack.category}`, {
+                          defaultValue: pack.category,
+                        })}
+                      </Badge>
                     )}
                   </div>
                 </div>
@@ -140,7 +140,7 @@ export function CapabilityCenterList({
                       )
                     : pack.releaseId
                     ? pack.description
-                    : text("localDescription")}
+                    : pack.description.trim() || text("localDescription")}
                 </p>
                 <p className="truncate font-mono text-xs text-[var(--color-on-surface-variant)]">
                   {pack.packId}

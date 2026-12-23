@@ -45,6 +45,7 @@ export const settingsNavKeywords: Readonly<Record<string, readonly string[]>> = 
   "/settings/observability/metrics": ["metric", "metrics", "stats", "指标", "统计"],
   "/settings/observability/logs": ["log", "logs", "logging", "日志"],
   "/settings/code-repositories": ["git", "repo", "repository", "github", "gitlab", "gitee", "code", "代码仓库", "仓库"],
+  "/settings/external-accounts": ["external", "account", "accounts", "oauth", "oauth2", "google", "gmail", "connect", "authorization", "外部账号", "账号", "授权", "连接"],
   "/settings/mcp-servers": ["mcp", "server", "protocol", "tool", "MCP服务", "服务"],
   "/admin/workspace": ["workspace", "space", "tenant", "admin", "工作空间", "空间"],
   "/settings/session-management": ["session", "chat", "history", "conversation", "会话管理", "会话", "聊天记录"],

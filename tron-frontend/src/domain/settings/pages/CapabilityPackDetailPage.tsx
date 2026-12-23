@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Package } from "lucide-react";
-import { useParams, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MarkdownContent } from "@/components/markdown-content/MarkdownContent";
 import { capabilityDescription, capabilityPackDetails } from "../model/capabilityDescription";
 import { PageHeader, SurfaceCard } from "@/shared";
 import { getCapabilityPack, type CapabilityPackRecord } from "../api/capabilityApi";
+import {
+  readPackRelations,
+  type CapabilityPackDependencyStatus,
+} from "../api/capabilityCenterApi";
 import { CapabilityPackSettingsPanel } from "../components/CapabilityPackSettingsPanel";
 
 const CONTENT_KIND_ORDER = [
@@ -17,6 +22,30 @@ const CONTENT_KIND_ORDER = [
 ] as const;
 
 const NAVIGATION_KINDS = new Set(["NavigationDomain", "NavigationMenu", "NavigationLayout"]);
+
+const EXTERNAL_ACCOUNTS_HREF = "/settings/external-accounts";
+
+const DEPENDENCY_BADGE_VARIANT: Record<
+  CapabilityPackDependencyStatus,
+  NonNullable<BadgeProps["variant"]>
+> = {
+  installed: "outline",
+  missing: "error",
+  incompatible: "warning",
+};
+
+function isDependencyStatus(
+  status: string
+): status is CapabilityPackDependencyStatus {
+  return status in DEPENDENCY_BADGE_VARIANT;
+}
+
+function packHref(packId: string) {
+  return `/settings/capability-packs/${encodeURIComponent(packId)}`;
+}
+
+const LINK_ROW_CLASS =
+  "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function CapabilityPackDetailPage() {
   const { packId } = useParams<{ packId: string }>();
@@ -76,6 +105,9 @@ export function CapabilityPackDetailPage() {
   const defaultKind = contentGroups.find(({ items }) => items.length > 0)?.kind ?? CONTENT_KIND_ORDER[0];
   const readme = record?.readme?.trim();
   const configurable = record?.configurable === true;
+  // Relation fields are optional on the wire; absent lists read as empty.
+  const { dependencies, dependents, externalAccounts } = readPackRelations(record);
+  const hasRelations = dependencies.length > 0 || dependents.length > 0;
   const availableTabs = [
     ...(readme ? ["readme"] : []),
     ...(configurable ? ["settings"] : []),
@@ -112,11 +144,48 @@ export function CapabilityPackDetailPage() {
           {record.id.startsWith("tron.computer-use") && <div><dt className="text-[var(--color-on-surface-variant)]">{pageT("cuaDriverSdkVersion")}</dt><dd className="mt-1 break-words font-medium">{record.cuaDriverSdkVersion ?? pageT("versionUndeclared")}</dd></div>}
           {([["provider", record.provider], ["updatedAt", record.updatedAt ?? "—"]] as const).map(([key, value]) => <div key={key}><dt className="text-[var(--color-on-surface-variant)]">{pageT(key)}</dt><dd className="mt-1 break-words font-medium">{value}</dd></div>)}
         </dl>
+        {externalAccounts.length > 0 && <div className="flex flex-wrap items-start justify-between gap-3 border-t border-[var(--color-outline-variant)] pt-3">
+          <div className="min-w-0">
+            <h2 className="text-sm font-medium">{pageT("externalAccounts")}</h2>
+            <ul className="mt-2 space-y-2">
+              {externalAccounts.map((account, index) => <li key={`${account.accountKind}-${index}`} className="min-w-0 text-sm">
+                <div className="flex flex-wrap items-center gap-2"><span className="break-words">{account.accountKind}</span><Badge variant="outline">{pageT(account.required ? "externalAccountRequired" : "externalAccountOptional")}</Badge></div>
+                {account.scopes.length > 0 && <p className="mt-1 break-all font-mono text-xs leading-5 text-[var(--color-on-surface-variant)]">{pageT("externalAccountScopes")}: {account.scopes.join(", ")}</p>}
+              </li>)}
+            </ul>
+          </div>
+          <Button variant="outline" size="sm" nativeButton={false} render={<Link to={EXTERNAL_ACCOUNTS_HREF} />}>{pageT("goAuthorize")}</Button>
+        </div>}
       </SurfaceCard>
       {record.lastError ? <SurfaceCard role="alert" className="border-[var(--color-error)]/30 bg-[var(--color-error-container)] text-sm text-[var(--color-on-error-container)]">
         <p className="font-medium">{pageT("lastErrorTitle")}</p>
         <p className="mt-1 whitespace-pre-wrap break-words">{record.lastError}</p>
       </SurfaceCard> : null}
+      {hasRelations && <div className="grid gap-4 lg:grid-cols-2">
+        {dependencies.length > 0 && <SurfaceCard className="min-w-0 p-4" aria-labelledby="capability-pack-dependencies">
+          <h2 id="capability-pack-dependencies" className="text-sm font-medium">{pageT("dependencies")}</h2>
+          <ul className="mt-1 divide-y divide-[var(--color-outline-variant)]">
+            {dependencies.map((dependency) => <li key={dependency.packId} className="min-w-0">
+              <Link to={packHref(dependency.packId)} className={LINK_ROW_CLASS}>
+                <span className="min-w-0 flex-1 basis-40 break-words font-medium">{dependency.name || dependency.packId}</span>
+                <span className="font-mono text-xs text-[var(--color-on-surface-variant)]">{dependency.requiredVersion ?? "—"}{dependency.installedVersion ? ` · ${pageT("installedVersion")} ${dependency.installedVersion}` : ""}</span>
+                {isDependencyStatus(dependency.status) ? <Badge variant={DEPENDENCY_BADGE_VARIANT[dependency.status]}>{pageT(`dependencyStatus.${dependency.status}`)}</Badge> : <Badge variant="outline">{dependency.status}</Badge>}
+              </Link>
+            </li>)}
+          </ul>
+        </SurfaceCard>}
+        {dependents.length > 0 && <SurfaceCard className="min-w-0 p-4" aria-labelledby="capability-pack-dependents">
+          <h2 id="capability-pack-dependents" className="text-sm font-medium">{pageT("dependents")}</h2>
+          <ul className="mt-1 divide-y divide-[var(--color-outline-variant)]">
+            {dependents.map((dependent) => <li key={dependent.packId} className="min-w-0">
+              <Link to={packHref(dependent.packId)} className={LINK_ROW_CLASS}>
+                <span className="min-w-0 flex-1 basis-40 break-words font-medium">{dependent.name || dependent.packId}</span>
+                <Badge variant={dependent.enabled === true ? "success" : "outline"}>{pageT(dependent.enabled === true ? "effective" : "inactive")}</Badge>
+              </Link>
+            </li>)}
+          </ul>
+        </SurfaceCard>}
+      </div>}
       <Tabs key={record.id} value={selectedTab} onValueChange={handleTabChange} className="min-w-0">
         <TabsList aria-label={pageT("contents")} className="max-w-full flex-wrap justify-start gap-1 box-border! group-data-horizontal/tabs:h-auto">
           {readme && <TabsTrigger value="readme" className="flex-none px-2 2xl:px-3">README</TabsTrigger>}

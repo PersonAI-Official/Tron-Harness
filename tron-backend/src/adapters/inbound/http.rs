@@ -6,6 +6,7 @@ pub mod capabilities;
 pub mod chats;
 pub mod connectors;
 pub mod directories;
+pub mod external_accounts;
 pub mod frontend;
 pub mod mcp;
 pub mod models;

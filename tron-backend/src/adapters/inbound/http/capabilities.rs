@@ -1,9 +1,12 @@
 use crate::{
     app::AppState,
-    application::agent::{
-        PackConfigurationError, PackConfigurationSnapshot,
-        installed_extension_implementations_with_uninstalled,
-        query_installed_capability_packs_with_uninstalled,
+    application::{
+        agent::{
+            CapabilityPackInfo, PackConfigurationError, PackConfigurationSnapshot,
+            installed_extension_implementations_with_uninstalled,
+            query_installed_capability_packs_with_uninstalled,
+        },
+        capability::CAPABILITY_UNINSTALL_REFERENCED,
     },
     response::ApiResponse,
 };
@@ -212,13 +215,26 @@ async fn list_capability_packs(
     let uninstalled = state.agent_framework.uninstalled_builtin_packs();
     let root = state.agent_framework.pack_root().to_path_buf();
     let records = tokio::task::spawn_blocking(move || {
-        query_installed_capability_packs_with_uninstalled(
+        let records = query_installed_capability_packs_with_uninstalled(
             &root,
             &locale,
             query.include_contents,
             query.id.as_deref(),
             &uninstalled,
-        )
+        )?;
+        // The active state of dependents must come from the whole installed
+        // set, not only from a response filtered by pack id.
+        let installed = query_installed_capability_packs_with_uninstalled(
+            &root,
+            &locale,
+            false,
+            None,
+            &uninstalled,
+        )?
+        .into_iter()
+        .map(|pack| pack.id)
+        .collect::<Vec<_>>();
+        Ok((records, installed))
     })
     .await;
     match records {
@@ -228,21 +244,25 @@ async fn list_capability_packs(
             error.to_string(),
         ),
         Ok(result) => match result {
-            Ok(records) => {
+            Ok((mut records, installed)) => {
                 let errors = state.agent_framework.pack_errors();
-                Json(ApiResponse::success(
-                    records
-                        .into_iter()
-                        .map(|mut pack| {
-                            if pack.kind == "capability" {
-                                pack.effective = state.agent_framework.is_pack_active(&pack.id);
-                            }
-                            pack.last_error = errors.get(&pack.id).cloned();
-                            pack
-                        })
-                        .collect::<Vec<_>>(),
-                ))
-                .into_response()
+                let active = installed
+                    .into_iter()
+                    .map(|id| {
+                        let enabled = state.agent_framework.is_pack_active(&id);
+                        (id, enabled)
+                    })
+                    .collect();
+                for pack in &mut records {
+                    if pack.kind == "capability" {
+                        pack.effective = state.agent_framework.is_pack_active(&pack.id);
+                    }
+                    pack.last_error = errors.get(&pack.id).cloned();
+                }
+                // `dependents[].enabled` follows the host's active state of the
+                // full installed set.
+                CapabilityPackInfo::sync_dependent_enabled_with(&mut records, &active);
+                Json(ApiResponse::success(records)).into_response()
             }
             Err(error) => failure(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -352,10 +372,6 @@ async fn set_extension_implementation_enabled(
     }
 }
 
-#[derive(Deserialize)]
-struct EnabledRequest {
-    enabled: bool,
-}
 /// Both the synchronous enable endpoint and the queued endpoint reject a
 /// package that is neither built in nor installed. Keeping one check means the
 /// queued path cannot enqueue a target that the direct path would refuse.
@@ -402,6 +418,100 @@ async fn ensure_pack_available(state: &AppState, id: &str, locale: &str) -> Resu
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EnabledRequest {
+    enabled: bool,
+    /// Disabling proceeds even though enabled installed packs still depend on
+    /// this one.
+    #[serde(default)]
+    force: bool,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReferencedDependentVo {
+    pack_id: String,
+    name: String,
+    enabled: bool,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PackReferencedVo {
+    pack_id: String,
+    /// Enabled installed packs whose manifest depends on the target.
+    referenced_by: Vec<ReferencedDependentVo>,
+    force_available: bool,
+}
+
+/// Shared guard for the direct uninstall and disable endpoints: an enabled
+/// installed pack that still depends on the target blocks the change unless
+/// the request is forced. Reuses the referenced code so the UI can offer the
+/// force confirmation.
+async fn referenced_dependents_response(
+    state: &AppState,
+    pack_id: &str,
+    force: bool,
+    locale: &str,
+) -> Option<Response> {
+    if force {
+        return None;
+    }
+    let dependents = match crate::application::capability::center::enabled_dependents_of(
+        &state.agent_framework,
+        locale,
+        pack_id,
+    )
+    .await
+    {
+        Ok(dependents) => dependents,
+        Err(error) => {
+            // Without the manifest catalog the check cannot decide; let the
+            // runtime's own reference checks run instead of blocking.
+            tracing::warn!(
+                %error,
+                pack = pack_id,
+                "installed pack catalog unavailable; skipping dependent check"
+            );
+            return None;
+        }
+    };
+    if dependents.is_empty() {
+        return None;
+    }
+    let names = dependents
+        .iter()
+        .map(|(_, name)| name.clone())
+        .collect::<Vec<_>>();
+    Some(
+        (
+            StatusCode::CONFLICT,
+            Json(ApiResponse {
+                code: CAPABILITY_UNINSTALL_REFERENCED,
+                message: tron_i18n::t!(
+                    "capabilities.uninstall_dependency_referenced",
+                    locale = locale,
+                    names = names.join(", ")
+                ),
+                data: PackReferencedVo {
+                    pack_id: pack_id.to_owned(),
+                    referenced_by: dependents
+                        .into_iter()
+                        .map(|(pack_id, name)| ReferencedDependentVo {
+                            pack_id,
+                            name,
+                            enabled: true,
+                        })
+                        .collect(),
+                    force_available: true,
+                },
+            }),
+        )
+            .into_response(),
+    )
+}
+
 async fn set_pack_enabled(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -414,6 +524,12 @@ async fn set_pack_enabled(
             .and_then(|value| value.to_str().ok()),
     );
     if let Err(response) = ensure_pack_available(&state, &id, &locale).await {
+        return response;
+    }
+    if !request.enabled
+        && let Some(response) =
+            referenced_dependents_response(&state, &id, request.force, &locale).await
+    {
         return response;
     }
     match state
@@ -516,6 +632,11 @@ async fn uninstall_pack(
     Path(id): Path<String>,
     Query(query): Query<UninstallPackQuery>,
 ) -> Response {
+    if let Some(response) =
+        referenced_dependents_response(&state, &id, query.force, &auth.locale).await
+    {
+        return response;
+    }
     match state.agent_framework.uninstall_pack(&id, query.force).await {
         Ok(()) => Json(ApiResponse::protocol_success(UninstallPackVo {
             id,

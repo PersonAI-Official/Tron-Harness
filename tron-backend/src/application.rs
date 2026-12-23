@@ -4,6 +4,7 @@ pub mod chat;
 pub mod chat_auto_model_router;
 pub mod connector;
 pub mod directory;
+pub mod external_account;
 pub mod llm;
 pub mod mcp;
 pub mod model;

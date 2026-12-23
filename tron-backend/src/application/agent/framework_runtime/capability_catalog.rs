@@ -7,6 +7,41 @@ use contents::{CapabilityContentInfo, builtin_contents, installed_contents};
 #[path = "capability_readme.rs"]
 mod readme;
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilityPackDependency {
+    pub pack_id: String,
+    /// Display name of the dependency when it is installed; the ID otherwise.
+    pub name: String,
+    pub required_version: String,
+    /// Version currently on disk for the dependency, whatever its status.
+    pub installed_version: Option<String>,
+    pub status: CapabilityPackDependencyStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CapabilityPackDependencyStatus {
+    /// An installed version satisfies the requirement.
+    Installed,
+    /// The dependency is not installed.
+    Missing,
+    /// Installed, but no installed version satisfies the requirement.
+    Incompatible,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilityPackDependent {
+    /// Installed pack whose manifest declares a dependency on this pack.
+    pub pack_id: String,
+    pub name: String,
+    /// Whether the dependent is currently active. The catalog reads manifests
+    /// only, so callers that know the host state refresh this through
+    /// [`CapabilityPackInfo::sync_dependent_enabled`] after fixing `effective`.
+    pub enabled: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CapabilityPackInfo {
@@ -27,6 +62,62 @@ pub struct CapabilityPackInfo {
     pub kind: String,
     pub category: Option<String>,
     pub contents: Vec<CapabilityContentInfo>,
+    /// Manifest dependencies of the latest installed release, resolved against
+    /// the other installed packs. Empty for built-in packs, which have no
+    /// on-disk manifest.
+    pub dependencies: Vec<CapabilityPackDependency>,
+    /// Installed packs whose manifest declares a dependency on this pack.
+    pub dependents: Vec<CapabilityPackDependent>,
+    /// External account kinds and scopes the package may use, read from its
+    /// manifest. Empty for built-in packs, which have no on-disk manifest.
+    pub external_accounts: Vec<eliteforge_agent_external_account::ExternalAccountRequirement>,
+}
+
+impl CapabilityPackInfo {
+    /// Whether the pack's manifest declares a dependency on `pack_id`.
+    pub fn depends_on(&self, pack_id: &str) -> bool {
+        self.dependencies.iter().any(|d| d.pack_id == pack_id)
+    }
+
+    /// Installed, active packs whose manifest declares a dependency on `pack_id`.
+    pub fn enabled_dependents<'a>(
+        packs: &'a [CapabilityPackInfo],
+        pack_id: &str,
+    ) -> Vec<&'a CapabilityPackInfo> {
+        packs
+            .iter()
+            .filter(|pack| pack.effective && pack.id != pack_id && pack.depends_on(pack_id))
+            .collect()
+    }
+
+    /// Refresh every `dependents[].enabled` from the listed pack's own
+    /// `effective` value.
+    ///
+    /// The catalog functions only read manifests and cannot see the host's
+    /// active state, so a caller that fixes `effective` afterwards (for example
+    /// with `FrameworkHost::is_pack_active`) must call this before serializing.
+    pub fn sync_dependent_enabled(packs: &mut [CapabilityPackInfo]) {
+        let active: std::collections::BTreeMap<String, bool> = packs
+            .iter()
+            .map(|pack| (pack.id.clone(), pack.effective))
+            .collect();
+        Self::sync_dependent_enabled_with(packs, &active);
+    }
+
+    /// Resolve `dependents[].enabled` from an explicit active map. A caller that
+    /// filtered the records (for example by pack id) must build the map from
+    /// the whole installed set, because a dependent is then absent from the
+    /// response and must not be reported as disabled.
+    pub fn sync_dependent_enabled_with(
+        packs: &mut [CapabilityPackInfo],
+        active: &std::collections::BTreeMap<String, bool>,
+    ) {
+        for pack in packs.iter_mut() {
+            for dependent in &mut pack.dependents {
+                dependent.enabled = active.get(&dependent.pack_id).copied().unwrap_or(false);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -128,6 +219,85 @@ pub(super) fn latest_installed_manifests(
         }
     }
     Ok(latest.into_values().collect())
+}
+
+/// Dependency declarations of every installed manifest, joined into
+/// per-pack dependency statuses and reverse edges. Built-in packs have no
+/// on-disk manifest, so they only ever appear as dependents.
+#[derive(Debug, Default)]
+struct InstalledPackGraph {
+    dependencies: std::collections::BTreeMap<String, Vec<CapabilityPackDependency>>,
+    dependents: std::collections::BTreeMap<String, Vec<CapabilityPackDependent>>,
+}
+
+impl InstalledPackGraph {
+    fn read(root: &std::path::Path) -> Result<Self, String> {
+        Ok(Self::from_manifests(&latest_installed_manifests(root)?))
+    }
+
+    fn from_manifests(manifests: &[InstalledManifest]) -> Self {
+        let installed: std::collections::BTreeMap<
+            &str,
+            (
+                &semver::Version,
+                &eliteforge_agent_capability_runtime::CapabilityPackManifest,
+            ),
+        > = manifests
+            .iter()
+            .map(|(version, _, manifest)| (manifest.id.as_str(), (version, manifest)))
+            .collect();
+        let mut graph = Self::default();
+        for (_, _, manifest) in manifests {
+            let dependencies = manifest
+                .dependencies
+                .iter()
+                .map(|dependency| {
+                    let found = installed.get(dependency.id.as_str());
+                    let (installed_version, status) = match found {
+                        Some((version, _)) if dependency.version.matches(version) => (
+                            Some(version.to_string()),
+                            CapabilityPackDependencyStatus::Installed,
+                        ),
+                        Some((version, _)) => (
+                            Some(version.to_string()),
+                            CapabilityPackDependencyStatus::Incompatible,
+                        ),
+                        None => (None, CapabilityPackDependencyStatus::Missing),
+                    };
+                    CapabilityPackDependency {
+                        pack_id: dependency.id.clone(),
+                        name: found
+                            .map(|(_, depender_manifest)| depender_manifest.name.clone())
+                            .unwrap_or_else(|| dependency.id.clone()),
+                        required_version: dependency.version.to_string(),
+                        installed_version,
+                        status,
+                    }
+                })
+                .collect();
+            graph.dependencies.insert(manifest.id.clone(), dependencies);
+            for dependency in &manifest.dependencies {
+                graph
+                    .dependents
+                    .entry(dependency.id.clone())
+                    .or_default()
+                    .push(CapabilityPackDependent {
+                        pack_id: manifest.id.clone(),
+                        name: manifest.name.clone(),
+                        enabled: false,
+                    });
+            }
+        }
+        graph
+    }
+
+    fn dependencies_of(&self, id: &str) -> Vec<CapabilityPackDependency> {
+        self.dependencies.get(id).cloned().unwrap_or_default()
+    }
+
+    fn dependents_of(&self, id: &str) -> Vec<CapabilityPackDependent> {
+        self.dependents.get(id).cloned().unwrap_or_default()
+    }
 }
 
 /// Read the latest installed manifest's `config_schema`, if any.
@@ -242,7 +412,9 @@ pub fn query_installed_capability_packs_with_uninstalled(
     }
     // Imported metadata belongs to its provider; never translate by a colliding
     // built-in call name or activate a plugin merely to display its manifest.
-    for (_, path, manifest) in latest_installed_manifests(root)?
+    let manifests = latest_installed_manifests(root)?;
+    let graph = InstalledPackGraph::from_manifests(&manifests);
+    for (_, path, manifest) in manifests
         .into_iter()
         .filter(|(_, _, manifest)| id.is_none_or(|id| manifest.id == id))
     {
@@ -272,23 +444,28 @@ pub fn query_installed_capability_packs_with_uninstalled(
                 None
             },
             contents,
-            id: manifest.id,
-            name: manifest.name,
+            id: manifest.id.clone(),
+            name: manifest.name.clone(),
             version: manifest.version.to_string(),
-            description: tron_i18n::translate(
-                locale,
-                "agent_runtime.capability.imported_package_description",
-            )
-            .into_owned(),
+            description: installed_description(&manifest, &path, locale),
             provider: tron_i18n::translate(locale, "agent_runtime.capability.external_provider")
                 .into_owned(),
             updated_at: None,
             effective: false,
             builtin: false,
             kind: "capability".into(),
-            category: None,
+            category: manifest.category.clone(),
+            dependencies: graph.dependencies_of(&manifest.id),
+            dependents: graph.dependents_of(&manifest.id),
+            external_accounts: manifest.external_accounts.clone(),
         });
     }
+    // Built-in packs carry no manifest dependencies but can still be depended on
+    // by imported packs.
+    for pack in packs.iter_mut().filter(|pack| pack.builtin) {
+        pack.dependents = graph.dependents_of(&pack.id);
+    }
+    CapabilityPackInfo::sync_dependent_enabled(&mut packs);
     Ok(packs)
 }
 
@@ -368,6 +545,50 @@ pub fn builtin_pack_categories() -> Vec<String> {
     .collect()
 }
 
+/// Card description of an installed pack: the provider's localized
+/// `manifest.description` first, then the README's first paragraph, and the
+/// generic imported-package text only when a pack documents itself nowhere.
+fn installed_description(
+    manifest: &eliteforge_agent_capability_runtime::CapabilityPackManifest,
+    path: &std::path::Path,
+    locale: &str,
+) -> String {
+    if let Some(text) = localized_manifest_text(&manifest.description, locale) {
+        return text;
+    }
+    if let Some(text) = readme::installed_summary(path, locale) {
+        return text;
+    }
+    tron_i18n::translate(
+        locale,
+        "agent_runtime.capability.imported_package_description",
+    )
+    .into_owned()
+}
+
+/// Pick the entry closest to the requested locale: exact tag, then the bare
+/// language, then English, then whichever entry the provider wrote first.
+pub(super) fn localized_manifest_text(
+    texts: &std::collections::BTreeMap<String, String>,
+    locale: &str,
+) -> Option<String> {
+    if texts.is_empty() {
+        return None;
+    }
+    let locale = locale.trim().to_ascii_lowercase();
+    let language = locale.split('-').next().unwrap_or_default().to_owned();
+    let find = |matches: &dyn Fn(&str) -> bool| {
+        texts
+            .iter()
+            .find(|(tag, _)| matches(&tag.trim().to_ascii_lowercase()))
+            .map(|(_, text)| text.clone())
+    };
+    find(&|tag| tag == locale)
+        .or_else(|| find(&|tag| tag == language))
+        .or_else(|| find(&|tag| tag == "en" || tag.starts_with("en-")))
+        .or_else(|| texts.values().next().cloned())
+}
+
 pub fn install_capability_pack(
     root: &std::path::Path,
     bytes: &[u8],
@@ -380,6 +601,7 @@ pub fn install_capability_pack(
         .install_bytes(bytes, policy)
         .map_err(|error| error.to_string())?;
     let contents = installed_contents(&installed.path, &installed.manifest, locale)?;
+    let graph = InstalledPackGraph::read(root)?;
     Ok(CapabilityPackInfo {
         last_error: None,
         configurable: !installed.manifest.config_schema.is_null(),
@@ -389,21 +611,20 @@ pub fn install_capability_pack(
         )?,
         readme: None,
         contents,
-        id: installed.manifest.id,
-        name: installed.manifest.name,
+        id: installed.manifest.id.clone(),
+        name: installed.manifest.name.clone(),
         version: installed.manifest.version.to_string(),
-        description: tron_i18n::translate(
-            locale,
-            "agent_runtime.capability.imported_package_description",
-        )
-        .into_owned(),
+        description: installed_description(&installed.manifest, &installed.path, locale),
         provider: tron_i18n::translate(locale, "agent_runtime.capability.external_provider")
             .into_owned(),
         updated_at: None,
         effective: false,
         builtin: false,
         kind: "capability".into(),
-        category: None,
+        category: installed.manifest.category.clone(),
+        dependencies: graph.dependencies_of(&installed.manifest.id),
+        dependents: graph.dependents_of(&installed.manifest.id),
+        external_accounts: installed.manifest.external_accounts.clone(),
     })
 }
 
@@ -516,6 +737,11 @@ fn capability_pack_entries(
             builtin: true,
             kind: "capability".into(),
             category: builtin_pack_category(id).map(str::to_owned),
+            // Built-in packs have no on-disk manifest; dependents are patched
+            // in by the installed-pack queries.
+            dependencies: vec![],
+            dependents: vec![],
+            external_accounts: vec![],
         },
     )
     .collect()
@@ -524,13 +750,12 @@ fn capability_pack_entries(
 pub fn capability_pack_catalog_with_state(
     enabled: &std::collections::BTreeMap<String, bool>,
 ) -> Vec<CapabilityPackInfo> {
-    capability_pack_catalog()
-        .into_iter()
-        .map(|mut pack| {
-            pack.effective = enabled.get(&pack.id).copied().unwrap_or(true);
-            pack
-        })
-        .collect()
+    let mut packs = capability_pack_catalog();
+    for pack in packs.iter_mut() {
+        pack.effective = enabled.get(&pack.id).copied().unwrap_or(true);
+    }
+    CapabilityPackInfo::sync_dependent_enabled(&mut packs);
+    packs
 }
 
 /// Normalize external capability contracts to the host extension point names.

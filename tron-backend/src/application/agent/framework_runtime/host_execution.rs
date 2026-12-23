@@ -453,6 +453,9 @@ impl FrameworkHost {
             summaries: self.summary_store().await.map_err(map_error)?,
             sink,
         });
+        // Capability packs resolve `Arc<dyn ExternalAccountBroker>` from the
+        // run extensions to list accounts and lease short-lived tokens.
+        self.attach_external_account_broker(&context, &mut request.extensions);
         tron_harness_capability::TronRunScope {
             platform_scope: context.is_platform_assistant(),
             user_code: context.user_code.clone().unwrap_or_else(|| "system".into()),

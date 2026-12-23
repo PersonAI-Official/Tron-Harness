@@ -49,6 +49,7 @@ eliteforge-agent-remote-server = { path = "../../eliteforge-agent-framework/crat
 eliteforge-agent-capability-official-remote-access = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-remote-access" }
 eliteforge-agent-capability-official-development = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-development" }
 eliteforge-agent-core = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-core" }
+eliteforge-agent-external-account = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-external-account" }
 eliteforge-agent-framework = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-framework", default-features = false }
 eliteforge-agent-capability-runtime = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-capability-runtime" }
 eliteforge-agent-official-plugin-tools-local = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-local" }

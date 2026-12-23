@@ -51,6 +51,7 @@ use crate::{
     application::chat::ChatService,
     application::connector::IntegrationService,
     application::directory::DirectoryService,
+    application::external_account::{ExternalAccountRedirectConfig, ExternalAccountService},
     application::llm::LlmRuntimeService,
     application::mcp::McpService,
     application::model::ModelService,
@@ -148,6 +149,7 @@ pub struct AppStateInner {
     pub llm_router: LlmModelRouter,
     pub mcp: McpService,
     pub navigation: NavigationService,
+    pub external_accounts: Arc<ExternalAccountService>,
 }
 
 impl std::ops::Deref for AppState {
@@ -405,6 +407,23 @@ impl AppState {
         .expect("initialize Framework storage configuration");
         agent_framework.bind_runtime_config(runtime_config.clone());
         agent_framework.bind_id_provider(id_provider.clone());
+        let remote_access = Arc::new(std::sync::RwLock::new(config.remote_access.clone()));
+        let external_accounts = Arc::new(
+            ExternalAccountService::connect(
+                &config.database_url,
+                variables.cipher(),
+                id_provider.clone(),
+                ExternalAccountRedirectConfig {
+                    http_port: config.port,
+                    remote_access: remote_access.clone(),
+                },
+                agent_framework.external_account_runtime(),
+            )
+            .expect("external account storage should initialize"),
+        );
+        agent_framework
+            .bind_external_accounts(external_accounts.clone())
+            .expect("external account service binding");
         agent_framework
             .bind_navigation(navigation.clone())
             .expect("capability navigation catalog");
@@ -637,7 +656,6 @@ impl AppState {
         ));
         let disk_usage =
             crate::adapters::outbound::observability::disk_usage::LocalDiskUsage::new(&config);
-        let remote_access = Arc::new(std::sync::RwLock::new(config.remote_access.clone()));
         let session_imports = crate::application::session_import::SessionImportService::new(
             agent_framework.clone(),
             workspaces.clone(),
@@ -685,6 +703,7 @@ impl AppState {
             llm_router,
             mcp,
             navigation,
+            external_accounts,
             skills,
             capability_registry,
             system_config,
@@ -799,6 +818,7 @@ fn build_router_inner(state: AppState, remote_only: bool) -> Result<Router, AppB
         .merge(openapi_routes())
         .merge(crate::adapters::inbound::http::remote_access::routes())
         .merge(crate::adapters::inbound::http::remote_access::identity_routes())
+        .merge(crate::adapters::inbound::http::external_accounts::callback_routes())
         .merge(profile_routes)
         .merge(
             mcp_transport_routes().route_layer(axum::middleware::from_fn_with_state(

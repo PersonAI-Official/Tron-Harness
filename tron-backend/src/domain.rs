@@ -5,6 +5,7 @@ pub mod chat;
 pub mod computer_use;
 pub mod connector;
 pub mod directory;
+pub mod external_account;
 pub mod mcp;
 pub mod model;
 pub mod model_provider;

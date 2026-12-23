@@ -1,0 +1,112 @@
+# External account surfaces: provider catalog, authorization sessions and the
+# OAuth2 callback page rendered by the inbound HTTP adapter.
+#
+# Format: rust-i18n `_version: 2`; one flat dotted key per message with both
+# supported locales. Never embed user-facing text in Rust sources.
+_version: 2
+
+# --- Callback page (`GET /api/v1/external-accounts/oauth/callback`) ---
+external_account.callback.success_title:
+  en: "Authorization complete"
+  zh-CN: "授权已完成"
+
+external_account.callback.success_body:
+  en: "Authorization is complete. You can close this page and return to Tron."
+  zh-CN: "授权已完成，您可以关闭此页面并返回 Tron"
+
+external_account.callback.failed_title:
+  en: "Authorization failed"
+  zh-CN: "授权失败"
+
+external_account.callback.failed_body:
+  en: "The provider did not complete the authorization: %{reason}. Return to Tron and try again."
+  zh-CN: "外部服务未完成授权：%{reason}。请返回 Tron 重试。"
+
+external_account.callback.expired_title:
+  en: "Authorization expired"
+  zh-CN: "授权已过期"
+
+external_account.callback.expired_body:
+  en: "This authorization session has expired. Return to Tron and start the authorization again."
+  zh-CN: "授权会话已过期，请返回 Tron 重新发起授权。"
+
+external_account.callback.rejected_title:
+  en: "Invalid authorization request"
+  zh-CN: "无效的授权请求"
+
+external_account.callback.rejected_body:
+  en: "The authorization state is invalid or was already used. Return to Tron and start the authorization again."
+  zh-CN: "授权状态无效或已被使用，请返回 Tron 重新发起授权。"
+
+external_account.callback.close_hint:
+  en: "You can close this page now."
+  zh-CN: "现在可以关闭此页面。"
+
+# --- Error messages (`ApiResponse.message`) ---
+external_account.error.provider_not_found:
+  en: "No enabled capability pack declares this account provider"
+  zh-CN: "没有已启用的能力包声明该账号服务"
+
+external_account.error.engine_not_installed:
+  en: "No OAuth2 engine is installed; install or enable an engine capability pack first"
+  zh-CN: "未安装 OAuth2 引擎，请先安装或启用引擎能力包"
+
+external_account.error.runtime_unavailable:
+  en: "The capability runtime is unavailable right now; try again later"
+  zh-CN: "能力运行时暂不可用，请稍后重试"
+
+external_account.error.forbidden:
+  en: "You do not have access to this external account"
+  zh-CN: "无权访问此外部服务账号"
+
+external_account.error.account_not_found:
+  en: "The external account was not found"
+  zh-CN: "未找到该外部服务账号"
+
+external_account.error.session_not_found:
+  en: "The authorization session was not found"
+  zh-CN: "未找到该授权会话"
+
+external_account.error.session_expired:
+  en: "The authorization session expired; start the authorization again"
+  zh-CN: "授权会话已过期，请重新发起授权"
+
+external_account.error.state_rejected:
+  en: "The authorization state is invalid or was already used"
+  zh-CN: "授权状态无效或已被使用"
+
+external_account.error.not_connected:
+  en: "No %{kind} account is connected"
+  zh-CN: "尚未连接 %{kind} 账号"
+
+external_account.error.insufficient_scopes:
+  en: "The %{kind} account is missing scopes: %{scopes}"
+  zh-CN: "%{kind} 账号缺少授权范围：%{scopes}"
+
+external_account.error.reauthorization_required:
+  en: "Account %{account} must be authorized again: %{reason}"
+  zh-CN: "账号 %{account} 需要重新授权：%{reason}"
+
+external_account.error.revoke_failed:
+  en: "Revoking the grant of account %{account} at the provider failed: %{reason}"
+  zh-CN: "在服务端撤销账号 %{account} 的授权失败：%{reason}"
+
+external_account.error.request_invalid:
+  en: "Invalid external account request: %{message}"
+  zh-CN: "外部服务账号请求无效：%{message}"
+
+external_account.error.provider_failed:
+  en: "The account provider rejected the request: %{message}"
+  zh-CN: "账号服务拒绝了请求：%{message}"
+
+external_account.error.rate_limited:
+  en: "The account provider rate limit was exceeded; try again later"
+  zh-CN: "账号服务请求过于频繁，请稍后重试"
+
+external_account.error.encryption_unavailable:
+  en: "Credential encryption is not configured or could not decode the stored credential"
+  zh-CN: "凭据加密未配置，或无法解密已保存的凭据"
+
+external_account.error.storage_failed:
+  en: "External account storage failed"
+  zh-CN: "外部服务账号数据读写失败"

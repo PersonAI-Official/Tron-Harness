@@ -27,7 +27,8 @@ const DURABLE_PACK_IN_USE = "101031002";
 export function CapabilityPacksPage() {
   const { t } = useTranslation("pages");
   const { formatNumber } = useLocaleFormatters();
-  const text = (key: string) => t(`capabilityCenter.${key}`);
+  const text = (key: string, options?: { defaultValue?: string }) =>
+    t(`capabilityCenter.${key}`, options);
   const {
     query,
     filters,
@@ -166,6 +167,7 @@ export function CapabilityPacksPage() {
         >
           <SelectItem value="">{text("allSources")}</SelectItem>
           <SelectItem value="official">{text("sources.official")}</SelectItem>
+          <SelectItem value="local">{text("sources.local")}</SelectItem>
           <SelectItem value="third_party">
             {text("sources.third_party")}
           </SelectItem>
@@ -223,7 +225,7 @@ export function CapabilityPacksPage() {
               aria-pressed={query.category === category}
               onClick={() => filters({ category })}
             >
-              {category}
+              {text(`categoryNames.${category}`, { defaultValue: category })}
             </Button>
           ))}
           {categories.isError && (
@@ -352,15 +354,19 @@ export function CapabilityPacksPage() {
           error={mutation.error}
           onReviewChange={() => mutation.reset()}
           onClose={() => setSelected(null)}
-          onInstall={(releaseId, installedVersion, expectedSha256) => {
-            void execute({
+          onInstall={async (releaseId, installedVersion, expectedSha256) => {
+            const outcome = await execute({
               kind: "install",
               releaseId,
               installedVersion,
               expectedSha256,
-            }).then(({ ok }) => {
-              if (ok) setSelected(null);
             });
+            if (!outcome.ok) return;
+            // A queued install keeps the dialog open so it can follow the enqueued
+            // packs; immediate installs and failures keep the existing behaviour.
+            const result = "status" in outcome.result ? outcome.result : undefined;
+            if (result?.status !== "pending") setSelected(null);
+            return result;
           }}
         />
       )}

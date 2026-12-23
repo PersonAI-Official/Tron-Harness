@@ -138,6 +138,9 @@ export const routePages: Record<string, RoutePageComponent> = {
   "settings.codeRepositories": lazy(() =>
     import("@/domain/settings/pages/CodeRepositoriesPage").then((module) => ({ default: module.CodeRepositoriesPage }))
   ),
+  "settings.externalAccounts": lazy(() =>
+    import("@/domain/settings/pages/ExternalAccountsPage").then((module) => ({ default: module.ExternalAccountsPage }))
+  ),
   "settings.appearance": lazy(() =>
     import("@/domain/settings/pages/SettingsAppearancePage").then((module) => ({
       default: module.SettingsAppearancePage,

@@ -1167,6 +1167,57 @@ CREATE TABLE IF NOT EXISTS shell_shortcut_defaults (
     shift_key INTEGER NOT NULL CHECK(shift_key IN (0,1))
 );
 
+-- Connected third-party accounts. `credentials_encrypted` holds opaque
+-- VariableCipher ciphertext (SM4-GCM, bound to workspace/owner/account code);
+-- one provider identity per owner, workspace and account kind. The first
+-- account of a kind becomes the default; the default flag is maintained by
+-- the application inside one write transaction.
+CREATE TABLE IF NOT EXISTS external_accounts (
+    account_code         TEXT PRIMARY KEY,
+    workspace_code       TEXT NOT NULL,
+    owner_user_code      TEXT NOT NULL,
+    account_kind         TEXT NOT NULL,
+    provider_id          TEXT NOT NULL,
+    external_subject     TEXT NOT NULL,
+    display_label        TEXT NOT NULL,
+    is_default           INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0,1)),
+    status               TEXT NOT NULL CHECK(status IN ('CONNECTED', 'AUTH_REQUIRED', 'REVOKED')),
+    granted_scopes_json  TEXT NOT NULL,
+    credentials_encrypted TEXT,
+    access_expires_at    INTEGER,
+    last_error           TEXT,
+    created_at           INTEGER NOT NULL,
+    updated_at           INTEGER NOT NULL,
+    UNIQUE(workspace_code, owner_user_code, account_kind, provider_id, external_subject)
+);
+CREATE INDEX IF NOT EXISTS idx_external_accounts_owner_kind
+    ON external_accounts(workspace_code, owner_user_code, account_kind, is_default, created_at);
+
+-- One browser authorization round trip. Only SHA-256(state) is stored; the
+-- PKCE verifier is VariableCipher ciphertext cleared on completion. A
+-- callback consumes a PENDING session atomically; the row then records the
+-- outcome for the polling client.
+CREATE TABLE IF NOT EXISTS external_account_auth_sessions (
+    session_id          TEXT PRIMARY KEY,
+    state_hash          TEXT NOT NULL UNIQUE,
+    workspace_code      TEXT NOT NULL,
+    owner_user_code     TEXT NOT NULL,
+    account_kind        TEXT NOT NULL,
+    provider_id         TEXT NOT NULL,
+    target_account_code TEXT,
+    redirect_uri        TEXT NOT NULL,
+    requested_scopes_json TEXT NOT NULL,
+    ephemeral_encrypted TEXT,
+    status              TEXT NOT NULL CHECK(status IN ('PENDING', 'CONSUMING', 'COMPLETED', 'FAILED', 'EXPIRED')),
+    result_account_code TEXT,
+    error_message       TEXT,
+    expires_at          INTEGER NOT NULL,
+    created_at          INTEGER NOT NULL,
+    updated_at          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_external_account_auth_sessions_owner_updated
+    ON external_account_auth_sessions(owner_user_code, updated_at DESC);
+
 -- tron:seeds:start
 -- 内置种子数据：仅在 tron_schema_meta.version 低于当前种子版本时由 schema.rs 执行一次。
 -- 用户删除或修改过的种子不会在重启后复活；需要新增种子时提升 CURRENT_SEED_VERSION。

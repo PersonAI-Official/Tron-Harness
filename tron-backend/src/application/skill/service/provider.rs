@@ -100,12 +100,19 @@ impl SkillRegistryService {
         };
         // A newly installed/upgraded desktop package receives the requested
         // primary-controller defaults once. Later scans preserve deselections.
+        // The defaults belong to the desktop package's own skill only: another
+        // pack's skill may be registered while its pack is still disabled, and
+        // assigning agents to an unavailable skill must not fail the import.
         for entry in &entries {
             let changed = existing
                 .iter()
                 .find(|old| old.skill_name == entry.skill_name)
                 .is_none_or(|old| old.registry_path != entry.registry_path);
-            if !controllers.is_empty() && changed {
+            let desktop_skill = entry
+                .provider_pack_id
+                .as_deref()
+                .is_some_and(crate::domain::computer_use::is_pack);
+            if !controllers.is_empty() && changed && desktop_skill {
                 repository.replace_skill_agents(&entry.skill_name, &controllers)?;
             }
         }

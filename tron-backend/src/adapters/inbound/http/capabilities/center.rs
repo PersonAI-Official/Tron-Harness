@@ -2,6 +2,7 @@ use super::super::auth::RequestAuthContext;
 use crate::{
     app::AppState,
     application::{
+        agent::CapabilityQueueEnqueueError,
         capability::{
             center::{self, CenterPack, CenterQuery, CenterStatus},
             error::CapabilityCenterError,
@@ -397,6 +398,34 @@ async fn inspect_github(
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ResolvedDependencyResponse {
+    pack_id: String,
+    name: String,
+    /// Packs whose manifest requires this dependency.
+    required_by: Vec<String>,
+    required_version: String,
+    resolved_version: Option<String>,
+    resolved_release_id: Option<String>,
+    /// `Installed`, `WillInstall`, `UpgradeRequired` or `Missing`.
+    status: center::ResolvedDependencyStatus,
+}
+
+impl From<center::ResolvedDependencyView> for ResolvedDependencyResponse {
+    fn from(view: center::ResolvedDependencyView) -> Self {
+        Self {
+            pack_id: view.pack_id,
+            name: view.name,
+            required_by: view.required_by,
+            required_version: view.required_version,
+            resolved_version: view.resolved_version,
+            resolved_release_id: view.resolved_release_id,
+            status: view.status,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct DetailResponse {
     pack: CenterPack,
     manifest: serde_json::Value,
@@ -406,6 +435,9 @@ struct DetailResponse {
     sha256: String,
     installable: bool,
     install_block_reason: Option<String>,
+    /// The release's dependency closure resolved against the installed packs
+    /// and the market; direct dependencies come first.
+    resolved_dependencies: Vec<ResolvedDependencyResponse>,
 }
 
 async fn detail(
@@ -421,9 +453,19 @@ async fn detail(
     let local = center::installed(&state.agent_framework, &auth.locale)
         .await
         .map_err(|e| CapabilityCenterApiError(e, auth.locale.clone()))?;
-    let install_block_reason = center::validate_release(&detail, &local)
-        .err()
-        .map(|e| center::install_block_message(e, &auth.locale));
+    let plan = center::resolve_install_plan(&detail, &state.capability_registry, &local).await;
+    let (resolved_dependencies, install_block_reason) = match plan {
+        Ok(plan) => {
+            let reason = center::validate_release_with_plan(&detail, &local, &plan)
+                .err()
+                .map(|e| center::install_block_message(e, &auth.locale));
+            (plan.dependencies, reason)
+        }
+        Err(block) => (
+            Vec::new(),
+            Some(center::install_block_message(block, &auth.locale)),
+        ),
+    };
     let pack = local.iter().find(|p| p.id == detail.pack_id);
     Ok(Json(ApiResponse::protocol_success(DetailResponse {
         pack: CenterPack::from_resolved_detail(&detail, pack),
@@ -434,6 +476,7 @@ async fn detail(
         sha256: detail.expected_sha256.unwrap_or_default(),
         installable: install_block_reason.is_none(),
         install_block_reason,
+        resolved_dependencies: resolved_dependencies.into_iter().map(Into::into).collect(),
     })))
 }
 
@@ -491,13 +534,23 @@ struct InstallRequest {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct EnqueuedInstallResponse {
+    pack_id: String,
+    pack_name: String,
+    queue_item_id: String,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct InstallResponse {
     pack_id: String,
     version: String,
     enabled: bool,
+    /// Queue item of the requested release; `enqueued` lists every install of
+    /// the dependency-aware batch, the target last.
     item_id: String,
     /// `pending`, `succeeded` or `failed`.
     status: &'static str,
+    enqueued: Vec<EnqueuedInstallResponse>,
 }
 
 async fn install(
@@ -544,7 +597,17 @@ async fn install(
         Ok(local) => local,
         Err(e) => return CapabilityCenterApiError(e, auth.locale).into_response(),
     };
-    if let Err(error) = center::validate_release(&detail, &local) {
+    let plan = match center::resolve_install_plan(&detail, &state.capability_registry, &local).await
+    {
+        Ok(plan) => plan,
+        Err(error) => {
+            return rejected(
+                center::install_block_message(error, &auth.locale),
+                &auth.locale,
+            );
+        }
+    };
+    if let Err(error) = center::validate_release_with_plan(&detail, &local, &plan) {
         return rejected(
             center::install_block_message(error, &auth.locale),
             &auth.locale,
@@ -559,16 +622,14 @@ async fn install(
         );
     }
     let enabled = existing.is_some_and(|p| p.effective);
-    let (item, _) = match state.agent_framework.enqueue_capability_install(
-        &detail.pack_id,
-        &detail.name,
-        &id,
-        request.expected_installed_version,
-        &expected_sha256,
-        &auth.locale,
-    ) {
+    // The plan is topological: dependencies first, the requested release last.
+    let requests = plan.install_requests(&local);
+    let enqueued = match state
+        .agent_framework
+        .enqueue_capability_install_batch(&requests, &auth.locale)
+    {
         Ok(result) => result,
-        Err(crate::application::agent::CapabilityQueueEnqueueError::Full) => {
+        Err(CapabilityQueueEnqueueError::Full) => {
             return (
                 StatusCode::CONFLICT,
                 Json(ApiResponse::protocol_error(
@@ -578,7 +639,7 @@ async fn install(
             )
                 .into_response();
         }
-        Err(crate::application::agent::CapabilityQueueEnqueueError::Unavailable(error)) => {
+        Err(CapabilityQueueEnqueueError::Unavailable(error)) => {
             tracing::warn!(%error, "capability install queue enqueue failed");
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -591,12 +652,26 @@ async fn install(
                 .into_response();
         }
     };
+    let item_id = enqueued
+        .iter()
+        .rev()
+        .find(|(item, _)| item.pack_id == detail.pack_id)
+        .map(|(item, _)| item.id.clone())
+        .unwrap_or_default();
     Json(ApiResponse::protocol_success(InstallResponse {
         pack_id: detail.pack_id,
         version: detail.version,
         enabled,
-        item_id: item.id,
+        item_id,
         status: "pending",
+        enqueued: enqueued
+            .into_iter()
+            .map(|(item, _)| EnqueuedInstallResponse {
+                pack_id: item.pack_id,
+                pack_name: item.pack_name,
+                queue_item_id: item.id,
+            })
+            .collect(),
     }))
     .into_response()
 }

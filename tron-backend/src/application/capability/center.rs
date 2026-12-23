@@ -6,13 +6,15 @@ use crate::application::{
     capability::{
         error::CapabilityCenterError,
         github_registry::{
-            GitHubCapabilityRegistry, PlatformScope, PlatformTarget, RegistryPack,
-            ResolvedReleaseDetail, current_host_platform, derive_platform_metadata,
-            is_compatible_with_host,
+            GitHubCapabilityRegistry, PlatformScope, PlatformTarget, RegistryIndex,
+            RegistryPack, RegistryRelease, ResolvedReleaseDetail, current_host_platform,
+            derive_platform_metadata, is_compatible_with_host,
         },
     },
 };
+use eliteforge_agent_capability_runtime::CapabilityPackManifest;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -219,7 +221,24 @@ pub async fn installed(
         pack.effective = host.is_pack_active(&pack.id);
         pack.last_error = errors.get(&pack.id).cloned();
     }
+    // `dependents[].enabled` is derived from the effective state fixed above.
+    CapabilityPackInfo::sync_dependent_enabled(&mut records);
     Ok(records)
+}
+
+/// Enabled installed packs whose manifest still depends on `pack_id`, as
+/// `(pack_id, name)`. A non-empty list means an uninstall or disable would
+/// break them.
+pub async fn enabled_dependents_of(
+    host: &FrameworkHost,
+    locale: &str,
+    pack_id: &str,
+) -> Result<Vec<(String, String)>, CapabilityCenterError> {
+    let local = installed(host, locale).await?;
+    Ok(CapabilityPackInfo::enabled_dependents(&local, pack_id)
+        .into_iter()
+        .map(|pack| (pack.id.clone(), pack.name.clone()))
+        .collect())
 }
 
 async fn local_pack_platform(
@@ -260,7 +279,7 @@ pub async fn page(
         || query
             .source
             .as_ref()
-            .is_some_and(|s| !matches!(s.as_str(), "official" | "third_party"))
+            .is_some_and(|s| !matches!(s.as_str(), "official" | "third_party" | "local"))
     {
         return Err(CapabilityCenterError::InvalidRequest(
             tron_i18n::Message::new("capabilities.center.invalid_request"),
@@ -493,7 +512,39 @@ pub fn install_block_message(block: InstallBlock, locale: &str) -> String {
     }
 }
 
-pub fn validate_release(
+/// Validate the release itself and make sure every dependency it declares can
+/// be satisfied, locally or through [`resolve_install_plan`].
+pub async fn validate_release(
+    detail: &ResolvedReleaseDetail,
+    registry: &GitHubCapabilityRegistry,
+    local: &[CapabilityPackInfo],
+) -> Result<(), InstallBlock> {
+    let plan = resolve_install_plan(detail, registry, local).await?;
+    validate_release_with_plan(detail, local, &plan)
+}
+
+/// [`validate_release`] for a plan the caller already resolved.
+pub fn validate_release_with_plan(
+    detail: &ResolvedReleaseDetail,
+    local: &[CapabilityPackInfo],
+    plan: &InstallPlan,
+) -> Result<(), InstallBlock> {
+    if let Some(missing) = plan
+        .dependencies
+        .iter()
+        .find(|dependency| dependency.status == ResolvedDependencyStatus::Missing)
+    {
+        return Err(InstallBlock::Dependency(format!(
+            "{} {}",
+            missing.pack_id, missing.required_version
+        )));
+    }
+    validate_release_itself(detail, local)
+}
+
+/// Release-level checks that do not depend on the market: manifest, identity,
+/// host platform and the installed version.
+fn validate_release_itself(
     detail: &ResolvedReleaseDetail,
     local: &[CapabilityPackInfo],
 ) -> Result<(), InstallBlock> {
@@ -503,17 +554,6 @@ pub fn validate_release(
         .map_err(|e| InstallBlock::Manifest(e.to_string()))?;
     if manifest.id != detail.pack_id || manifest.version.to_string() != detail.version {
         return Err(InstallBlock::Identity);
-    }
-    for dependency in &manifest.dependencies {
-        if !local.iter().any(|p| {
-            p.id == dependency.id
-                && semver::Version::parse(&p.version).is_ok_and(|v| dependency.version.matches(&v))
-        }) {
-            return Err(InstallBlock::Dependency(format!(
-                "{} {}",
-                dependency.id, dependency.version
-            )));
-        }
     }
     if !is_compatible_with_host(detail.platform_scope, &detail.platforms, Some(manifest)) {
         let host = current_host_platform();
@@ -531,4 +571,505 @@ pub fn validate_release(
         }
     }
     Ok(())
+}
+
+/// Passes the dependency planner runs before settling on the last one. Real
+/// graphs stabilize in two or three; the bound only guards against
+/// pathological ones.
+const MAX_DEPENDENCY_PASSES: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallPlanAction {
+    Install,
+    Upgrade,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallPlanStep {
+    pub pack_id: String,
+    pub pack_name: String,
+    /// Version requirement from the depending manifest. The target step
+    /// carries its own release version.
+    pub required_version: String,
+    pub resolved_version: String,
+    pub resolved_release_id: String,
+    pub action: InstallPlanAction,
+    /// Archive digest the step must be installed with.
+    pub expected_sha256: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResolvedDependencyStatus {
+    /// An installed version already satisfies the requirement.
+    Installed,
+    /// The plan installs the dependency before the target.
+    WillInstall,
+    /// The plan upgrades the installed dependency before the target.
+    UpgradeRequired,
+    /// Neither the installed packs nor the market can satisfy the requirement.
+    Missing,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedDependencyView {
+    pub pack_id: String,
+    pub name: String,
+    /// Packs whose manifest requires this dependency.
+    pub required_by: Vec<String>,
+    pub required_version: String,
+    pub resolved_version: Option<String>,
+    pub resolved_release_id: Option<String>,
+    pub status: ResolvedDependencyStatus,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallPlan {
+    /// Topological order: dependencies first, the target last.
+    pub steps: Vec<InstallPlanStep>,
+    /// Every dependency the target reaches, direct ones first.
+    pub dependencies: Vec<ResolvedDependencyView>,
+}
+
+/// One install the queue runs as part of a dependency-aware batch.
+#[derive(Clone, Debug)]
+pub struct CapabilityInstallRequest<'a> {
+    pub pack_id: &'a str,
+    pub pack_name: &'a str,
+    pub release_id: &'a str,
+    /// Installed version the queue re-checks before importing; `None` for a
+    /// fresh install.
+    pub expected_installed_version: Option<String>,
+    pub expected_sha256: &'a str,
+}
+
+impl InstallPlan {
+    /// Queue requests for every step in submission order. Each step pins the
+    /// version currently on disk for its optimistic installed-version check.
+    pub fn install_requests<'a>(
+        &'a self,
+        local: &'a [CapabilityPackInfo],
+    ) -> Vec<CapabilityInstallRequest<'a>> {
+        self.steps
+            .iter()
+            .map(|step| CapabilityInstallRequest {
+                pack_id: step.pack_id.as_str(),
+                pack_name: step.pack_name.as_str(),
+                release_id: step.resolved_release_id.as_str(),
+                expected_installed_version: local
+                    .iter()
+                    .find(|p| p.id == step.pack_id)
+                    .map(|p| p.version.clone()),
+                expected_sha256: step.expected_sha256.as_deref().unwrap_or_default(),
+            })
+            .collect()
+    }
+}
+
+/// Resolve the target's dependency closure against the installed packs and
+/// the market index.
+///
+/// Dependencies already satisfied on disk are leaves. Unsatisfied ones are
+/// resolved to the newest host-compatible release satisfying every
+/// requirement recorded for them, and their own dependencies are resolved the
+/// same way. A cycle or a dependency without a host-compatible release is a
+/// hard block; a requirement nothing can satisfy is reported as
+/// [`ResolvedDependencyStatus::Missing`] for [`validate_release_with_plan`]
+/// to reject.
+pub async fn resolve_install_plan(
+    target: &ResolvedReleaseDetail,
+    registry: &GitHubCapabilityRegistry,
+    local: &[CapabilityPackInfo],
+) -> Result<InstallPlan, InstallBlock> {
+    // Only consult the market when something the target needs is not on disk.
+    let index = if target
+        .manifest
+        .dependencies
+        .iter()
+        .any(|dependency| !local_satisfies(local, &dependency.id, &dependency.version))
+    {
+        let outcome = registry.get_index(false).await.map_err(|error| {
+            InstallBlock::Dependency(format!("registry index unavailable: {error}"))
+        })?;
+        Some(outcome.index)
+    } else {
+        None
+    };
+    plan_release(target, index.as_deref(), local)
+}
+
+fn local_satisfies(
+    local: &[CapabilityPackInfo],
+    id: &str,
+    requirement: &semver::VersionReq,
+) -> bool {
+    local.iter().any(|pack| {
+        pack.id == id
+            && semver::Version::parse(&pack.version).is_ok_and(|v| requirement.matches(&v))
+    })
+}
+
+/// Whether `version` satisfies the textual requirement. An unparsable
+/// requirement or version never matches.
+fn version_requirement_matches(requirement: &str, version: &str) -> bool {
+    semver::VersionReq::parse(requirement)
+        .ok()
+        .zip(semver::Version::parse(version).ok())
+        .is_some_and(|(requirement, version)| requirement.matches(&version))
+}
+
+fn is_builtin_pack_id(id: &str) -> bool {
+    crate::application::agent::capability_pack_catalog()
+        .iter()
+        .any(|pack| pack.id == id)
+}
+
+/// A market release chosen for a dependency that is not satisfied locally.
+#[derive(Clone, Copy)]
+struct PlanNode<'a> {
+    pack: &'a RegistryPack,
+    release: &'a RegistryRelease,
+}
+
+impl PartialEq for PlanNode<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.pack.pack_id == other.pack.pack_id
+            && self.release.release_id == other.release.release_id
+    }
+}
+
+impl Eq for PlanNode<'_> {}
+
+/// One traversal of the target's unsatisfied dependency closure.
+#[derive(Default)]
+struct PlanPass<'a> {
+    /// Dependency id → version requirement text → packs that require it.
+    constraints: BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
+    /// Dependency ids in discovery order, for stable output.
+    discovery: Vec<String>,
+    /// Resolved nodes in post-order, so every node follows its dependencies.
+    chosen: Vec<(String, PlanNode<'a>)>,
+}
+
+impl PlanPass<'_> {
+    fn same_as(&self, other: &Self) -> bool {
+        self.constraints == other.constraints
+            && self.discovery == other.discovery
+            && self.chosen.len() == other.chosen.len()
+            && self
+                .chosen
+                .iter()
+                .zip(&other.chosen)
+                .all(|(a, b)| a.0 == b.0 && a.1 == b.1)
+    }
+
+    fn required_by(&self, id: &str) -> Vec<String> {
+        self.constraints
+            .get(id)
+            .map(|requirements| {
+                requirements
+                    .values()
+                    .flatten()
+                    .cloned()
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn required_version(&self, id: &str) -> String {
+        self.constraints
+            .get(id)
+            .map(|requirements| {
+                requirements
+                    .keys()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default()
+    }
+}
+
+enum Pick<'a> {
+    Node(PlanNode<'a>),
+    Unsatisfied,
+}
+
+struct Planner<'a> {
+    index: Option<&'a RegistryIndex>,
+    local: &'a [CapabilityPackInfo],
+    pass: PlanPass<'a>,
+    /// Expansion stack, used to report dependency cycles.
+    visiting: Vec<String>,
+    visited: BTreeSet<String>,
+}
+
+impl<'a> Planner<'a> {
+    fn new(index: Option<&'a RegistryIndex>, local: &'a [CapabilityPackInfo]) -> Self {
+        Self {
+            index,
+            local,
+            pass: PlanPass::default(),
+            visiting: Vec::new(),
+            visited: BTreeSet::new(),
+        }
+    }
+
+    fn run_pass(&mut self, target: &ResolvedReleaseDetail) -> Result<(), InstallBlock> {
+        self.pass = PlanPass::default();
+        self.visited.clear();
+        self.visiting.push(target.pack_id.clone());
+        self.visit(&target.manifest, &target.pack_id)?;
+        self.visiting.clear();
+        Ok(())
+    }
+
+    fn visit(
+        &mut self,
+        manifest: &CapabilityPackManifest,
+        parent_id: &str,
+    ) -> Result<(), InstallBlock> {
+        for dependency in &manifest.dependencies {
+            if !self.pass.constraints.contains_key(&dependency.id) {
+                self.pass.discovery.push(dependency.id.clone());
+            }
+            self.pass
+                .constraints
+                .entry(dependency.id.clone())
+                .or_default()
+                .entry(dependency.version.to_string())
+                .or_default()
+                .insert(parent_id.to_owned());
+            if self.visiting.contains(&dependency.id) {
+                return Err(InstallBlock::Dependency(format!(
+                    "circular dependency: {} -> {}",
+                    self.visiting.join(" -> "),
+                    dependency.id
+                )));
+            }
+            if self.visited.contains(&dependency.id) {
+                continue;
+            }
+            if local_satisfies(self.local, &dependency.id, &dependency.version) {
+                self.visited.insert(dependency.id.clone());
+                continue;
+            }
+            let node = match self.pick(&dependency.id)? {
+                Pick::Node(node) => node,
+                Pick::Unsatisfied => {
+                    // Nothing the center can install; treat it as a leaf.
+                    self.visited.insert(dependency.id.clone());
+                    continue;
+                }
+            };
+            let Some(node_manifest) = node.release.parsed_manifest.as_ref() else {
+                self.visited.insert(dependency.id.clone());
+                continue;
+            };
+            self.visited.insert(dependency.id.clone());
+            self.visiting.push(dependency.id.clone());
+            self.visit(node_manifest, &dependency.id)?;
+            self.visiting.pop();
+            self.pass.chosen.push((dependency.id.clone(), node));
+        }
+        Ok(())
+    }
+
+    fn pick(&self, id: &str) -> Result<Pick<'a>, InstallBlock> {
+        let installed = self.local.iter().find(|p| p.id == id);
+        // Built-in packs ship with Tron; the center can neither install nor
+        // replace them.
+        if installed.is_some_and(|p| p.builtin) || (installed.is_none() && is_builtin_pack_id(id)) {
+            return Ok(Pick::Unsatisfied);
+        }
+        let Some(pack) = self
+            .index
+            .and_then(|index| index.packs.iter().find(|p| p.pack_id == id))
+        else {
+            return Ok(Pick::Unsatisfied);
+        };
+        let requirements: Vec<&str> = self
+            .pass
+            .constraints
+            .get(id)
+            .map(|requirements| requirements.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        let satisfying: Vec<&'a RegistryRelease> = pack
+            .releases
+            .iter()
+            .filter(|release| {
+                release.parsed_manifest.is_some()
+                    && requirements.iter().all(|requirement| {
+                        version_requirement_matches(requirement, &release.version)
+                    })
+            })
+            .collect();
+        if satisfying.is_empty() {
+            return Ok(Pick::Unsatisfied);
+        }
+        let Some(release) = satisfying.iter().copied().find(|release| {
+            is_compatible_with_host(
+                release.platform_scope,
+                &release.platforms,
+                release.parsed_manifest.as_ref(),
+            )
+        }) else {
+            let host = current_host_platform();
+            return Err(InstallBlock::Platform(format!(
+                "{id} ({})",
+                host.platform_key
+            )));
+        };
+        // The center only replaces an installed pack with a newer release.
+        if installed.is_some_and(|p| !newer(&release.version, &p.version)) {
+            return Ok(Pick::Unsatisfied);
+        }
+        Ok(Pick::Node(PlanNode { pack, release }))
+    }
+
+    fn finish(&self, target: &ResolvedReleaseDetail) -> InstallPlan {
+        let pass = &self.pass;
+        let local = self.local;
+        let mut steps = Vec::with_capacity(pass.chosen.len() + 1);
+        for (id, node) in &pass.chosen {
+            steps.push(InstallPlanStep {
+                pack_id: id.clone(),
+                pack_name: node.pack.name.clone(),
+                required_version: pass.required_version(id),
+                resolved_version: node.release.version.clone(),
+                resolved_release_id: node.release.release_id.clone(),
+                action: if local.iter().any(|p| p.id == *id) {
+                    InstallPlanAction::Upgrade
+                } else {
+                    InstallPlanAction::Install
+                },
+                expected_sha256: Some(node.release.sha256.clone()),
+            });
+        }
+        steps.push(InstallPlanStep {
+            pack_id: target.pack_id.clone(),
+            pack_name: target.name.clone(),
+            required_version: target.version.clone(),
+            resolved_version: target.version.clone(),
+            resolved_release_id: target.release_id.clone(),
+            action: if local.iter().any(|p| p.id == target.pack_id) {
+                InstallPlanAction::Upgrade
+            } else {
+                InstallPlanAction::Install
+            },
+            expected_sha256: target.expected_sha256.clone(),
+        });
+
+        let chosen: BTreeMap<&str, PlanNode<'_>> = pass
+            .chosen
+            .iter()
+            .map(|(id, node)| (id.as_str(), *node))
+            .collect();
+        let mut ordered: Vec<String> = target
+            .manifest
+            .dependencies
+            .iter()
+            .map(|dependency| dependency.id.clone())
+            .collect();
+        for id in &pass.discovery {
+            if !ordered.contains(id) {
+                ordered.push(id.clone());
+            }
+        }
+        let dependencies = ordered
+            .into_iter()
+            .map(|id| self.view(&id, chosen.get(id.as_str()).copied()))
+            .collect();
+        InstallPlan {
+            steps,
+            dependencies,
+        }
+    }
+
+    fn view(&self, id: &str, node: Option<PlanNode<'_>>) -> ResolvedDependencyView {
+        let pass = &self.pass;
+        let installed = self.local.iter().find(|p| p.id == id);
+        let required_version = pass.required_version(id);
+        let (name, resolved_version, resolved_release_id, status) = if let Some(node) = node {
+            (
+                node.pack.name.clone(),
+                Some(node.release.version.clone()),
+                Some(node.release.release_id.clone()),
+                if installed.is_some() {
+                    ResolvedDependencyStatus::UpgradeRequired
+                } else {
+                    ResolvedDependencyStatus::WillInstall
+                },
+            )
+        } else if let Some(pack) = installed.filter(|pack| {
+            pass.constraints.get(id).is_some_and(|requirements| {
+                requirements
+                    .keys()
+                    .all(|requirement| version_requirement_matches(requirement, &pack.version))
+            })
+        }) {
+            let release_id = self.index.and_then(|index| {
+                index
+                    .packs
+                    .iter()
+                    .find(|p| p.pack_id == id)
+                    .and_then(|p| p.releases.iter().find(|r| r.version == pack.version))
+                    .map(|r| r.release_id.clone())
+            });
+            (
+                pack.name.clone(),
+                Some(pack.version.clone()),
+                release_id,
+                ResolvedDependencyStatus::Installed,
+            )
+        } else {
+            let name = self
+                .index
+                .and_then(|index| index.packs.iter().find(|p| p.pack_id == id))
+                .map(|p| p.name.clone())
+                .or_else(|| installed.map(|p| p.name.clone()))
+                .unwrap_or_else(|| id.to_owned());
+            (name, None, None, ResolvedDependencyStatus::Missing)
+        };
+        ResolvedDependencyView {
+            pack_id: id.to_owned(),
+            name,
+            required_by: pass.required_by(id),
+            required_version,
+            resolved_version,
+            resolved_release_id,
+            status,
+        }
+    }
+}
+
+fn plan_release(
+    target: &ResolvedReleaseDetail,
+    index: Option<&RegistryIndex>,
+    local: &[CapabilityPackInfo],
+) -> Result<InstallPlan, InstallBlock> {
+    let mut planner = Planner::new(index, local);
+    planner.run_pass(target)?;
+    let mut passes = 1;
+    while passes < MAX_DEPENDENCY_PASSES {
+        let previous = std::mem::take(&mut planner.pass);
+        planner.run_pass(target)?;
+        if planner.pass.same_as(&previous) {
+            break;
+        }
+        passes += 1;
+    }
+    if passes == MAX_DEPENDENCY_PASSES {
+        tracing::warn!(
+            pack = %target.pack_id,
+            "dependency resolution did not settle; using the last pass"
+        );
+    }
+    Ok(planner.finish(target))
 }

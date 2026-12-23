@@ -263,6 +263,7 @@ export const shell = {
       auditLogs: "审计日志",
       general: "通用",
       mcpServers: "MCP 服务",
+      externalAccounts: "外部服务账号",
       menuArrangement: "菜单编排",
       menuPool: "菜单定义",
       modelProviders: "模型供应商",

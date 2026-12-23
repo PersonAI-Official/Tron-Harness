@@ -476,7 +476,14 @@ async fn gate_remote_request(
     next: Next,
     require_for_loopback: bool,
 ) -> Response {
-    if matches!(request.uri().path(), "/api/v1/health" | "/api/v1/readiness") {
+    if matches!(
+        request.uri().path(),
+        "/api/v1/health"
+            | "/api/v1/readiness"
+            // The browser-driven OAuth redirect carries no token; it is authorized
+            // by the one-time `state` bound to the owning session instead.
+            | "/api/v1/external-accounts/oauth/callback"
+    ) {
         return next.run(request).await;
     }
     let remote = if require_for_loopback {

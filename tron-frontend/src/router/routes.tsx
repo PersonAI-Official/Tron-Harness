@@ -420,6 +420,16 @@ const registeredRoutes: AppRoute[] = [
     settingsNav: "Code Repositories",
   },
   {
+    pageId: "settings.externalAccounts",
+    route: "/settings/external-accounts",
+    activeNav: "Settings",
+    title: "External Accounts",
+    titleTranslationKey: "pages:externalAccounts.title",
+    archetype: "settings",
+    layout: "settings",
+    settingsNav: "External Accounts",
+  },
+  {
     pageId: "settings.mcpServers",
     route: "/settings/mcp-servers",
     activeNav: "Settings",
