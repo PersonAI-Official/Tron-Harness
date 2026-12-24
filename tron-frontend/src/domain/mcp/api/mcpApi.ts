@@ -2,8 +2,14 @@ import { requestApi } from "@/shared/api/httpClient";
 
 import type {
   ListPlatformMcpServersQuery,
+  McpAuthPayload,
   McpAuthKind,
+  McpDiscoveredSkillPreview,
+  McpElicitationMode,
   McpHealthStatus,
+  McpOAuthAuthorizeSession,
+  McpOAuthDisconnectResult,
+  McpOAuthStatus,
   McpServerTransportKind,
   PlatformMcpGatewayConfig,
   PlatformMcpGatewayPayload,
@@ -28,6 +34,12 @@ export const mcpApiEndpoints = {
   disablePlatformServer: "POST /api/v1/mcp/servers/{serverCode}/disable",
   healthPlatformServer: "POST /api/v1/mcp/servers/{serverCode}/health",
   deletePlatformServer: "DELETE /api/v1/mcp/servers/{serverCode}",
+  startPlatformMcpOAuth:
+    "POST /api/v1/mcp/servers/{serverCode}/oauth/authorize",
+  getPlatformMcpOAuthStatus:
+    "GET /api/v1/mcp/servers/{serverCode}/oauth/status",
+  disconnectPlatformMcpOAuth:
+    "POST /api/v1/mcp/servers/{serverCode}/oauth/disconnect",
   listWorkspaceServers: "GET /api/v1/mcp/workspaces/{workspaceCode}/servers",
   enableWorkspaceServer:
     "POST /api/v1/mcp/workspaces/{workspaceCode}/servers/{serverCode}/enable",
@@ -52,7 +64,7 @@ interface PlatformMcpServerRecordApi {
   transportKind?: McpServerTransportKind | Uppercase<McpServerTransportKind>;
   url: string;
   authKind: McpAuthKind | Uppercase<McpAuthKind>;
-  authPayload?: Record<string, string> | null;
+  authPayload?: McpAuthPayload | Record<string, string> | null;
   headers?: Record<string, string> | null;
   headersVariableRefs?: Record<string, string> | null;
   command?: string | null;
@@ -60,6 +72,13 @@ interface PlatformMcpServerRecordApi {
   envVariableRefs?: Record<string, string> | null;
   envPassthroughRefs?: string[] | null;
   workingDirectory?: string | null;
+  fallbackUrl?: string | null;
+  elicitationMode?: McpElicitationMode | Uppercase<McpElicitationMode> | string | null;
+  skillsEnabled?: boolean | null;
+  mcpProtocolVersion?: string | null;
+  discoveredSkillsPreview?: unknown;
+  oauthStatus?: Partial<McpOAuthStatus> | null;
+  oauthAuthorized?: boolean | null;
   enabled: boolean;
   lastHealthStatus?: McpHealthStatus | Lowercase<McpHealthStatus> | null;
   lastHealthMessage?: string | null;
@@ -113,9 +132,132 @@ function normalizeAuthKind(
     case "BEARER_STATIC":
     case "bearer_static":
       return "bearer_static";
+    case "EXTERNAL_ACCOUNT":
+    case "external_account":
+      return "external_account";
+    case "MCP_OAUTH":
+    case "mcp_oauth":
+      return "mcp_oauth";
     default:
       return "none";
   }
+}
+
+function normalizeScopes(value: unknown): string[] {
+  const entries = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+    ? value.split(/[\s,]+/)
+    : [];
+  return entries
+    .filter((entry): entry is string => typeof entry === "string")
+    .map((entry) => entry.trim())
+    .filter((entry, index, values) => entry.length > 0 && values.indexOf(entry) === index);
+}
+
+function normalizeAuthPayload(value: unknown): McpAuthPayload | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const payload: McpAuthPayload = {};
+  for (const [key, entry] of Object.entries(record)) {
+    // Server-managed OAuth discovery state stays on the backend; caller-owned
+    // extras (e.g. preconfigured OAuth client fields) round-trip untouched.
+    if (key === "oauth" || entry === undefined || entry === null) continue;
+    if (!(key in payload)) {
+      payload[key] = entry;
+    }
+  }
+  if (typeof record.tokenRef === "string") {
+    payload.tokenRef = record.tokenRef;
+  } else {
+    delete payload.tokenRef;
+  }
+  if (typeof record.accountKind === "string") {
+    payload.accountKind = record.accountKind;
+  } else {
+    delete payload.accountKind;
+  }
+  const scopes = normalizeScopes(record.scopes);
+  if (scopes.length > 0) {
+    payload.scopes = scopes;
+  } else {
+    delete payload.scopes;
+  }
+  return Object.keys(payload).length > 0 ? payload : null;
+}
+
+function normalizeElicitationMode(value: unknown): McpElicitationMode {
+  switch (String(value ?? "").toLowerCase()) {
+    case "disabled":
+      return "disabled";
+    case "fallback_on_headless":
+      return "fallback_on_headless";
+    default:
+      return "auto";
+  }
+}
+
+function normalizeDiscoveredSkillsPreview(
+  value: unknown
+): McpDiscoveredSkillPreview[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.flatMap((entry) => {
+    if (typeof entry === "string") {
+      const name = entry.trim();
+      return name
+        ? [{ name, description: null, uri: null, sha256: null, namespace: null }]
+        : [];
+    }
+    if (!entry || typeof entry !== "object") {
+      return [];
+    }
+    const record = entry as Record<string, unknown>;
+    const uri = typeof record.uri === "string" ? record.uri : null;
+    const fallbackName = uri?.split("/").filter(Boolean).pop() ?? "";
+    const name = [record.name, record.skillName, record.id]
+      .find((item): item is string => typeof item === "string" && item.trim().length > 0)
+      ?.trim() ?? fallbackName;
+    if (!name) {
+      return [];
+    }
+    return [{
+      name,
+      description:
+        typeof record.description === "string" ? record.description : null,
+      uri,
+      sha256:
+        typeof record.sha256 === "string"
+          ? record.sha256
+          : typeof record.digest === "string"
+          ? record.digest
+          : null,
+      namespace: typeof record.namespace === "string" ? record.namespace : null,
+    }];
+  });
+}
+
+function normalizeOAuthStatus(value: unknown): McpOAuthStatus | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const status = record.status;
+  return {
+    providerId: typeof record.providerId === "string" ? record.providerId : "",
+    accountKind: typeof record.accountKind === "string" ? record.accountKind : "",
+    authorized: record.authorized === true,
+    accountCode: typeof record.accountCode === "string" ? record.accountCode : null,
+    status:
+      status === "connected" || status === "auth_required" || status === "revoked"
+        ? status
+        : null,
+    grantedScopes: normalizeScopes(record.grantedScopes),
+    lastError: typeof record.lastError === "string" ? record.lastError : null,
+  };
 }
 
 function normalizeTransportKind(
@@ -172,9 +314,7 @@ function normalizePlatformServer(
     transportKind: normalizeTransportKind(record.transportKind),
     url: record.url,
     authKind: normalizeAuthKind(record.authKind),
-    authPayload: record.authPayload
-      ? normalizeRecordMap(record.authPayload)
-      : null,
+    authPayload: normalizeAuthPayload(record.authPayload),
     headers: normalizeRecordMap(record.headers),
     headersVariableRefs: normalizeRecordMap(record.headersVariableRefs),
     command: record.command?.trim() ?? "",
@@ -184,6 +324,19 @@ function normalizePlatformServer(
     workingDirectory: record.workingDirectory?.trim()
       ? record.workingDirectory.trim()
       : null,
+    fallbackUrl: record.fallbackUrl?.trim() ? record.fallbackUrl.trim() : null,
+    elicitationMode: normalizeElicitationMode(record.elicitationMode),
+    skillsEnabled: record.skillsEnabled !== false,
+    mcpProtocolVersion: record.mcpProtocolVersion?.trim()
+      ? record.mcpProtocolVersion.trim()
+      : null,
+    discoveredSkillsPreview: normalizeDiscoveredSkillsPreview(
+      record.discoveredSkillsPreview
+    ),
+    oauthStatus: normalizeOAuthStatus(record.oauthStatus),
+    oauthAuthorized:
+      record.oauthAuthorized === true ||
+      normalizeOAuthStatus(record.oauthStatus)?.authorized === true,
     enabled: record.enabled,
     lastHealthStatus: normalizeHealthStatus(record.lastHealthStatus),
     lastHealthMessage: record.lastHealthMessage ?? null,
@@ -222,9 +375,7 @@ function normalizePayload(
     ...payload,
     description: payload.description.trim(),
     url: payload.url.trim(),
-    authPayload: payload.authPayload
-      ? normalizeRecordMap(payload.authPayload)
-      : null,
+    authPayload: normalizeAuthPayload(payload.authPayload),
     headers: normalizeRecordMap(payload.headers),
     headersVariableRefs: normalizeRecordMap(payload.headersVariableRefs),
     command: payload.command.trim(),
@@ -232,6 +383,9 @@ function normalizePayload(
     envVariableRefs: normalizeRecordMap(payload.envVariableRefs),
     envPassthroughRefs: normalizeRecordList(payload.envPassthroughRefs),
     workingDirectory: payload.workingDirectory.trim(),
+    fallbackUrl: payload.fallbackUrl?.trim() ? payload.fallbackUrl.trim() : null,
+    elicitationMode: normalizeElicitationMode(payload.elicitationMode),
+    skillsEnabled: payload.skillsEnabled !== false,
   };
 }
 
@@ -368,6 +522,56 @@ export function deletePlatformMcpServer(serverCode: string) {
     mcpApiEndpoints.deletePlatformServer,
     {
       pathParams: { serverCode },
+    }
+  );
+}
+
+export function startPlatformMcpOAuth(serverCode: string, scopes?: string[]) {
+  return requestApi<McpOAuthAuthorizeSession>(
+    mcpApiEndpoints.startPlatformMcpOAuth,
+    {
+      pathParams: { serverCode },
+      body: scopes && scopes.length > 0 ? { scopes } : {},
+    }
+  ).then((session) => ({
+    providerId: session.providerId ?? "",
+    accountKind: session.accountKind ?? "",
+    sessionId: session.sessionId ?? "",
+    authorizeUrl: session.authorizeUrl ?? "",
+    expiresAt: (() => {
+      const expiresAt = Number(session.expiresAt) || 0;
+      return expiresAt > 0 && expiresAt < 1e11 ? expiresAt * 1000 : expiresAt;
+    })(),
+  }));
+}
+
+export function fetchPlatformMcpOAuthStatus(
+  serverCode: string,
+  signal?: AbortSignal
+) {
+  return requestApi<McpOAuthStatus>(
+    mcpApiEndpoints.getPlatformMcpOAuthStatus,
+    { pathParams: { serverCode }, signal }
+  ).then((status) => normalizeOAuthStatus(status) ?? {
+    providerId: `mcp:${serverCode}`,
+    accountKind: "mcp_oauth",
+    authorized: false,
+    accountCode: null,
+    status: null,
+    grantedScopes: [],
+    lastError: null,
+  });
+}
+
+export function disconnectPlatformMcpOAuth(
+  serverCode: string,
+  options: { force?: boolean } = {}
+) {
+  return requestApi<McpOAuthDisconnectResult>(
+    mcpApiEndpoints.disconnectPlatformMcpOAuth,
+    {
+      pathParams: { serverCode },
+      body: { force: options.force ?? false },
     }
   );
 }

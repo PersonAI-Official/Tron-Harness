@@ -14,6 +14,15 @@ pub enum McpError {
     VerificationFailed(String),
     RuntimeDiscoveryFailed(String),
     TransportUnauthorized,
+    /// The external-account/OAuth2 engine plumbing is not available.
+    OAuthUnavailable,
+    /// The server is not configured for MCP OAuth 2.1 discovery.
+    OAuthNotConfigured,
+    /// Discovery, client registration or authorization failed.
+    OAuthFailed(String),
+    /// Explicitly requested MCP OAuth scopes failed validation (RFC 6749 token
+    /// syntax, per-token length or scope count) before any discovery.
+    OAuthScopeInvalid(String),
     StorageFailure,
 }
 
@@ -43,6 +52,16 @@ impl std::fmt::Display for McpError {
             }
             Self::TransportUnauthorized => {
                 formatter.write_str("MCP transport requires bearer auth")
+            }
+            Self::OAuthUnavailable => {
+                formatter.write_str("MCP OAuth is unavailable for this host")
+            }
+            Self::OAuthNotConfigured => {
+                formatter.write_str("MCP server is not configured for OAuth")
+            }
+            Self::OAuthFailed(message) => write!(formatter, "MCP OAuth failed: {message}"),
+            Self::OAuthScopeInvalid(message) => {
+                write!(formatter, "invalid MCP OAuth scope request: {message}")
             }
             Self::StorageFailure => formatter.write_str("MCP storage failure"),
         }

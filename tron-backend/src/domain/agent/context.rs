@@ -23,6 +23,41 @@ pub struct OffloadedArtifactRange {
     pub bytes: Vec<u8>,
 }
 
+/// Run-scoped dynamic Skill providers (for example SEP-2640 skills served by
+/// an MCP connection) carried from run preparation to the Framework run
+/// request. Never serialized or persisted: the providers only live for the
+/// logical run that materialized them.
+#[derive(Clone)]
+pub struct RunSkillAttachments {
+    pub providers: eliteforge_agent_core::RunSkillProviders,
+    pub skill_names: Vec<String>,
+}
+
+impl std::fmt::Debug for RunSkillAttachments {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RunSkillAttachments")
+            .field("providers", &self.providers.providers.len())
+            .field("skill_names", &self.skill_names)
+            .finish()
+    }
+}
+
+impl PartialEq for RunSkillAttachments {
+    fn eq(&self, other: &Self) -> bool {
+        self.skill_names == other.skill_names
+            && self.providers.providers.len() == other.providers.providers.len()
+            && self
+                .providers
+                .providers
+                .iter()
+                .zip(&other.providers.providers)
+                .all(|((left_id, left), (right_id, right))| {
+                    left_id == right_id && Arc::ptr_eq(left, right)
+                })
+    }
+}
+
 /// Structured failure modes for reading an offloaded output artifact. Callers
 /// map these to localized messages; the reader never trusts model-supplied
 /// session identifiers.
@@ -321,6 +356,10 @@ pub struct AgentRunContext {
     /// never derived from model-supplied session identifiers.
     #[serde(skip)]
     pub runtime_artifacts: Option<RuntimeArtifactAccess>,
+    /// Run-scoped dynamic skill providers contributed by MCP servers for this
+    /// logical run (never serialized; re-materialized on every run prepare).
+    #[serde(skip)]
+    pub run_skill_attachments: Option<RunSkillAttachments>,
     pub limits: AgentRunLimits,
     /// Shared transcript snapshot. Clones across preparation, turn state and
     /// the model call are pointer copies instead of O(history) deep copies;

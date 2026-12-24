@@ -8,8 +8,8 @@ use crate::{
     domain::{
         agent::{AgentRunContext, Tool, ToolError, ToolExecutionResult, ToolRequest},
         mcp::{
-            CreatePlatformMcpServerCommand, McpServerAuthKind, McpServerTransportKind,
-            PlatformMcpServerListQuery, UpdatePlatformMcpServerCommand,
+            CreatePlatformMcpServerCommand, McpElicitationMode, McpServerAuthKind,
+            McpServerTransportKind, PlatformMcpServerListQuery, UpdatePlatformMcpServerCommand,
         },
     },
 };
@@ -114,6 +114,9 @@ struct PlatformMcpCreateInput {
     env_variable_refs: Option<BTreeMap<String, String>>,
     env_passthrough_refs: Option<Vec<String>>,
     working_directory: Option<String>,
+    fallback_url: Option<String>,
+    elicitation_mode: Option<McpElicitationMode>,
+    skills_enabled: Option<bool>,
 }
 
 impl Tool for PlatformMcpCreateTool {
@@ -144,6 +147,9 @@ impl Tool for PlatformMcpCreateTool {
                 env_variable_refs: input.env_variable_refs.unwrap_or_default(),
                 env_passthrough_refs: input.env_passthrough_refs.unwrap_or_default(),
                 working_directory: input.working_directory,
+                fallback_url: input.fallback_url,
+                elicitation_mode: input.elicitation_mode.unwrap_or_default(),
+                skills_enabled: input.skills_enabled.unwrap_or(true),
             })
             .map_err(service_tool_error)?;
         json_observation(self.name(), &output)
@@ -172,6 +178,9 @@ struct PlatformMcpUpdateInput {
     env_variable_refs: Option<BTreeMap<String, String>>,
     env_passthrough_refs: Option<Vec<String>>,
     working_directory: Option<String>,
+    fallback_url: Option<String>,
+    elicitation_mode: Option<McpElicitationMode>,
+    skills_enabled: Option<bool>,
 }
 
 impl Tool for PlatformMcpUpdateTool {
@@ -204,6 +213,9 @@ impl Tool for PlatformMcpUpdateTool {
                     env_variable_refs: input.env_variable_refs.unwrap_or_default(),
                     env_passthrough_refs: input.env_passthrough_refs.unwrap_or_default(),
                     working_directory: input.working_directory,
+                    fallback_url: input.fallback_url,
+                    elicitation_mode: input.elicitation_mode.unwrap_or_default(),
+                    skills_enabled: input.skills_enabled.unwrap_or(true),
                 },
             )
             .map_err(service_tool_error)?;

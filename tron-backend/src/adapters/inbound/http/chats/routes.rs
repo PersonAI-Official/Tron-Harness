@@ -22,6 +22,22 @@ use super::short_term_memory::{
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route(
+            "/api/v1/chats/{session_code}/elicitations",
+            get(super::elicitations::list),
+        )
+        .route(
+            "/api/v1/chats/{session_code}/elicitations/{elicitation_id}/respond",
+            post(super::elicitations::respond),
+        )
+        .route(
+            "/api/v1/chats/sessions/{session_code}/elicitations",
+            get(super::elicitations::list),
+        )
+        .route(
+            "/api/v1/chats/sessions/{session_code}/elicitations/{elicitation_id}/respond",
+            post(super::elicitations::respond),
+        )
         .merge(Router::new()
             .route("/api/v1/chats/sessions/{session_code}/sudo-inputs", get(super::sudo::list))
             .route("/api/v1/chats/sessions/{session_code}/sudo-inputs/{request_id}/answer", post(super::sudo::answer))

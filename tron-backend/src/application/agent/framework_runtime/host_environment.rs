@@ -589,6 +589,19 @@ impl FrameworkHost {
                     .unwrap_or_else(|| Self::builtin_pack(id))
                 && !self.pack_unavailable(id)
         };
+        // Scoped variable provider for declarative `http_tools` and WASM
+        // `host.http`: the same implementation is the factory default and is
+        // also inserted per-run in `RunContext.extensions` (run-scoped wins).
+        let http_declaration_factory =
+            match self.http_variable_provider() {
+                Some(provider) => {
+                    eliteforge_agent_official_plugin_tools_http::HttpDeclarationFactoryPlugin::new()
+                        .with_variable_provider(provider)
+                }
+                None => {
+                    eliteforge_agent_official_plugin_tools_http::HttpDeclarationFactoryPlugin::new()
+                }
+            };
         let mut builder = Framework::builder()
             .plugin(
                 self.telemetry()
@@ -609,6 +622,14 @@ impl FrameworkHost {
                 .map_err(|error| error.to_string())?,
             )
             .plugin(self.storage().await.map_err(|e| e.to_string())?.plugin())
+            // Built-in OAuth 2.0/2.1 default engine (`framework.oauth2.default`):
+            // extension point `framework.oauth2-engine`. Capability-pack engines
+            // and explicit user selections still take priority in `engine_for`.
+            .plugin(eliteforge_agent_official_plugin_oauth2::OAuth2DefaultPlugin::new())
+            // Tier 1 declarative HTTP factory: materializes `manifest.http_tools`
+            // into host tool bindings with allowed-host / SSRF / credential
+            // injection guards.
+            .plugin(http_declaration_factory)
             // Always enable automatic tool output offloading (`64 KiB` text, `0` inline Base64 media)
             // plus lazy `MediaHydrator` and `artifact_read` using the host LocalStorage artifact root.
             .capability_pack(

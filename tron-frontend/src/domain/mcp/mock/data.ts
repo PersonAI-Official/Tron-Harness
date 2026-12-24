@@ -1,6 +1,10 @@
 import type {
   ListPlatformMcpServersQuery,
+  McpDiscoveredSkillPreview,
+  McpElicitationMode,
   McpHealthStatus,
+  McpOAuthAuthorizeSession,
+  McpOAuthStatus,
   McpServerTransportKind,
   PlatformMcpGatewayPayload,
   PlatformMcpServerDefinitionPayload,
@@ -37,6 +41,21 @@ let platformServers: PlatformMcpServerRecord[] = [
     envVariableRefs: {},
     envPassthroughRefs: [],
     workingDirectory: null,
+    fallbackUrl: null,
+    elicitationMode: "auto",
+    skillsEnabled: true,
+    mcpProtocolVersion: "2025-11-25",
+    discoveredSkillsPreview: [
+      {
+        name: "knowledge-search",
+        description: "Search the workspace knowledge base and cite matching passages.",
+        uri: "mcp://knowledge_tools/skills/knowledge-search",
+        sha256: "9c1f2c5b5dd1a5e21f1e0e2d3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b",
+        namespace: "mcp.knowledge_tools.knowledge-search",
+      },
+    ],
+    oauthStatus: null,
+    oauthAuthorized: false,
     enabled: true,
     lastHealthStatus: "HEALTHY",
     lastHealthMessage: null,
@@ -59,6 +78,13 @@ let platformServers: PlatformMcpServerRecord[] = [
     envVariableRefs: {},
     envPassthroughRefs: [],
     workingDirectory: null,
+    fallbackUrl: "https://mcp.example.com/memory/self",
+    elicitationMode: "fallback_on_headless",
+    skillsEnabled: false,
+    mcpProtocolVersion: null,
+    discoveredSkillsPreview: [],
+    oauthStatus: null,
+    oauthAuthorized: false,
     enabled: true,
     lastHealthStatus: "UNHEALTHY",
     lastHealthMessage: "Remote discovery timed out during the last check.",
@@ -81,6 +107,13 @@ let platformServers: PlatformMcpServerRecord[] = [
     envVariableRefs: { MCP_TOKEN: "MCP_OPS_TOKEN" },
     envPassthroughRefs: ["PATH"],
     workingDirectory: "~/code",
+    fallbackUrl: null,
+    elicitationMode: "disabled",
+    skillsEnabled: true,
+    mcpProtocolVersion: null,
+    discoveredSkillsPreview: [],
+    oauthStatus: null,
+    oauthAuthorized: false,
     enabled: false,
     lastHealthStatus: "NEVER_CHECKED",
     lastHealthMessage: null,
@@ -251,6 +284,9 @@ function normalizeStringList(values: string[]) {
 
 function normalizeDefinitionPayload(payload: PlatformMcpServerDefinitionPayload) {
   const transportKind = payload.transportKind ?? "streamable_http";
+  const fallbackUrl = payload.fallbackUrl?.trim() ?? "";
+  const elicitationMode: McpElicitationMode = payload.elicitationMode ?? "auto";
+  const skillsEnabled = payload.skillsEnabled !== false;
   if (transportKind === "stdio") {
     const command = payload.command.trim();
     if (!command) {
@@ -276,6 +312,9 @@ function normalizeDefinitionPayload(payload: PlatformMcpServerDefinitionPayload)
       envVariableRefs: normalizeStringMap(payload.envVariableRefs),
       envPassthroughRefs: normalizeStringList(payload.envPassthroughRefs),
       workingDirectory: trimOrNull(payload.workingDirectory),
+      fallbackUrl: null,
+      elicitationMode,
+      skillsEnabled,
     };
   }
 
@@ -289,9 +328,7 @@ function normalizeDefinitionPayload(payload: PlatformMcpServerDefinitionPayload)
     description: payload.description.trim(),
     url: payload.url.trim(),
     authKind: payload.authKind,
-    authPayload: payload.authKind === "bearer_static"
-      ? { ...(payload.authPayload ?? {}) }
-      : null,
+    authPayload: payload.authPayload ? { ...payload.authPayload } : null,
     headers: normalizeStringMap(payload.headers),
     headersVariableRefs: normalizeStringMap(payload.headersVariableRefs),
     command: "",
@@ -299,6 +336,9 @@ function normalizeDefinitionPayload(payload: PlatformMcpServerDefinitionPayload)
     envVariableRefs: {},
     envPassthroughRefs: [],
     workingDirectory: null,
+    fallbackUrl: trimOrNull(fallbackUrl),
+    elicitationMode,
+    skillsEnabled,
   };
 }
 
@@ -324,11 +364,23 @@ function detectVerificationOutcome(record: PlatformMcpServerRecord): { status: M
 function applyVerification(record: PlatformMcpServerRecord, persist: boolean) {
   const outcome = detectVerificationOutcome(record);
   const timestamp = nextTimestamp();
+  const discoveredSkillsPreview: McpDiscoveredSkillPreview[] =
+    outcome.status === "HEALTHY" && record.skillsEnabled && record.transportKind === "streamable_http"
+      ? [{
+        name: `${record.serverCode}-workflow`,
+        description: `Run the ${record.name} workflow through skills over MCP.`,
+        uri: `mcp://${record.serverCode}/skills/workflow`,
+        sha256: "a3f1c2d4e5b6a7f8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+        namespace: `mcp.${record.serverCode}.workflow`,
+      }]
+      : [];
   const next: PlatformMcpServerRecord = {
     ...record,
     lastHealthStatus: outcome.status,
     lastHealthMessage: outcome.message,
     lastHealthCheckedAt: timestamp,
+    mcpProtocolVersion: outcome.status === "HEALTHY" ? "2025-11-25" : record.mcpProtocolVersion,
+    discoveredSkillsPreview,
     updatedAt: timestamp,
   };
   if (persist) {
@@ -369,6 +421,10 @@ export function createPlatformMcpServerMock(payload: PlatformMcpServerPayload) {
   const next: PlatformMcpServerRecord = {
     serverCode: payload.serverCode.trim(),
     ...normalized,
+    mcpProtocolVersion: null,
+    discoveredSkillsPreview: [],
+    oauthStatus: null,
+    oauthAuthorized: false,
     enabled: true,
     lastHealthStatus: "NEVER_CHECKED",
     lastHealthMessage: null,
@@ -437,6 +493,13 @@ export function verifyPlatformMcpServerDraftMock(payload: VerifyPlatformMcpServe
     envVariableRefs: definition.envVariableRefs,
     envPassthroughRefs: definition.envPassthroughRefs,
     workingDirectory: definition.workingDirectory,
+    fallbackUrl: definition.fallbackUrl,
+    elicitationMode: definition.elicitationMode,
+    skillsEnabled: definition.skillsEnabled,
+    mcpProtocolVersion: null,
+    discoveredSkillsPreview: [],
+    oauthStatus: null,
+    oauthAuthorized: false,
     enabled: true,
     lastHealthStatus: "NEVER_CHECKED",
     lastHealthMessage: null,
@@ -504,4 +567,43 @@ export function listEffectiveEnabledWorkspaceMcpServerCodesMock(workspaceCode: s
   return listWorkspaceMcpServersMock(workspaceCode)
     .filter((record) => record.effectiveEnabled)
     .map((record) => record.serverCode);
+}
+
+function oauthStatusFor(record: PlatformMcpServerRecord): McpOAuthStatus {
+  return {
+    providerId: `mcp:${record.serverCode}`,
+    accountKind: "mcp_oauth",
+    authorized: record.oauthAuthorized,
+    accountCode: record.oauthAuthorized ? `mcp:${record.serverCode}` : null,
+    status: record.oauthAuthorized ? "connected" : "auth_required",
+    grantedScopes: record.oauthAuthorized ? (record.authPayload?.scopes ?? []) : [],
+    lastError: null,
+  };
+}
+
+export function startPlatformMcpOAuthMock(
+  serverCode: string
+): McpOAuthAuthorizeSession {
+  findPlatformServer(serverCode);
+  return {
+    providerId: `mcp:${serverCode}`,
+    accountKind: "mcp_oauth",
+    sessionId: `mock-mcp-oauth-${serverCode}`,
+    authorizeUrl: `https://auth.example.com/authorize?server=${encodeURIComponent(serverCode)}`,
+    expiresAt: Date.now() + 10 * 60_000,
+  };
+}
+
+export function getPlatformMcpOAuthStatusMock(serverCode: string) {
+  return oauthStatusFor(findPlatformServer(serverCode));
+}
+
+export function disconnectPlatformMcpOAuthMock(serverCode: string) {
+  const current = findPlatformServer(serverCode);
+  upsertPlatformServer(serverCode, {
+    ...current,
+    oauthAuthorized: false,
+    oauthStatus: null,
+  });
+  return { providerId: `mcp:${serverCode}`, disconnected: true };
 }

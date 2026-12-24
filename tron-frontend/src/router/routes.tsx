@@ -427,7 +427,7 @@ const registeredRoutes: AppRoute[] = [
     titleTranslationKey: "pages:externalAccounts.title",
     archetype: "settings",
     layout: "settings",
-    settingsNav: "External Accounts",
+    settingsNav: "Account",
   },
   {
     pageId: "settings.mcpServers",

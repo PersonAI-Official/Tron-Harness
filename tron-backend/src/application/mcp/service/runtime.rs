@@ -1,27 +1,38 @@
+use super::auth_provider::BrokerMcpAuthProvider;
+use super::oauth::{MCP_OAUTH_ACCOUNT_KIND, mcp_oauth_provider_id};
 use super::McpService;
+use crate::application::agent::invocation::agui_warning::{
+    McpRuntimeEventContext, publish_mcp_runtime_event,
+};
 use crate::application::agent::tool_framework::FrameworkToolRegistryExt;
 use crate::domain::{
     agent::{EffectiveTool, McpAccessMode, ToolRegistry},
     mcp::{
-        McpError, McpHealthStatus, McpServerAuthKind, McpServerTransportKind,
-        PlatformMcpServerRecord,
+        McpElicitationMode as ServerElicitationMode, McpError, McpHealthStatus, McpServerAuthKind,
+        McpServerTransportKind, PlatformMcpServerRecord,
     },
 };
 use eliteforge_agent_core as fw;
 use eliteforge_agent_official_plugin_tools_mcp::{
-    McpClient, McpConfig, McpStdioFraming, McpTransport,
+    ElicitResult, ElicitationAction, MCP_ELICITATION_PRESENTATION_KIND, McpClient, McpConfig,
+    McpElicitationError, McpElicitationHandler, McpElicitationMode as PluginElicitationMode,
+    McpElicitationPresentation, McpElicitationRequest, McpHttpAuthProvider, McpMrtrMode, McpSkill,
+    McpSkillProvider, McpStdioFraming, McpTransport, input_responses_from_value, mcp_tool_failure,
 };
-use serde_json::Value;
-use std::{
-    collections::{BTreeMap, HashMap},
-    time::Duration,
-};
+use serde_json::{Value, json};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-#[derive(Debug, Clone)]
+use crate::application::mcp::{
+    McpElicitationDecision, McpElicitationHub, McpElicitationRequestMode, McpPendingElicitation,
+};
+
+#[derive(Clone)]
 pub(crate) struct RuntimeToolMaterialization {
     pub tools: Vec<EffectiveTool>,
     pub descriptors: Vec<fw::ToolDescriptor>,
+    pub skill_providers: fw::RunSkillProviders,
+    pub dynamic_skill_names: Vec<String>,
     pub warnings: Vec<RuntimeMcpWarning>,
 }
 
@@ -30,6 +41,29 @@ pub(crate) struct RuntimeMcpWarning {
     pub server_code: String,
     pub server_name: String,
     pub message: String,
+}
+
+/// Identity available while MCP connections for one run are materialized.
+#[derive(Clone)]
+pub(crate) struct McpRuntimeEventIdentity {
+    pub run_code: String,
+    pub conversation_code: Option<String>,
+    pub workspace_code: String,
+    pub user_code: Option<String>,
+    /// Interactive chat run: may declare elicitation and show dynamic forms.
+    pub interactive: bool,
+    pub event_bus: Option<crate::shared::event_bus::EventBusHandle>,
+    /// Health-check connection: never uses the headless fallback URL and never
+    /// declares elicitation.
+    pub health_check: bool,
+    /// Locale used for user-visible diagnostics (health messages, warnings).
+    pub locale: String,
+}
+
+/// Discovery summary recorded by a health check.
+pub(super) struct VerifiedMcpDiscovery {
+    pub protocol_version: Option<String>,
+    pub skills_preview: Option<Value>,
 }
 
 fn runtime_tool_name(server_code: &str, remote_tool_name: &str) -> String {
@@ -49,6 +83,53 @@ fn runtime_tool_name(server_code: &str, remote_tool_name: &str) -> String {
     name
 }
 
+fn payload_scopes(server: &PlatformMcpServerRecord) -> Vec<String> {
+    server
+        .auth_payload
+        .as_ref()
+        .and_then(|payload| payload.get("scopes"))
+        .and_then(Value::as_array)
+        .map(|scopes| {
+            scopes
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|scope| !scope.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn payload_account_kind(server: &PlatformMcpServerRecord) -> Option<String> {
+    server
+        .auth_payload
+        .as_ref()
+        .and_then(|payload| payload.get("accountKind"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|kind| !kind.is_empty())
+        .map(str::to_owned)
+}
+
+fn skills_preview(server_code: &str, skills: &[McpSkill]) -> Value {
+    Value::Array(
+        skills
+            .iter()
+            .map(|skill| {
+                json!({
+                    "name": skill.name,
+                    "description": skill.description,
+                    "uri": skill.uri,
+                    "sha256": skill.digest,
+                    "size": skill.size,
+                    "namespace": McpSkillProvider::namespaced_name(server_code, &skill.name),
+                })
+            })
+            .collect(),
+    )
+}
+
 impl McpService {
     pub fn resolve_runtime_server_codes(
         &self,
@@ -62,10 +143,201 @@ impl McpService {
             .map(|server| server.server_code)
             .collect())
     }
+
+    /// Resolves the current provider/account identity for one server's auth
+    /// binding, used by elicitation/step-up events.
+    async fn server_auth_identity(&self, server: &PlatformMcpServerRecord) -> (String, String) {
+        match server.auth_kind {
+            McpServerAuthKind::ExternalAccount => {
+                let account_kind = payload_account_kind(server).unwrap_or_default();
+                let provider_id = match self.external_accounts() {
+                    Ok(service) if !account_kind.is_empty() => service
+                        .provider_id_for_account_kind(&account_kind)
+                        .await
+                        .unwrap_or_else(|| account_kind.clone()),
+                    _ => account_kind.clone(),
+                };
+                (provider_id, account_kind)
+            }
+            McpServerAuthKind::McpOAuth => (
+                mcp_oauth_provider_id(&server.server_code),
+                MCP_OAUTH_ACCOUNT_KIND.to_owned(),
+            ),
+            _ => (String::new(), String::new()),
+        }
+    }
+
+    async fn runtime_auth_provider(
+        &self,
+        server: &PlatformMcpServerRecord,
+        runtime: &McpRuntimeEventIdentity,
+    ) -> Result<Option<Arc<dyn McpHttpAuthProvider>>, McpError> {
+        let Some(user_code) = runtime
+            .user_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
+        else {
+            return Ok(None);
+        };
+        match server.auth_kind {
+            McpServerAuthKind::None | McpServerAuthKind::BearerStatic => Ok(None),
+            McpServerAuthKind::ExternalAccount => {
+                let account_kind =
+                    payload_account_kind(server).ok_or(McpError::InvalidServerDefinition)?;
+                let service = self.external_accounts()?;
+                Ok(Some(Arc::new(BrokerMcpAuthProvider::new(
+                    service,
+                    Some(user_code.to_owned()),
+                    runtime.workspace_code.clone(),
+                    account_kind,
+                    None,
+                    payload_scopes(server),
+                    None,
+                ))))
+            }
+            McpServerAuthKind::McpOAuth => {
+                let service = self.external_accounts()?;
+                // Accounts are keyed by provider id; select this server's
+                // connected account explicitly so another MCP OAuth connection
+                // is never used by mistake.
+                let provider_id = mcp_oauth_provider_id(&server.server_code);
+                let accounts = service
+                    .list_accounts(user_code, crate::domain::external_account::PLATFORM_WORKSPACE_CODE)
+                    .await
+                    .unwrap_or_default();
+                let account = accounts
+                    .iter()
+                    .find(|view| {
+                        view.provider_id == provider_id
+                            && view.status
+                                == crate::domain::external_account::ExternalAccountStatus::Connected
+                            && view.is_default
+                    })
+                    .or_else(|| {
+                        accounts.iter().find(|view| {
+                            view.provider_id == provider_id
+                                && view.status
+                                    == crate::domain::external_account::ExternalAccountStatus::Connected
+                        })
+                    });
+                let Some(account) = account else {
+                    // No connected account yet: let the server issue its
+                    // 401/403 challenge so the run can surface step-up auth.
+                    return Ok(None);
+                };
+                Ok(Some(Arc::new(BrokerMcpAuthProvider::new(
+                    service,
+                    Some(user_code.to_owned()),
+                    runtime.workspace_code.clone(),
+                    MCP_OAUTH_ACCOUNT_KIND.to_owned(),
+                    Some(account.account_code.clone()),
+                    payload_scopes(server),
+                    Some(server.url.clone()),
+                ))))
+            }
+        }
+    }
+
+    /// Builds the MCP connection config for either a run or a health check.
+    async fn connection_config(
+        &self,
+        server: &PlatformMcpServerRecord,
+        variable_values: &HashMap<String, String>,
+        runtime: &McpRuntimeEventIdentity,
+    ) -> Result<McpConfig, McpError> {
+        let resolved_variables = Some(variable_values);
+        let auth_provider = self.runtime_auth_provider(server, runtime).await?;
+        let headless = !runtime.interactive && !runtime.health_check;
+        let transport = match server.transport_kind {
+            McpServerTransportKind::Stdio => McpTransport::Stdio {
+                program: server.command.clone().into(),
+                args: server.args.clone(),
+                env: crate::application::mcp::service::validation::resolve_stdio_env(
+                    server,
+                    resolved_variables,
+                )?
+                .into_iter()
+                .collect(),
+                current_dir: server.working_directory.clone().map(Into::into),
+                inherit_env: true,
+            },
+            McpServerTransportKind::StreamableHttp => McpTransport::StreamableHttp {
+                url: server.url.clone(),
+                headers: crate::application::mcp::service::validation::resolve_http_headers(
+                    server,
+                    resolved_variables,
+                )?
+                .into_iter()
+                .map(|(key, value)| {
+                    Ok((
+                        key.parse().map_err(mcp_error)?,
+                        value.parse().map_err(mcp_error)?,
+                    ))
+                })
+                .collect::<Result<_, McpError>>()?,
+                auth_provider,
+            },
+        };
+        let namespace = runtime_namespace(&server.server_code);
+        let mut config = McpConfig::new(namespace, transport);
+        config.stdio_framing = McpStdioFraming::Auto;
+        // 12s covers TLS + a remote MCP `initialize` handshake (previous 3s was
+        // too tight for hosted servers).
+        config.connect_timeout = Duration::from_secs(12);
+        // The MCP client now counts *active request time only*: while an
+        // in-flight elicitation is pending, `InFlightElicitations::wait_timeout`
+        // pauses this deadline and resumes the remaining allowance after the
+        // answer, so a user's form/URL interaction cannot be killed by a
+        // request timeout. 60s is active-time allowance for the tool itself.
+        config.request_timeout = Duration::from_secs(60);
+        // Each prompt is bounded separately by the MCP client and by the hub's
+        // pending TTL (see `ttl_seconds` below).
+        config.elicitation_timeout = Duration::from_secs(600);
+        config.headless = headless;
+        // `disabled` never falls back even for an unattended run; `auto` and
+        // `fallback_on_headless` use the declared fallback while headless.
+        config.fallback_url = if server.elicitation_mode == ServerElicitationMode::Disabled {
+            None
+        } else {
+            server.fallback_url.clone()
+        };
+        config.skills_enabled = server.skills_enabled;
+        // Durable `Interaction` mode only records the pending prompt: the
+        // Framework react loop does not replay the original `tools/call` after
+        // an Input answer (see `apply_resume` -> `InteractionKind::Input` in
+        // eliteforge-agent-official-plugin-react/src/engine.rs), so the remote
+        // MRTR round could never complete. Tron therefore runs 2026-07-28
+        // rounds through the same elicitation hub as 2025-11-25 in-flight
+        // prompts. The host-side `resume_mrtr_interaction` bridge below keeps
+        // the durable path working up to the missing replay step if a caller
+        // selects `McpMrtrMode::Interaction`.
+        config.mrtr_mode = McpMrtrMode::InFlight;
+        // Interactive runs with elicitation enabled expose a hub-backed handler;
+        // headless runs and health checks never declare elicitation capability.
+        if runtime.interactive
+            && !runtime.health_check
+            && server.elicitation_mode != ServerElicitationMode::Disabled
+            && let Some(event_bus) = runtime.event_bus.clone()
+        {
+            let (provider_id, account_kind) = self.server_auth_identity(server).await;
+            config.elicitation = Some(Arc::new(HubMcpElicitationHandler {
+                hub: self.elicitation.clone(),
+                event_bus,
+                runtime: runtime.clone(),
+                server_code: server.server_code.clone(),
+                server_name: server.name.clone(),
+                provider_id,
+                account_kind,
+                ttl_seconds: config.elicitation_timeout.as_secs(),
+            }));
+        }
+        Ok(config)
+    }
+
     pub(crate) async fn materialize_runtime_tools(
         &self,
-        run_code: &str,
-        workspace_code: &str,
+        runtime: &McpRuntimeEventIdentity,
         access_mode: McpAccessMode,
         selected_server_codes: &[String],
         variable_values: &HashMap<String, String>,
@@ -74,14 +346,32 @@ impl McpService {
         let mut tools = Vec::new();
         let mut descriptors = Vec::new();
         let mut warnings = Vec::new();
-        for server in
-            self.resolve_runtime_servers(workspace_code, access_mode, selected_server_codes)?
-        {
+        let mut skill_providers = fw::RunSkillProviders::new();
+        let mut dynamic_skill_names = Vec::new();
+        for server in self.resolve_runtime_servers(
+            &runtime.workspace_code,
+            access_mode,
+            selected_server_codes,
+        )? {
             let discovered = async {
-                let config = runtime_config(&server, variable_values)?;
+                let config = self
+                    .connection_config(&server, variable_values, runtime)
+                    .await?;
                 let client = McpClient::connect(config).await.map_err(mcp_error)?;
-                match client.discover(&CancellationToken::new()).await {
-                    Ok(bindings) => Ok((client, bindings)),
+                let cancellation = CancellationToken::new();
+                let skills_requested = server.skills_enabled;
+                let (bindings, skills) = tokio::join!(
+                    client.discover(&cancellation),
+                    async {
+                        if skills_requested {
+                            client.list_skills(&cancellation).await
+                        } else {
+                            Ok(Default::default())
+                        }
+                    }
+                );
+                match bindings {
+                    Ok(bindings) => Ok((client, bindings, skills)),
                     Err(error) => {
                         let _ = client.close().await;
                         Err(mcp_error(error))
@@ -89,18 +379,50 @@ impl McpService {
                 }
             }
             .await;
-            let (client, bindings) = match discovered {
+            let (client, bindings, skills) = match discovered {
                 Ok(value) => value,
                 Err(error) => {
+                    let detail = runtime_error_message(&error);
+                    let message = self
+                        .google_mcp_diagnostic(&server, runtime)
+                        .await
+                        .unwrap_or(detail);
                     self.record_runtime_health(
                         &server.server_code,
-                        Some(runtime_error_message(&error)),
+                        Some(message.clone()),
                     );
-                    warnings.push(runtime_warning(&server, error));
+                    warnings.push(runtime_warning(&server, &message));
                     continue;
                 }
             };
             self.record_runtime_health(&server.server_code, None);
+            let protocol_version = client.protocol_version();
+            let mut preview = None;
+            match skills {
+                Ok(catalog) => {
+                    if !catalog.skills.is_empty() {
+                        preview = Some(skills_preview(&server.server_code, &catalog.skills));
+                        let provider = McpSkillProvider::new(
+                            server.server_code.clone(),
+                            client.clone(),
+                            catalog.skills.clone(),
+                        );
+                        dynamic_skill_names.extend(provider.namespaced_names());
+                        skill_providers.push(
+                            format!("mcp.{}", server.server_code),
+                            Arc::new(provider),
+                        );
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        server_code = %server.server_code,
+                        error = %error,
+                        "MCP skills discovery failed; continuing without its skills"
+                    );
+                }
+            }
+            self.record_runtime_discovery(&server.server_code, protocol_version, preview);
             let mut public_bindings = Vec::new();
             for mut binding in bindings {
                 // Resource operations use their public call name and executor too.
@@ -154,13 +476,14 @@ impl McpService {
                     service: self.clone(),
                     server: server.server_code.clone(),
                     tool: remote_name,
+                    runtime: runtime.clone(),
                 });
                 descriptors.push(binding.descriptor.clone());
                 public_bindings.push(binding);
             }
             let close = client.clone();
             registry.register_framework_lease(
-                run_code,
+                &runtime.run_code,
                 fw::ToolLease::new(public_bindings)
                     .with_cleanup(move || {
                         client.cancel();
@@ -173,86 +496,192 @@ impl McpService {
         Ok(RuntimeToolMaterialization {
             tools,
             descriptors,
+            skill_providers,
+            dynamic_skill_names,
             warnings,
         })
     }
 }
+
+fn runtime_namespace(server_code: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!(
+        "tron_{}",
+        hex::encode(&Sha256::digest(server_code.as_bytes())[..8])
+    )
+}
+
 fn mcp_error(error: impl ToString) -> McpError {
     McpError::RuntimeDiscoveryFailed(error.to_string())
 }
-fn runtime_config(
-    server: &PlatformMcpServerRecord,
-    variables: &HashMap<String, String>,
-) -> Result<McpConfig, McpError> {
-    use sha2::{Digest, Sha256};
-    let namespace = format!(
-        "tron_{}",
-        hex::encode(&Sha256::digest(server.server_code.as_bytes())[..8])
-    );
-    let transport = match server.transport_kind {
-        McpServerTransportKind::Stdio => McpTransport::Stdio {
-            program: server.command.clone().into(),
-            args: server.args.clone(),
-            env: resolve_runtime_stdio_env(server, variables)?
-                .into_iter()
-                .collect(),
-            current_dir: server.working_directory.clone().map(Into::into),
-            inherit_env: true,
-        },
-        McpServerTransportKind::StreamableHttp => McpTransport::StreamableHttp {
-            url: server.url.clone(),
-            headers: resolve_runtime_headers(server, variables)?
-                .into_iter()
-                .map(|(key, value)| {
-                    Ok((
-                        key.parse().map_err(mcp_error)?,
-                        value.parse().map_err(mcp_error)?,
-                    ))
-                })
-                .collect::<Result<_, McpError>>()?,
-        },
-    };
-    let mut config = McpConfig::new(namespace, transport);
-    config.stdio_framing = McpStdioFraming::Auto;
-    config.connect_timeout = Duration::from_secs(3);
-    config.request_timeout = Duration::from_secs(30);
-    Ok(config)
-}
-pub(super) async fn verify_stdio_server(
-    server: &PlatformMcpServerRecord,
-    env: &BTreeMap<String, String>,
-) -> Result<(), String> {
-    let mut clone = server.clone();
-    clone.env_variable_refs.clear();
-    clone.env_passthrough_refs.clear();
-    let mut config = runtime_config(&clone, &HashMap::new()).map_err(|error| error.to_string())?;
-    if let McpTransport::Stdio { env: target, .. } = &mut config.transport {
-        *target = env.clone().into_iter().collect();
+
+impl McpService {
+    /// Health-check one server: connect, discover tools & skills, and return
+    /// the negotiated protocol version plus a read-only skill preview.
+    pub(super) async fn verify_connection(
+        &self,
+        server: &PlatformMcpServerRecord,
+        workspace_code: Option<&str>,
+        user_code: Option<&str>,
+        locale: &str,
+    ) -> Result<VerifiedMcpDiscovery, String> {
+        let resolved_variables = if crate::application::mcp::service::validation::needs_variable_resolution(server) {
+            let workspace_code = workspace_code
+                .ok_or_else(|| McpError::VerifyContextRequired.to_string())?;
+            Some(
+                self.resolve_workspace_variable_values(workspace_code)
+                    .map_err(|error| error.to_string())?,
+            )
+        } else {
+            None
+        };
+        let runtime = McpRuntimeEventIdentity {
+            run_code: String::new(),
+            conversation_code: None,
+            workspace_code: workspace_code.unwrap_or_default().to_owned(),
+            user_code: user_code.map(str::to_owned),
+            interactive: false,
+            event_bus: None,
+            health_check: true,
+            locale: locale.to_owned(),
+        };
+        let values = resolved_variables.unwrap_or_default();
+        let config = self
+            .connection_config(server, &values, &runtime)
+            .await
+            .map_err(|error| error.to_string())?;
+        let client = match McpClient::connect(config).await {
+            Ok(client) => client,
+            Err(error) => {
+                let detail = error.to_string();
+                return Err(self
+                    .google_mcp_diagnostic(server, &runtime)
+                    .await
+                    .unwrap_or(detail));
+            }
+        };
+        let cancellation = CancellationToken::new();
+        let (discovered, skills) = tokio::join!(
+            client.discover(&cancellation),
+            async {
+                if server.skills_enabled {
+                    client.list_skills(&cancellation).await
+                } else {
+                    Ok(Default::default())
+                }
+            }
+        );
+        let result = match discovered {
+            Ok(_) => Ok(VerifiedMcpDiscovery {
+                protocol_version: client.protocol_version(),
+                skills_preview: match skills {
+                    Ok(catalog) if !catalog.skills.is_empty() => {
+                        Some(skills_preview(&server.server_code, &catalog.skills))
+                    }
+                    Ok(_) => None,
+                    Err(error) => {
+                        tracing::warn!(
+                            server_code = %server.server_code,
+                            error = %error,
+                            "MCP health check could not read skills"
+                        );
+                        None
+                    }
+                },
+            })
+            .map_err(|error: McpError| error.to_string()),
+            Err(error) => Err(error.to_string()),
+        };
+        let closed = client.close().await;
+        match (result, closed) {
+            (Ok(discovery), Ok(())) => Ok(discovery),
+            (Ok(_), Err(error)) => Err(self
+                .google_mcp_diagnostic(server, &runtime)
+                .await
+                .unwrap_or_else(|| error.to_string())),
+            (Err(error), _) => Err(self
+                .google_mcp_diagnostic(server, &runtime)
+                .await
+                .unwrap_or(error)),
+        }
     }
-    verify(config).await
 }
-pub(super) async fn verify_streamable_http_server(
-    _http: &reqwest::Client,
-    server: &PlatformMcpServerRecord,
-    headers: &BTreeMap<String, String>,
-) -> Result<(), String> {
-    let mut clone = server.clone();
-    clone.auth_kind = McpServerAuthKind::None;
-    clone.headers_variable_refs.clear();
-    clone.headers = headers.clone();
-    verify(runtime_config(&clone, &HashMap::new()).map_err(|error| error.to_string())?).await
+
+impl McpService {
+    /// Runs one bounded raw probe against a Google-hosted MCP endpoint after a
+    /// failure and returns a localized, actionable diagnosis. The response
+    /// body and credentials are never logged or returned.
+    async fn google_mcp_diagnostic(
+        &self,
+        server: &PlatformMcpServerRecord,
+        runtime: &McpRuntimeEventIdentity,
+    ) -> Option<String> {
+        if server.transport_kind != McpServerTransportKind::StreamableHttp
+            || !super::diagnostics::is_google_mcp_url(&server.url)
+        {
+            return None;
+        }
+        let variables = if runtime.workspace_code.trim().is_empty() {
+            self.variables.platform_runtime_variables()
+        } else {
+            self.variables
+                .runtime_variables(runtime.workspace_code.trim())
+        }
+        .unwrap_or_default()
+        .into_iter()
+        .map(|variable| (variable.key, variable.value))
+        .collect::<HashMap<_, _>>();
+        let mut headers = reqwest::header::HeaderMap::new();
+        if let Ok(resolved) =
+            crate::application::mcp::service::validation::resolve_http_headers(
+                server,
+                Some(&variables),
+            )
+        {
+            for (name, value) in resolved {
+                if let (Ok(name), Ok(value)) = (
+                    name.parse::<reqwest::header::HeaderName>(),
+                    value.parse::<reqwest::header::HeaderValue>(),
+                ) {
+                    headers.insert(name, value);
+                }
+            }
+        }
+        if matches!(
+            server.auth_kind,
+            McpServerAuthKind::ExternalAccount | McpServerAuthKind::McpOAuth
+        ) && let Ok(Some(provider)) = self.runtime_auth_provider(server, runtime).await
+            && let Some(token) = provider.bearer_token().await
+            && let Ok(value) = format!("Bearer {token}").parse()
+        {
+            headers.insert(reqwest::header::AUTHORIZATION, value);
+        }
+        super::diagnostics::probe_google_mcp_failure(&self.http_client, &server.url, headers)
+            .await
+            .map(|diagnostic| diagnostic.message(&runtime.locale))
+    }
 }
-async fn verify(config: McpConfig) -> Result<(), String> {
-    let client = McpClient::connect(config)
-        .await
-        .map_err(|error| error.to_string())?;
-    let result = client.discover(&CancellationToken::new()).await;
-    let closed = client.close().await;
-    result
-        .map(|_| ())
-        .and(closed)
-        .map_err(|error| error.to_string())
+
+fn required_variable_keys(server: &PlatformMcpServerRecord) -> Vec<String> {
+    let mut keys = Vec::new();
+    if let McpServerAuthKind::BearerStatic = server.auth_kind
+        && let Some(token_ref) = server
+            .auth_payload
+            .as_ref()
+            .and_then(|payload| payload.get("tokenRef"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    {
+        keys.push(token_ref.to_string());
+    }
+    keys.extend(server.headers_variable_refs.values().cloned());
+    keys.extend(server.env_variable_refs.values().cloned());
+    keys.sort_unstable();
+    keys.dedup();
+    keys
 }
+
 impl McpService {
     // Update the current row rather than writing back a run's stale configuration.
     fn record_runtime_health(&self, server_code: &str, failure: Option<String>) {
@@ -277,6 +706,36 @@ impl McpService {
         })();
         if let Err(error) = result {
             tracing::warn!(server_code, error = ?error, "MCP runtime health update failed");
+        }
+    }
+
+    fn record_runtime_discovery(
+        &self,
+        server_code: &str,
+        protocol_version: Option<String>,
+        skills_preview: Option<Value>,
+    ) {
+        if protocol_version.is_none() && skills_preview.is_none() {
+            return;
+        }
+        let result = (|| -> Result<(), McpError> {
+            let mut repository = self
+                .repository
+                .lock()
+                .expect("MCP repository mutex poisoned");
+            let Some(mut server) = repository.get_platform_server(server_code)? else {
+                return Ok(());
+            };
+            if server.mcp_protocol_version != protocol_version {
+                server.mcp_protocol_version = protocol_version;
+            }
+            if skills_preview.is_some() {
+                server.discovered_skills_preview = skills_preview;
+            }
+            repository.upsert_platform_server(&server)
+        })();
+        if let Err(error) = result {
+            tracing::warn!(server_code, error = ?error, "MCP runtime discovery update failed");
         }
     }
 
@@ -341,91 +800,19 @@ impl McpService {
         }
     }
 }
-fn required_variable_keys(server: &PlatformMcpServerRecord) -> Vec<String> {
-    let mut keys = Vec::new();
-    if let McpServerAuthKind::BearerStatic = server.auth_kind
-        && let Some(token_ref) = server
-            .auth_payload
-            .as_ref()
-            .and_then(|payload| payload.get("tokenRef"))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-    {
-        keys.push(token_ref.to_string());
-    }
-    keys.extend(server.headers_variable_refs.values().cloned());
-    keys.extend(server.env_variable_refs.values().cloned());
-    keys.sort_unstable();
-    keys.dedup();
-    keys
-}
 
-fn resolve_runtime_headers(
-    server: &PlatformMcpServerRecord,
-    variable_values: &HashMap<String, String>,
-) -> Result<BTreeMap<String, String>, McpError> {
-    let mut headers = server.headers.clone();
-    for (header_name, variable_ref) in &server.headers_variable_refs {
-        let value = resolve_runtime_variable_value(server, variable_values, variable_ref)?;
-        headers.insert(header_name.clone(), value);
-    }
-    if let McpServerAuthKind::BearerStatic = server.auth_kind {
-        let token_ref = server
-            .auth_payload
-            .as_ref()
-            .and_then(|payload| payload.get("tokenRef"))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| {
-                McpError::RuntimeDiscoveryFailed(format!(
-                    "MCP server `{}` is missing auth tokenRef",
-                    server.server_code
-                ))
-            })?;
-        let token = resolve_runtime_variable_value(server, variable_values, token_ref)?;
-        headers.insert("Authorization".to_string(), format!("Bearer {token}"));
-    }
-    Ok(headers)
-}
-
-fn resolve_runtime_stdio_env(
-    server: &PlatformMcpServerRecord,
-    variable_values: &HashMap<String, String>,
-) -> Result<BTreeMap<String, String>, McpError> {
-    let mut env = BTreeMap::new();
-    for (env_name, variable_ref) in &server.env_variable_refs {
-        let value = resolve_runtime_variable_value(server, variable_values, variable_ref)?;
-        env.insert(env_name.clone(), value);
-    }
-    for passthrough_name in &server.env_passthrough_refs {
-        if let Ok(value) = std::env::var(passthrough_name) {
-            env.insert(passthrough_name.clone(), value);
-        }
-    }
-    Ok(env)
-}
-
-fn resolve_runtime_variable_value(
-    server: &PlatformMcpServerRecord,
-    variable_values: &HashMap<String, String>,
-    variable_ref: &str,
-) -> Result<String, McpError> {
-    variable_values
-        .get(variable_ref)
+fn normalize_string_codes(values: Vec<String>) -> Vec<String> {
+    let mut normalized = values
+        .into_iter()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| {
-            McpError::RuntimeDiscoveryFailed(format!(
-                "MCP server `{}` requires variable `{}`",
-                server.server_code, variable_ref
-            ))
-        })
+        .collect::<Vec<_>>();
+    normalized.sort_unstable();
+    normalized.dedup();
+    normalized
 }
 
-fn runtime_warning(server: &PlatformMcpServerRecord, error: McpError) -> RuntimeMcpWarning {
-    let detail = runtime_error_message(&error);
+fn runtime_warning(server: &PlatformMcpServerRecord, detail: &str) -> RuntimeMcpWarning {
     RuntimeMcpWarning {
         server_code: server.server_code.clone(),
         server_name: server.name.clone(),
@@ -445,15 +832,86 @@ fn runtime_error_message(error: &McpError) -> String {
     }
 }
 
-fn normalize_string_codes(values: Vec<String>) -> Vec<String> {
-    let mut normalized = values
-        .into_iter()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .collect::<Vec<_>>();
-    normalized.sort_unstable();
-    normalized.dedup();
-    normalized
+/// Presents in-flight MCP elicitation prompts through the chat SSE channel and
+/// waits for the `POST /chats/{session}/elicitations/{id}/respond` answer.
+struct HubMcpElicitationHandler {
+    hub: Arc<McpElicitationHub>,
+    event_bus: crate::shared::event_bus::EventBusHandle,
+    runtime: McpRuntimeEventIdentity,
+    server_code: String,
+    server_name: String,
+    provider_id: String,
+    account_kind: String,
+    ttl_seconds: u64,
+}
+
+#[async_trait::async_trait]
+impl McpElicitationHandler for HubMcpElicitationHandler {
+    async fn elicit(
+        &self,
+        request: McpElicitationRequest,
+        cancellation: CancellationToken,
+    ) -> Result<ElicitResult, McpElicitationError> {
+        let mode = match request.mode {
+            PluginElicitationMode::Form => McpElicitationRequestMode::Form,
+            PluginElicitationMode::Url => McpElicitationRequestMode::Url,
+        };
+        let (view, receiver) = self.hub.register(McpPendingElicitation {
+            run_code: self.runtime.run_code.clone(),
+            session_code: self.runtime.conversation_code.clone(),
+            server_code: self.server_code.clone(),
+            server_name: Some(self.server_name.clone()),
+            provider_id: self.provider_id.clone(),
+            account_kind: self.account_kind.clone(),
+            tool_name: None,
+            message: request.message.clone(),
+            mode,
+            requested_schema: request.requested_schema.clone(),
+            url: request.url.clone(),
+            origin: request.origin.clone(),
+            ttl_seconds: self.ttl_seconds,
+        });
+        let elicitation_id = view.elicitation_id.clone();
+        let value = serde_json::to_value(&view).unwrap_or_else(|_| json!({}));
+        publish_mcp_runtime_event(
+            &self.event_bus,
+            &McpRuntimeEventContext {
+                run_code: &self.runtime.run_code,
+                conversation_code: self.runtime.conversation_code.as_deref(),
+                workspace_code: &self.runtime.workspace_code,
+                user_code: self.runtime.user_code.as_deref(),
+            },
+            "agent.mcp.elicitation_requested",
+            "MCP elicitation requested",
+            value,
+        );
+        let ttl = Duration::from_secs(self.ttl_seconds.max(1));
+        let conversion = |decision: McpElicitationDecision| match decision {
+            McpElicitationDecision::Accept(content) if !content.is_null() => {
+                ElicitResult::new(ElicitationAction::Accept).with_content(content)
+            }
+            McpElicitationDecision::Accept(_) => {
+                ElicitResult::new(ElicitationAction::Accept)
+            }
+            McpElicitationDecision::Decline => ElicitResult::new(ElicitationAction::Decline),
+            McpElicitationDecision::Cancel => ElicitResult::new(ElicitationAction::Cancel),
+        };
+        tokio::select! {
+            biased;
+            decision = receiver => match decision {
+                Ok(decision) => Ok(conversion(decision)),
+                Err(_) => Err(McpElicitationError::Cancelled),
+            },
+            _ = cancellation.cancelled() => {
+                self.hub.forget(&elicitation_id);
+                Err(McpElicitationError::Cancelled)
+            }
+            _ = tokio::time::sleep(ttl) => {
+                self.hub.forget(&elicitation_id);
+                Ok(ElicitResult::new(ElicitationAction::Cancel))
+            }
+        }
+    }
 }
 
 struct CurrentMcpTool {
@@ -461,7 +919,214 @@ struct CurrentMcpTool {
     service: McpService,
     server: String,
     tool: String,
+    runtime: McpRuntimeEventIdentity,
 }
+
+impl CurrentMcpTool {
+    async fn publish_step_up(&self, server: &PlatformMcpServerRecord, failure: &McpToolFailure) {
+        let (provider_id, account_kind) = self.service.server_auth_identity(server).await;
+        let mut missing_scopes = failure.required_scopes.clone();
+        if missing_scopes.is_empty() {
+            missing_scopes = self
+                .service
+                .missing_scopes_for_server(server, self.runtime.user_code.as_deref())
+                .await;
+        }
+        // A Google-hosted server may reject the client or report a disabled
+        // Cloud API instead of a plain scope challenge; surface that exact
+        // console hint alongside the step-up card when present.
+        let diagnostic = self
+            .service
+            .google_mcp_diagnostic(server, &self.runtime)
+            .await;
+        let value = json!({
+            "providerId": provider_id,
+            "accountKind": account_kind,
+            "serverCode": server.server_code,
+            "serverName": server.name,
+            "missingScopes": missing_scopes,
+            "runCode": self.runtime.run_code,
+            "sessionCode": self.runtime.conversation_code,
+            "resourceMetadata": failure.resource_metadata,
+            "error": failure.error,
+            "errorDescription": failure.error_description,
+            "reason": failure.code,
+            "diagnostic": diagnostic,
+        });
+        let Some(event_bus) = self.runtime.event_bus.as_ref() else {
+            return;
+        };
+        publish_mcp_runtime_event(
+            event_bus,
+            &McpRuntimeEventContext {
+                run_code: &self.runtime.run_code,
+                conversation_code: self.runtime.conversation_code.as_deref(),
+                workspace_code: &self.runtime.workspace_code,
+                user_code: self.runtime.user_code.as_deref(),
+            },
+            "agent.mcp.step_up_auth_required",
+            "MCP step-up authorization required",
+            value,
+        );
+    }
+}
+
+impl McpService {
+    /// Scopes a server's declared/auth binding expects but the connected
+    /// account has not granted. Used to make a 401 challenge actionable even
+    /// when the server did not include a `scope` parameter.
+    async fn missing_scopes_for_server(
+        &self,
+        server: &PlatformMcpServerRecord,
+        user_code: Option<&str>,
+    ) -> Vec<String> {
+        let Some(user_code) = user_code.map(str::trim).filter(|code| !code.is_empty()) else {
+            return Vec::new();
+        };
+        let Ok(service) = self.external_accounts() else {
+            return Vec::new();
+        };
+        let Ok(accounts) = service
+            .list_accounts(
+                user_code,
+                crate::domain::external_account::PLATFORM_WORKSPACE_CODE,
+            )
+            .await
+        else {
+            return Vec::new();
+        };
+        let account = match server.auth_kind {
+            McpServerAuthKind::ExternalAccount => {
+                let kind = payload_account_kind(server).unwrap_or_default();
+                accounts
+                    .iter()
+                    .find(|view| view.account_kind == kind && view.is_default)
+                    .or_else(|| accounts.iter().find(|view| view.account_kind == kind))
+                    .cloned()
+            }
+            McpServerAuthKind::McpOAuth => {
+                let provider_id = mcp_oauth_provider_id(&server.server_code);
+                accounts
+                    .iter()
+                    .find(|view| {
+                        view.provider_id == provider_id
+                            && view.status
+                                == crate::domain::external_account::ExternalAccountStatus::Connected
+                    })
+                    .cloned()
+            }
+            _ => None,
+        };
+        let requested = payload_scopes(server);
+        match account {
+            Some(account) => requested
+                .into_iter()
+                .filter(|scope| !account.granted_scopes.contains(scope))
+                .collect(),
+            None => requested,
+        }
+    }
+
+    /// Host-side bridge for durable MRTR `InteractionRequest` pauses.
+    ///
+    /// `McpMrtrMode::Interaction` maps a 2026-07-28 `input_required` result to
+    /// an `InteractionRequest` whose `presentation.kind` is
+    /// `mcp_elicitation`. The Framework react loop currently does not replay
+    /// the original `tools/call` after an Input interaction answer (see
+    /// `eliteforge-agent-official-plugin-react/src/engine.rs::apply_resume`
+    /// → `InteractionKind::Input`), so Tron performs the continuation itself:
+    /// reconnect to the same server with the resolved credentials, send
+    /// `inputResponses` + `requestState` through `McpClient::resume_tool_call`
+    /// and return the final `ToolOutput` for
+    /// `host_interactions::apply_answers` to attach to the answer message.
+    /// Returns `None` when the prompt is not an MCP MRTR interaction, the
+    /// continuation fails, or the server asks for another input round.
+    pub(crate) async fn resume_mrtr_interaction(
+        &self,
+        context: &crate::domain::agent::AgentRunContext,
+        presentation: &Value,
+        arguments: Value,
+        answer: &Value,
+    ) -> Option<Value> {
+        let presentation: McpElicitationPresentation =
+            serde_json::from_value(presentation.clone()).ok()?;
+        if presentation.kind != MCP_ELICITATION_PRESENTATION_KIND
+            || presentation.protocol != "mrtr"
+        {
+            return None;
+        }
+        let server = self.server_by_runtime_namespace(&presentation.namespace)?;
+        let inputs = input_responses_from_value(answer.clone()).ok()?;
+        let runtime = McpRuntimeEventIdentity {
+            run_code: context.run_code.clone(),
+            conversation_code: context.conversation_code.clone(),
+            workspace_code: context.workspace_code.clone(),
+            user_code: context.user_code.clone(),
+            interactive: true,
+            event_bus: None,
+            health_check: false,
+            locale: context.locale.clone(),
+        };
+        let variables: HashMap<String, String> = if context.workspace_code.trim().is_empty() {
+            self.variables.platform_runtime_variables()
+        } else {
+            self.variables
+                .runtime_variables(context.workspace_code.trim())
+        }
+        .unwrap_or_default()
+        .into_iter()
+        .map(|variable| (variable.key, variable.value))
+        .collect();
+        let config = self
+            .connection_config(&server, &variables, &runtime)
+            .await
+            .ok()?;
+        let client = McpClient::connect(config).await.ok()?;
+        let cancellation = CancellationToken::new();
+        let outcome = client
+            .resume_tool_call(
+                &presentation.tool,
+                arguments,
+                inputs,
+                presentation.request_state.clone(),
+                &cancellation,
+            )
+            .await;
+        let _ = client.close().await;
+        match outcome {
+            Ok(output) => match &output.effect {
+                // Another input round is needed; the host cannot chain durable
+                // prompts from here, so keep the plain answer message.
+                fw::ToolEffect::RequestInput(_) => None,
+                _ => serde_json::to_value(&output).ok(),
+            },
+            Err(error) => {
+                tracing::warn!(
+                    server_code = %server.server_code,
+                    tool = %presentation.tool,
+                    error = %error,
+                    "MRTR continuation after a durable interaction answer failed"
+                );
+                None
+            }
+        }
+    }
+
+    fn server_by_runtime_namespace(&self, namespace: &str) -> Option<PlatformMcpServerRecord> {
+        let servers = self
+            .repository
+            .lock()
+            .expect("MCP repository mutex poisoned")
+            .list_platform_servers()
+            .ok()?;
+        servers
+            .into_iter()
+            .find(|server| runtime_namespace(&server.server_code) == namespace)
+    }
+}
+
+use eliteforge_agent_official_plugin_tools_mcp::McpToolFailure;
+
 #[async_trait::async_trait]
 impl fw::Tool for CurrentMcpTool {
     async fn call(
@@ -485,11 +1150,27 @@ impl fw::Tool for CurrentMcpTool {
             )));
         }
         match self.inner.call(args, run).await {
-            Ok(output) => Ok(output),
+            Ok(output) => {
+                if let Some(failure) = mcp_tool_failure(&output) {
+                    // A 401/403 challenge is a typed, non-indeterminate tool
+                    // result: surface one-click step-up auth instead of
+                    // replaying the call.
+                    self.publish_step_up(&server, &failure).await;
+                }
+                Ok(output)
+            }
             Err(error) => {
                 let (indeterminate, detail) = match error {
                     fw::ToolError::Indeterminate(detail) => (true, detail),
                     fw::ToolError::Failed(detail) => (false, detail),
+                };
+                let detail = match self
+                    .service
+                    .google_mcp_diagnostic(&server, &self.runtime)
+                    .await
+                {
+                    Some(diagnostic) => format!("{detail}\n{diagnostic}"),
+                    None => detail,
                 };
                 let message = format!(
                     "MCP server `{}`, tool `{}`: {detail}",

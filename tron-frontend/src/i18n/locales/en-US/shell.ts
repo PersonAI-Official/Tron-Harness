@@ -263,7 +263,7 @@ export const shell = {
       auditLogs: "Audit Logs",
       general: "General",
       mcpServers: "MCP Servers",
-      externalAccounts: "External Accounts",
+      externalAccounts: "Account",
       menuArrangement: "Menu Arrangement",
       menuPool: "Menu Definitions",
       modelProviders: "Provider",

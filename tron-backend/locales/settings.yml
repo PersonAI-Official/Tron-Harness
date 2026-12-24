@@ -273,12 +273,12 @@ tron.mcp.gateway_disabled:
   zh-CN: "MCP 网关已禁用"
 
 tron.mcp.verification_failed:
-  en: "MCP verification failed"
-  zh-CN: "MCP 验证失败"
+  en: "MCP verification failed: %{detail}"
+  zh-CN: "MCP 验证失败：%{detail}"
 
 tron.mcp.runtime_discovery_failed:
-  en: "MCP runtime discovery failed"
-  zh-CN: "MCP 运行时发现失败"
+  en: "MCP runtime discovery failed: %{detail}"
+  zh-CN: "MCP 运行时发现失败：%{detail}"
 
 tron.mcp.transport_unauthorized:
   en: "transport bearer authorization is required"
@@ -335,3 +335,27 @@ tron.skin.incompatible_version:
 settings.mineru.node_address_invalid:
   en: "MinerU node %{node} address is invalid"
   zh-CN: "MinerU 节点 %{node} 的地址无效"
+
+tron.mcp.oauth_unavailable:
+  en: "MCP OAuth is unavailable on this host"
+  zh-CN: "当前宿主未启用 MCP OAuth 能力"
+
+tron.mcp.oauth_not_configured:
+  en: "This MCP server is not configured for OAuth 2.1"
+  zh-CN: "该 MCP 服务器未配置 OAuth 2.1 认证"
+
+tron.mcp.oauth_failed:
+  en: "MCP OAuth authorization failed: %{detail}"
+  zh-CN: "MCP OAuth 授权失败：%{detail}"
+
+tron.mcp.diagnostic.google_service_disabled:
+  en: "Google Cloud service is disabled for this project. Enable both the product API (for example gmail.googleapis.com) and its MCP API (for example gmailmcp.googleapis.com) in Google Cloud Console, then retry."
+  zh-CN: "当前 Google Cloud 项目未启用所需服务。请在 Google Cloud Console 中同时启用产品 API（例如 gmail.googleapis.com）及其 MCP API（例如 gmailmcp.googleapis.com），然后重试。"
+
+tron.mcp.diagnostic.google_oauth_client_not_ai_agent:
+  en: "Google rejected this OAuth client. Edit the OAuth client in Google Cloud Console and check \"Use this client for an AI-powered agent\", then authorize again."
+  zh-CN: "Google 拒绝了该 OAuth 客户端。请在 Google Cloud Console 中编辑该 OAuth 客户端并勾选 “Use this client for an AI-powered agent”，然后重新授权。"
+
+tron.mcp.oauth_scope_invalid:
+  en: "The requested MCP OAuth scopes are invalid: %{detail}"
+  zh-CN: "请求的 MCP OAuth scope 不合法：%{detail}"

@@ -24,6 +24,7 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { McpSkillsPreviewList } from "../components/McpSkillsPreviewList";
 
 import {
   emptyPlatformMcpServerForm,
@@ -70,6 +71,19 @@ function VerificationResultCard({
             timeStyle: "short",
           })}
         </p>
+      ) : null}
+
+      {record.mcpProtocolVersion ? (
+        <p className="text-xs text-[var(--color-on-surface-variant)]">
+          {t("pages:mcp.detail.protocolVersion", "Negotiated MCP protocol version")}:{" "}
+          <span className="font-mono">{record.mcpProtocolVersion}</span>
+        </p>
+      ) : null}
+
+      {record.discoveredSkillsPreview.length > 0 ? (
+        <div className="border-t border-[var(--color-outline-variant)] pt-4">
+          <McpSkillsPreviewList skills={record.discoveredSkillsPreview} />
+        </div>
       ) : null}
     </SurfaceCard>
   );

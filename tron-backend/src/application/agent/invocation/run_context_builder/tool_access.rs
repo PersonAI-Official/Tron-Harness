@@ -15,6 +15,8 @@ pub(super) struct PreparedToolAccess {
     pub(super) tools: Vec<EffectiveTool>,
     pub(super) effective_tools: Vec<EffectiveTool>,
     pub(super) requested_tool_names: HashSet<String>,
+    pub(super) run_skill_providers: eliteforge_agent_core::RunSkillProviders,
+    pub(super) dynamic_skill_names: Vec<String>,
 }
 impl AgentRunContextBuilder {
     pub(super) fn resolve_tool_access(
@@ -106,6 +108,8 @@ impl AgentRunContextBuilder {
             tools,
             effective_tools,
             requested_tool_names,
+            run_skill_providers: eliteforge_agent_core::RunSkillProviders::new(),
+            dynamic_skill_names: Vec::new(),
         })
     }
 
@@ -116,11 +120,20 @@ impl AgentRunContextBuilder {
         warning_context: &McpWarningPublishContext<'_>,
     ) -> Result<(), AgentInvocationError> {
         if let Some(policy) = access.policy.as_ref() {
+            let runtime_identity = crate::application::mcp::McpRuntimeEventIdentity {
+                run_code: warning_context.run_code.to_owned(),
+                conversation_code: warning_context.conversation_code.map(str::to_owned),
+                workspace_code: warning_context.workspace_code.to_owned(),
+                user_code: warning_context.user_code.map(str::to_owned),
+                interactive: warning_context.interactive,
+                event_bus: Some(self.event_bus.clone()),
+                health_check: false,
+                locale: warning_context.locale.to_owned(),
+            };
             let mut materialization = self
                 .mcp
                 .materialize_runtime_tools(
-                    warning_context.run_code,
-                    warning_context.workspace_code,
+                    &runtime_identity,
                     policy.mcp_access_mode,
                     &policy.selected_server_codes,
                     variable_values,
@@ -133,6 +146,8 @@ impl AgentRunContextBuilder {
                 warning_context,
                 &materialization.warnings,
             );
+            access.run_skill_providers = materialization.skill_providers;
+            access.dynamic_skill_names = materialization.dynamic_skill_names;
             // Only discovered bindings from policy-selected enabled servers can
             // add MCP authority. A same-name request projection creates no tool.
             let mut permitted = HashSet::new();

@@ -17,6 +17,25 @@ pub struct PlatformMcpGatewayConfig {
 pub enum McpServerAuthKind {
     None,
     BearerStatic,
+    /// Credentials are leased from an `ExternalAccount` connection instead of
+    /// being stored on the server record.
+    ExternalAccount,
+    /// Standard MCP OAuth 2.1 dynamic discovery with encrypted credentials
+    /// stored by the external-account vault (`provider_id = mcp:<server_code>`).
+    McpOAuth,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum McpElicitationMode {
+    /// In-flight elicitation in interactive runs; non-interactive runs use the
+    /// declarative fallback URL when one is configured.
+    #[default]
+    Auto,
+    Disabled,
+    /// Interactive runs keep in-flight elicitation; non-interactive runs switch
+    /// to `fallback_url` and never declare elicitation capability.
+    FallbackOnHeadless,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +79,10 @@ pub struct PlatformMcpServerRecord {
     pub transport_kind: McpServerTransportKind,
     pub url: String,
     pub auth_kind: McpServerAuthKind,
+    /// HTTP/event representation strips server-managed discovery state
+    /// (`auth_payload.oauth`: provider spec, encrypted client secret). Storage
+    /// uses the explicit repository columns and keeps the full value.
+    #[serde(serialize_with = "serialize_mcp_auth_payload")]
     pub auth_payload: Option<Value>,
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
@@ -73,6 +96,22 @@ pub struct PlatformMcpServerRecord {
     #[serde(default)]
     pub env_passthrough_refs: Vec<String>,
     pub working_directory: Option<String>,
+    /// Headless/unattended fallback endpoint, typically a `/mcp/v1self` style
+    /// non-interactive server variant.
+    #[serde(default)]
+    pub fallback_url: Option<String>,
+    #[serde(default)]
+    pub elicitation_mode: McpElicitationMode,
+    #[serde(default = "default_skills_enabled")]
+    pub skills_enabled: bool,
+    /// Negotiated MCP protocol version recorded by the last successful health
+    /// check.
+    #[serde(default)]
+    pub mcp_protocol_version: Option<String>,
+    /// Read-only preview of SEP-2640 skills discovered by the health check.
+    /// Display only; it never gates skill loading at run time.
+    #[serde(default)]
+    pub discovered_skills_preview: Option<Value>,
     pub enabled: bool,
     pub last_health_status: McpHealthStatus,
     pub last_health_message: Option<String>,
@@ -97,6 +136,9 @@ pub struct CreatePlatformMcpServerCommand {
     pub env_variable_refs: BTreeMap<String, String>,
     pub env_passthrough_refs: Vec<String>,
     pub working_directory: Option<String>,
+    pub fallback_url: Option<String>,
+    pub elicitation_mode: McpElicitationMode,
+    pub skills_enabled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +156,13 @@ pub struct UpdatePlatformMcpServerCommand {
     pub env_variable_refs: BTreeMap<String, String>,
     pub env_passthrough_refs: Vec<String>,
     pub working_directory: Option<String>,
+    pub fallback_url: Option<String>,
+    pub elicitation_mode: McpElicitationMode,
+    pub skills_enabled: bool,
+}
+
+const fn default_skills_enabled() -> bool {
+    true
 }
 
 #[derive(Debug, Clone)]
@@ -184,4 +233,30 @@ pub struct McpDeleteResult {
 pub struct McpTransportAvailability {
     pub gateway_enabled: bool,
     pub variables_endpoint_enabled: bool,
+}
+
+/// Serializes a server record without its server-managed OAuth discovery state.
+///
+/// `auth_payload.oauth` contains the persisted provider contract and an
+/// encrypted client-secret envelope. HTTP responses, AG-UI/audit payloads and
+/// agent tool observations serialize `PlatformMcpServerRecord`, so the field
+/// serializer removes that subtree while leaving caller-controlled auth fields
+/// (`tokenRef`, `accountKind`, `scopes`, ...) and the persisted value untouched.
+fn serialize_mcp_auth_payload<S>(
+    value: &Option<Value>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    match value {
+        Some(payload) => {
+            let mut sanitized = payload.clone();
+            if let Some(object) = sanitized.as_object_mut() {
+                object.remove("oauth");
+            }
+            serde::Serialize::serialize(&sanitized, serializer)
+        }
+        None => serializer.serialize_none(),
+    }
 }

@@ -1,10 +1,56 @@
 export type McpHealthStatus = "HEALTHY" | "UNHEALTHY" | "NEVER_CHECKED";
-export type McpAuthKind = "none" | "bearer_static";
+export type McpAuthKind =
+  | "none"
+  | "bearer_static"
+  | "external_account"
+  | "mcp_oauth";
 export type McpServerTransportKind = "streamable_http" | "stdio";
+export type McpElicitationMode = "auto" | "disabled" | "fallback_on_headless";
 export type McpAccessMode =
   | "disabled"
   | "all_enabled_servers"
   | "selected_servers";
+
+/** `authPayload` is a small per-kind JSON object, not a flat string map. */
+export interface McpAuthPayload {
+  tokenRef?: string;
+  accountKind?: string;
+  scopes?: string[];
+  [key: string]: unknown;
+}
+
+/** Read-only catalog entry discovered through `io.modelcontextprotocol/skills`. */
+export interface McpDiscoveredSkillPreview {
+  name: string;
+  description: string | null;
+  uri: string | null;
+  sha256: string | null;
+  namespace: string | null;
+}
+
+/** OAuth 2.1 discovery/authorization state for one MCP server. */
+export interface McpOAuthStatus {
+  providerId: string;
+  accountKind: string;
+  authorized: boolean;
+  accountCode: string | null;
+  status: "connected" | "auth_required" | "revoked" | null;
+  grantedScopes: string[];
+  lastError: string | null;
+}
+
+export interface McpOAuthAuthorizeSession {
+  providerId: string;
+  accountKind: string;
+  sessionId: string;
+  authorizeUrl: string;
+  expiresAt: number;
+}
+
+export interface McpOAuthDisconnectResult {
+  providerId: string;
+  disconnected: boolean;
+}
 
 export interface PlatformMcpGatewayConfig {
   gatewayEnabled: boolean;
@@ -23,7 +69,7 @@ export interface PlatformMcpServerRecord {
   transportKind: McpServerTransportKind;
   url: string;
   authKind: McpAuthKind;
-  authPayload: Record<string, string> | null;
+  authPayload: McpAuthPayload | null;
   headers: Record<string, string>;
   headersVariableRefs: Record<string, string>;
   command: string;
@@ -31,6 +77,13 @@ export interface PlatformMcpServerRecord {
   envVariableRefs: Record<string, string>;
   envPassthroughRefs: string[];
   workingDirectory: string | null;
+  fallbackUrl: string | null;
+  elicitationMode: McpElicitationMode;
+  skillsEnabled: boolean;
+  mcpProtocolVersion: string | null;
+  discoveredSkillsPreview: McpDiscoveredSkillPreview[];
+  oauthStatus: McpOAuthStatus | null;
+  oauthAuthorized: boolean;
   enabled: boolean;
   lastHealthStatus: McpHealthStatus;
   lastHealthMessage: string | null;
@@ -68,7 +121,7 @@ export interface PlatformMcpServerDefinitionPayload {
   transportKind: McpServerTransportKind;
   url: string;
   authKind: McpAuthKind;
-  authPayload: Record<string, string> | null;
+  authPayload: McpAuthPayload | null;
   headers: Record<string, string>;
   headersVariableRefs: Record<string, string>;
   command: string;
@@ -76,6 +129,9 @@ export interface PlatformMcpServerDefinitionPayload {
   envVariableRefs: Record<string, string>;
   envPassthroughRefs: string[];
   workingDirectory: string;
+  fallbackUrl: string | null;
+  elicitationMode: McpElicitationMode;
+  skillsEnabled: boolean;
 }
 
 export interface PlatformMcpServerPayload

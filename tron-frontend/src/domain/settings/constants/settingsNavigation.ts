@@ -139,7 +139,7 @@ export const settingsNavigation = [
     translationKey: "shell:settings.groups.integration",
     items: [
       { label: "Code Repositories", href: "/settings/code-repositories", icon: GitBranch, translationKey: "shell:topic.repositorySettings" },
-      { label: "External Accounts", href: "/settings/external-accounts", icon: IdCard, translationKey: "shell:settings.items.externalAccounts" },
+      { label: "Account", href: "/settings/external-accounts", icon: IdCard, translationKey: "shell:settings.items.externalAccounts" },
       {
         label: "MCP Servers",
         href: "/settings/mcp-servers",

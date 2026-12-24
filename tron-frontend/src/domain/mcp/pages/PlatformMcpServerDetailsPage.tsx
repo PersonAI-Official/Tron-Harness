@@ -30,6 +30,9 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { McpSkillsPreviewList } from "../components/McpSkillsPreviewList";
+import { McpOAuthPanel } from "../components/McpOAuthPanel";
+import { useMcpOAuthFlow } from "../hooks/useMcpOAuthFlow";
 
 import {
   formatPlatformMcpEndpoint,
@@ -42,8 +45,28 @@ function healthLabel(status: PlatformMcpServerRecord["lastHealthStatus"]) {
   return status.replaceAll("_", " ");
 }
 
-function authKindLabel(authKind: McpAuthKind) {
-  return authKind === "bearer_static" ? "Bearer static" : "None";
+function authKindLabel(authKind: McpAuthKind, t: (key: string, fallback: string) => string) {
+  switch (authKind) {
+    case "bearer_static":
+      return t("pages:mcp.form.authKinds.bearer_static", "Static Bearer");
+    case "external_account":
+      return t("pages:mcp.form.authKinds.external_account", "Bind external account");
+    case "mcp_oauth":
+      return t("pages:mcp.form.authKinds.mcp_oauth", "MCP OAuth 2.1 discovery");
+    default:
+      return t("pages:mcp.form.none", "None");
+  }
+}
+
+function elicitationModeLabel(mode: PlatformMcpServerRecord["elicitationMode"], t: (key: string, fallback: string) => string) {
+  switch (mode) {
+    case "disabled":
+      return t("pages:mcp.form.elicitationModes.disabled", "Disabled");
+    case "fallback_on_headless":
+      return t("pages:mcp.form.elicitationModes.fallback_on_headless", "Fallback on headless");
+    default:
+      return t("pages:mcp.form.elicitationModes.auto", "Auto");
+  }
 }
 
 function ReadValue({ children }: { children?: ReactNode }) {
@@ -95,6 +118,14 @@ export function PlatformMcpServerDetailsPage() {
   const serverCode = searchParams.get("serverCode") ?? "";
   const [record, setRecord] = useState<PlatformMcpServerRecord | null>(null);
   const [loading, setLoading] = useState(false);
+  const oauthFlow = useMcpOAuthFlow({
+    serverCode: record?.serverCode ?? null,
+    authKind: record?.authKind ?? null,
+    scopes: record?.authPayload?.scopes ?? [],
+    onStateChange: (patch) => {
+      setRecord((previous) => (previous ? { ...previous, ...patch } : previous));
+    },
+  });
 
   useEffect(() => {
     if (!serverCode) return;
@@ -159,8 +190,17 @@ export function PlatformMcpServerDetailsPage() {
   const detailHeader = record.transportKind === "streamable_http"
     ? [
       [t("pages:mcp.detail.url", "URL"), record.url],
-      [t("pages:mcp.detail.authKind", "Auth Kind"), authKindLabel(record.authKind)],
+      [t("pages:mcp.detail.authKind", "Auth Kind"), authKindLabel(record.authKind, t)],
       ...(record.authKind === "bearer_static" ? [[t("pages:mcp.detail.tokenRef", "Bearer token variable ref"), record.authPayload?.tokenRef ?? ""]] : []),
+      ...(record.authKind === "external_account"
+        ? [
+          [t("pages:mcp.form.accountKind", "External account kind"), record.authPayload?.accountKind ?? ""],
+          [t("pages:mcp.form.authScopes", "Requested scopes"), (record.authPayload?.scopes ?? []).join(", ")],
+        ]
+        : []),
+      ...(record.authKind === "mcp_oauth"
+        ? [[t("pages:mcp.form.authScopes", "Requested scopes"), (record.authPayload?.scopes ?? []).join(", ")]]
+        : []),
     ]
     : [
       [t("pages:mcp.form.command", "Command"), record.command],
@@ -225,6 +265,21 @@ export function PlatformMcpServerDetailsPage() {
                 })}
               </ReadValue>
             </Field>
+            <Field label={t("pages:mcp.detail.protocolVersion", "Negotiated MCP protocol version")}>
+              <ReadValue>
+                {record.mcpProtocolVersion ?? t("pages:mcp.detail.protocolVersionUnknown", "Not negotiated")}
+              </ReadValue>
+            </Field>
+            <Field label={t("pages:mcp.form.elicitationMode", "Elicitation mode")}>
+              <ReadValue>{elicitationModeLabel(record.elicitationMode, t)}</ReadValue>
+            </Field>
+            <Field label={t("pages:mcp.form.skillsEnabled", "Load Skills offered by this MCP server")}>
+              <Badge variant={record.skillsEnabled ? "success" : "outline"}>
+                {record.skillsEnabled
+                  ? t("pages:mcp.detail.skillsEnabledValue", "Enabled")
+                  : t("pages:mcp.detail.skillsDisabledValue", "Disabled")}
+              </Badge>
+            </Field>
           </div>
 
           <div className="space-y-3">
@@ -267,6 +322,31 @@ export function PlatformMcpServerDetailsPage() {
               </Field>
             </div>
           )}
+        </SurfaceCard>
+
+        {record.transportKind === "streamable_http" ? (
+          <SurfaceCard className="space-y-6">
+            <div className="grid gap-6 md:grid-cols-2">
+              <Field label={t("pages:mcp.form.fallbackUrl", "Fallback URL")}>
+                <ReadValue>{record.fallbackUrl ?? ""}</ReadValue>
+              </Field>
+            </div>
+            {record.authKind === "mcp_oauth" ? (
+              <McpOAuthPanel
+                serverCode={record.serverCode}
+                authorized={record.oauthAuthorized}
+                status={record.oauthStatus}
+                busy={oauthFlow.busy}
+                waiting={oauthFlow.waiting}
+                onAuthorize={() => { void oauthFlow.authorize(); }}
+                onDisconnect={() => { void oauthFlow.disconnect(); }}
+              />
+            ) : null}
+          </SurfaceCard>
+        ) : null}
+
+        <SurfaceCard className="space-y-4">
+          <McpSkillsPreviewList skills={record.discoveredSkillsPreview} />
         </SurfaceCard>
 
         <SurfaceCard className="space-y-3">

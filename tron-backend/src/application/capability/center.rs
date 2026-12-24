@@ -8,7 +8,8 @@ use crate::application::{
         github_registry::{
             GitHubCapabilityRegistry, PlatformScope, PlatformTarget, RegistryIndex,
             RegistryPack, RegistryRelease, ResolvedReleaseDetail, current_host_platform,
-            derive_platform_metadata, is_compatible_with_host,
+            derive_platform_metadata, derive_tier_labels, is_compatible_with_host,
+            runtime_kind_label,
         },
     },
 };
@@ -57,6 +58,10 @@ pub struct CenterPack {
     pub downloads: Option<u64>,
     pub stars: Option<u64>,
     pub repo_url: Option<String>,
+    /// Three-tier platform (`any` or `<os>-<arch>`), when declared.
+    pub platform: Option<String>,
+    /// Three-tier runtime (`declarative` | `wasm` | `native`), when declared.
+    pub runtime: Option<String>,
     pub platform_scope: PlatformScope,
     pub platforms: Vec<PlatformTarget>,
     pub compatible_with_current_platform: bool,
@@ -76,6 +81,13 @@ impl CenterPack {
             &latest.platforms,
             latest.parsed_manifest.as_ref(),
         );
+        let (derived_platform, derived_runtime) = latest
+            .parsed_manifest
+            .as_ref()
+            .map(|manifest| {
+                derive_tier_labels(manifest, latest.platform_scope, &latest.platforms)
+            })
+            .unwrap_or((None, None));
         Self {
             pack_id: pack.pack_id.clone(),
             release_id: Some(latest.release_id.clone()),
@@ -95,6 +107,8 @@ impl CenterPack {
             downloads: latest.downloads,
             stars: pack.stars,
             repo_url: Some(pack.repo_url.clone()),
+            platform: pack.platform.clone().or(derived_platform),
+            runtime: pack.runtime.clone().or(derived_runtime),
             platform_scope: latest.platform_scope,
             platforms: latest.platforms.clone(),
             compatible_with_current_platform: compatible,
@@ -107,6 +121,8 @@ impl CenterPack {
     ) -> Self {
         let update_available =
             local.is_some_and(|p| !p.builtin && newer(&detail.version, &p.version));
+        let (platform, runtime) =
+            derive_tier_labels(&detail.manifest, detail.platform_scope, &detail.platforms);
         Self {
             pack_id: detail.pack_id.clone(),
             release_id: Some(detail.release_id.clone()),
@@ -126,6 +142,8 @@ impl CenterPack {
             downloads: detail.downloads,
             stars: detail.stars,
             repo_url: Some(detail.repo_url.clone()),
+            platform,
+            runtime,
             platform_scope: detail.platform_scope,
             platforms: detail.platforms.clone(),
             compatible_with_current_platform: detail.compatible_with_current_platform,
@@ -138,6 +156,8 @@ impl CenterPack {
         platform_scope: PlatformScope,
         platforms: Vec<PlatformTarget>,
         compatible: bool,
+        platform: Option<String>,
+        runtime: Option<String>,
     ) -> Self {
         let builtin = pack.builtin;
         Self {
@@ -159,6 +179,8 @@ impl CenterPack {
             downloads: None,
             stars: None,
             repo_url: None,
+            platform,
+            runtime,
             platform_scope,
             platforms,
             compatible_with_current_platform: compatible,
@@ -185,6 +207,8 @@ impl CenterPack {
             downloads: None,
             stars: None,
             repo_url: None,
+            platform: None,
+            runtime: None,
             platform_scope: PlatformScope::Universal,
             platforms: vec![],
             compatible_with_current_platform: true,
@@ -244,9 +268,15 @@ pub async fn enabled_dependents_of(
 async fn local_pack_platform(
     host: &FrameworkHost,
     pack: &CapabilityPackInfo,
-) -> (PlatformScope, Vec<PlatformTarget>, bool) {
+) -> (
+    PlatformScope,
+    Vec<PlatformTarget>,
+    bool,
+    Option<String>,
+    Option<String>,
+) {
     if pack.builtin {
-        return (PlatformScope::Universal, vec![], true);
+        return (PlatformScope::Universal, vec![], true, None, None);
     }
     let versions_dir = host.pack_root().join("packs").join(&pack.id).join("versions");
     let manifest_path = versions_dir.join(&pack.version).join("manifest.json");
@@ -260,12 +290,18 @@ async fn local_pack_platform(
                 derive_platform_metadata(&pack_id, None, None, &manifest)
         {
             let compatible = is_compatible_with_host(scope, &platforms, Some(&manifest));
-            return (scope, platforms, compatible);
+            return (
+                scope,
+                platforms,
+                compatible,
+                manifest.platform.clone(),
+                manifest.runtime.map(runtime_kind_label).map(str::to_owned),
+            );
         }
-        (PlatformScope::Universal, vec![], true)
+        (PlatformScope::Universal, vec![], true, None, None)
     })
     .await
-    .unwrap_or((PlatformScope::Universal, vec![], true))
+    .unwrap_or((PlatformScope::Universal, vec![], true, None, None))
 }
 
 pub async fn page(
@@ -361,6 +397,8 @@ pub async fn page(
                         PlatformScope::Universal,
                         vec![],
                         true,
+                        None,
+                        None,
                     ));
                     continue;
                 }
@@ -371,13 +409,16 @@ pub async fn page(
                         errors.get(&pack.id).cloned(),
                     ));
                 } else {
-                    let (scope, platforms, compatible) = local_pack_platform(host, &pack).await;
+                    let (scope, platforms, compatible, platform, runtime) =
+                        local_pack_platform(host, &pack).await;
                     records.push(CenterPack::local(
                         pack,
                         incomplete,
                         scope,
                         platforms,
                         compatible,
+                        platform,
+                        runtime,
                     ));
                 }
             }

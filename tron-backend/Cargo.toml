@@ -39,6 +39,8 @@ async-trait = "0.1"
 tokio-util = "0.7"
 futures-util = "0.3"
 eliteforge-agent-official-plugin-tools-mcp = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-mcp" }
+eliteforge-agent-official-plugin-oauth2 = { path = "../../eliteforge-agent-framework/crates/plugin/account/eliteforge-agent-official-plugin-oauth2" }
+eliteforge-agent-official-plugin-tools-http = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-http" }
 eliteforge-agent-official-plugin-tools-agents = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-agents" }
 tron-harness-capability = { path = "crates/tron-harness-capability" }
 tron-i18n = { path = "crates/i18n" }
@@ -51,7 +53,7 @@ eliteforge-agent-capability-official-development = { path = "../../eliteforge-ag
 eliteforge-agent-core = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-core" }
 eliteforge-agent-external-account = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-external-account" }
 eliteforge-agent-framework = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-framework", default-features = false }
-eliteforge-agent-capability-runtime = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-capability-runtime" }
+eliteforge-agent-capability-runtime = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-capability-runtime", features = ["wasm-runtime"] }
 eliteforge-agent-official-plugin-tools-local = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-local" }
 eliteforge-agent-official-plugin-storage-local = { path = "../../eliteforge-agent-framework/crates/plugin/storage/eliteforge-agent-official-plugin-storage-local" }
 aes-gcm-siv = "0.11"

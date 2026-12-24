@@ -1,8 +1,15 @@
+mod auth_provider;
+mod diagnostics;
 mod gateway;
+mod oauth;
 mod pack;
 mod runtime;
 mod validation;
 
+pub use oauth::{
+    McpOAuthAuthorizeView, McpOAuthDiscoverySummary, McpOAuthDisconnectView, McpOAuthStatusView,
+};
+pub(crate) use runtime::McpRuntimeEventIdentity;
 pub(crate) use runtime::RuntimeMcpWarning;
 
 use std::{
@@ -17,9 +24,9 @@ use crate::{
     application::workspace::WorkspaceService,
     domain::{
         mcp::{
-            CreatePlatformMcpServerCommand, McpDeleteResult, McpError, McpHealthStatus,
-            McpServerTransportKind, PlatformMcpGatewayConfig, PlatformMcpServerListQuery,
-            PlatformMcpServerRecord, UpdatePlatformMcpServerCommand,
+            CreatePlatformMcpServerCommand, McpDeleteResult, McpElicitationMode, McpError,
+            McpHealthStatus, McpServerTransportKind, PlatformMcpGatewayConfig,
+            PlatformMcpServerListQuery, PlatformMcpServerRecord, UpdatePlatformMcpServerCommand,
             VerifyPlatformMcpServerCommand, VerifyPlatformMcpServerDraftCommand,
             WorkspaceEffectiveMcpServerRecord, WorkspaceMcpServerListQuery,
             WorkspaceMcpServerPolicy, WorkspaceMcpServerSource, normalize_mcp_server_code,
@@ -60,8 +67,14 @@ pub trait McpRepository: Send {
 pub struct McpService {
     repository: Arc<Mutex<Box<dyn McpRepository>>>,
     capabilities: Arc<std::sync::OnceLock<crate::application::capability::CapabilityResources>>,
+    external_accounts: Arc<
+        std::sync::OnceLock<Arc<crate::application::external_account::ExternalAccountService>>,
+    >,
+    elicitation: Arc<crate::application::mcp::McpElicitationHub>,
+    cipher: Arc<dyn crate::application::variable::VariableCipher>,
     workspaces: WorkspaceService,
     variables: VariableService,
+    #[allow(dead_code)]
     http_client: Client,
 }
 
@@ -72,13 +85,32 @@ impl McpService {
         variables: VariableService,
         http_client: Client,
     ) -> Self {
+        let cipher = variables.cipher();
         Self {
             repository: Arc::new(Mutex::new(Box::new(repository))),
             capabilities: Default::default(),
+            external_accounts: Default::default(),
+            elicitation: Default::default(),
+            cipher,
             workspaces,
             variables,
             http_client,
         }
+    }
+
+    /// Bind the external-account service used by MCP OAuth (discovery,
+    /// authorization sessions, encrypted credentials and refresh).
+    pub fn bind_external_accounts(
+        &self,
+        service: Arc<crate::application::external_account::ExternalAccountService>,
+    ) {
+        let _ = self.external_accounts.set(service);
+    }
+
+    /// Shared pending in-flight elicitation table (also used by the chat HTTP
+    /// adapter that lists and answers elicitation prompts).
+    pub fn elicitation_hub(&self) -> Arc<crate::application::mcp::McpElicitationHub> {
+        self.elicitation.clone()
     }
 
     pub fn bind_capabilities(
@@ -147,6 +179,7 @@ impl McpService {
                     args.clone(),
                 ),
             };
+            let (auth_kind, auth_payload) = pack::pack_auth_projection(declaration);
             let now = current_timestamp();
             let server = PlatformMcpServerRecord {
                 server_code: declaration.id.clone(),
@@ -156,13 +189,22 @@ impl McpService {
                 url,
                 command,
                 args,
-                auth_kind: crate::domain::mcp::McpServerAuthKind::None,
-                auth_payload: None,
+                auth_kind,
+                auth_payload,
                 headers: Default::default(),
                 headers_variable_refs: Default::default(),
                 env_variable_refs: Default::default(),
                 env_passthrough_refs: vec![],
                 working_directory: Some(directory.display().to_string()),
+                fallback_url: declaration.fallback_url.clone(),
+                elicitation_mode: pack::pack_elicitation_mode(declaration),
+                skills_enabled: declaration
+                    .skills
+                    .as_ref()
+                    .map(|skills| skills.enabled)
+                    .unwrap_or(true),
+                mcp_protocol_version: None,
+                discovered_skills_preview: None,
                 enabled: *enabled,
                 last_health_status: McpHealthStatus::NeverChecked,
                 last_health_message: None,
@@ -265,6 +307,8 @@ impl McpService {
     pub async fn refresh_platform_server_health(
         &self,
         server_code: &str,
+        user_code: Option<&str>,
+        locale: &str,
     ) -> Result<PlatformMcpServerRecord, McpError> {
         self.verify_platform_server(
             server_code,
@@ -272,6 +316,8 @@ impl McpService {
                 workspace_code: None,
                 definition: None,
             },
+            user_code,
+            locale,
         )
         .await
     }
@@ -279,10 +325,17 @@ impl McpService {
     pub async fn verify_platform_server_draft(
         &self,
         command: VerifyPlatformMcpServerDraftCommand,
+        user_code: Option<&str>,
+        locale: &str,
     ) -> Result<PlatformMcpServerRecord, McpError> {
         let definition = self.build_server_record(command.definition, false)?;
         let verified = self
-            .verify_server_definition(&definition, command.workspace_code.as_deref())
+            .verify_server_definition(
+                &definition,
+                command.workspace_code.as_deref(),
+                user_code,
+                locale,
+            )
             .await?;
         if verified.last_health_status == McpHealthStatus::Healthy {
             Ok(verified)
@@ -300,6 +353,8 @@ impl McpService {
         &self,
         server_code: &str,
         command: VerifyPlatformMcpServerCommand,
+        user_code: Option<&str>,
+        locale: &str,
     ) -> Result<PlatformMcpServerRecord, McpError> {
         let normalized_server_code = normalize_mcp_server_code(server_code)?;
         let current = self
@@ -315,7 +370,12 @@ impl McpService {
             current
         };
         let verified = self
-            .verify_server_definition(&target, command.workspace_code.as_deref())
+            .verify_server_definition(
+                &target,
+                command.workspace_code.as_deref(),
+                user_code,
+                locale,
+            )
             .await?;
         if should_persist {
             self.repository
@@ -430,6 +490,9 @@ impl McpService {
             command.env_variable_refs,
             command.env_passthrough_refs,
             command.working_directory,
+            command.fallback_url,
+            command.elicitation_mode,
+            command.skills_enabled,
         )?;
         let now = current_timestamp();
         Ok(PlatformMcpServerRecord {
@@ -447,6 +510,11 @@ impl McpService {
             env_variable_refs: validated.env_variable_refs,
             env_passthrough_refs: validated.env_passthrough_refs,
             working_directory: validated.working_directory,
+            fallback_url: validated.fallback_url,
+            elicitation_mode: validated.elicitation_mode,
+            skills_enabled: validated.skills_enabled,
+            mcp_protocol_version: None,
+            discovered_skills_preview: None,
             enabled,
             last_health_status: McpHealthStatus::NeverChecked,
             last_health_message: None,
@@ -473,7 +541,52 @@ impl McpService {
             command.env_variable_refs,
             command.env_passthrough_refs,
             command.working_directory,
+            command.fallback_url,
+            command.elicitation_mode,
+            command.skills_enabled,
         )?;
+        // A reachable endpoint keeps its cached discovery: protocol version and
+        // the skills preview only become stale when the URL/transport/command
+        // changes or skills are switched off. Never tie this to OAuth state.
+        let endpoint_unchanged = current.url == validated.url
+            && current.transport_kind == validated.transport_kind
+            && current.command == validated.command
+            && current.args == validated.args;
+        // Server-managed MCP OAuth state (discovered provider contract,
+        // encrypted client secret envelope and preconfigured client config) is
+        // not editable from the UI. An edit request only carries
+        // caller-controlled fields, so preserve those server-managed fields
+        // while the auth kind and URL stay the same.
+        let mut preserved_fields = if current.url == validated.url {
+            preserved_mcp_oauth_fields(
+                current.auth_kind,
+                validated.auth_kind,
+                current.auth_payload.as_ref(),
+                validated.auth_payload.as_ref(),
+            )
+        } else {
+            None
+        };
+        // Defense in depth: a legacy row could still hold a plaintext client
+        // secret in its `oauth` subtree; scrub before writing it back.
+        if let Some(fields) = preserved_fields.as_mut()
+            && let Some(oauth) = fields.get_mut("oauth")
+        {
+            self.scrub_stored_oauth_secret(&current.server_code, oauth);
+        }
+        let auth_payload = match validated.auth_payload {
+            Some(mut payload) => {
+                if let Some(fields) = preserved_fields
+                    && let Some(object) = payload.as_object_mut()
+                {
+                    for (key, value) in fields {
+                        object.entry(key).or_insert(value);
+                    }
+                }
+                Some(payload)
+            }
+            payload => payload,
+        };
         Ok(PlatformMcpServerRecord {
             server_code: current.server_code,
             name: validate_mcp_server_name(&command.name)?,
@@ -481,7 +594,7 @@ impl McpService {
             transport_kind: validated.transport_kind,
             url: validated.url,
             auth_kind: validated.auth_kind,
-            auth_payload: validated.auth_payload,
+            auth_payload,
             headers: validated.headers,
             headers_variable_refs: validated.headers_variable_refs,
             command: validated.command,
@@ -489,6 +602,19 @@ impl McpService {
             env_variable_refs: validated.env_variable_refs,
             env_passthrough_refs: validated.env_passthrough_refs,
             working_directory: validated.working_directory,
+            fallback_url: validated.fallback_url,
+            elicitation_mode: validated.elicitation_mode,
+            skills_enabled: validated.skills_enabled,
+            mcp_protocol_version: if endpoint_unchanged {
+                current.mcp_protocol_version
+            } else {
+                None
+            },
+            discovered_skills_preview: if endpoint_unchanged && validated.skills_enabled {
+                current.discovered_skills_preview
+            } else {
+                None
+            },
             enabled: current.enabled,
             last_health_status: current.last_health_status,
             last_health_message: current.last_health_message,
@@ -502,62 +628,29 @@ impl McpService {
         &self,
         server: &PlatformMcpServerRecord,
         workspace_code: Option<&str>,
+        user_code: Option<&str>,
+        locale: &str,
     ) -> Result<PlatformMcpServerRecord, McpError> {
-        let resolved_variables = if validation::needs_variable_resolution(server) {
-            let workspace_code = workspace_code.ok_or(McpError::VerifyContextRequired)?;
-            Some(self.resolve_workspace_variable_values(workspace_code)?)
-        } else {
-            None
-        };
-
         let checked_at = current_timestamp();
-        let outcome = match server.transport_kind {
-            McpServerTransportKind::StreamableHttp => {
-                let headers =
-                    match validation::resolve_http_headers(server, resolved_variables.as_ref()) {
-                        Ok(headers) => headers,
-                        Err(McpError::VerificationFailed(message)) => {
-                            let updated = PlatformMcpServerRecord {
-                                last_health_status: McpHealthStatus::Unhealthy,
-                                last_health_message: Some(message),
-                                last_health_checked_at: Some(checked_at),
-                                updated_at: current_timestamp(),
-                                ..server.clone()
-                            };
-                            return Ok(updated);
-                        }
-                        Err(error) => return Err(error),
-                    };
-                runtime::verify_streamable_http_server(&self.http_client, server, &headers).await
-            }
-            McpServerTransportKind::Stdio => {
-                let env = match validation::resolve_stdio_env(server, resolved_variables.as_ref()) {
-                    Ok(env) => env,
-                    Err(McpError::VerificationFailed(message)) => {
-                        let updated = PlatformMcpServerRecord {
-                            last_health_status: McpHealthStatus::Unhealthy,
-                            last_health_message: Some(message),
-                            last_health_checked_at: Some(checked_at),
-                            updated_at: current_timestamp(),
-                            ..server.clone()
-                        };
-                        return Ok(updated);
-                    }
-                    Err(error) => return Err(error),
-                };
-                runtime::verify_stdio_server(server, &env).await
-            }
-        };
-
-        let (status, message) = match outcome {
-            Ok(()) => (McpHealthStatus::Healthy, None),
-            Err(message) => (McpHealthStatus::Unhealthy, Some(message)),
+        let outcome = self
+            .verify_connection(server, workspace_code, user_code, locale)
+            .await;
+        let (status, message, protocol_version, skills_preview) = match outcome {
+            Ok(discovery) => (
+                McpHealthStatus::Healthy,
+                None,
+                discovery.protocol_version,
+                discovery.skills_preview,
+            ),
+            Err(message) => (McpHealthStatus::Unhealthy, Some(message), None, None),
         };
 
         let updated = PlatformMcpServerRecord {
             last_health_status: status,
             last_health_message: message.clone(),
             last_health_checked_at: Some(checked_at),
+            mcp_protocol_version: protocol_version,
+            discovered_skills_preview: skills_preview,
             updated_at: current_timestamp(),
             ..server.clone()
         };
@@ -680,4 +773,36 @@ impl McpService {
             .find(|record| record.server_code == server_code)
             .ok_or(McpError::ServerNotFound)
     }
+}
+
+fn preserved_mcp_oauth_fields(
+    current_kind: crate::domain::mcp::McpServerAuthKind,
+    next_kind: crate::domain::mcp::McpServerAuthKind,
+    current_payload: Option<&serde_json::Value>,
+    next_payload: Option<&serde_json::Value>,
+) -> Option<serde_json::Map<String, serde_json::Value>> {
+    use crate::domain::mcp::McpServerAuthKind;
+    if current_kind != McpServerAuthKind::McpOAuth || next_kind != McpServerAuthKind::McpOAuth {
+        return None;
+    }
+    let current = current_payload?.as_object()?;
+    let next = next_payload.and_then(serde_json::Value::as_object);
+    let mut preserved = serde_json::Map::new();
+    for key in [
+        "oauth",
+        "clientIdMetadataDocument",
+        "preconfiguredClientId",
+        "preconfiguredClientSecretRef",
+    ] {
+        if next.is_some_and(|payload| payload.contains_key(key)) {
+            continue;
+        }
+        if let Some(value) = current.get(key) {
+            preserved.insert(key.into(), value.clone());
+        }
+    }
+    if preserved.is_empty() {
+        return None;
+    }
+    Some(preserved)
 }

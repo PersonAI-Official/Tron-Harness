@@ -424,10 +424,12 @@ impl AppState {
         agent_framework
             .bind_external_accounts(external_accounts.clone())
             .expect("external account service binding");
+        mcp.bind_external_accounts(external_accounts.clone());
         agent_framework
             .bind_navigation(navigation.clone())
             .expect("capability navigation catalog");
         agent_framework.bind_prompt_service(prompts.clone());
+        agent_framework.bind_variables(variables.clone());
         agent_framework
             .bind_personai(model_providers.clone())
             .expect("initial PersonAI tool credentials");

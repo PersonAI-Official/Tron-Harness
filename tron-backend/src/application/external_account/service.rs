@@ -13,7 +13,8 @@ use std::{
 use eliteforge_agent_external_account::{
     ExternalAccountGrant, ExternalAccountSummary, ExternalCredentialLease,
     ExternalCredentialRequest, ExternalScopeDescriptor, OAuth2BeginRequest, OAuth2ExchangeRequest,
-    OAuth2RefreshRequest, OAuth2RevokeRequest, SecretValue,
+    OAuth2McpDiscovery, OAuth2McpDiscoveryRequest, OAuth2RefreshRequest, OAuth2RevokeRequest,
+    SecretValue,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -199,6 +200,35 @@ impl ExternalAccountService {
         OAUTH_CALLBACK_PATH
     }
 
+    /// Redirect URI the OAuth2 engine must use for this host.
+    pub fn redirect_uri(&self) -> String {
+        self.redirect.redirect_uri()
+    }
+
+    /// Runs the framework OAuth 2.1 MCP discovery flow (RFC 9728 protected
+    /// resource metadata → RFC 8414/OIDC authorization server metadata →
+    /// CIMD / RFC 7591 DCR / preconfigured client) using the effective OAuth2
+    /// engine.
+    pub async fn discover_mcp_oauth(
+        &self,
+        request: &OAuth2McpDiscoveryRequest,
+    ) -> Result<OAuth2McpDiscovery, ExternalAccountServiceError> {
+        let snapshot = self.registry.current().await?;
+        let engine = snapshot
+            .engine_for("")
+            .ok_or(ExternalAccountServiceError::EngineNotInstalled)?;
+        engine
+            .discover_mcp_oauth(request)
+            .await
+            .map_err(ExternalAccountServiceError::from)
+    }
+
+    /// Drop the cached provider/engine snapshot after dynamic MCP OAuth
+    /// providers changed.
+    pub async fn invalidate_runtime_snapshot(&self) {
+        self.registry.invalidate().await;
+    }
+
     /// OAuth2 providers declared by enabled packs, followed by one synthesized
     /// entry per `(account_kind, provider_id)` of the caller's connected
     /// accounts that no enabled pack declares any more. Those orphan entries
@@ -300,6 +330,18 @@ impl ExternalAccountService {
             .collect())
     }
 
+    /// Provider id that declares one account kind, when an enabled pack or an
+    /// MCP OAuth discovery contributes one. Used to address authorization and
+    /// step-up prompts at the provider level.
+    pub async fn provider_id_for_account_kind(&self, account_kind: &str) -> Option<String> {
+        let snapshot = self.registry.current().await.ok()?;
+        snapshot
+            .providers
+            .iter()
+            .find(|provider| provider.spec.account_kind == account_kind)
+            .map(|provider| provider.spec.id.clone())
+    }
+
     /// Starts a browser authorization: merges the scopes every enabled
     /// consumer needs, builds the authorize URL and stores only the hash of
     /// the one-time state together with the encrypted PKCE verifier.
@@ -331,6 +373,7 @@ impl ExternalAccountService {
                 redirect_uri: redirect_uri.clone(),
                 scopes: scopes.clone(),
                 state: None,
+                resource: provider.resource.clone(),
             })
             .await
             .map_err(ExternalAccountServiceError::from)?;
@@ -451,6 +494,7 @@ impl ExternalAccountService {
                     code,
                     pkce_verifier: SecretValue::new(verifier),
                     redirect_uri: session.redirect_uri.clone(),
+                    resource: provider.resource.clone(),
                 })
                 .await
                 .map_err(ExternalAccountServiceError::from)?;
@@ -650,6 +694,10 @@ impl ExternalAccountService {
                 provider: provider.spec.clone(),
                 refresh_token: SecretValue::new(refresh_token.to_owned()),
                 scopes: None,
+                resource: request
+                    .resource
+                    .clone()
+                    .or_else(|| provider.resource.clone()),
             })
             .await
         {
@@ -776,33 +824,64 @@ impl ExternalAccountService {
             .iter()
             .map(|scope| scope.id.as_str())
             .collect();
+        let requested = normalize_requested_scopes(requested)?;
         for scope in &requested {
-            if scope.trim().is_empty() {
-                return Err(ExternalAccountServiceError::InvalidRequest(
-                    "requested scopes must not be empty".into(),
-                ));
-            }
             if !declared.is_empty() && !declared.contains(scope.as_str()) {
-                return Err(ExternalAccountServiceError::InvalidRequest(format!(
-                    "scope {scope} is not declared by provider {}",
-                    provider.spec.id
-                )));
+                // Explicit incremental authorization (for example an MCP
+                // server's `WWW-Authenticate insufficient_scope` step-up) may
+                // request a legitimate provider scope that the manifest's
+                // `scopes[]` catalogue did not pre-register. Only the caller's
+                // explicit, syntax-valid, bounded request reaches this branch;
+                // provider defaults and required scopes still come solely from
+                // the declared manifest, and the declared catalogue is never
+                // rewritten. An invalid scope is rejected by the provider.
+                tracing::info!(
+                    provider_id = %provider.spec.id,
+                    scope = %scope,
+                    "allowing explicit incremental scope not pre-registered by the manifest"
+                );
             }
         }
         let mut scopes: BTreeSet<String> = provider.spec.default_scopes.iter().cloned().collect();
         scopes.extend(snapshot.required_scopes(&provider.spec.account_kind));
-        if let Some(target) = target_account_code.filter(|code| !code.trim().is_empty())
-            && let Some(account) =
-                self.store
-                    .find_account(user_code, &lookup_scopes(workspace_code), target)?
-        {
-            if account.account_kind != provider.spec.account_kind
-                || account.provider_id != provider.spec.id
-            {
-                return Err(ExternalAccountServiceError::InvalidRequest(
-                    "target account belongs to another provider".into(),
-                ));
+        // Resolve the incremental target: an explicit account code, otherwise
+        // the provider's existing default account. Merging its granted scopes
+        // keeps a step-up authorization from dropping previously granted
+        // permissions when the caller only submits the missing scopes.
+        let explicit_target = target_account_code.filter(|code| !code.trim().is_empty());
+        let target = match explicit_target {
+            Some(code) => {
+                let account = self.store.find_account(
+                    user_code,
+                    &lookup_scopes(workspace_code),
+                    code,
+                )?;
+                if let Some(account) = &account
+                    && (account.account_kind != provider.spec.account_kind
+                        || account.provider_id != provider.spec.id)
+                {
+                    return Err(ExternalAccountServiceError::InvalidRequest(
+                        "target account belongs to another provider".into(),
+                    ));
+                }
+                account
             }
+            None => self
+                .store
+                .list_accounts(user_code, &lookup_scopes(workspace_code))?
+                .into_iter()
+                .filter(|account| {
+                    account.provider_id == provider.spec.id
+                        && account.account_kind == provider.spec.account_kind
+                })
+                .min_by_key(|account| {
+                    (
+                        !account.is_default,
+                        account.status != ExternalAccountStatus::Connected,
+                    )
+                }),
+        };
+        if let Some(account) = target {
             scopes.extend(account.granted_scopes.iter().cloned());
         }
         scopes.extend(requested);
@@ -1074,6 +1153,56 @@ fn reauthorization(account: &ExternalAccount, reason: &str) -> ExternalAccountSe
         account_code: account.account_code.clone(),
         reason: reason.to_owned(),
     }
+}
+
+/// Cap on explicitly requested incremental scopes (step-up challenges).
+pub(crate) const MAX_REQUESTED_SCOPES: usize = 64;
+/// Longest accepted single OAuth scope token.
+pub(crate) const MAX_SCOPE_TOKEN_BYTES: usize = 1024;
+
+/// RFC 6749 §3.3 `scope-token`: printable ASCII except space, `"` and `\`.
+/// Explicit incremental scopes must remain syntactically valid before they are
+/// added to an authorization URL; invalid input is rejected rather than sent.
+pub(crate) fn is_valid_oauth_scope_token(scope: &str) -> bool {
+    !scope.is_empty()
+        && scope.len() <= MAX_SCOPE_TOKEN_BYTES
+        && scope.bytes().all(|byte| {
+            byte == 0x21 || (0x23..=0x5B).contains(&byte) || (0x5D..=0x7E).contains(&byte)
+        })
+}
+
+/// Trim, validate and de-duplicate explicitly requested authorization scopes.
+///
+/// Shared by the external-account authorization flow and MCP OAuth step-up so
+/// invalid/oversized scope lists are rejected before any discovery, DCR or
+/// persisted provider state is touched. Validation is the single source of
+/// truth for RFC 6749 token syntax and the count/length bounds.
+pub(crate) fn normalize_requested_scopes(
+    requested: Vec<String>,
+) -> Result<Vec<String>, ExternalAccountServiceError> {
+    if requested.len() > MAX_REQUESTED_SCOPES {
+        return Err(ExternalAccountServiceError::InvalidRequest(format!(
+            "too many requested scopes (at most {MAX_REQUESTED_SCOPES})"
+        )));
+    }
+    let mut normalized: Vec<String> = Vec::with_capacity(requested.len());
+    for raw in requested {
+        let scope = raw.trim();
+        if scope.is_empty() {
+            return Err(ExternalAccountServiceError::InvalidRequest(
+                "requested scopes must not be empty".into(),
+            ));
+        }
+        if !is_valid_oauth_scope_token(scope) {
+            return Err(ExternalAccountServiceError::InvalidRequest(format!(
+                "requested scope `{scope}` is not a valid OAuth scope token"
+            )));
+        }
+        if !normalized.iter().any(|existing| existing == scope) {
+            normalized.push(scope.to_owned());
+        }
+    }
+    Ok(normalized)
 }
 
 /// Lookup scopes of a run or request: the given workspace first, then the

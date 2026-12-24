@@ -29,7 +29,7 @@ pub(crate) use framework_runtime::{
     ImplementationToggleError, PackConfigurationError, PackConfigurationSnapshot,
 };
 mod history;
-mod invocation;
+pub(crate) mod invocation;
 mod management;
 mod orchestrator;
 mod port;

@@ -62,7 +62,89 @@ impl ImportedToolCatalog {
                 .cloned()
                 .map(|entry| (entry, source.clone())),
         );
+        // Tier 1 declarative HTTP tools are materialized from `http_tools`, not
+        // from the static `tools` catalog. Project them into the same inert
+        // catalog so settings/authority see one entry per tool without waiting
+        // for a runtime discovery pass (same id / call name / description /
+        // permission source as a materialized HTTP binding).
+        for declaration in &manifest.http_tools {
+            let call_name = http_declaration_call_name(declaration);
+            let input_schema = if declaration.input_schema.is_null() {
+                serde_json::json!({"type": "object"})
+            } else {
+                declaration.input_schema.clone()
+            };
+            let operation_kind = match declaration.operation_kind {
+                eliteforge_agent_capability_runtime::DeclarativeHttpOperationKind::Query => {
+                    fw::ToolOperationKind::Query
+                }
+                eliteforge_agent_capability_runtime::DeclarativeHttpOperationKind::Command => {
+                    fw::ToolOperationKind::Command
+                }
+            };
+            let entry = fw::ToolCatalogEntry {
+                descriptor: fw::ToolDescriptor::new(
+                    declaration.id.clone(),
+                    call_name,
+                    declaration.description.clone(),
+                    input_schema,
+                )
+                .with_operation_kind(operation_kind),
+                domain_code: None,
+                category: None,
+            };
+            if let Some((existing, _)) = self.entries.iter().find(|(other, _)| {
+                other.descriptor.id == entry.descriptor.id
+                    || other.descriptor.call_name == entry.descriptor.call_name
+            }) {
+                self.issues.push(ToolCatalogIssue {
+                    blocks_tool: false,
+                    tool_code: Some(entry.descriptor.id.clone()),
+                    tool_name: Some(entry.descriptor.call_name.clone()),
+                    provider_id: source.provider_id.clone(),
+                    pack_id: Some(manifest.id.clone()),
+                    message: format!(
+                        "HTTP tool {} conflicts with tool {} in the catalog",
+                        declaration.id, existing.descriptor.id
+                    ),
+                });
+                continue;
+            }
+            self.entries.push((entry, source.clone()));
+        }
     }
+}
+
+/// Mirror of the Tier 1 HTTP factory's call-name derivation so the catalog
+/// entry and the materialized model function name stay identical.
+fn http_declaration_call_name(
+    declaration: &eliteforge_agent_capability_runtime::DeclarativeHttpToolDeclaration,
+) -> String {
+    let raw = declaration
+        .call_name
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or(declaration.id.as_str());
+    let safe: String = raw
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if !safe.is_empty() && safe.len() <= 64 {
+        return safe;
+    }
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(raw.as_bytes());
+    let short: String = digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("http_tool_{short}")
 }
 
 async fn builtin_metadata() -> Result<&'static CatalogEntries, String> {

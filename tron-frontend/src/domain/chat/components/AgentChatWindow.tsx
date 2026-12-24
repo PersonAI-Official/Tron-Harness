@@ -28,6 +28,9 @@ import { SudoPasswordDialog } from "./SudoPasswordDialog";
 import { ChatSpeechButton } from "./ChatSpeechButton";
 import { useTabVisibility } from "@/components/editable-tabs";
 import { ChatAttachmentButton } from "./ChatAttachmentButton";
+import { McpElicitationCard } from "./McpElicitationCard";
+import { McpStepUpAuthCard } from "./McpStepUpAuthCard";
+import { useMcpChatInteractions } from "../hooks/useMcpChatInteractions";
 import {
   createLiveTerminalEventTracker,
   observeAgentTerminalEvent,
@@ -184,6 +187,8 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
   const [metricsRunSessionCode, setMetricsRunSessionCode] = useState<string | null>(null);
   const [externalStatus, setExternalStatus] = useState<ExternalStatusNotice | null>(null);
   const chatVisible = tabVisible && (!config.floating || !props.windowState || (props.windowState.open && !props.windowState.collapsed));
+  const mcpInteractionSessionCode = activeSessionCode ?? initialSession?.sessionCode ?? null;
+  const mcpInteractions = useMcpChatInteractions(mcpInteractionSessionCode);
   useEffect(() => {
     setActiveSessionCode(initialSession?.sessionCode ?? null);
     setActiveSession(initialSession ?? null);
@@ -364,6 +369,7 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
           if (targetSession) {
             observeAgentTerminalEvent(targetSession, rawEvent, terminalTrackerRef.current, { revealPanel: false });
             observeSessionActivityEvent(targetSession, rawEvent, activityTrackerRef.current);
+            mcpInteractions.capture(targetSession, event);
           }
           events.onAguiEvent?.(event);
         },
@@ -402,7 +408,7 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
         ? (s, i, events, signal) => baseUiAdapter.sendA2uiActionStream!(s, i, wrapHandlers(s.sessionId, events), signal)
         : undefined,
     };
-  }, [baseUiAdapter, observeExternalEvent, rememberHistoryFailureTraces]);
+  }, [baseUiAdapter, observeExternalEvent, rememberHistoryFailureTraces, mcpInteractions.capture]);
   const session = useMemo(() => initialSession ? toUiSession(initialSession,
     initialSession.agentCode === identityCode ? identityName : undefined) : initialSession, [initialSession, identityCode, identityName]);
   const attachments = useMemo(() => pendingAttachments?.map(toUiAttachment), [pendingAttachments]);
@@ -539,9 +545,32 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
       onOpen={openContext}
     />
   );
+  const mcpInteractionTop = chatVisible
+    && (mcpInteractions.elicitations.length > 0 || mcpInteractions.stepUps.length > 0)
+    ? (
+      <div className="space-y-2" aria-live="polite">
+        {mcpInteractions.elicitations.map((request) => (
+          <McpElicitationCard
+            key={`mcp-elicitation:${request.id}`}
+            request={request}
+            onResolved={() => mcpInteractions.removeElicitation(request.sessionCode, request.id)}
+          />
+        ))}
+        {mcpInteractions.stepUps.map((request) => (
+          <McpStepUpAuthCard
+            key={`mcp-step-up:${request.id}`}
+            request={request}
+            onResolved={() => mcpInteractions.removeStepUp(request.sessionCode, request.id)}
+            onDismiss={() => mcpInteractions.removeStepUp(request.sessionCode, request.id)}
+          />
+        ))}
+      </div>
+    )
+    : null;
   const chatContent = <>
     <ChatRuntimeWindow {...props} {...(onBranchMessage ? { renderMessageActions } : {})} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
-    composerTop={(props.composerTop || composerSelectors || externalStatusNotice) ? <>
+    composerTop={(props.composerTop || composerSelectors || externalStatusNotice || mcpInteractionTop) ? <>
+      {mcpInteractionTop}
       {props.composerTop}
       {composerSelectors && (
         <div className="mx-1 flex min-w-0 items-center gap-1 pb-2">

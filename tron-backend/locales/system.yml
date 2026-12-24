@@ -227,3 +227,11 @@ capabilities.extension.observe.audit.name:
 capabilities.extension.storage.local.name:
   en: "Local Storage"
   zh-CN: "Local Storage"
+
+capabilities.extension.oauth2.default.name:
+  en: "Framework OAuth 2.1"
+  zh-CN: "Framework OAuth 2.1"
+
+capabilities.extension.oauth2.default.description:
+  en: "Built-in OAuth 2.0 / 2.1 engine with PKCE, RFC 9728 / 8414 discovery, CIMD and dynamic client registration for external accounts and MCP servers."
+  zh-CN: "内置 OAuth 2.0 / 2.1 引擎，为外部账号与 MCP 服务器提供 PKCE、RFC 9728 / 8414 发现、CIMD 与动态客户端注册。"

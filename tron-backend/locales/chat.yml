@@ -601,3 +601,19 @@ tron.chat.notification.awaiting_input_default_body:
 tron.chat.goal_resume_prompt:
   en: "Continue working on the current goal."
   zh-CN: "继续执行当前目标。"
+
+tron.chat.elicitation_not_found:
+  en: "The MCP elicitation request was not found or is no longer pending"
+  zh-CN: "未找到该 MCP 交互确认请求，或请求已失效"
+
+tron.chat.elicitation_forbidden:
+  en: "You cannot answer this MCP elicitation request"
+  zh-CN: "无权回答该 MCP 交互确认请求"
+
+tron.chat.elicitation_expired:
+  en: "The MCP elicitation request has expired"
+  zh-CN: "该 MCP 交互确认请求已过期"
+
+tron.chat.elicitation_invalid_content:
+  en: "The submitted form does not match the request: %{detail}"
+  zh-CN: "提交的内容不符合 MCP 表单要求：%{detail}"

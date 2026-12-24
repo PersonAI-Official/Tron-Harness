@@ -213,22 +213,41 @@ impl FrameworkHost {
     }
     /// Cancel without releasing the SDK owner or the product reservation.
     pub fn cancel_run(&self, key: &str) -> Result<(), AgentError> {
-        let control = self
-            .0
-            .control
-            .entries
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(key)
-            .cloned();
-        if let Some(control) = control {
-            let mut state = control.lock().unwrap_or_else(|e| e.into_inner());
-            state.cancelled = true;
-            if let Some((agent, control)) = &state.sdk {
-                agent.cancel(control).map_err(super::map_error)?;
+        let outcome = (|| -> Result<(), AgentError> {
+            let control = self
+                .0
+                .control
+                .entries
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(key)
+                .cloned();
+            if let Some(control) = control {
+                let mut state = control.lock().unwrap_or_else(|e| e.into_inner());
+                state.cancelled = true;
+                if let Some((agent, control)) = &state.sdk {
+                    agent.cancel(control).map_err(super::map_error)?;
+                }
             }
+            Ok(())
+        })();
+        // An in-flight MCP elicitation is waiting on a UI answer for this run;
+        // drop the card as soon as the run is cancelled (the MCP client future
+        // also receives cancellation, so this only removes the pending entry).
+        self.cancel_mcp_elicitations_for_run(key);
+        outcome
+    }
+    /// Cancel pending in-flight MCP elicitations owned by one logical run.
+    pub(crate) fn cancel_mcp_elicitations_for_run(&self, run_code: &str) {
+        if let Some(mcp) = self.0.mcp.get() {
+            mcp.elicitation_hub().cancel_run(run_code);
         }
-        Ok(())
+    }
+    /// Cancel pending in-flight MCP elicitations of every run in one chat session.
+    pub(crate) fn cancel_mcp_elicitations_for_session(&self, session_code: &str) {
+        if let Some(mcp) = self.0.mcp.get() {
+            mcp.elicitation_hub().cancel_session(session_code);
+        }
     }
     /// Stop new work and cancel every retained native run before process teardown.
     pub fn cancel_all_runs(&self) {
@@ -258,6 +277,7 @@ impl FrameworkHost {
         trace_id: String,
     ) -> Result<fw::RunResult, fw::AgentError> {
         registration.attach(agent.clone(), agent.control(&handle)?)?;
+        let run_code = context.run_code.clone();
         let context = context.clone();
         let service = self
             .0
@@ -266,7 +286,7 @@ impl FrameworkHost {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         // The detached owner retains wait/drain even when its caller is dropped.
-        crate::app::telemetry::spawn_traced(async move {
+        let outcome = crate::app::telemetry::spawn_traced(async move {
             let _registration = registration;
             let (result, ()) = tokio::join!(
                 agent.wait(handle),
@@ -277,7 +297,12 @@ impl FrameworkHost {
             result
         })
         .await
-        .map_err(|error| fw::AgentError::Run(format!("native wait owner failed: {error}")))?
+        .map_err(|error| fw::AgentError::Run(format!("native wait owner failed: {error}")))?;
+        // The run no longer owns an open MCP request: any elicitation prompt
+        // still pending for it (user stopped, run failed, timeout) must not
+        // remain as a ghost card.
+        self.cancel_mcp_elicitations_for_run(&run_code);
+        outcome
     }
     pub(super) async fn wait_native_child(
         &self,
@@ -289,6 +314,7 @@ impl FrameworkHost {
         trace_id: String,
     ) -> Result<fw::RunResult, fw::AgentError> {
         registration.attach(agent, handle.control())?;
+        let run_code = context.run_code.clone();
         let context = context.clone();
         let service = self
             .0
@@ -296,7 +322,7 @@ impl FrameworkHost {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        crate::app::telemetry::spawn_traced(async move {
+        let outcome = crate::app::telemetry::spawn_traced(async move {
             let _registration = registration;
             let (result, ()) = tokio::join!(
                 handle.wait(),
@@ -307,7 +333,9 @@ impl FrameworkHost {
             result
         })
         .await
-        .map_err(|error| fw::AgentError::Run(format!("native child wait owner failed: {error}")))?
+        .map_err(|error| fw::AgentError::Run(format!("native child wait owner failed: {error}")))?;
+        self.cancel_mcp_elicitations_for_run(&run_code);
+        outcome
     }
     pub(super) async fn drain_native(&self) {
         loop {

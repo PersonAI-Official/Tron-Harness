@@ -31,9 +31,12 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { McpSkillsPreviewList } from "../components/McpSkillsPreviewList";
+import { useMcpOAuthFlow } from "../hooks/useMcpOAuthFlow";
 
 import {
   emptyPlatformMcpServerForm,
+  parseScopeList,
   platformMcpServerDefinitionPayload,
   platformMcpServerFormFromRecord,
   PlatformMcpServerFormFields,
@@ -50,15 +53,16 @@ function VerificationResultCard({
 }: {
   record: PlatformMcpServerRecord;
 }) {
+  const { t } = useTranslation(["pages"]);
   const { formatDateTime } = useLocaleFormatters();
 
   return (
     <SurfaceCard className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Verification result</h2>
+          <h2 className="text-lg font-semibold">{t("pages:mcp.verification.title", "Verification result")}</h2>
           <p className="mt-1 text-sm text-[var(--color-on-surface-variant)]">
-            Current configuration verified against the platform MCP runtime.
+            {t("pages:mcp.verification.description", "Draft configuration verified against the platform MCP runtime.")}
           </p>
         </div>
         <Badge variant={platformMcpServerStateTone(record.lastHealthStatus)}>
@@ -67,16 +71,29 @@ function VerificationResultCard({
       </div>
 
       <p className="text-sm text-[var(--color-on-surface)]">
-        {record.lastHealthMessage ?? "No issues reported."}
+        {record.lastHealthMessage ?? t("pages:mcp.verification.noIssues", "No issues reported.")}
       </p>
 
       {record.lastHealthCheckedAt ? (
         <p className="text-xs text-[var(--color-on-surface-variant)]">
-          Checked {formatDateTime(record.lastHealthCheckedAt, {
+          {t("pages:mcp.verification.checked", "Checked")} {formatDateTime(record.lastHealthCheckedAt, {
             dateStyle: "medium",
             timeStyle: "short",
           })}
         </p>
+      ) : null}
+
+      {record.mcpProtocolVersion ? (
+        <p className="text-xs text-[var(--color-on-surface-variant)]">
+          {t("pages:mcp.detail.protocolVersion", "Negotiated MCP protocol version")}:{" "}
+          <span className="font-mono">{record.mcpProtocolVersion}</span>
+        </p>
+      ) : null}
+
+      {record.discoveredSkillsPreview.length > 0 ? (
+        <div className="border-t border-[var(--color-outline-variant)] pt-4">
+          <McpSkillsPreviewList skills={record.discoveredSkillsPreview} />
+        </div>
       ) : null}
     </SurfaceCard>
   );
@@ -102,6 +119,15 @@ export function EditPlatformMcpServerPage() {
     setForm(next);
     setVerificationResult(null);
   }
+
+  const oauthFlow = useMcpOAuthFlow({
+    serverCode: record?.serverCode ?? null,
+    authKind: record?.authKind ?? null,
+    scopes: parseScopeList(form.authScopes),
+    onStateChange: (patch) => {
+      setRecord((previous) => (previous ? { ...previous, ...patch } : previous));
+    },
+  });
 
   useEffect(() => {
     if (!serverCode) return;
@@ -252,7 +278,28 @@ export function EditPlatformMcpServerPage() {
 
       <div className="max-w-5xl space-y-6">
         <SurfaceCard className="space-y-6">
-          <PlatformMcpServerFormFields form={form} keyEditable={false} onChange={updateForm} />
+          <PlatformMcpServerFormFields
+            form={form}
+            keyEditable={false}
+            onChange={updateForm}
+            record={record}
+            oauthBusy={oauthFlow.busy}
+            oauthWaiting={oauthFlow.waiting}
+            onAuthorizeOAuth={() => { void oauthFlow.authorize(); }}
+            onDisconnectOAuth={() => { void oauthFlow.disconnect(); }}
+          />
+        </SurfaceCard>
+
+        <SurfaceCard className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-[var(--color-on-surface-variant)]">
+              {t("pages:mcp.detail.protocolVersion", "Negotiated MCP protocol version")}
+            </span>
+            <Badge variant="outline">
+              {record.mcpProtocolVersion ?? t("pages:mcp.detail.protocolVersionUnknown", "Not negotiated")}
+            </Badge>
+          </div>
+          <McpSkillsPreviewList skills={record.discoveredSkillsPreview} />
         </SurfaceCard>
 
         {verificationResult ? <VerificationResultCard record={verificationResult} /> : null}

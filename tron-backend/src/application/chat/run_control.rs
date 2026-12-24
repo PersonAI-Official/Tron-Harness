@@ -105,6 +105,11 @@ impl ChatService {
             .active_runs
             .request_stop(&session_code, &expected_run_code)
             .map_err(ChatRunControlError::from)?;
+        // Withdraw any MCP elicitation card waiting for this (now stopped) run;
+        // the cancelled MCP client future also releases its waiter.
+        if let Some(framework) = self.framework_host() {
+            framework.cancel_mcp_elicitations_for_session(&session_code);
+        }
         Ok(StopChatRunResult {
             session_code,
             run_code: stopped.run_code,

@@ -10,7 +10,9 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use eliteforge_agent_capability_runtime::CapabilityPackManifest;
+use eliteforge_agent_capability_runtime::{
+    BackendEntrypoint, CapabilityPackManifest, PackRuntimeKind,
+};
 use futures_util::StreamExt;
 use regex::Regex;
 use reqwest::header::{ACCEPT, ETAG, IF_NONE_MATCH, USER_AGENT};
@@ -98,8 +100,47 @@ pub fn is_compatible_with_host(
     manifest: Option<&CapabilityPackManifest>,
 ) -> bool {
     let host = current_host_platform();
+    if let Some(manifest) = manifest {
+        // Three-tier manifests carry explicit platform/runtime metadata. The
+        // legacy projection (`platformScope`/`platforms`) is derived from the
+        // same values, so prefer the manifest when it is present.
+        match manifest.runtime {
+            Some(PackRuntimeKind::Declarative) => {
+                return manifest.platform.as_deref() == Some("any");
+            }
+            Some(PackRuntimeKind::Wasm) => {
+                // The host can list WASM packages on every platform; execution
+                // still requires the host's WASM runtime to be enabled.
+                return manifest.platform.as_deref() == Some("any")
+                    && wasm_runtime_compatible();
+            }
+            Some(PackRuntimeKind::Native) => {
+                let platform_match = manifest.platform.as_deref().is_some_and(|platform| {
+                    platform == format!("{}-{}", host.os, host.arch)
+                        || platforms.iter().any(|target| {
+                            target.os == host.os
+                                && target.arch == host.arch
+                                && target.platform_key == host.platform_key
+                        })
+                });
+                let backend_match = manifest
+                    .backend
+                    .as_ref()
+                    .and_then(|backend| {
+                        backend
+                            .native_executable(&host.platform_key)
+                            .or_else(|| backend.native_executable("native"))
+                    })
+                    .is_some();
+                return platform_match && backend_match;
+            }
+            None => {}
+        }
+    }
     match scope {
-        PlatformScope::Universal => manifest.is_none_or(|m| m.backend.is_none()),
+        PlatformScope::Universal => manifest.is_none_or(|m| {
+            !matches!(m.backend, Some(BackendEntrypoint::Native { .. }))
+        }),
         PlatformScope::PlatformSpecific => {
             let platform_match = platforms.iter().any(|target| {
                 target.os == host.os
@@ -109,11 +150,22 @@ pub fn is_compatible_with_host(
             let backend_match = manifest.is_none_or(|m| {
                 m.backend
                     .as_ref()
-                    .is_some_and(|b| b.executables.contains_key(&host.platform_key))
+                    .and_then(|b| {
+                        b.native_executable(&host.platform_key)
+                            .or_else(|| b.native_executable("native"))
+                    })
+                    .is_some()
             });
             platform_match && backend_match
         }
     }
+}
+
+/// Whether this host can execute Tier 2b WASM packs. Tron does not enable the
+/// optional WASM runtime yet; packages still list as compatible and installable
+/// on every platform until the runtime feature is wired in.
+fn wasm_runtime_compatible() -> bool {
+    eliteforge_agent_capability_runtime::wasm_runtime_available()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -149,6 +201,11 @@ pub struct RegistryPack {
     pub author: String,
     pub stars: Option<u64>,
     pub readme_url: Option<String>,
+    /// First-class three-tier metadata from the market index.
+    #[serde(default)]
+    pub platform: Option<String>,
+    #[serde(default)]
+    pub runtime: Option<String>,
     pub platform_scope: PlatformScope,
     pub platforms: Vec<PlatformTarget>,
     pub releases: Vec<RegistryRelease>,
@@ -1513,6 +1570,10 @@ struct RawRegistryPack {
     #[serde(default)]
     readme_url: Option<String>,
     #[serde(default)]
+    platform: Option<String>,
+    #[serde(default)]
+    runtime: Option<String>,
+    #[serde(default)]
     platform_scope: Option<PlatformScope>,
     #[serde(default)]
     platforms: Option<Vec<PlatformTarget>>,
@@ -1690,6 +1751,16 @@ fn parse_and_validate_index(bytes: &[u8]) -> Result<RegistryIndex, CapabilityCen
             author,
             stars: raw_pack.stars,
             readme_url,
+            platform: raw_pack
+                .platform
+                .or_else(|| latest.parsed_manifest.as_ref().and_then(|m| m.platform.clone())),
+            runtime: raw_pack.runtime.or_else(|| {
+                latest
+                    .parsed_manifest
+                    .as_ref()
+                    .and_then(|m| m.runtime)
+                    .map(|runtime| runtime_kind_label(runtime).to_owned())
+            }),
             platform_scope: pack_scope,
             platforms: pack_platforms,
             releases,
@@ -1715,6 +1786,76 @@ pub fn derive_platform_metadata(
     declared_platforms: Option<Vec<PlatformTarget>>,
     manifest: &CapabilityPackManifest,
 ) -> Result<(PlatformScope, Vec<PlatformTarget>), String> {
+    if let (Some(platform), Some(runtime)) = (manifest.platform.as_deref(), manifest.runtime) {
+        return match runtime {
+            PackRuntimeKind::Declarative | PackRuntimeKind::Wasm => {
+                if platform != "any" {
+                    return Err(format!(
+                        "{} packs require platform: any",
+                        if runtime == PackRuntimeKind::Wasm {
+                            "wasm"
+                        } else {
+                            "declarative"
+                        }
+                    ));
+                }
+                if declared_scope == Some(PlatformScope::PlatformSpecific) {
+                    return Err("platform: any pack cannot declare platform_specific".into());
+                }
+                if declared_platforms.is_some_and(|p| !p.is_empty()) {
+                    return Err("platform: any pack cannot declare platforms".into());
+                }
+                Ok((PlatformScope::Universal, vec![]))
+            }
+            PackRuntimeKind::Native => {
+                if declared_scope == Some(PlatformScope::Universal) {
+                    return Err("native pack cannot declare universal".into());
+                }
+                if platform == "any" {
+                    return Err("native packs require a concrete <os>-<arch> platform".into());
+                }
+                let (os, arch) = platform
+                    .split_once('-')
+                    .ok_or_else(|| format!("invalid native platform `{platform}`"))?;
+                if !matches!(os, "macos" | "windows" | "linux" | "wsl")
+                    || arch.trim().is_empty()
+                {
+                    return Err(format!("invalid native platform `{platform}`"));
+                }
+                // WSL runs Linux binaries, so its compatibility platformKey is
+                // `{arch}-linux` while the tier platform stays `wsl-{arch}`.
+                let runtime_os = if os == "wsl" { "linux" } else { os };
+                let target = PlatformTarget {
+                    os: os.to_owned(),
+                    arch: arch.to_owned(),
+                    platform_key: format!("{arch}-{runtime_os}"),
+                };
+                let backend = manifest
+                    .backend
+                    .as_ref()
+                    .ok_or_else(|| "native pack requires a native backend entrypoint".to_owned())?;
+                if backend.native_executable(&target.platform_key).is_none()
+                    && backend.native_executable("native").is_none()
+                {
+                    return Err(format!(
+                        "platform `{platform}` does not match manifest backend.executables"
+                    ));
+                }
+                if let Some(declared) = declared_platforms.filter(|p| !p.is_empty())
+                    && !declared.iter().any(|item| {
+                        item.os == target.os
+                            && item.arch == target.arch
+                            && item.platform_key == target.platform_key
+                    })
+                {
+                    return Err(format!(
+                        "declared platforms do not include manifest platform `{platform}`"
+                    ));
+                }
+                Ok((PlatformScope::PlatformSpecific, vec![target]))
+            }
+        };
+    }
     match &manifest.backend {
         None => {
             if declared_scope == Some(PlatformScope::PlatformSpecific) {
@@ -1725,7 +1866,13 @@ pub fn derive_platform_metadata(
             }
             Ok((PlatformScope::Universal, vec![]))
         }
+        Some(BackendEntrypoint::Wasm { .. }) => {
+            Err("a wasm backend requires platform: any and runtime: wasm".into())
+        }
         Some(backend) => {
+            let executables = backend
+                .executables()
+                .ok_or_else(|| "native pack requires executable paths".to_owned())?;
             if declared_scope == Some(PlatformScope::Universal) {
                 return Err("pack with native backend cannot declare universal".into());
             }
@@ -1734,7 +1881,8 @@ pub fn derive_platform_metadata(
                     for target in &targets {
                         if !matches!(target.os.as_str(), "macos" | "windows" | "linux" | "wsl")
                             || target.arch.trim().is_empty()
-                            || !backend.executables.contains_key(&target.platform_key)
+                            || (!executables.contains_key(&target.platform_key)
+                                && !executables.contains_key("native"))
                         {
                             return Err(format!(
                                 "declared platform `{}` ({}-{}) does not match manifest backend.executables",
@@ -1746,8 +1894,7 @@ pub fn derive_platform_metadata(
                 }
                 None => {
                     let is_wsl_pack = pack_id.contains(".wsl-") || pack_id.contains(".wsl.");
-                    backend
-                        .executables
+                    executables
                         .keys()
                         .filter_map(|key| {
                             let (arch, raw_os) = key.split_once('-')?;
@@ -1771,6 +1918,40 @@ pub fn derive_platform_metadata(
             Ok((PlatformScope::PlatformSpecific, targets))
         }
     }
+}
+
+/// Stable wire label of a manifest runtime kind (`declarative`/`wasm`/`native`).
+pub fn runtime_kind_label(runtime: PackRuntimeKind) -> &'static str {
+    match runtime {
+        PackRuntimeKind::Declarative => "declarative",
+        PackRuntimeKind::Wasm => "wasm",
+        PackRuntimeKind::Native => "native",
+    }
+}
+
+/// Best-effort three-tier labels for UI presentation. Explicit manifest
+/// declarations win; legacy manifests are projected from their backend/scope.
+pub fn derive_tier_labels(
+    manifest: &CapabilityPackManifest,
+    scope: PlatformScope,
+    platforms: &[PlatformTarget],
+) -> (Option<String>, Option<String>) {
+    let platform = manifest.platform.clone().or_else(|| match scope {
+        PlatformScope::Universal => Some("any".to_owned()),
+        PlatformScope::PlatformSpecific => platforms
+            .first()
+            .map(|target| format!("{}-{}", target.os, target.arch)),
+    });
+    let runtime = manifest
+        .runtime
+        .map(runtime_kind_label)
+        .map(str::to_owned)
+        .or_else(|| match &manifest.backend {
+            Some(BackendEntrypoint::Native { .. }) => Some("native".to_owned()),
+            Some(BackendEntrypoint::Wasm { .. }) => Some("wasm".to_owned()),
+            None => None,
+        });
+    (platform, runtime)
 }
 
 fn find_registry_release<'a>(

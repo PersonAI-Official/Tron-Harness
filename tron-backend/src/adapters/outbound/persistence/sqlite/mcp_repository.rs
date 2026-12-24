@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::{
     application::mcp::McpRepository,
     domain::mcp::{
-        McpError, McpHealthStatus, McpServerAuthKind, McpServerTransportKind,
+        McpElicitationMode, McpError, McpHealthStatus, McpServerAuthKind, McpServerTransportKind,
         PlatformMcpGatewayConfig, PlatformMcpServerRecord, WorkspaceMcpServerPolicy,
     },
     shared::time::{
@@ -106,7 +106,9 @@ impl McpRepository for SqliteMcpRepositorySql<'_> {
                 "SELECT server_code, name, description, transport_kind, url, auth_kind,
                         auth_payload_json, headers_json, headers_variable_refs_json,
                         command, args_json, env_variable_refs_json,
-                        env_passthrough_refs_json, working_directory, enabled,
+                        env_passthrough_refs_json, working_directory,
+                        fallback_url, elicitation_mode, skills_enabled,
+                        mcp_protocol_version, discovered_skills_preview_json, enabled,
                         last_health_status, last_health_message, last_health_checked_at,
                         created_at, updated_at
                  FROM platform_mcp_servers
@@ -129,7 +131,9 @@ impl McpRepository for SqliteMcpRepositorySql<'_> {
                 "SELECT server_code, name, description, transport_kind, url, auth_kind,
                         auth_payload_json, headers_json, headers_variable_refs_json,
                         command, args_json, env_variable_refs_json,
-                        env_passthrough_refs_json, working_directory, enabled,
+                        env_passthrough_refs_json, working_directory,
+                        fallback_url, elicitation_mode, skills_enabled,
+                        mcp_protocol_version, discovered_skills_preview_json, enabled,
                         last_health_status, last_health_message, last_health_checked_at,
                         created_at, updated_at
                  FROM platform_mcp_servers
@@ -159,13 +163,18 @@ impl McpRepository for SqliteMcpRepositorySql<'_> {
                     env_variable_refs_json,
                     env_passthrough_refs_json,
                     working_directory,
+                    fallback_url,
+                    elicitation_mode,
+                    skills_enabled,
+                    mcp_protocol_version,
+                    discovered_skills_preview_json,
                     enabled,
                     last_health_status,
                     last_health_message,
                     last_health_checked_at,
                     created_at,
                     updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)
                  ON CONFLICT(server_code) DO UPDATE SET
                     name = excluded.name,
                     description = excluded.description,
@@ -180,6 +189,11 @@ impl McpRepository for SqliteMcpRepositorySql<'_> {
                     env_variable_refs_json = excluded.env_variable_refs_json,
                     env_passthrough_refs_json = excluded.env_passthrough_refs_json,
                     working_directory = excluded.working_directory,
+                    fallback_url = excluded.fallback_url,
+                    elicitation_mode = excluded.elicitation_mode,
+                    skills_enabled = excluded.skills_enabled,
+                    mcp_protocol_version = excluded.mcp_protocol_version,
+                    discovered_skills_preview_json = excluded.discovered_skills_preview_json,
                     enabled = excluded.enabled,
                     last_health_status = excluded.last_health_status,
                     last_health_message = excluded.last_health_message,
@@ -192,7 +206,7 @@ impl McpRepository for SqliteMcpRepositorySql<'_> {
                     transport_kind_to_storage(server.transport_kind),
                     server.url,
                     auth_kind_to_storage(server.auth_kind),
-                    option_json_to_storage(server.auth_payload.as_ref())?,
+                    auth_payload_to_storage(server.auth_payload.as_ref())?,
                     headers_to_storage(&server.headers)?,
                     headers_to_storage(&server.headers_variable_refs)?,
                     server.command,
@@ -200,6 +214,11 @@ impl McpRepository for SqliteMcpRepositorySql<'_> {
                     headers_to_storage(&server.env_variable_refs)?,
                     json_vec_to_storage(&server.env_passthrough_refs)?,
                     server.working_directory,
+                    server.fallback_url,
+                    elicitation_mode_to_storage(server.elicitation_mode),
+                    i64::from(server.skills_enabled),
+                    server.mcp_protocol_version,
+                    option_json_to_storage(server.discovered_skills_preview.as_ref())?,
                     i64::from(server.enabled),
                     health_status_to_storage(server.last_health_status),
                     server.last_health_message,
@@ -334,12 +353,17 @@ fn map_platform_server_row(
         env_variable_refs: headers_from_storage(row.get(11)?)?,
         env_passthrough_refs: json_vec_from_storage(row.get(12)?)?,
         working_directory: row.get(13)?,
-        enabled: row.get::<_, i64>(14)? != 0,
-        last_health_status: health_status_from_storage(&row.get::<_, String>(15)?),
-        last_health_message: row.get(16)?,
-        last_health_checked_at: option_timestamp_from_millis(row.get(17)?),
-        created_at: timestamp_from_millis(row.get(18)?),
-        updated_at: timestamp_from_millis(row.get(19)?),
+        fallback_url: row.get(14)?,
+        elicitation_mode: elicitation_mode_from_storage(&row.get::<_, String>(15)?),
+        skills_enabled: row.get::<_, i64>(16)? != 0,
+        mcp_protocol_version: row.get(17)?,
+        discovered_skills_preview: option_json_from_storage(row.get(18)?)?,
+        enabled: row.get::<_, i64>(19)? != 0,
+        last_health_status: health_status_from_storage(&row.get::<_, String>(20)?),
+        last_health_message: row.get(21)?,
+        last_health_checked_at: option_timestamp_from_millis(row.get(22)?),
+        created_at: timestamp_from_millis(row.get(23)?),
+        updated_at: timestamp_from_millis(row.get(24)?),
     })
 }
 
@@ -351,13 +375,33 @@ fn auth_kind_to_storage(auth_kind: McpServerAuthKind) -> &'static str {
     match auth_kind {
         McpServerAuthKind::None => "none",
         McpServerAuthKind::BearerStatic => "bearer_static",
+        McpServerAuthKind::ExternalAccount => "external_account",
+        McpServerAuthKind::McpOAuth => "mcp_oauth",
     }
 }
 
 fn auth_kind_from_storage(value: &str) -> McpServerAuthKind {
     match value {
         "bearer_static" => McpServerAuthKind::BearerStatic,
+        "external_account" => McpServerAuthKind::ExternalAccount,
+        "mcp_oauth" => McpServerAuthKind::McpOAuth,
         _ => McpServerAuthKind::None,
+    }
+}
+
+fn elicitation_mode_to_storage(mode: McpElicitationMode) -> &'static str {
+    match mode {
+        McpElicitationMode::Auto => "auto",
+        McpElicitationMode::Disabled => "disabled",
+        McpElicitationMode::FallbackOnHeadless => "fallback_on_headless",
+    }
+}
+
+fn elicitation_mode_from_storage(value: &str) -> McpElicitationMode {
+    match value {
+        "disabled" => McpElicitationMode::Disabled,
+        "fallback_on_headless" => McpElicitationMode::FallbackOnHeadless,
+        _ => McpElicitationMode::Auto,
     }
 }
 
@@ -395,6 +439,26 @@ fn option_json_to_storage(value: Option<&Value>) -> Result<Option<String>, McpEr
     value
         .map(|payload| serde_json::to_string(payload).map_err(|_| McpError::StorageFailure))
         .transpose()
+}
+
+/// Last line of defense at the persistence boundary: an OAuth discovery
+/// payload may be hydrated with a decrypted client secret in memory for reuse,
+/// but only its encrypted envelope may ever be written to SQLite. Read-only
+/// metadata rewrites take this path as well, so pre-existing rows cannot keep
+/// persisting a plaintext providerSpec.clientSecret.
+fn auth_payload_to_storage(value: Option<&Value>) -> Result<Option<String>, McpError> {
+    let mut payload = value.cloned();
+    if let Some(spec) = payload
+        .as_mut()
+        .and_then(Value::as_object_mut)
+        .and_then(|object| object.get_mut("oauth"))
+        .and_then(Value::as_object_mut)
+        .and_then(|oauth| oauth.get_mut("providerSpec"))
+        .and_then(Value::as_object_mut)
+    {
+        spec.remove("clientSecret");
+    }
+    option_json_to_storage(payload.as_ref())
 }
 
 fn option_json_from_storage(value: Option<String>) -> Result<Option<Value>, rusqlite::Error> {

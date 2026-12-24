@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useLocaleFormatters } from "@/shared/hooks/useLocaleFormatters";
 import { capabilityDescription } from "../model/capabilityDescription";
-import { formatPlatformTarget } from "../model/platformLabels";
+import { formatCapabilityTierLabel } from "../model/platformLabels";
 import type { CenterPack } from "../api/capabilityCenterApi";
 import type { CapabilityQueueItem } from "../api/capabilityQueueApi";
 
@@ -32,6 +32,13 @@ export function CapabilityCenterList({
   const { formatNumber } = useLocaleFormatters();
   const location = useLocation();
   const text = (key: string) => t(`capabilityCenter.${key}`);
+  const tierLabels = {
+    universal: text("universal"),
+    declarative: text("runtimeTier.declarative"),
+    wasm: text("runtimeTier.wasm"),
+    native: text("runtimeTier.native"),
+    platformCount: (count: number) => t("capabilityCenter.platformCount", { count }),
+  };
   return (
     <ul
       className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4"
@@ -42,14 +49,7 @@ export function CapabilityCenterList({
         const queued = Boolean(queuedItem);
         const installQueued = queuedItem?.operation === "install";
         const installRunning = installQueued && queuedItem.status === "running";
-        const archBadge =
-          pack.platformScope === "universal" || pack.platforms.length === 0
-            ? text("universal")
-            : pack.platforms.length === 1
-            ? formatPlatformTarget(pack.platforms[0])
-            : t("capabilityCenter.platformCount", {
-                count: pack.platforms.length,
-              });
+        const archBadge = formatCapabilityTierLabel(pack, tierLabels);
         return (
           <li key={pack.packId} className="min-w-0">
             <Card

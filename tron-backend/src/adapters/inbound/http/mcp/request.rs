@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::domain::mcp::{
-    CreatePlatformMcpServerCommand, McpServerAuthKind, McpServerTransportKind,
+    CreatePlatformMcpServerCommand, McpElicitationMode, McpServerAuthKind, McpServerTransportKind,
     UpdatePlatformMcpGatewayCommand, UpdatePlatformMcpServerCommand,
     VerifyPlatformMcpServerCommand, VerifyPlatformMcpServerDraftCommand,
 };
@@ -49,6 +49,12 @@ pub struct CreatePlatformMcpServerRequest {
     #[serde(default)]
     pub env_passthrough_refs: Vec<String>,
     pub working_directory: Option<String>,
+    #[serde(default)]
+    pub fallback_url: Option<String>,
+    #[serde(default)]
+    pub elicitation_mode: McpElicitationMode,
+    #[serde(default = "default_skills_enabled")]
+    pub skills_enabled: bool,
 }
 
 impl From<CreatePlatformMcpServerRequest> for CreatePlatformMcpServerCommand {
@@ -68,6 +74,9 @@ impl From<CreatePlatformMcpServerRequest> for CreatePlatformMcpServerCommand {
             env_variable_refs: request.env_variable_refs,
             env_passthrough_refs: request.env_passthrough_refs,
             working_directory: request.working_directory,
+            fallback_url: request.fallback_url,
+            elicitation_mode: request.elicitation_mode,
+            skills_enabled: request.skills_enabled,
         }
     }
 }
@@ -95,6 +104,12 @@ pub struct UpdatePlatformMcpServerRequest {
     #[serde(default)]
     pub env_passthrough_refs: Vec<String>,
     pub working_directory: Option<String>,
+    #[serde(default)]
+    pub fallback_url: Option<String>,
+    #[serde(default)]
+    pub elicitation_mode: McpElicitationMode,
+    #[serde(default = "default_skills_enabled")]
+    pub skills_enabled: bool,
 }
 
 impl From<UpdatePlatformMcpServerRequest> for UpdatePlatformMcpServerCommand {
@@ -113,6 +128,9 @@ impl From<UpdatePlatformMcpServerRequest> for UpdatePlatformMcpServerCommand {
             env_variable_refs: request.env_variable_refs,
             env_passthrough_refs: request.env_passthrough_refs,
             working_directory: request.working_directory,
+            fallback_url: request.fallback_url,
+            elicitation_mode: request.elicitation_mode,
+            skills_enabled: request.skills_enabled,
         }
     }
 }
@@ -151,4 +169,26 @@ impl From<VerifyPlatformMcpServerRequest> for VerifyPlatformMcpServerCommand {
 
 const fn default_streamable_http_transport_kind() -> McpServerTransportKind {
     McpServerTransportKind::StreamableHttp
+}
+
+const fn default_skills_enabled() -> bool {
+    true
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpOAuthAuthorizeRequest {
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    /// Explicitly discard the persisted discovery/client registration and run
+    /// RFC 9728 → authorization-server → CIMD/DCR again.
+    #[serde(default)]
+    pub reset_discovery: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpOAuthDisconnectRequest {
+    #[serde(default)]
+    pub force: bool,
 }

@@ -308,7 +308,12 @@ CREATE TABLE IF NOT EXISTS platform_mcp_servers (
     args_json                TEXT NOT NULL DEFAULT '[]',
     env_variable_refs_json   TEXT NOT NULL DEFAULT '{}',
     env_passthrough_refs_json TEXT NOT NULL DEFAULT '[]',
-    working_directory        TEXT
+    working_directory        TEXT,
+    fallback_url             TEXT,
+    elicitation_mode         TEXT NOT NULL DEFAULT 'auto' CHECK (elicitation_mode IN ('auto', 'disabled', 'fallback_on_headless')),
+    skills_enabled           INTEGER NOT NULL DEFAULT 1 CHECK (skills_enabled IN (0, 1)),
+    mcp_protocol_version     TEXT,
+    discovered_skills_preview_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_platform_mcp_servers_enabled_updated_at
     ON platform_mcp_servers (enabled, updated_at);

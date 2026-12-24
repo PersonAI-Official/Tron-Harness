@@ -3,12 +3,33 @@ use super::super::NativeResumeError;
 use super::{FrameworkHost, map_error};
 use crate::{
     application::chat::ChatResumeEntry,
-    domain::agent::{AgentError, AgentMessagePart},
+    domain::agent::{AgentError, AgentMessagePart, AgentRunContext},
 };
 use eliteforge_agent_core as fw;
 use eliteforge_agent_framework::Agent;
 use serde_json::Value;
 impl FrameworkHost {
+    /// Host-side continuation for a durable MRTR `InteractionRequest`.
+    ///
+    /// Returns the final tool output when the interaction carried an
+    /// `mcp_elicitation` presentation and the resumed `tools/call` completed.
+    /// See `McpService::resume_mrtr_interaction` for the framework-side reason.
+    pub(super) async fn resume_mrtr_interaction(
+        &self,
+        context: &AgentRunContext,
+        record: &fw::InteractionRecord,
+        answer: &Value,
+    ) -> Option<Value> {
+        let presentation = record.request.presentation.as_ref()?;
+        if presentation.get("kind").and_then(Value::as_str) != Some("mcp_elicitation") {
+            return None;
+        }
+        let arguments = record.tool_call.as_ref()?.arguments.clone();
+        let mcp = self.0.mcp.get()?;
+        mcp.resume_mrtr_interaction(context, presentation, arguments, answer)
+            .await
+    }
+
     pub async fn pending_native_interactions(
         &self,
         session: &str,
@@ -124,6 +145,8 @@ pub(super) fn answers_from_parts(
     Ok(entries)
 }
 pub(super) async fn apply_answers(
+    host: &FrameworkHost,
+    context: &AgentRunContext,
     agent: &Agent,
     session: &str,
     entries: &[ChatResumeEntry],
@@ -152,13 +175,23 @@ pub(super) async fn apply_answers(
         }
         let value = answer_value(&record.request, &entry.payload)?;
         validate_record_response(&record, value.clone())?;
-        records.push((id, value));
+        records.push((id, value, record));
     }
     if let Some(run) = logical_run {
         ensure_waiting(&agent, session, run).await?;
     }
     // Validate the whole batch before saving any answer. Native stores enforce answer CAS.
-    for (id, value) in records {
+    for (id, mut value, record) in records {
+        // Durable MRTR bridge: the react loop keeps the placeholder
+        // `request_input` tool result and only appends the answer message, so
+        // Tron resumes the remote call itself and attaches the final output to
+        // that answer message for the model.
+        if record.request.presentation.is_some()
+            && let Some(result) = host.resume_mrtr_interaction(context, &record, &value).await
+            && let Some(object) = value.as_object_mut()
+        {
+            object.insert("mcpToolResult".into(), result);
+        }
         request.resume = agent
             .answer(session, id, value)
             .await

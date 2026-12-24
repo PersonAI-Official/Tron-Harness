@@ -3,8 +3,9 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::Value;
 
 use crate::domain::mcp::{
-    McpError, McpHealthStatus, McpServerAuthKind, McpServerTransportKind, PlatformMcpServerRecord,
-    PlatformMcpServerStatusFilter, WorkspaceEffectiveMcpServerRecord, validate_mcp_server_url,
+    McpElicitationMode, McpError, McpHealthStatus, McpServerAuthKind, McpServerTransportKind,
+    PlatformMcpServerRecord, PlatformMcpServerStatusFilter, WorkspaceEffectiveMcpServerRecord,
+    validate_mcp_server_url,
 };
 use crate::domain::variable::{VariableError, validate_variable_key};
 use crate::domain::workspace::WorkspaceError;
@@ -22,6 +23,9 @@ pub(super) struct ValidatedTransportDefinition {
     pub env_variable_refs: BTreeMap<String, String>,
     pub env_passthrough_refs: Vec<String>,
     pub working_directory: Option<String>,
+    pub fallback_url: Option<String>,
+    pub elicitation_mode: McpElicitationMode,
+    pub skills_enabled: bool,
 }
 
 pub(super) fn validate_transport_definition(
@@ -36,6 +40,9 @@ pub(super) fn validate_transport_definition(
     env_variable_refs: BTreeMap<String, String>,
     env_passthrough_refs: Vec<String>,
     working_directory: Option<String>,
+    fallback_url: Option<String>,
+    elicitation_mode: McpElicitationMode,
+    skills_enabled: bool,
 ) -> Result<ValidatedTransportDefinition, McpError> {
     match transport_kind {
         McpServerTransportKind::StreamableHttp => {
@@ -64,6 +71,11 @@ pub(super) fn validate_transport_definition(
                 env_variable_refs: BTreeMap::new(),
                 env_passthrough_refs: Vec::new(),
                 working_directory: None,
+                fallback_url: fallback_url
+                    .map(|url| validate_mcp_server_url(&url))
+                    .transpose()?,
+                elicitation_mode,
+                skills_enabled,
             })
         }
         McpServerTransportKind::Stdio => {
@@ -74,6 +86,7 @@ pub(super) fn validate_transport_definition(
                 || auth_payload.is_some()
                 || !headers.is_empty()
                 || !headers_variable_refs.is_empty()
+                || fallback_url.is_some()
             {
                 return Err(McpError::InvalidServerDefinition);
             }
@@ -89,6 +102,9 @@ pub(super) fn validate_transport_definition(
                 env_variable_refs: normalize_reference_map(env_variable_refs)?,
                 env_passthrough_refs: normalize_trimmed_list(env_passthrough_refs)?,
                 working_directory: optional_trimmed(working_directory),
+                fallback_url: None,
+                elicitation_mode,
+                skills_enabled,
             })
         }
     }
@@ -168,6 +184,13 @@ pub(super) fn needs_variable_resolution(server: &PlatformMcpServerRecord) -> boo
             .and_then(Value::as_str)
             .map(|value| !value.trim().is_empty())
             .unwrap_or(false)
+        || server
+            .auth_payload
+            .as_ref()
+            .and_then(|payload| payload.get("preconfiguredClientSecretRef"))
+            .and_then(Value::as_str)
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false)
 }
 
 pub(super) fn resolve_http_headers(
@@ -180,7 +203,7 @@ pub(super) fn resolve_http_headers(
         headers.insert(header_name.clone(), value);
     }
     match server.auth_kind {
-        McpServerAuthKind::None => {}
+        McpServerAuthKind::None | McpServerAuthKind::ExternalAccount | McpServerAuthKind::McpOAuth => {}
         McpServerAuthKind::BearerStatic => {
             let token_ref = server
                 .auth_payload
@@ -328,5 +351,88 @@ fn validate_auth_payload(
                 Err(McpError::InvalidServerDefinition)
             }
         }
+        McpServerAuthKind::ExternalAccount => {
+            let payload = auth_payload.ok_or(McpError::InvalidServerDefinition)?;
+            let object = payload.as_object().ok_or(McpError::InvalidServerDefinition)?;
+            let account_kind = object
+                .get("accountKind")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or(McpError::InvalidServerDefinition)?;
+            let mut normalized = serde_json::Map::new();
+            normalized.insert(
+                "accountKind".into(),
+                Value::String(account_kind.to_owned()),
+            );
+            if let Some(scopes) = object.get("scopes") {
+                normalized.insert("scopes".into(), validate_scope_list(scopes)?);
+            }
+            Ok(Some(Value::Object(normalized)))
+        }
+        McpServerAuthKind::McpOAuth => {
+            let Some(payload) = auth_payload else {
+                return Ok(Some(serde_json::json!({})));
+            };
+            let object = payload.as_object().ok_or(McpError::InvalidServerDefinition)?;
+            // Server-managed discovery output is preserved across edits by the
+            // service layer; validation only checks caller-controlled fields.
+            let mut normalized = serde_json::Map::new();
+            if let Some(scopes) = object.get("scopes") {
+                normalized.insert("scopes".into(), validate_scope_list(scopes)?);
+            }
+            if let Some(value) = object.get("clientIdMetadataDocument") {
+                let url = value.as_str().ok_or(McpError::InvalidServerDefinition)?;
+                normalized.insert(
+                    "clientIdMetadataDocument".into(),
+                    Value::String(validate_mcp_server_url(url)?),
+                );
+            }
+            for key in ["preconfiguredClientId", "preconfiguredClientSecretRef"] {
+                if let Some(value) = object.get(key) {
+                    let value = value
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .ok_or(McpError::InvalidServerDefinition)?;
+                    normalized.insert(key.into(), Value::String(value.to_owned()));
+                }
+            }
+            // `oauth` is server-managed discovery state and is never accepted
+            // from a create/update request; only the service may attach it.
+            Ok(Some(Value::Object(normalized)))
+        }
     }
+}
+
+fn validate_scope_list(value: &Value) -> Result<Value, McpError> {
+    let raw_scopes = value
+        .as_array()
+        .ok_or(McpError::InvalidServerDefinition)?
+        .iter()
+        .map(|scope| {
+            scope
+                .as_str()
+                .map(str::trim)
+                .filter(|scope| !scope.is_empty())
+                .map(str::to_owned)
+                .ok_or(McpError::InvalidServerDefinition)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    // Same RFC 6749 token rule and count bound as explicitly requested
+    // authorization scopes: configured/declared scopes enter DCR and discovery,
+    // so invalid or oversized input must not reach the network or DB.
+    if raw_scopes.len() > crate::application::external_account::MAX_REQUESTED_SCOPES {
+        return Err(McpError::InvalidServerDefinition);
+    }
+    let mut scopes: Vec<String> = Vec::with_capacity(raw_scopes.len());
+    for scope in raw_scopes {
+        if !crate::application::external_account::is_valid_oauth_scope_token(&scope) {
+            return Err(McpError::InvalidServerDefinition);
+        }
+        if !scopes.iter().any(|existing| existing == &scope) {
+            scopes.push(scope);
+        }
+    }
+    Ok(serde_json::to_value(scopes).map_err(|_| McpError::InvalidServerDefinition)?)
 }

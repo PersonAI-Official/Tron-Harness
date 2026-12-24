@@ -30,6 +30,10 @@ pub fn mcp_error_response(error: McpError) -> Response {
             (StatusCode::BAD_GATEWAY, "MCP_RUNTIME_DISCOVERY_FAILED")
         }
         McpError::TransportUnauthorized => (StatusCode::UNAUTHORIZED, "MCP_TRANSPORT_UNAUTHORIZED"),
+        McpError::OAuthUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "MCP_OAUTH_UNAVAILABLE"),
+        McpError::OAuthNotConfigured => (StatusCode::BAD_REQUEST, "MCP_OAUTH_NOT_CONFIGURED"),
+        McpError::OAuthFailed(_) => (StatusCode::BAD_GATEWAY, "MCP_OAUTH_FAILED"),
+        McpError::OAuthScopeInvalid(_) => (StatusCode::BAD_REQUEST, "MCP_OAUTH_SCOPE_INVALID"),
         McpError::StorageFailure => (StatusCode::INTERNAL_SERVER_ERROR, "MCP_STORAGE_FAILED"),
     };
     let message = match &error {
@@ -60,15 +64,40 @@ pub fn mcp_error_response(error: McpError) -> Response {
             t!("tron.mcp.effective_enable_denied", locale = &locale)
         }
         McpError::GatewayDisabled => t!("tron.mcp.gateway_disabled", locale = &locale),
-        McpError::VerificationFailed(_) => {
-            t!("tron.mcp.verification_failed", locale = &locale)
+        McpError::VerificationFailed(detail) => {
+            t!(
+                "tron.mcp.verification_failed",
+                locale = &locale,
+                detail = detail
+            )
+            .into()
         }
-        McpError::RuntimeDiscoveryFailed(_) => {
-            t!("tron.mcp.runtime_discovery_failed", locale = &locale)
+        McpError::RuntimeDiscoveryFailed(detail) => {
+            t!(
+                "tron.mcp.runtime_discovery_failed",
+                locale = &locale,
+                detail = detail
+            )
+            .into()
         }
         McpError::TransportUnauthorized => {
             t!("tron.mcp.transport_unauthorized", locale = &locale)
         }
+        McpError::OAuthUnavailable => {
+            t!("tron.mcp.oauth_unavailable", locale = &locale)
+        }
+        McpError::OAuthNotConfigured => {
+            t!("tron.mcp.oauth_not_configured", locale = &locale)
+        }
+        McpError::OAuthFailed(detail) => {
+            t!("tron.mcp.oauth_failed", locale = &locale, detail = detail).into()
+        }
+        McpError::OAuthScopeInvalid(detail) => t!(
+            "tron.mcp.oauth_scope_invalid",
+            locale = &locale,
+            detail = detail
+        )
+        .into(),
         McpError::StorageFailure => t!("tron.mcp.storage_failed", locale = &locale),
     };
 

@@ -158,6 +158,7 @@ struct Host {
     mcp: OnceCell<crate::application::mcp::McpService>,
     skill_registry: OnceCell<crate::application::skill::SkillRegistryService>,
     prompt_service: OnceCell<crate::application::prompt::PromptService>,
+    variables: OnceCell<crate::application::variable::VariableService>,
     capability_resources: OnceCell<crate::application::capability::CapabilityResources>,
     capability_registry: OnceCell<crate::application::capability::GitHubCapabilityRegistry>,
     capability_queue: OnceCell<crate::application::capability::CapabilityQueueService>,
@@ -486,6 +487,26 @@ impl FrameworkHost {
             .set(service)
             .unwrap_or_else(|_| panic!("prompt service already bound"));
     }
+    /// Bind the product variable service used by the declarative HTTP
+    /// `HttpVariableProvider` (both as the factory default and in run
+    /// extensions). Values stay scoped by the run's execution workspace.
+    pub fn bind_variables(&self, service: crate::application::variable::VariableService) {
+        self.0
+            .variables
+            .set(service)
+            .unwrap_or_else(|_| panic!("variable service already bound"));
+    }
+    /// Shared HTTP variable provider for the current run's extensions and the
+    /// `HttpDeclarationFactoryPlugin` default.
+    pub(crate) fn http_variable_provider(
+        &self,
+    ) -> Option<Arc<dyn eliteforge_agent_capability_runtime::HttpVariableProvider>> {
+        self.0.variables.get().map(|variables| {
+            Arc::new(super::http_variables::TronHttpVariableProvider::new(
+                variables.clone(),
+            )) as Arc<dyn eliteforge_agent_capability_runtime::HttpVariableProvider>
+        })
+    }
 
     pub fn bind_skills(
         &self,
@@ -777,6 +798,7 @@ impl FrameworkHost {
                     pack_id: manifest.id.clone(),
                     pack_name: manifest.name.clone(),
                     spec,
+                    resource: None,
                 }
             }));
             requirements.extend(
@@ -790,6 +812,12 @@ impl FrameworkHost {
                         requirement,
                     }),
             );
+        }
+        // MCP OAuth 2.1 servers expose their discovered provider contract to
+        // the same registry so the shared authorization session, encrypted
+        // vault and refresh path work for `provider_id = mcp:<server_code>`.
+        if let Some(mcp) = self.0.mcp.get() {
+            providers.extend(mcp.oauth_registered_providers());
         }
         Ok(ExternalAccountRuntimeSnapshot {
             generation,
@@ -1007,6 +1035,16 @@ impl FrameworkHost {
             if let Some((reviewed, installed_version)) = &expected {
                 self.validate_center_import(&manifest, reviewed, installed_version.as_deref())?;
             }
+            // Direct ZIP imports bypass the center-release review path, so they
+            // must run the same catalog-level dependency preflight before any
+            // file is installed or any failure record is written.
+            let parsed =
+                serde_json::from_value::<eliteforge_agent_capability_runtime::CapabilityPackManifest>(
+                    manifest.clone(),
+                )
+                .map_err(|e| e.to_string())?;
+            parsed.validate().map_err(|e| e.to_string())?;
+            self.validate_import_dependencies(&parsed)?;
             if let Some(expected_key_id) = expected_signing_key_id
                 .as_deref()
                 .map(str::trim)
@@ -1814,6 +1852,7 @@ impl FrameworkHost {
             mcp: OnceCell::new(),
             skill_registry: OnceCell::new(),
             prompt_service: OnceCell::new(),
+            variables: OnceCell::new(),
             capability_resources: OnceCell::new(),
             capability_registry: OnceCell::new(),
             capability_queue: OnceCell::new(),
@@ -1891,6 +1930,7 @@ impl FrameworkHost {
             mcp: OnceCell::new(),
             skill_registry: OnceCell::new(),
             prompt_service: OnceCell::new(),
+            variables: OnceCell::new(),
             capability_resources: OnceCell::new(),
             capability_registry: OnceCell::new(),
             capability_queue: OnceCell::new(),

@@ -9,6 +9,7 @@ mod context;
 mod context_auxiliary;
 mod context_projection;
 mod context_providers;
+mod http_variables;
 pub(crate) mod token_estimation;
 
 #[derive(Debug, Clone)]

@@ -31,7 +31,28 @@ impl FrameworkHost {
         }) {
             return Err("Only a newer release can replace an installed package".into());
         }
-        for dependency in &parsed.dependencies {
+        self.validate_import_dependencies(&parsed)?;
+        Ok(())
+    }
+
+    /// Reject an import before anything is written to the installed catalog
+    /// when a declared dependency is absent or has no compatible version.
+    pub(super) fn validate_import_dependencies(
+        &self,
+        manifest: &eliteforge_agent_capability_runtime::CapabilityPackManifest,
+    ) -> Result<(), String> {
+        if manifest.dependencies.is_empty() {
+            return Ok(());
+        }
+        let uninstalled = self.uninstalled_builtin_packs();
+        let all = crate::application::agent::query_installed_capability_packs_with_uninstalled(
+            &self.0.pack_root,
+            "en-US",
+            false,
+            None,
+            &uninstalled,
+        )?;
+        for dependency in &manifest.dependencies {
             if !all.iter().any(|p| {
                 p.id == dependency.id
                     && semver::Version::parse(&p.version)

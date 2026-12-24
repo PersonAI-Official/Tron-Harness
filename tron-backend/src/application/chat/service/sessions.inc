@@ -296,6 +296,11 @@ impl ChatService {
             &updated_at,
         )?;
         admission.retire(&[session_code.to_owned()]).map_err(|_| ChatError::StorageFailure)?;
+        // Archiving requires an idle session; clear any stale elicitation card
+        // left by an earlier interrupted run.
+        if let Some(framework) = self.framework_host() {
+            framework.cancel_mcp_elicitations_for_session(session_code);
+        }
         self.repository().get_session(session_code)
     }
 
@@ -347,6 +352,13 @@ impl ChatService {
         admission.retire(&snapshot.session_codes).map_err(|_| ChatError::StorageFailure)?;
         drop(repository);
         drop(admission);
+        // Archive/delete containers end every run of these sessions; pending
+        // MCP elicitation cards must not outlive them.
+        if let Some(framework) = self.framework_host() {
+            for code in &snapshot.session_codes {
+                framework.cancel_mcp_elicitations_for_session(code);
+            }
+        }
         if delete && let Some(resources) = self.resources.as_ref() {
             resources.cleanup_chat_session_attachment_files(&attachments);
         }
@@ -427,6 +439,11 @@ impl ChatService {
                 let _ = self.active_runs.reactivate_session(session_code);
             }
             return Err(error);
+        }
+        // The conversation is gone: withdraw any in-flight MCP elicitation
+        // card that still references it.
+        if let Some(framework) = self.framework_host() {
+            framework.cancel_mcp_elicitations_for_session(session_code);
         }
         // The rows are gone once the repository call returns; attachment files
         // are best-effort and must not keep the response waiting for disk I/O.

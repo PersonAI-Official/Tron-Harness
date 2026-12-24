@@ -1,4 +1,9 @@
-import type { PlatformScope, PlatformTarget } from "../api/capabilityCenterApi";
+import type {
+  CapabilityRuntimeKind,
+  CenterPack,
+  PlatformScope,
+  PlatformTarget,
+} from "../api/capabilityCenterApi";
 
 const OS_LABELS: Record<string, string> = {
   macos: "macOS",
@@ -27,6 +32,74 @@ export function formatPlatformSummary(
     return universalLabel;
   }
   return platforms.map(formatPlatformTarget).join(", ");
+}
+
+export function normalizeCapabilityRuntime(
+  runtime: string | null | undefined
+): CapabilityRuntimeKind | null {
+  switch ((runtime ?? "").trim().toLowerCase()) {
+    case "declarative":
+      return "declarative";
+    case "wasm":
+      return "wasm";
+    case "native":
+      return "native";
+    default:
+      return null;
+  }
+}
+
+/** Derives a printable target from a `<os>-<arch>` platform key. */
+export function platformTargetFromKey(
+  platformKey: string | null | undefined
+): PlatformTarget | null {
+  const value = (platformKey ?? "").trim();
+  if (!value || value === "any") return null;
+  const separator = value.lastIndexOf("-");
+  if (separator <= 0 || separator === value.length - 1) return null;
+  return {
+    os: value.slice(0, separator),
+    arch: value.slice(separator + 1),
+    platformKey: value,
+  };
+}
+
+export interface CapabilityTierLabels {
+  universal: string;
+  declarative: string;
+  wasm: string;
+  native: string;
+  platformCount: (count: number) => string;
+}
+
+/**
+ * Renders the three-tier capability model: "all platforms · declarative",
+ * "all platforms · WASM sandbox" or "native binary · <os>-<arch>". Backends
+ * that do not report `runtime` keep the former platform-scope label.
+ */
+export function formatCapabilityTierLabel(
+  pack: Pick<CenterPack, "runtime" | "platform" | "platformScope" | "platforms">,
+  labels: CapabilityTierLabels
+): string {
+  const runtime = normalizeCapabilityRuntime(pack.runtime);
+  if (runtime === "declarative") return labels.declarative;
+  if (runtime === "wasm") return labels.wasm;
+  if (runtime === "native") {
+    const targets =
+      pack.platforms.length > 0
+        ? pack.platforms
+        : [platformTargetFromKey(pack.platform)].filter(
+            (target): target is PlatformTarget => target !== null
+          );
+    const targetLabel =
+      targets.length === 0
+        ? ""
+        : targets.length === 1
+        ? formatPlatformTarget(targets[0])
+        : labels.platformCount(targets.length);
+    return targetLabel ? `${labels.native} · ${targetLabel}` : labels.native;
+  }
+  return formatPlatformSummary(pack.platformScope, pack.platforms, labels.universal);
 }
 
 export function safeGithubRepoUrl(url: string | null | undefined): string | null {

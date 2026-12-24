@@ -461,6 +461,23 @@ impl AgentRunContextBuilder {
             vec![]
         };
 
+        // Fresh native sessions are created after preparation. Keep memory enabled
+        // while avoiding a goal lookup before the session exists.
+        let goal_session = requested_conversation_code
+            .as_deref()
+            .filter(|_| !self.fresh_collaboration);
+        let autonomous_goal = match (self.short_term_memory.as_ref(), goal_session) {
+            (Some(memory), Some(session)) => memory
+                .get_active_goal(session)
+                .map_err(|e| AgentInvocationError::RuntimeFailed(e.to_string()))?
+                .is_some(),
+            _ => false,
+        };
+        let supports_user_input_requests = supports_user_input_requests && !autonomous_goal;
+        // An interactive chat run with a live session can surface in-flight
+        // MCP elicitation; unattended/headless runs must use fallback endpoints.
+        let interactive_mcp_run =
+            supports_user_input_requests && requested_conversation_code.is_some();
         self.materialize_mcp_tools(
             &mut tool_access,
             &variable_values,
@@ -472,6 +489,8 @@ impl AgentRunContextBuilder {
                 agent_kind,
                 model: &model,
                 task_code: requested_task_code.as_deref(),
+                interactive: interactive_mcp_run,
+                locale: &locale,
             },
         )
         .await?;
@@ -492,6 +511,8 @@ impl AgentRunContextBuilder {
         let PreparedToolAccess {
             mut tools,
             mut effective_tools,
+            run_skill_providers,
+            dynamic_skill_names,
             ..
         } = tool_access;
         let topic_available = user_code.is_some()
@@ -509,19 +530,6 @@ impl AgentRunContextBuilder {
                 catalog.retain(|tool| tool.tool_name != "topic_read");
             }
         }
-        // Fresh native sessions are created after preparation. Keep memory enabled
-        // while avoiding a goal lookup before the session exists.
-        let goal_session = requested_conversation_code
-            .as_deref()
-            .filter(|_| !self.fresh_collaboration);
-        let autonomous_goal = match (self.short_term_memory.as_ref(), goal_session) {
-            (Some(memory), Some(session)) => memory
-                .get_active_goal(session)
-                .map_err(|e| AgentInvocationError::RuntimeFailed(e.to_string()))?
-                .is_some(),
-            _ => false,
-        };
-        let supports_user_input_requests = supports_user_input_requests && !autonomous_goal;
         if autonomous_goal {
             for catalog in [&mut tools, &mut effective_tools] {
                 catalog.retain(|tool| {
@@ -692,6 +700,12 @@ impl AgentRunContextBuilder {
             }),
             external_topic_snapshot: None,
             runtime_artifacts: None,
+            run_skill_attachments: (!run_skill_providers.providers.is_empty()
+                || !dynamic_skill_names.is_empty())
+            .then(|| crate::domain::agent::RunSkillAttachments {
+                providers: run_skill_providers,
+                skill_names: dynamic_skill_names,
+            }),
             limits,
             messages: messages.into(),
             observations: Vec::new(),

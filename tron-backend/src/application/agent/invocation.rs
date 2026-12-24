@@ -1,4 +1,4 @@
-mod agui_warning;
+pub(crate) mod agui_warning;
 mod attachments;
 #[path = "invocation/continuation.rs"]
 mod continuation;

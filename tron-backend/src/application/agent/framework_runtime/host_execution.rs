@@ -8,6 +8,7 @@ impl FrameworkHost {
         context: &AgentRunContext,
         request: &mut fw::RunRequest,
     ) -> Result<(), fw::AgentError> {
+        let mut allowed_names: Option<std::collections::BTreeSet<String>> = None;
         if let Some(skills) = self.0.skill_registry.get() {
             let agent = context.agent_code.as_deref().unwrap_or("main-agent");
             let mut names: std::collections::BTreeSet<String> = skills
@@ -23,10 +24,24 @@ impl FrameworkHost {
             {
                 names.insert(eliteforge_agent_official_plugin_a2ui::A2UI_SKILL_NAME.into());
             }
-            request.extensions.insert(fw::SkillAccess { names });
+            allowed_names = Some(names);
             request
                 .extensions
                 .insert(crate::application::skill::SkillAgentIdentity(agent.into()));
+        }
+        // SEP-2640 skills served by the MCP connections materialized for this
+        // run: the same snapshot auto-grants their namespaced names so the
+        // model can load them progressively, while the providers themselves
+        // (and their open MCP clients) are released with the run's leases.
+        if let Some(attachments) = &context.run_skill_attachments {
+            let names = allowed_names.get_or_insert_with(Default::default);
+            names.extend(attachments.skill_names.iter().cloned());
+            request
+                .extensions
+                .insert(attachments.providers.clone());
+        }
+        if let Some(names) = allowed_names {
+            request.extensions.insert(fw::SkillAccess { names });
         }
         Ok(())
     }
@@ -347,9 +362,16 @@ impl FrameworkHost {
             .await
             .map_err(|e| map_error(e.into()))?
             .transaction(async {
-                host_interactions::apply_answers(&agent, &session, &answers, &mut request)
-                    .await
-                    .map_err(|e| fw::StateError::Backend(e.to_string()))
+                host_interactions::apply_answers(
+                    self,
+                    &context,
+                    &agent,
+                    &session,
+                    &answers,
+                    &mut request,
+                )
+                .await
+                .map_err(|e| fw::StateError::Backend(e.to_string()))
             })
             .await
             .map_err(|e| map_error(e.into()))?;
@@ -456,6 +478,13 @@ impl FrameworkHost {
         // Capability packs resolve `Arc<dyn ExternalAccountBroker>` from the
         // run extensions to list accounts and lease short-lived tokens.
         self.attach_external_account_broker(&context, &mut request.extensions);
+        // Declarative `http_tools` and WASM `host.http` variable credentials
+        // resolve through this run-scoped provider (takes precedence over the
+        // factory default); it only exposes variables already resolved for
+        // this run's execution workspace.
+        if let Some(provider) = self.http_variable_provider() {
+            request.extensions.insert(provider);
+        }
         tron_harness_capability::TronRunScope {
             platform_scope: context.is_platform_assistant(),
             user_code: context.user_code.clone().unwrap_or_else(|| "system".into()),

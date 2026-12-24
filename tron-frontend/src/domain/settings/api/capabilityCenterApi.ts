@@ -9,6 +9,9 @@ export type CenterStatus =
 
 export type PlatformScope = "universal" | "platform_specific";
 
+/** Tier 2a/2b/3 runtime declared by the pack manifest; older backends omit it. */
+export type CapabilityRuntimeKind = "declarative" | "wasm" | "native";
+
 export interface PlatformTarget {
   os: string;
   arch: string;
@@ -45,6 +48,10 @@ export interface CenterPack {
   repoUrl: string | null;
   platformScope: PlatformScope;
   platforms: PlatformTarget[];
+  /** `any` or `<os>-<arch>`, straight from the manifest. Optional on older backends. */
+  platform?: string | null;
+  /** `declarative` | `wasm` | `native`. Optional on older backends. */
+  runtime?: CapabilityRuntimeKind | string | null;
   compatibleWithCurrentPlatform: boolean;
 }
 
@@ -78,6 +85,8 @@ export interface CenterDetail {
     framework: string;
     permissions?: string[];
     dependencies?: { id: string; version: string }[];
+    platform?: string;
+    runtime?: string;
   };
   /** Absent on older backends; read through `readResolvedDependencies`. */
   resolvedDependencies?: ResolvedDependency[];

@@ -799,6 +799,7 @@ fn extension_point_name(point: &str) -> &str {
         "observe" => "Observe",
         "runtime" => "Runtime",
         "external-agent" => "External Agent",
+        "oauth2-engine" => "OAuth 2.1",
         "storage" => "Storage",
         other => other,
     }
@@ -1038,6 +1039,17 @@ fn builtin_extension_rows() -> Vec<BuiltinExtension> {
             provider: "EliteForge",
             provider_pack_exists: false,
         },
+        BuiltinExtension {
+            implementation_id: "framework.oauth2.default",
+            raw_extension_point: "framework.oauth2-engine",
+            extension_name: "OAuth 2.1",
+            implementation: "Framework OAuth2 default engine",
+            description: "Built-in OAuth 2.0 / 2.1 + MCP discovery engine",
+            description_key: Some("capabilities.extension.oauth2.default.description"),
+            provider_pack_id: "framework.oauth2.default",
+            provider: "EliteForge",
+            provider_pack_exists: false,
+        },
     ]
 }
 
@@ -1091,6 +1103,7 @@ fn core_service_name_key(id: &str) -> Option<&'static str> {
         "framework.model.connection.tron" => "capabilities.extension.model.connection.name",
         "tron.tool.audit" => "capabilities.extension.observe.audit.name",
         "framework.storage.local" => "capabilities.extension.storage.local.name",
+        "framework.oauth2.default" => "capabilities.extension.oauth2.default.name",
         _ => return None,
     })
 }

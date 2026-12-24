@@ -14,6 +14,7 @@ impl FrameworkHost {
         steering: Option<ActiveRunControl>,
     ) -> Result<AgentRunResult, AgentError> {
         let registration = self.reserve_native(&context.run_code)?;
+        let run_code = context.run_code.clone();
         let mut caller = CancelOnDrop {
             host: self.clone(),
             key: Some(context.run_code.clone()),
@@ -33,6 +34,9 @@ impl FrameworkHost {
             AgentError::InvalidConfiguration(format!("native host owner failed: {error}"))
         })?;
         caller.key.take();
+        // Early failures before `wait_native` also end the run; make sure no
+        // pending MCP elicitation prompt survives it.
+        self.cancel_mcp_elicitations_for_run(&run_code);
         result
     }
 }

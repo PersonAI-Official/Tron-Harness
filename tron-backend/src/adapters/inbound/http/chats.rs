@@ -25,4 +25,5 @@ mod a2ui;
 mod commands;
 
 mod composer;
+mod elicitations;
 mod goal_control;

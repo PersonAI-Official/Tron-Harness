@@ -32,6 +32,7 @@ impl FrameworkHost {
                 }
                 _ => AgentInvocationError::RuntimeFailed(error.to_string()),
             })?;
+        let run_code = context.run_code.clone();
         let mut caller = super::host_run::CancelOnDrop {
             host: self.clone(),
             key: Some(context.run_code.clone()),
@@ -51,6 +52,7 @@ impl FrameworkHost {
             AgentInvocationError::RuntimeFailed(format!("external native owner failed: {error}"))
         })?;
         caller.key.take();
+        self.cancel_mcp_elicitations_for_run(&run_code);
         result
     }
     async fn run_external_inner(
@@ -163,9 +165,16 @@ impl FrameworkHost {
             .await
             .map_err(|e| map(e.into()))?
             .transaction(async {
-                super::host_interactions::apply_answers(&agent, &session, &answers, &mut request)
-                    .await
-                    .map_err(|e| fw::StateError::Backend(e.to_string()))
+                super::host_interactions::apply_answers(
+                    self,
+                    &context,
+                    &agent,
+                    &session,
+                    &answers,
+                    &mut request,
+                )
+                .await
+                .map_err(|e| fw::StateError::Backend(e.to_string()))
             })
             .await
             .map_err(|e| map(e.into()))?;

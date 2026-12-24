@@ -6,11 +6,12 @@ use axum::{
 use crate::app::AppState;
 
 use super::handler::{
-    create_platform_server, delete_platform_server, disable_platform_server,
-    disable_workspace_server, enable_platform_server, enable_workspace_server, get_gateway,
-    get_platform_server, list_platform_servers, list_workspace_effective_servers, patch_gateway,
-    patch_platform_server, refresh_platform_server_health, variables_transport,
-    verify_platform_server, verify_platform_server_draft,
+    authorize_mcp_oauth, create_platform_server, delete_platform_server, disable_platform_server,
+    disable_workspace_server, disconnect_mcp_oauth, enable_platform_server,
+    enable_workspace_server, get_gateway, get_platform_server, list_platform_servers,
+    list_workspace_effective_servers, mcp_oauth_status, patch_gateway, patch_platform_server,
+    refresh_platform_server_health, variables_transport, verify_platform_server,
+    verify_platform_server_draft,
 };
 
 pub fn management_routes() -> Router<AppState> {
@@ -45,6 +46,18 @@ pub fn management_routes() -> Router<AppState> {
         .route(
             "/api/v1/mcp/servers/{server_code}/health",
             post(refresh_platform_server_health),
+        )
+        .route(
+            "/api/v1/mcp/servers/{server_code}/oauth/authorize",
+            post(authorize_mcp_oauth),
+        )
+        .route(
+            "/api/v1/mcp/servers/{server_code}/oauth/status",
+            get(mcp_oauth_status),
+        )
+        .route(
+            "/api/v1/mcp/servers/{server_code}/oauth/disconnect",
+            post(disconnect_mcp_oauth),
         )
         .route(
             "/api/v1/mcp/workspaces/{workspace_code}/servers",

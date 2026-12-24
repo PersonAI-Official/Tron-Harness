@@ -181,6 +181,9 @@ impl ChatService {
         // also cancels the continuation group root. Detached children and
         // Threads own independent lifetimes and must be stopped directly.
         if let Some(framework) = self.framework_host() {
+            for code in codes {
+                framework.cancel_mcp_elicitations_for_session(code);
+            }
             for code in codes { framework.stop_session_command_tasks(code).await; }
             let threads = framework
                 .cancel_threads_for_sessions(codes)

@@ -40,7 +40,7 @@ import {
 } from "../api/capabilityQueueApi";
 import {
   formatByteSize,
-  formatPlatformSummary,
+  formatCapabilityTierLabel,
   safeGithubRepoUrl,
 } from "../model/platformLabels";
 
@@ -214,11 +214,13 @@ export function CapabilityReleaseDialog({
     data?.pack.version ??
     releaseVersion;
   const repoHref = safeGithubRepoUrl(displayPack.repoUrl);
-  const architectureLabel = formatPlatformSummary(
-    displayPack.platformScope,
-    displayPack.platforms,
-    text("universal")
-  );
+  const architectureLabel = formatCapabilityTierLabel(displayPack, {
+    universal: text("universal"),
+    declarative: text("runtimeTier.declarative"),
+    wasm: text("runtimeTier.wasm"),
+    native: text("runtimeTier.native"),
+    platformCount: (count: number) => text("platformCount", { count }),
+  });
   const resolvedDependencies = readResolvedDependencies(data);
   const missingDependencies = resolvedDependencies.filter(
     (dependency) => dependency.status === "missing"

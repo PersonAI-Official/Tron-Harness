@@ -24,6 +24,9 @@ pub struct RegisteredProvider {
     pub pack_id: String,
     pub pack_name: String,
     pub spec: OAuth2ProviderSpec,
+    /// RFC 8707 resource indicator for this provider. Pack-declared providers
+    /// have none; MCP OAuth providers point at the remote MCP server URL.
+    pub resource: Option<String>,
 }
 
 /// The external accounts one enabled pack may use.
@@ -61,25 +64,34 @@ impl ExternalAccountRuntimeSnapshot {
         self.providers.iter().find(|p| p.spec.id == provider_id)
     }
 
+    /// Framework built-in default OAuth2 engine implementation id.
+    pub const DEFAULT_ENGINE_ID: &'static str = "framework.oauth2.default";
+
     /// Engine for a provider: the implementation of the pack that declares
-    /// the provider, otherwise a unique registered engine, otherwise the
-    /// implementation selected for the extension point.
+    /// the provider, otherwise the implementation selected for the extension
+    /// point, otherwise the Framework built-in default engine
+    /// (`framework.oauth2.default`), with a legacy unique-engine fallback.
     pub fn engine_for(&self, pack_id: &str) -> Option<Arc<dyn OAuth2Engine>> {
         self.engines
             .iter()
             .find(|engine| engine.pack_id.as_deref() == Some(pack_id))
+            .or_else(|| {
+                let selected = self.selected_engine.as_deref()?;
+                self.engines
+                    .iter()
+                    .find(|engine| engine.implementation_id == selected)
+            })
+            .or_else(|| {
+                self.engines
+                    .iter()
+                    .find(|engine| engine.implementation_id == Self::DEFAULT_ENGINE_ID)
+            })
             .or_else(|| {
                 self.engines
                     .len()
                     .eq(&1)
                     .then(|| self.engines.first())
                     .flatten()
-            })
-            .or_else(|| {
-                let selected = self.selected_engine.as_deref()?;
-                self.engines
-                    .iter()
-                    .find(|engine| engine.implementation_id == selected)
             })
             .map(|engine| engine.engine.clone())
     }
@@ -149,6 +161,12 @@ impl ExternalAccountRegistry {
         let snapshot = Arc::new(self.source.snapshot().await?);
         *self.cached.lock().await = Some(snapshot.clone());
         Ok(snapshot)
+    }
+
+    /// Drop the cached runtime snapshot. Called when dynamic providers (MCP
+    /// OAuth discovery) are added or refreshed outside a runtime rebuild.
+    pub async fn invalidate(&self) {
+        *self.cached.lock().await = None;
     }
 
     /// Provider declaration plus the engine able to drive it.
