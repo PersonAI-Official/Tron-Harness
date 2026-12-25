@@ -176,7 +176,7 @@ export function SkillSelectionDialog({
     available.some((s) => s.skillName === n)
   );
   const visible = items.filter((s) =>
-    `${s.skillName} ${s.description ?? ""} ${s.sourceRef}`
+    `${s.skillName} ${s.description ?? ""} ${s.sourceRef} ${s.providerPackName ?? ""}`
       .toLowerCase()
       .includes(search.toLowerCase())
   );
@@ -246,7 +246,10 @@ export function SkillSelectionDialog({
                     {s.skillName}
                   </span>
                   <span className="block text-xs text-[var(--color-on-surface-variant)]">
-                    {s.description || s.sourceRef}
+                    {s.description ||
+                      (s.providerPackId && s.sourceRef === s.providerPackId
+                        ? s.providerPackName?.trim() || s.providerPackId
+                        : s.sourceRef)}
                   </span>
                 </span>
               </label>

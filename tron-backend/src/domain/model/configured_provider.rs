@@ -9,7 +9,6 @@ use crate::domain::reasoning::ReasoningEffort;
 pub enum ConfiguredProviderProtocol {
     OpenAiChatCompletions,
     OpenAiResponses,
-    AnthropicMessages,
     GoogleGemini,
 }
 
@@ -18,7 +17,6 @@ impl ConfiguredProviderProtocol {
         match self {
             Self::OpenAiChatCompletions => ModelProtocol::OpenAiCompatible,
             Self::OpenAiResponses => ModelProtocol::Responses,
-            Self::AnthropicMessages => ModelProtocol::Anthropic,
             Self::GoogleGemini => ModelProtocol::Gemini,
         }
     }
@@ -99,11 +97,7 @@ impl ConfiguredProviderModelType {
             | Self::Video
             | Self::SpeechSynthesis
             | Self::SpeechRecognition
-            | Self::RealtimeSpeech
-                if !matches!(provider, ConfiguredProviderProtocol::AnthropicMessages) =>
-            {
-                Some(provider.model_protocol())
-            }
+            | Self::RealtimeSpeech => Some(provider.model_protocol()),
             _ => None,
         }
     }

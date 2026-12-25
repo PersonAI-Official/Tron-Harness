@@ -9,14 +9,19 @@ impl FrameworkHost {
         let mut selection = self
             .main_selection(&framework, &packs, &implementations, &selected)
             .map_err(fw::AgentError::InvalidConfiguration)?;
-        selection.agent_loop = Some(
-            if external {
-                "framework.loop"
-            } else {
-                "tron.continuation-loop"
-            }
-            .into(),
-        );
+        let loop_id = if external {
+            super::host_pack_registry::host_pack_registry()
+                .enabled_external_loop_id(
+                    |id| self.is_pack_active(id),
+                    |id| self.is_implementation_enabled(id),
+                )
+                .ok_or_else(|| {
+                    fw::AgentError::InvalidConfiguration("external runtime is disabled".into())
+                })?
+        } else {
+            "tron.continuation-loop"
+        };
+        selection.agent_loop = Some(loop_id.into());
         // These loops delegate execution and never invoke the Framework tool pipeline.
         selection.skills_from_host = false;
         selection.skills = Some(vec![]);

@@ -202,7 +202,6 @@ fn tool_category_i18n_key(code: &str) -> Option<&'static str> {
         "system.command" => Some("agent.toolCatalog.categories.system_command"),
         "agent.collaboration" => Some("agent.toolCatalog.categories.collaboration"),
         "interaction" => Some("agent.toolCatalog.categories.interaction"),
-        "context.artifacts" => Some("agent.toolCatalog.categories.context_artifacts"),
         _ => None,
     }
 }

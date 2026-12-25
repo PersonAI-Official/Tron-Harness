@@ -7,6 +7,7 @@ use serde::Serialize;
 pub struct RegistrySkillListItemVo {
     pub skill_name: String,
     pub provider_pack_id: Option<String>,
+    pub provider_pack_name: Option<String>,
     pub available: bool,
     pub assignable: bool,
     pub source_ref: String,
@@ -28,6 +29,7 @@ impl From<RegistrySkillListItem> for RegistrySkillListItemVo {
         Self {
             skill_name: value.skill_name,
             provider_pack_id: value.provider_pack_id,
+            provider_pack_name: None,
             available: value.available,
             assignable: value.available,
             source_ref: value.source_ref,
@@ -52,6 +54,7 @@ impl From<RegistrySkillListItem> for RegistrySkillListItemVo {
 pub struct RegistrySkillDetailVo {
     pub skill_name: String,
     pub provider_pack_id: Option<String>,
+    pub provider_pack_name: Option<String>,
     pub available: bool,
     pub assignable: bool,
     pub source_ref: String,
@@ -73,6 +76,7 @@ impl From<RegistrySkillDetail> for RegistrySkillDetailVo {
         Self {
             skill_name: value.skill_name,
             provider_pack_id: value.provider_pack_id,
+            provider_pack_name: None,
             available: value.available,
             assignable: value.available,
             source_ref: value.source_ref,
@@ -179,19 +183,57 @@ impl From<SkillRegistrySyncResult> for SkillRegistrySyncResultVo {
     }
 }
 
-pub fn skill_list(items: Vec<RegistrySkillListItem>, locale: &str) -> Vec<RegistrySkillListItemVo> {
+pub fn skill_list(
+    items: Vec<RegistrySkillListItem>,
+    locale: &str,
+    pack_names: &std::collections::HashMap<String, String>,
+) -> Vec<RegistrySkillListItemVo> {
     items
         .into_iter()
         .map(|s| {
             let mut vo = RegistrySkillListItemVo::from(s);
+            vo.provider_pack_name = vo
+                .provider_pack_id
+                .as_deref()
+                .and_then(|id| pack_names.get(id))
+                .cloned();
             if !vo.available {
                 vo.disabled_reason = Some(tron_i18n::t!(
                     "skills.pack.disabled_reason",
                     locale = locale,
-                    pack = vo.provider_pack_id.as_deref().unwrap_or("")
+                    pack = vo
+                        .provider_pack_name
+                        .as_deref()
+                        .or(vo.provider_pack_id.as_deref())
+                        .unwrap_or("")
                 ));
             }
             vo
         })
         .collect()
+}
+
+pub fn skill_detail(
+    item: RegistrySkillDetail,
+    locale: &str,
+    pack_names: &std::collections::HashMap<String, String>,
+) -> RegistrySkillDetailVo {
+    let mut vo = RegistrySkillDetailVo::from(item);
+    vo.provider_pack_name = vo
+        .provider_pack_id
+        .as_deref()
+        .and_then(|id| pack_names.get(id))
+        .cloned();
+    if !vo.available {
+        vo.disabled_reason = Some(tron_i18n::t!(
+            "skills.pack.disabled_reason",
+            locale = locale,
+            pack = vo
+                .provider_pack_name
+                .as_deref()
+                .or(vo.provider_pack_id.as_deref())
+                .unwrap_or("")
+        ));
+    }
+    vo
 }

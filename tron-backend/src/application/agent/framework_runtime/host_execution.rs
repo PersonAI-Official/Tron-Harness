@@ -20,7 +20,10 @@ impl FrameworkHost {
                 .extensions
                 .get::<eliteforge_agent_official_plugin_a2ui::A2uiRunOptions>()
                 .is_some()
-                && self.is_implementation_enabled("agent.a2ui.skills")
+                && super::host_pack_registry::host_pack_registry().pack_skills_enabled(
+                    eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID,
+                    |id| self.is_implementation_enabled(id),
+                )
             {
                 names.insert(eliteforge_agent_official_plugin_a2ui::A2UI_SKILL_NAME.into());
             }
@@ -171,8 +174,19 @@ impl FrameworkHost {
                     })
             });
         let a2ui_options = a2ui_options.filter(|_| {
-            self.is_pack_active(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID)
-                && self.is_implementation_enabled("agent.a2ui")
+            self.0
+                .framework
+                .get()
+                .and_then(|framework| framework.services().ok())
+                .is_some_and(|services| {
+                    services
+                        .get::<eliteforge_agent_official_plugin_a2ui::A2uiService>()
+                        .is_some()
+                        && services
+                            .providers::<eliteforge_agent_official_plugin_a2ui::A2uiService>()
+                            .into_iter()
+                            .any(|id| self.is_implementation_enabled(id))
+                })
         });
         let key = fw::ConversationKey::new(&session);
         let snapshot = agent.conversation(&key).await.map_err(map_error)?;
@@ -549,6 +563,7 @@ impl FrameworkHost {
         super::super::tools::attach_artifact_runtime(self, &context, &mut request.extensions)
             .await
             .map_err(map_error)?;
+        super::super::tools::attach_workspace_file_access(self, &mut request.extensions);
         if let Some(resources) = &self.0.resources {
             request.extensions.insert(
                 eliteforge_agent_official_plugin_tools_local::CommandOutputCaptureService(

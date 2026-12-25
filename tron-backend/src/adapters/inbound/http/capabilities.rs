@@ -3,8 +3,7 @@ use crate::{
     application::{
         agent::{
             CapabilityPackInfo, PackConfigurationError, PackConfigurationSnapshot,
-            installed_extension_implementations_with_uninstalled,
-            query_installed_capability_packs_with_uninstalled,
+            installed_extension_implementations, query_installed_capability_packs,
         },
         capability::CAPABILITY_UNINSTALL_REFERENCED,
     },
@@ -212,28 +211,20 @@ async fn list_capability_packs(
             .get(axum::http::header::ACCEPT_LANGUAGE)
             .and_then(|value| value.to_str().ok()),
     );
-    let uninstalled = state.agent_framework.uninstalled_builtin_packs();
     let root = state.agent_framework.pack_root().to_path_buf();
     let records = tokio::task::spawn_blocking(move || {
-        let records = query_installed_capability_packs_with_uninstalled(
+        let records = query_installed_capability_packs(
             &root,
             &locale,
             query.include_contents,
             query.id.as_deref(),
-            &uninstalled,
         )?;
         // The active state of dependents must come from the whole installed
         // set, not only from a response filtered by pack id.
-        let installed = query_installed_capability_packs_with_uninstalled(
-            &root,
-            &locale,
-            false,
-            None,
-            &uninstalled,
-        )?
-        .into_iter()
-        .map(|pack| pack.id)
-        .collect::<Vec<_>>();
+        let installed = query_installed_capability_packs(&root, &locale, false, None)?
+            .into_iter()
+            .map(|pack| pack.id)
+            .collect::<Vec<_>>();
         Ok((records, installed))
     })
     .await;
@@ -289,14 +280,12 @@ async fn list_extension_implementations_for(state: AppState, locale: &str) -> Re
     let packs = state.agent_framework.capability_packs();
     let implementations = state.agent_framework.implementation_state();
     let selected = state.agent_framework.selected_implementation_state();
-    let uninstalled = state.agent_framework.uninstalled_builtin_packs();
-    match installed_extension_implementations_with_uninstalled(
+    match installed_extension_implementations(
         state.agent_framework.pack_root(),
         &packs,
         &implementations,
         &selected,
         locale,
-        &uninstalled,
     ) {
         Ok(records) => Json(ApiResponse::success(records)).into_response(),
         Err(error) => failure(
@@ -526,6 +515,13 @@ async fn set_pack_enabled(
     if let Err(response) = ensure_pack_available(&state, &id, &locale).await {
         return response;
     }
+    if !request.enabled && !state.agent_framework.pack_can_disable(&id) {
+        return failure(
+            StatusCode::FORBIDDEN,
+            "CAPABILITY_SYSTEM_REQUIRED",
+            "System capability packs cannot be disabled".into(),
+        );
+    }
     if !request.enabled
         && let Some(response) =
             referenced_dependents_response(&state, &id, request.force, &locale).await
@@ -632,6 +628,13 @@ async fn uninstall_pack(
     Path(id): Path<String>,
     Query(query): Query<UninstallPackQuery>,
 ) -> Response {
+    if !state.agent_framework.pack_can_uninstall(&id) {
+        return failure(
+            StatusCode::FORBIDDEN,
+            "CAPABILITY_BUILTIN_IMMUTABLE",
+            "Built-in and system capability packs cannot be uninstalled".into(),
+        );
+    }
     if let Some(response) =
         referenced_dependents_response(&state, &id, query.force, &auth.locale).await
     {

@@ -65,8 +65,21 @@ export function InstalledSkillsPage() {
   );
 }
 
+function getSkillSourceLabel(skill: Pick<RegistrySkillRecord, "providerPackId" | "providerPackName" | "sourceType">) {
+  return skill.providerPackId
+    ? skill.providerPackName?.trim() || skill.providerPackId
+    : skill.sourceType;
+}
+
+function getSkillSourceRefLabel(skill: Pick<RegistrySkillRecord, "providerPackId" | "providerPackName" | "sourceRef">) {
+  if (skill.providerPackId && skill.sourceRef === skill.providerPackId) {
+    return skill.providerPackName?.trim() || skill.providerPackId;
+  }
+  return skill.sourceRef;
+}
+
 function InstalledSkillList() {
-  const { t } = useTranslation("pages");
+  const { t, i18n } = useTranslation("pages");
   const navigate = useNavigate();
   const toast = useToast();
   const [skills, setSkills] = useState<RegistrySkillRecord[]>([]);
@@ -78,17 +91,27 @@ function InstalledSkillList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const sourceOptions = Array.from(
-    new Set(
-      skills
-        .map((s) => s.providerPackId || s.sourceType)
-        .filter(Boolean)
-    )
-  ).sort();
+    skills.reduce((map, s) => {
+      const value = s.providerPackId || s.sourceType;
+      if (!value) return map;
+      if (!map.has(value)) {
+        map.set(value, getSkillSourceLabel(s));
+      }
+      return map;
+    }, new Map<string, string>())
+  )
+    .map(([value, label]) => ({ value, label }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const selectedSourceLabel =
+    sourceFilter === "all"
+      ? t("installedSkills.filters.allSources")
+      : sourceOptions.find((option) => option.value === sourceFilter)?.label ??
+        sourceFilter;
   const pagination = useTablePagination(
     skills.filter((s) => {
       const source = s.providerPackId || s.sourceType;
       const matchesSource = sourceFilter === "all" || source === sourceFilter;
-      const matchesSearch = `${s.skillName} ${s.description ?? ""} ${s.sourceRef}`
+      const matchesSearch = `${s.skillName} ${s.description ?? ""} ${s.sourceRef} ${s.providerPackName ?? ""}`
         .toLowerCase()
         .includes(search.toLowerCase());
       return matchesSource && matchesSearch;
@@ -115,7 +138,7 @@ function InstalledSkillList() {
     window.addEventListener(CAPABILITY_RESOURCES_CHANGED, changed);
     return () =>
       window.removeEventListener(CAPABILITY_RESOURCES_CHANGED, changed);
-  }, []);
+  }, [i18n.resolvedLanguage]);
   async function sync() {
     setBusy(true);
     try {
@@ -165,22 +188,20 @@ function InstalledSkillList() {
               onValueChange={(value) => setSourceFilter(value ?? "all")}
             >
               <SelectTrigger
-                className="w-40"
+                className="w-auto min-w-40 max-w-64"
                 aria-label={t("installedSkills.columns.source")}
               >
                 <SelectValue>
-                  {sourceFilter === "all"
-                    ? t("installedSkills.filters.allSources")
-                    : sourceFilter}
+                  {selectedSourceLabel}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
                 <SelectItem value="all">
                   {t("installedSkills.filters.allSources")}
                 </SelectItem>
-                {sourceOptions.map((source) => (
-                  <SelectItem key={source} value={source}>
-                    {source}
+                {sourceOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
                   </SelectItem>
                 ))}
               </SelectPopup>
@@ -214,7 +235,7 @@ function InstalledSkillList() {
                   <div>
                     <Link className="block font-medium hover:underline" to={`/settings/skills/${encodeURIComponent(s.skillName)}`} onClick={(event) => event.stopPropagation()}>{s.skillName}</Link>
                     <span className="text-xs text-[var(--color-on-surface-variant)]">
-                      {s.sourceRef}
+                      {getSkillSourceRefLabel(s)}
                     </span>
                   </div>
                 ),
@@ -224,7 +245,7 @@ function InstalledSkillList() {
                 header: t("installedSkills.columns.source"),
                 render: (s) => (
                   <Badge variant="outline">
-                    {s.providerPackId || s.sourceType}
+                    {getSkillSourceLabel(s)}
                   </Badge>
                 ),
               },

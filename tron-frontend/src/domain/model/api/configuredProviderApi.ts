@@ -4,7 +4,6 @@ import type { ReasoningEffort } from "@/domain/model/model";
 export type ConfiguredProviderProtocol =
   | "OpenAiChatCompletions"
   | "OpenAiResponses"
-  | "AnthropicMessages"
   | "GoogleGemini";
 
 export type ProviderInputCapability = "Text" | "Image" | "Audio" | "Video";

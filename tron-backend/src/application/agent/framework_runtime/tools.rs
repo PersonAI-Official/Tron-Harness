@@ -43,6 +43,33 @@ fn id(name: &str) -> String {
     official_id(name).unwrap_or_else(|| format!("tron.{name}"))
 }
 
+fn catalog_operation_kind(name: &str) -> Option<fw::ToolOperationKind> {
+    static KINDS: std::sync::OnceLock<BTreeMap<String, fw::ToolOperationKind>> =
+        std::sync::OnceLock::new();
+    KINDS
+        .get_or_init(|| {
+            crate::application::agent::BusinessToolCatalog::list_tools(None, None, "en-US")
+                .into_iter()
+                .map(|tool| {
+                    let kind = match tool.operation_kind {
+                        crate::domain::agent::ToolOperationKind::Query => {
+                            fw::ToolOperationKind::Query
+                        }
+                        crate::domain::agent::ToolOperationKind::Command => {
+                            fw::ToolOperationKind::Command
+                        }
+                        crate::domain::agent::ToolOperationKind::Unknown => {
+                            fw::ToolOperationKind::Unknown
+                        }
+                    };
+                    (tool.tool_name, kind)
+                })
+                .collect()
+        })
+        .get(name)
+        .copied()
+}
+
 fn visible(context: &crate::domain::agent::AgentRunContext) -> Vec<String> {
     // Gateway descriptors are framework infrastructure without a local tool id;
     // local exposure follows only the local business tool projection.
@@ -86,7 +113,7 @@ pub(crate) fn native_tool_whitelist(
 ) -> fw::NativeToolWhitelist {
     let mut whitelist = fw::NativeToolWhitelist::new();
     whitelist.insert(
-        eliteforge_agent_capability_official_local_first::tools::DEFAULT_SESSION_FILE_READ_TOOL_ID,
+        eliteforge_agent_capability_official_local_first::tools::FILE_READ_TOOL_ID,
     );
     let mut command_enabled = false;
     for id in ids {
@@ -105,8 +132,20 @@ pub(crate) fn native_tool_whitelist(
     whitelist
 }
 
+/// Publish `WorkspaceFileAccessService` for the unified `file_read` tool when
+/// the run has an authorized local directory scope.
+pub(super) fn attach_workspace_file_access(
+    host: &super::host::FrameworkHost,
+    extensions: &mut fw::Extensions,
+) {
+    let backend = host.file_coordination_backend();
+    extensions.insert(fw::WorkspaceFileAccessService(
+        local::scoped_workspace_file_access(std::sync::Arc::new(LocalScope), backend),
+    ));
+}
+
 /// Publish the storage services and trusted session set that framework
-/// file-reference tools (`session_file_read`, `search_grep`, offloaded output
+/// file-reference tools (`file_read`, `search_grep`, offloaded output
 /// resolution) read from the run request extensions.
 pub(super) async fn attach_artifact_runtime(
     host: &super::host::FrameworkHost,
@@ -361,9 +400,7 @@ impl fw::ToolProvider for HarnessTools {
                 {
                     continue;
                 }
-                // `session_file_read` is host infrastructure exposed beside
-                // the gateway; the legacy `artifact_read` alias stays hidden
-                // because its provider binding is not exposed.
+                // `file_read` is host infrastructure exposed beside the gateway.
                 binding.exposed &= offloaded_file_infrastructure
                     || state.context.tool_assignment.is_some()
                     || state
@@ -413,10 +450,8 @@ impl fw::ToolProvider for HarnessTools {
                     name: tool.tool_name.clone(),
                 },
             );
-            if authority::hidden_legacy_product_tool(&tool.tool_name) {
-                // Historical chats may still call this alias; new sessions must
-                // discover `session_file_read` instead.
-                binding = binding.hidden_legacy();
+            if let Some(kind) = catalog_operation_kind(&tool.tool_name) {
+                binding.descriptor = binding.descriptor.with_operation_kind(kind);
             }
             binding.source.provider_id =
                 Some(crate::application::agent::tool_catalog::HARNESS_TOOL_PROVIDER_ID.to_owned());
@@ -443,12 +478,11 @@ impl fw::ToolProvider for HarnessTools {
             ) {
                 binding.descriptor = binding.descriptor.with_single_input();
             }
-            binding.exposed = !authority::hidden_legacy_product_tool(&tool.tool_name)
-                && state
-                    .context
-                    .tools
-                    .iter()
-                    .any(|candidate| candidate.tool_name == tool.tool_name);
+            binding.exposed = state
+                .context
+                .tools
+                .iter()
+                .any(|candidate| candidate.tool_name == tool.tool_name);
             // Match Tron's configured parallel execution policy. Catalog authority
             // and side effects remain checked again at the native service boundary.
             binding.parallel_safe = tool.tool_name != crate::application::agent::CHAT_ASK_USER_TOOL;

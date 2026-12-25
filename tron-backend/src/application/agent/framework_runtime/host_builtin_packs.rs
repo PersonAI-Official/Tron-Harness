@@ -6,19 +6,17 @@ use eliteforge_agent_capability_official_personai::{
     PersonAiAutoRouter, PersonAiConfig, PersonAiConnection, PersonAiTextGenerationAutoRouter,
     PersonAiToolProvider, personai_tool_catalog_with_categories,
 };
-use eliteforge_agent_official_plugin_tools_media::{
-    MediaToolsConfig, MediaToolsPlugin, media_tool_catalog, media_tool_category,
-};
+use eliteforge_agent_official_plugin_tools_media::MediaToolsConfig;
 use eliteforge_agent_official_plugin_tools_web::{
     WebFetchConfig, WebToolsPlugin, web_read_descriptor, web_tool_category,
 };
 use fw::ToolProvider;
 use std::sync::Weak;
 
-pub(super) const WEB_PACK_ID: &str = "framework.web";
+const LOCAL_FIRST_PACK_ID: &str = "framework.local-first";
+const WEB_PACK_ID: &str = "framework.web";
 pub(super) const WEB_PLUGIN_ID: &str = "framework.web.tools";
-pub(super) const MEDIA_PACK_ID: &str = "framework.media";
-pub(super) const MEDIA_PLUGIN_ID: &str = "framework.media.tools";
+const MEDIA_PACK_ID: &str = "framework.media";
 pub(super) const PERSONAI_PACK_ID: &str = "framework.personai";
 pub(super) const PERSONAI_PLUGIN_ID: &str = "capability.personai";
 pub(super) const PERSONAI_AUTO_ROUTERS_PLUGIN_ID: &str = "capability.personai.auto-routers";
@@ -170,7 +168,7 @@ impl fw::ToolProvider for WebToolsProvider {
             &context,
             WEB_PLUGIN_ID,
             "WebToolsPlugin",
-            WEB_PACK_ID,
+            LOCAL_FIRST_PACK_ID,
             Some(web_tool_category()),
         );
         Ok(fw::ToolLease::new(tools))
@@ -182,58 +180,6 @@ pub(super) fn web_capability_pack() -> fw::CapabilityPackBuilder<()> {
         WEB_PLUGIN_ID,
         Arc::new(WebToolsProvider),
     ))
-}
-
-struct MediaToolsProvider;
-
-#[async_trait::async_trait]
-impl fw::ToolProvider for MediaToolsProvider {
-    fn catalog_metadata(&self) -> Option<Vec<fw::ToolCatalogEntry>> {
-        Some(
-            media_tool_catalog()
-                .into_iter()
-                .map(|descriptor| fw::ToolCatalogEntry {
-                    descriptor,
-                    domain_code: Some("media".into()),
-                    category: Some(media_tool_category()),
-                })
-                .collect(),
-        )
-    }
-
-    async fn lease(&self, run: &fw::RunContext) -> Result<fw::ToolLease, fw::AgentError> {
-        if run
-            .extensions
-            .get::<super::super::external::ExternalExecution>()
-            .is_some()
-        {
-            return Ok(fw::ToolLease::new(vec![]));
-        }
-        let execution = HostExecution::from_extensions(&run.extensions)?;
-        let context = execution.state.lock().await.context.clone();
-        if !["media_read_image", "media_read_pdf"]
-            .iter()
-            .any(|name| context.is_tool_authorized(name))
-        {
-            return Ok(fw::ToolLease::new(vec![]));
-        }
-        let scope = crate::application::agent::business_tools::framework_local_scope(&context)
-            .map_err(|e| fw::AgentError::ToolSetup(e.to_string()))?;
-        let config = MediaToolsConfig::new(".")
-            .with_filesystem_scope(scope)
-            .with_image_token_estimate(crate::domain::agent::DEFAULT_IMAGE_FALLBACK_TOKENS);
-        let lease = MediaToolsPlugin::new(config).lease(run).await?;
-        run.own_resources(lease.resources);
-        let tools = label_bindings(
-            lease.tools,
-            &context,
-            MEDIA_PLUGIN_ID,
-            "MediaToolsPlugin",
-            MEDIA_PACK_ID,
-            Some(media_tool_category()),
-        );
-        Ok(fw::ToolLease::new(tools))
-    }
 }
 
 struct HostMediaScope;
@@ -253,9 +199,6 @@ impl eliteforge_agent_official_plugin_tools_media::MediaScopeProvider for HostMe
         }
         let execution = HostExecution::from_extensions(&run.extensions).ok()?;
         let context = execution.state.lock().await.context.clone();
-        if !context.is_tool_authorized("media_read_image") {
-            return None;
-        }
         crate::application::agent::business_tools::framework_local_scope(&context).ok()
     }
 }
@@ -263,11 +206,13 @@ impl eliteforge_agent_official_plugin_tools_media::MediaScopeProvider for HostMe
 pub(super) fn media_capability_pack() -> fw::CapabilityPackBuilder<()> {
     let base_config = MediaToolsConfig::new(".")
         .with_image_token_estimate(crate::domain::agent::DEFAULT_IMAGE_FALLBACK_TOKENS);
-    fw::CapabilityPackBuilder::new(MEDIA_PACK_ID, ())
-        .plugin(fw::ToolProviderPlugin::from_arc(
-            MEDIA_PLUGIN_ID,
-            Arc::new(MediaToolsProvider),
-        ))
+    let mut pack = fw::CapabilityPackBuilder::new(MEDIA_PACK_ID, ());
+    for decoder in eliteforge_agent_official_plugin_tools_media::media_format_decoders(
+        base_config.clone(),
+    ) {
+        pack = pack.plugin(decoder);
+    }
+    pack
         .plugin(
             eliteforge_agent_official_plugin_tools_media::scoped_local_media_resolver(
                 base_config,
@@ -376,10 +321,6 @@ impl fw::Tool for PersonAiTool {
 
 pub(super) fn web_catalog_metadata() -> Vec<fw::ToolCatalogEntry> {
     WebToolsProvider.catalog_metadata().unwrap_or_default()
-}
-
-pub(super) fn media_catalog_metadata() -> Vec<fw::ToolCatalogEntry> {
-    MediaToolsProvider.catalog_metadata().unwrap_or_default()
 }
 
 pub(super) fn personai_catalog_metadata() -> Vec<fw::ToolCatalogEntry> {

@@ -83,9 +83,24 @@ impl FrameworkHost {
         )
         .await
         .map_err(|e| AgentInvocationError::RuntimeFailed(e.to_string()))?;
-        if !self.is_pack_active("framework.external-agent")
-            || !self.is_implementation_enabled("framework.loop")
-            || !self.is_implementation_enabled("framework.external-agent")
+        let framework = self
+            .framework()
+            .await
+            .map_err(|error| AgentInvocationError::RuntimeFailed(error.to_string()))?;
+        let services = framework
+            .services()
+            .map_err(|error| AgentInvocationError::RuntimeFailed(error.to_string()))?;
+        let has_loop = super::host_pack_registry::host_pack_registry()
+            .enabled_external_loop_id(
+                |id| self.is_pack_active(id),
+                |id| self.is_implementation_enabled(id),
+            )
+            .is_some();
+        if !has_loop
+            || !services
+                .providers::<fw::ExternalAgentService>()
+                .into_iter()
+                .any(|id| self.is_implementation_enabled(id))
         {
             return Err(AgentInvocationError::RuntimeFailed(
                 "external runtime is disabled".into(),

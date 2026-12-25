@@ -95,6 +95,12 @@ impl FromRef<AppState> for ResourceService {
     }
 }
 
+impl FromRef<AppState> for crate::application::agent::FrameworkHost {
+    fn from_ref(state: &AppState) -> Self {
+        state.agent_framework.clone()
+    }
+}
+
 impl FromRef<AppState> for SkillRegistryService {
     fn from_ref(state: &AppState) -> Self {
         state.skills.clone()

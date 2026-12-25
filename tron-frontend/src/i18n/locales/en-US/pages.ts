@@ -4741,6 +4741,11 @@ export const pages = {
       refresh: "Refresh",
       sync: "Sync",
       uninstall: "Uninstall",
+      lifecycle: {
+        system: "Core",
+        builtin: "Built-in",
+        external: "External",
+      },
       update: "Update",
     },
     columns: {
@@ -6136,7 +6141,7 @@ export const pages = {
       description: "This assistant selects models via automatic routing. Enable at least one chat model source in Automatic Routers or check your model providers.",
     },
     dialogHints: {
-      customOrPreset: "Supports OpenAI, Anthropic, Gemini, DeepSeek, Ollama, and custom compatible providers.",
+      customOrPreset: "Supports OpenAI, Gemini, DeepSeek, Ollama, and custom compatible providers.",
       personAi: "You can also authorize PersonAI to use hosted models.",
     },
   },

@@ -12,6 +12,8 @@ export type PlatformScope = "universal" | "platform_specific";
 /** Tier 2a/2b/3 runtime declared by the pack manifest; older backends omit it. */
 export type CapabilityRuntimeKind = "declarative" | "wasm" | "native";
 
+export type PackLifecycle = "system" | "builtin" | "external";
+
 export interface PlatformTarget {
   os: string;
   arch: string;
@@ -40,6 +42,9 @@ export interface CenterPack {
   enabled: boolean;
   lastError: string | null;
   builtin: boolean;
+  lifecycle: PackLifecycle;
+  canDisable: boolean;
+  canUninstall: boolean;
   updateAvailable: boolean;
   updateCheckFailed: boolean;
   fileSize: number | null;

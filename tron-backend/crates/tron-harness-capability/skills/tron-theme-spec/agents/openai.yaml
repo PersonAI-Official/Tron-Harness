@@ -1,4 +1,4 @@
 interface:
-  display_name: "Tron 主题规范"
-  short_description: "制作并校验 Tron 主题包，覆盖公共控件、Chat、Composer、A2UI 与动效。"
-  default_prompt: "用 $tron-theme-spec 制作 Tron 主题包，检查共享聊天、Composer、QuestionCard、图表和控件状态，并给出导入与验证结果。"
+  display_name: "Tron Theme Spec"
+  short_description: "Create and validate Tron theme packs covering common controls, Chat, Composer, A2UI, and motion."
+  default_prompt: "Use $tron-theme-spec to create a Tron theme pack, check shared chat, Composer, QuestionCard, charts, and control states, and report import and validation results."

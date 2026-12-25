@@ -5,7 +5,7 @@
   <p>
     <a href="https://github.com/PersonAI-Official/Tron-Harness/releases/latest"><img src="https://img.shields.io/github/v/release/PersonAI-Official/Tron-Harness?style=flat-square&amp;label=Release&amp;color=2563EB" alt="Latest release"></a>
     <a href="https://personai.chat/person-ai-index/"><img src="https://img.shields.io/badge/Person--AI-Ecosystem-7C3AED?style=flat-square" alt="Person-AI Ecosystem"></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square" alt="License: AGPL-3.0-only"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNA--1.0-blue?style=flat-square" alt="License: MITNA-1.0"></a>
     <a href="tron-backend"><img src="https://img.shields.io/badge/Rust-Backend-CE422B?style=flat-square&amp;logo=rust&amp;logoColor=white" alt="Rust Backend"></a>
     <a href="tron-frontend"><img src="https://img.shields.io/badge/React-Frontend-149ECA?style=flat-square&amp;logo=react&amp;logoColor=white" alt="React Frontend"></a>
     <a href="electron"><img src="https://img.shields.io/badge/Electron-Desktop-47848F?style=flat-square&amp;logo=electron&amp;logoColor=white" alt="Electron Desktop"></a>
@@ -229,7 +229,9 @@ Windows 桌面的 WSL 首次下载使用 Person-AI 版本服务。构建 `make b
 
 ## 许可证
 
-Tron Harness 采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.0-only`）。第三方组件与资源保留各自的许可证和版权声明。
+Tron Harness 采用 [MIT + NO ANTHROPIC License (MITNA-1.0)](LICENSE)（`LicenseRef-MITNA-1.0`）。第三方组件与资源保留各自的许可证和版权声明。
+
+> **重要声明：** 本项目**永远不会支持**任何 Anthropic 相关协议、接口、模型或模型供应商。
 
 ## 致谢
 
@@ -322,3 +324,19 @@ Tron Harness 采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.
 | 捐赠者 | 金额 |
 | --- | --- |
 | Jiayuan | $20 |
+
+## License
+
+<p>
+  <a href="LICENSE">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/mitna/logo-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="assets/mitna/logo-light.svg">
+      <img alt="MITNA-1.0: MIT + NO ANTHROPIC License" src="assets/mitna/logo-dark.svg" height="40">
+    </picture>
+  </a>
+  <br>
+  <a href="LICENSE"><img alt="MITNA-1.0: NO ANTHROPIC" src="assets/mitna/badge.svg"></a>
+</p>
+
+[MIT + NO ANTHROPIC License (MITNA-1.0)](LICENSE) (`LicenseRef-MITNA-1.0`)

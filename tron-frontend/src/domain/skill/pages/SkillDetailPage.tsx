@@ -71,7 +71,7 @@ export function SkillDetailPage() {
     </SurfaceCard> : detail ? <>
       <SurfaceCard className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0"><h1 className="break-words text-xl font-semibold">{detail.skillName}</h1><p className="mt-2 break-all text-sm text-[var(--color-on-surface-variant)]">{detail.sourceRef}</p></div>
+          <div className="min-w-0"><h1 className="break-words text-xl font-semibold">{detail.skillName}</h1><p className="mt-2 break-all text-sm text-[var(--color-on-surface-variant)]">{detail.providerPackId && detail.sourceRef === detail.providerPackId ? detail.providerPackName?.trim() || detail.providerPackId : detail.sourceRef}</p></div>
           <div className="flex items-center gap-2"><Badge variant={detail.available ? "success" : "warning"}>{t(`agentSkills.${detail.available ? "available" : "unavailable"}`)}</Badge><DisabledResourceReason reason={detail.disabledReason} /></div>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">

@@ -359,19 +359,19 @@ export function NativeToolSchemesPage() {
                 />
               </label>
               <div className="flex items-center gap-2 pt-5">
+                {!isDefault ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSaved(false);
+                      setConfig({ ...config, defaultSchemeCode: scheme.code });
+                    }}
+                  >
+                    {pageT("makeDefault", "Make default")}
+                  </Button>
+                ) : null}
                 <Button
-                  variant={isDefault ? "secondary" : "outline"}
-                  disabled={isDefault}
-                  onClick={() => {
-                    setSaved(false);
-                    setConfig({ ...config, defaultSchemeCode: scheme.code });
-                  }}
-                >
-                  {isDefault ? pageT("defaultScheme", "Global default") : pageT("makeDefault", "Make default")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
+                  variant="outline"
                   disabled={scheme.builtIn || config.schemes.length <= 1}
                   onClick={removeScheme}
                 >

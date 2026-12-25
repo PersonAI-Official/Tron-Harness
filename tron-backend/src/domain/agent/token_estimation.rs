@@ -51,10 +51,7 @@ pub enum ImageTokenModelFamily {
 }
 
 impl ImageTokenModelFamily {
-    pub fn from_model(protocol: AgentModelProtocol, model_name: &str) -> Self {
-        if protocol == AgentModelProtocol::Anthropic {
-            return Self::Claude;
-        }
+    pub fn from_model(_protocol: AgentModelProtocol, model_name: &str) -> Self {
         let lower = model_name.to_ascii_lowercase();
         if lower.contains("claude")
             || lower.contains("opus")

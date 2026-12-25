@@ -12,6 +12,8 @@ import {
 } from "@/shared";
 import { usePlatformToolSettings } from "../hooks/usePlatformToolSettings";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { ToolPermissionControl } from "../components/ToolPermissionControl";
 
 type CategoryDomain = ToolCatalogDomainRecord & { categoryCode: string; tools: PlatformToolRecord[] };
@@ -68,6 +70,7 @@ export function PlatformToolsPage() {
   }, [categories, categoryFilter, debouncedDomainSearch, domains, tools, t]);
 
   const domainPagination = useTablePagination(visibleDomains);
+  const isInitialLoading = loading && !loaded && tools.length === 0;
   function toggleDomain(domainCode: string) {
     setExpandedDomainCodes((current) => {
       const next = new Set(current);
@@ -83,9 +86,12 @@ export function PlatformToolsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title={pageT("title", "Platform Tools")} actions={<div className="flex flex-wrap items-center gap-2">
-        <span role="status" className="text-xs text-[var(--color-on-surface-variant)]">{loading ? pageT("permissions.loading", "Loading tool permissions…") : dirty ? pageT("permissions.dirty", "Unsaved changes") : ""}</span>
+        {dirty && !loading ? <span role="status" className="text-xs text-[var(--color-on-surface-variant)]">{pageT("permissions.dirty", "Unsaved changes")}</span> : null}
         <Button variant="outline" onClick={() => navigate("/settings/tools/native-schemes")}>{pageT("nativeSchemes.open", "Tool exposure")}</Button>
-        <Button variant="outline" disabled={loading || saving || dirty} onClick={() => void refreshTools()}>{pageT("permissions.refresh", "Refresh")}</Button>
+        <Button variant="outline" disabled={loading || saving || dirty} onClick={() => void refreshTools()}>
+          {loading ? <Spinner className="mr-1.5 size-3.5" aria-hidden="true" /> : null}
+          {pageT("permissions.refresh", "Refresh")}
+        </Button>
         <Button variant="outline" disabled={!dirty || saving || loading} onClick={discard}>{pageT("permissions.discard", "Discard")}</Button>
         <Button disabled={!dirty || !loaded || loading || saving} onClick={() => void savePermissions()}>{pageT(saving ? "permissions.saving" : "permissions.save", saving ? "Saving…" : "Save")}</Button>
       </div>} />
@@ -107,6 +113,50 @@ export function PlatformToolsPage() {
         </section>
       )}
 
+      {isInitialLoading ? (
+        <div role="status" aria-live="polite" aria-label={pageT("permissions.loading", "Loading tool permissions…")} className="space-y-6">
+          <div className="flex flex-wrap gap-2" aria-hidden="true">
+            {[96, 120, 112, 136, 124, 108].map((width, index) => (
+              <Skeleton key={index} className="h-9 rounded-md" style={{ width }} />
+            ))}
+          </div>
+
+          <section className="rounded-lg border border-[var(--color-card-border)] bg-[var(--color-surface)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-card-border)] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-semibold text-[var(--color-on-surface)]">{pageT("domains.title", "Tool Domains")}</h2>
+                <Spinner className="size-4 text-[var(--color-on-surface-variant)]" aria-hidden="true" />
+                <span className="text-xs text-[var(--color-on-surface-variant)]">{pageT("permissions.loading", "Loading tool permissions…")}</span>
+              </div>
+              <Skeleton className="h-9 w-full max-w-[360px] rounded-md" />
+            </div>
+
+            <div className="overflow-x-auto" aria-hidden="true">
+              <table className="w-full min-w-[640px] table-fixed text-left text-sm">
+                <thead className="border-b border-[var(--color-card-border)] text-xs font-medium text-[var(--color-on-surface-variant)]">
+                  <tr>
+                    <th className="w-[25%] px-3 py-2">{pageT("domains.columns.domainCode", "Domain")}</th>
+                    <th className="w-[45%] px-3 py-2">{pageT("domains.columns.description", "Description")}</th>
+                    <th className="w-[12%] px-3 py-2 text-right">{pageT("domains.columns.toolCount", "Tools")}</th>
+                    <th className="w-[18%] px-3 py-2">{pageT("domains.columns.mutation", "Mutation")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: 7 }).map((_, index) => (
+                    <tr key={index} className="border-b border-[var(--color-card-border)] last:border-b-0">
+                      <td className="px-3 py-3"><Skeleton className="h-4 w-2/3" /></td>
+                      <td className="px-3 py-3"><Skeleton className="h-4 w-5/6" /></td>
+                      <td className="px-3 py-3"><Skeleton className="ml-auto h-4 w-8" /></td>
+                      <td className="px-3 py-3"><Skeleton className="h-4 w-20" /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      ) : (
+        <>
       <div className="flex flex-wrap gap-2" role="group" aria-label={pageT("categories.label", "Tool categories")}>
         {[
           { code: "all", name: pageT("categories.all", "All tools"), count: tools.length },
@@ -237,6 +287,8 @@ export function PlatformToolsPage() {
             },
           ]}
         />
+        </>
+      )}
     </div>
   );
 }

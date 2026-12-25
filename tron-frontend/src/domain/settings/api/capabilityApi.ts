@@ -11,6 +11,9 @@ export interface CapabilityPackRecord {
   updatedAt: string | null;
   effective: boolean;
   lastError: string | null;
+  lifecycle: "system" | "builtin" | "external";
+  canDisable: boolean;
+  canUninstall: boolean;
   kind: "capability" | "plugin";
   configurable: boolean;
   contents: CapabilityContentRecord[];

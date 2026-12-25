@@ -596,6 +596,82 @@ agent_runtime.capability.plugin.auto_routing:
   en: "Auto Routing"
   zh-CN: "Auto Routing"
 
+agent_runtime.capability.plugin.output_offload:
+  en: "Tool Output Offload & File Read"
+  zh-CN: "工具输出转存与统一文件读取"
+
+agent_runtime.capability.plugin.skills:
+  en: "Skills Runtime"
+  zh-CN: "技能运行时"
+
+agent_runtime.capability.plugin.continuation_loop:
+  en: "Continuation Loop"
+  zh-CN: "续写循环"
+
+agent_runtime.capability.plugin.summary_loop:
+  en: "Summary Loop"
+  zh-CN: "摘要循环"
+
+agent_runtime.capability.plugin.default_context:
+  en: "Default Context Assembler"
+  zh-CN: "默认上下文装配器"
+
+agent_runtime.capability.plugin.storage_local:
+  en: "Local Storage"
+  zh-CN: "本地存储"
+
+agent_runtime.capability.plugin.oauth2:
+  en: "OAuth 2.1 Engine"
+  zh-CN: "OAuth 2.1 引擎"
+
+agent_runtime.capability.plugin.connector_tools:
+  en: "Connector Tools"
+  zh-CN: "连接器工具"
+
+agent_runtime.capability.plugin.tool_authority:
+  en: "Tool Authority Policy"
+  zh-CN: "工具权限准入策略"
+
+agent_runtime.capability.plugin.tool_audit:
+  en: "Tool Audit Middleware"
+  zh-CN: "工具审计中间件"
+
+agent_runtime.capability.plugin.artifact_delivery:
+  en: "Artifact Delivery"
+  zh-CN: "制品交付工具"
+
+agent_runtime.capability.plugin.session_plan:
+  en: "Session Plan"
+  zh-CN: "会话计划工具"
+
+agent_runtime.capability.plugin.office_docx:
+  en: "Word (DOCX) Decoder"
+  zh-CN: "Word (DOCX) 解码器"
+
+agent_runtime.capability.plugin.office_xlsx:
+  en: "Excel (XLSX) Decoder"
+  zh-CN: "Excel (XLSX) 解码器"
+
+agent_runtime.capability.plugin.remote_access:
+  en: "Remote Access Tools"
+  zh-CN: "远程访问工具"
+
+agent_runtime.capability.plugin.media_decoder_image:
+  en: "Image Decoder"
+  zh-CN: "图片解码器"
+
+agent_runtime.capability.plugin.media_decoder_pdf:
+  en: "PDF Decoder"
+  zh-CN: "PDF 解码器"
+
+agent_runtime.capability.plugin.media_local_resolver:
+  en: "Local Media Resolver"
+  zh-CN: "本地媒体引用解析器"
+
+agent_runtime.capability.plugin.artifact_delivery_guidance:
+  en: "Artifact Delivery Guidance"
+  zh-CN: "制品交付指引"
+
 agent_runtime.capability.external_provider:
   en: "External"
   zh-CN: "外部"
@@ -667,6 +743,14 @@ agent_runtime.capability.pack.tron_harness.name:
 agent_runtime.capability.pack.tron_harness.description:
   en: "Tron context, business tool policy and bundled theme / self-learning skills"
   zh-CN: "Tron context, business tool policy and bundled theme / self-learning skills"
+
+agent_runtime.capability.pack.core.name:
+  en: "Agent Runtime Core"
+  zh-CN: "Agent Runtime Core"
+
+agent_runtime.capability.pack.core.description:
+  en: "Core runtime engine: unified file_read, tool output offloading, tool discovery gateway, skills runtime, loops, OAuth2, and declarative HTTP."
+  zh-CN: "核心运行引擎：统一 file_read、工具输出转存、工具发现网关、技能运行时、执行循环、OAuth 2.1 与声明式 HTTP。"
 
 agent_runtime.capability.pack.auto_routing.name:
   en: "Auto Routing"
@@ -749,8 +833,8 @@ agent_runtime.tool.file_ref.offloaded_output_too_large:
   zh-CN: "转存输出超过 %{limit} 字节的输入上限"
 
 agent_runtime.tool.file_ref.offloaded_output_unavailable:
-  en: "Offloaded outputs are unavailable in this run; read them with session_file_read instead"
-  zh-CN: "当前运行无法解析转存输出；请改用 session_file_read 读取"
+  en: "Offloaded outputs are unavailable in this run; read them with file_read instead"
+  zh-CN: "当前运行无法解析转存输出；请改用 file_read 读取"
 
 agent_runtime.tool.file_ref.offloaded_output_read_failed:
   en: "Reading the offloaded output failed: %{detail}"
@@ -1143,3 +1227,7 @@ agent_runtime.capability.pack.auto_routing.readme:
 agent_runtime.capability.pack.tron_harness.readme:
   en: "# Tron Harness\n\nTron context, business tools and tool permission policy.\n\n## Contents\n- Tron business tools (tron.harness.tools).\n- Tron context and bounded context preparation (framework.context-assembler).\n- Platform tool permissions and risk approval (tron.harness.tool-permissions).\n- Bundled self-learning and theme specification skills.\n- Runtime support such as artifact delivery and plan-mode sessions.\n\n## Settings\n- Smart risk assessment (smartToolPolicy): when enabled, uses the session model to assess command risk and asks for confirmation when unclear; when disabled, uses static assessment.\n\n## Usage\n- Configure Tron tools and approval rules for each Agent under Tool Permissions.\n- Tron context is injected within the context budget when a run starts."
   zh-CN: "# Tron Harness\n\nTron context, business tools and tool permission policy.\n\n## Contents\n- Tron business tools (tron.harness.tools).\n- Tron context and bounded context preparation (framework.context-assembler).\n- Platform tool permissions and risk approval (tron.harness.tool-permissions).\n- Bundled self-learning and theme specification skills.\n- Runtime support such as artifact delivery and plan-mode sessions.\n\n## Settings\n- Smart risk assessment (smartToolPolicy): when enabled, uses the session model to assess command risk and asks for confirmation when unclear; when disabled, uses static assessment.\n\n## Usage\n- Configure Tron tools and approval rules for each Agent under Tool Permissions.\n- Tron context is injected within the context budget when a run starts."
+
+agent_runtime.capability.pack.core.readme:
+  en: "# Agent Runtime Core\n\nCompiled-in runtime kernel that powers every Agent session.\n\n## Contents\n- Unified `file_read` tool and automatic tool output offloading (`ToolOutputOffloadPlugin`).\n- Tool discovery gateway (`tool_search`, `tool_schema`, `tool_execute`).\n- Skills runtime (`skill_load` and skill resource tools).\n- ReAct, goal, continuation and summary execution loops.\n- Default context assembler, local storage, OAuth 2.1 engine and declarative HTTP tool factory.\n\n## Lifecycle\n- Always active as a core system pack. Cannot be disabled or uninstalled."
+  zh-CN: "# Agent Runtime Core\n\n内置核心运行引擎，支撑所有 Agent 会话运行。\n\n## 包含内容\n- 统一 `file_read` 工具与工具输出自动转存（`ToolOutputOffloadPlugin`）。\n- 工具发现网关（`tool_search`、`tool_schema`、`tool_execute`）。\n- 技能运行时（`skill_load` 与技能资源工具）。\n- ReAct、Goal、续写与摘要执行循环。\n- 默认上下文装配器、本地存储、OAuth 2.1 引擎与声明式 HTTP 工具工厂。\n\n## 生命周期\n- 系统核心能力包，始终保持启用，不支持禁用或卸载。"

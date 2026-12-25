@@ -6,7 +6,7 @@
   <p>
     <a href="https://github.com/PersonAI-Official/Tron-Harness/releases/latest"><img src="https://img.shields.io/github/v/release/PersonAI-Official/Tron-Harness?style=flat-square&amp;label=Release&amp;color=2563EB" alt="Latest release"></a>
     <a href="https://personai.chat/person-ai-index/"><img src="https://img.shields.io/badge/Person--AI-Ecosystem-7C3AED?style=flat-square" alt="Person-AI Ecosystem"></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square" alt="License: AGPL-3.0-only"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNA--1.0-blue?style=flat-square" alt="License: MITNA-1.0"></a>
     <a href="tron-backend"><img src="https://img.shields.io/badge/Rust-Backend-CE422B?style=flat-square&amp;logo=rust&amp;logoColor=white" alt="Rust Backend"></a>
     <a href="tron-frontend"><img src="https://img.shields.io/badge/React-Frontend-149ECA?style=flat-square&amp;logo=react&amp;logoColor=white" alt="React Frontend"></a>
     <a href="electron"><img src="https://img.shields.io/badge/Electron-Desktop-47848F?style=flat-square&amp;logo=electron&amp;logoColor=white" alt="Electron Desktop"></a>
@@ -230,7 +230,22 @@ A binary for the same architecture can be registered as both an Ubuntu and a Deb
 
 ## License
 
-Tron Harness is licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). Third-party components and assets retain their respective licenses and copyright notices.
+<p>
+  <a href="LICENSE">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/mitna/logo-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="assets/mitna/logo-light.svg">
+      <img alt="MITNA-1.0: MIT + NO ANTHROPIC License" src="assets/mitna/logo-dark.svg" height="40">
+    </picture>
+  </a>
+  <br>
+  <a href="LICENSE"><img alt="MITNA-1.0: NO ANTHROPIC" src="assets/mitna/badge.svg"></a>
+</p>
+
+
+Tron Harness is licensed under the [MIT + NO ANTHROPIC License (MITNA-1.0)](LICENSE) (`LicenseRef-MITNA-1.0`). Third-party components and assets retain their respective licenses and copyright notices.
+
+> **Important Statement:** This project will **never** support Anthropic-related protocols, APIs, models, or model providers.
 
 ## Acknowledgements
 

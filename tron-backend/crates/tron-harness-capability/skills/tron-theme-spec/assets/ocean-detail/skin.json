@@ -1,6 +1,6 @@
 {
   "id": "ocean-detail",
-  "name": "Ocean · 控件与行",
+  "name": "Ocean · Controls & Rows",
   "version": 3,
   "layout": {
     "--radius": "0.625rem",

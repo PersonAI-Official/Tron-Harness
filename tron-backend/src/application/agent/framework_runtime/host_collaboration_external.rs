@@ -22,9 +22,21 @@ impl FrameworkHost {
         if runtime.runtime_type == AgentRuntimeType::React {
             return self.internal_agent(workspace, code).await;
         }
-        if !self.is_pack_active("framework.external-agent")
-            || !self.is_implementation_enabled("framework.loop")
-            || !self.is_implementation_enabled("framework.external-agent")
+        let framework = self.framework().await?;
+        let services = framework
+            .services()
+            .map_err(|error| failure(error.to_string()))?;
+        let has_loop = super::host_pack_registry::host_pack_registry()
+            .enabled_external_loop_id(
+                |id| self.is_pack_active(id),
+                |id| self.is_implementation_enabled(id),
+            )
+            .is_some();
+        if !has_loop
+            || !services
+                .providers::<fw::ExternalAgentService>()
+                .into_iter()
+                .any(|id| self.is_implementation_enabled(id))
         {
             return Err(failure("external runtime is disabled"));
         }

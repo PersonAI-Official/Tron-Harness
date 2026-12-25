@@ -15,7 +15,6 @@ interface Props {
   busy: boolean;
   queuedItems?: Map<string, CapabilityQueueItem>;
   onDetail: (pack: CenterPack) => void;
-  onInstallBuiltin?: (pack: CenterPack) => void;
   onToggle: (pack: CenterPack) => void;
   onRemove: (pack: CenterPack) => void;
 }
@@ -24,7 +23,6 @@ export function CapabilityCenterList({
   busy,
   queuedItems,
   onDetail,
-  onInstallBuiltin,
   onToggle,
   onRemove,
 }: Props) {
@@ -96,9 +94,15 @@ export function CapabilityCenterList({
                     {pack.name}
                   </h2>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="outline">
-                      {text(`sources.${pack.source}`)}
-                    </Badge>
+                    {pack.lifecycle === "system" ? (
+                      <Badge variant="info">{text("lifecycle.system")}</Badge>
+                    ) : pack.lifecycle === "builtin" ? (
+                      <Badge variant="secondary">{text("lifecycle.builtin")}</Badge>
+                    ) : (
+                      <Badge variant="outline">
+                        {text(`sources.${pack.source}`)}
+                      </Badge>
+                    )}
                     <Badge variant="outline">{archBadge}</Badge>
                     {!pack.compatibleWithCurrentPlatform && (
                       <Badge variant="warning">
@@ -184,51 +188,36 @@ export function CapabilityCenterList({
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {pack.installedVersion && (
                     <>
-                      <Button
-                        className="pointer-events-auto border-[var(--color-error)]/40 text-[var(--color-error)]"
-                        variant="outline"
-                        size="sm"
-                        disabled={busy || queued}
-                        onClick={() => onRemove(pack)}
-                      >
-                        {text("uninstall")}
-                      </Button>
-                      <Button
-                        className="pointer-events-auto"
-                        variant="outline"
-                        size="sm"
-                        disabled={busy || queued}
-                        onClick={() => onToggle(pack)}
-                      >
-                        {text(
-                          pack.enabled
-                            ? "disable"
-                            : pack.lastError
-                            ? "retryEnable"
-                            : "enable"
-                        )}
-                      </Button>
+                      {pack.canUninstall && (
+                        <Button
+                          className="pointer-events-auto border-[var(--color-error)]/40 text-[var(--color-error)]"
+                          variant="outline"
+                          size="sm"
+                          disabled={busy || queued}
+                          onClick={() => onRemove(pack)}
+                        >
+                          {text("uninstall")}
+                        </Button>
+                      )}
+                      {pack.canDisable && (
+                        <Button
+                          className="pointer-events-auto"
+                          variant="outline"
+                          size="sm"
+                          disabled={busy || queued}
+                          onClick={() => onToggle(pack)}
+                        >
+                          {text(
+                            pack.enabled
+                              ? "disable"
+                              : pack.lastError
+                              ? "retryEnable"
+                              : "enable"
+                          )}
+                        </Button>
+                      )}
                     </>
                   )}
-                  {!pack.installedVersion &&
-                    pack.builtin &&
-                    !pack.releaseId &&
-                    onInstallBuiltin && (
-                      <Button
-                        className="pointer-events-auto"
-                        size="sm"
-                        disabled={busy || queued}
-                        onClick={() => onInstallBuiltin(pack)}
-                      >
-                        {installQueued
-                          ? text(
-                              installRunning
-                                ? "queue.installing"
-                                : "queue.queued"
-                            )
-                          : text("install")}
-                      </Button>
-                    )}
                   {pack.releaseId &&
                     (!pack.installedVersion || pack.updateAvailable) && (
                       <Button

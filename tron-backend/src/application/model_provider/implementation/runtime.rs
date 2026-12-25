@@ -147,7 +147,7 @@ pub(super) fn person_ai_agent_config(
                 AgentModelProtocol::Responses => "responses",
                 AgentModelProtocol::ChatCompletions => "chat/completions",
                 AgentModelProtocol::Embeddings => "embeddings",
-                AgentModelProtocol::Anthropic | AgentModelProtocol::Gemini => {
+                AgentModelProtocol::Gemini => {
                     unreachable!("PersonAI exposes only OpenAI-compatible protocols")
                 }
             }
@@ -215,7 +215,6 @@ pub(super) fn runtime_config_from_agent(config: AgentModelConfig) -> RuntimeMode
             AgentModelProtocol::Responses => ModelProtocol::Responses,
             AgentModelProtocol::ChatCompletions => ModelProtocol::OpenAiCompatible,
             AgentModelProtocol::Embeddings => ModelProtocol::OpenAiCompatibleEmbedding,
-            AgentModelProtocol::Anthropic => ModelProtocol::Anthropic,
             AgentModelProtocol::Gemini => ModelProtocol::Gemini,
         },
         model_type: ModelType::Text,

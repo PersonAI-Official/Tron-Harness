@@ -1024,6 +1024,14 @@ capabilities.queue.dependency_failed:
   en: "Skipped because dependency %{name} failed to install"
   zh-CN: "前置依赖 %{name} 安装失败，已跳过安装"
 
+capabilities.queue.system_cannot_disable:
+  en: "System capability packs cannot be disabled"
+  zh-CN: "系统核心能力包不可禁用"
+
+capabilities.queue.builtin_cannot_uninstall:
+  en: "Built-in and system capability packs cannot be uninstalled"
+  zh-CN: "内置及系统核心能力包不可卸载"
+
 capabilities.uninstall_dependency_referenced:
   en: "Capability pack is still required by enabled packs: %{names}. Disable them first or force this operation."
   zh-CN: "能力包仍被以下启用中的能力包依赖：%{names}。请先停用它们，或强制执行。"

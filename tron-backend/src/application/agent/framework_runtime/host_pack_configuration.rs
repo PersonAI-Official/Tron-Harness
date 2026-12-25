@@ -5,7 +5,7 @@ use super::FrameworkHost;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-pub(crate) const SMART_TOOL_POLICY_KEY: &str = "smartToolPolicy";
+pub(crate) use super::host_pack_registry::SMART_TOOL_POLICY_KEY;
 
 /// The configuration surface of a pack, with write-only secrets removed from
 /// `value` and reported through `configured_secret_paths`.
@@ -44,25 +44,13 @@ impl std::error::Error for PackConfigurationError {}
 
 /// Built-in packs with a host-registered configuration schema.
 pub(crate) fn builtin_pack_configurable(id: &str) -> bool {
-    id == tron_harness_capability::PACK_ID
+    builtin_pack_config_schema(id, "en-US").is_some()
 }
 
 fn builtin_pack_config_schema(id: &str, locale: &str) -> Option<Value> {
-    if id != tron_harness_capability::PACK_ID {
-        return None;
-    }
-    Some(json!({
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-            SMART_TOOL_POLICY_KEY: {
-                "type": "boolean",
-                "default": true,
-                "title": tron_i18n::translate(locale, "tron.capability.pack_config.harness.smart_tool_policy.title").into_owned(),
-                "description": tron_i18n::translate(locale, "tron.capability.pack_config.harness.smart_tool_policy.description").into_owned()
-            }
-        }
-    }))
+    super::host_pack_registry::host_pack_registry()
+        .get(id)
+        .and_then(|pack| pack.config_schema(locale))
 }
 
 fn localize_installed_schema(schema: &mut Value, id: &str, locale: &str) {

@@ -33,7 +33,6 @@ impl ModelProviderService {
                     AgentModelProtocol::Responses => "openai.responses",
                     AgentModelProtocol::ChatCompletions => "openai.chat-completions",
                     AgentModelProtocol::Embeddings => "openai.embeddings",
-                    AgentModelProtocol::Anthropic => "anthropic.messages",
                     AgentModelProtocol::Gemini => "gemini.generate-content",
                 }
                 .into();

@@ -17,8 +17,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use eliteforge_agent_core::{
     AgentError, CapabilityPackBuilder, OutputEvent, RunContext, Tool, ToolBinding,
-    ToolCatalogEntry, ToolCategory, ToolDescriptor, ToolError, ToolLease, ToolOutput, ToolProvider,
-    ToolProviderPlugin,
+    ToolCatalogEntry, ToolCategory, ToolDescriptor, ToolError, ToolLease, ToolOperationKind,
+    ToolOutput, ToolProvider, ToolProviderPlugin,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -201,13 +201,14 @@ fn descriptor(max_plan_bytes: usize) -> ToolDescriptor {
     // `save_plan` takes one plan document per call; expose its atomic schema
     // directly instead of the framework's batch `items` wrapper so the model
     // can call it with { title, summary, content }.
+    .with_operation_kind(ToolOperationKind::Command)
     .with_single_input()
 }
 
 /// Catalog category shown by the host tool settings page. Every leased tool
 /// must declare one; the catalog rejects uncategorized bindings.
 pub fn tool_category() -> ToolCategory {
-    ToolCategory::named("tron.session-plan.tool", "Session plan")
+    ToolCategory::named("tron.platform", "Platform tools")
 }
 
 /// Tool provider registered by the pack.
@@ -231,7 +232,7 @@ impl ToolProvider for SessionPlanToolProvider {
     fn catalog_metadata(&self) -> Option<Vec<ToolCatalogEntry>> {
         Some(vec![ToolCatalogEntry {
             descriptor: descriptor(self.config.max_plan_bytes),
-            domain_code: Some("plan".into()),
+            domain_code: Some("harness_plan".into()),
             category: Some(tool_category()),
         }])
     }
@@ -247,7 +248,7 @@ impl ToolProvider for SessionPlanToolProvider {
                     config: self.config.clone(),
                 },
             )
-            .with_domain_code("plan")
+            .with_domain_code("harness_plan")
             .with_category(tool_category()),
         ]))
     }

@@ -1,58 +1,58 @@
 ---
 name: tron-theme-spec
-description: 制作、修改和打包 Tron 的 skin.json 或 ZIP 主题包，覆盖 Tron 控件、共享 Agent UI 的 Chat、Composer、A2UI 与动效、主题装饰及加载边界。用户制作主题、调整组件外观或排查导入加载时使用。
+description: Create, modify, and package Tron skin.json or ZIP theme packs covering Tron controls, shared Agent UI Chat, Composer, A2UI and motion, theme decorations, and loading boundaries. Use when creating themes, adjusting component appearance, or troubleshooting import/loading issues.
 metadata:
   version: 1.3.1
 ---
 
-# Tron 主题规范与制作
+# Tron Theme Specification and Authoring
 
-交付可直接从「设置 → 外观」导入或从在线主题市场安装的 JSON / ZIP 主题包。按用户指定的风格、模式和资源制作；每个主题必须同时提供浅色和深色配色。不要靠修改 Tron 源码来制作普通主题包。
+Deliver JSON or ZIP theme packs ready to be imported from "Settings -> Appearance" or installed from the online theme marketplace. Follow the user's requested style, mode, and assets; every theme must provide both light and dark palettes. Do not modify Tron source code to create a normal theme pack.
 
-脚本需要 Python 3.9+，仅使用标准库。下文的 `scripts/` 路径相对此 SKILL.md 所在目录；执行时解析为该目录下的绝对路径，输出目录使用用户项目路径。
+Scripts require Python 3.9+ using only the standard library. The `scripts/` paths below are relative to the directory containing this `SKILL.md`; resolve them to absolute paths under that directory when executing, and use the user's project path for outputs.
 
-## 范围与 Agent UI 主题技能
+## Scope and the Agent UI Theme Skill
 
-本技能只负责 Tron 可导入的主题包，不维护 `@personai/agent-ui-*` 源码，也不替代 Framework 中 `eliteforge-agent-ui-theme` 的完整主题契约。[agent-ui.md](references/agent-ui.md) 是 Tron 消费侧的裁剪说明：只列主题作者能使用的公开变量、挂点和动效边界。Chat、Composer、A2UI、Motion、Terminal 的源码入口、默认值、React / Vue 一致性、包导出和发布维护仍以 `eliteforge-agent-ui-theme` 与目标版 Agent UI 源码为准；两者冲突时以实际源码和包导出为准。
+This skill covers only Tron-importable theme packs. It does not maintain `@personai/agent-ui-*` source code and does not replace the full theme contract in the framework's `eliteforge-agent-ui-theme` skill. [agent-ui.md](references/agent-ui.md) is the trimmed Tron-consumer guide: it lists only public variables, hooks, and motion boundaries available to theme authors. Source entry points, defaults, React/Vue parity, package exports, and release maintenance for Chat, Composer, A2UI, Motion, and Terminal remain governed by `eliteforge-agent-ui-theme` and the target Agent UI source code; when they conflict, actual source and package exports take precedence.
 
 ## Output Path
 
-1. 用户明确指定的主题源目录优先。
-2. 未指定时，在当前用户项目的 `themes/<主题ID>/` 创建源目录；不写入能力包安装缓存。
-3. 主文件为源目录中的 `skin.json`，资源放在其内。ZIP 默认生成于源目录同级 `<主题ID>.zip`，明确指定输出文件时按指定路径。创建父目录，拒绝覆盖已有产物；后续修改以源目录为准。
+1. Prefer the theme source directory explicitly specified by the user.
+2. Otherwise, create the source directory at `themes/<theme-id>/` in the current user project; never write into the capability pack installation cache.
+3. The main file is `skin.json` inside the source directory, with assets placed alongside it. By default, generate the ZIP as `<theme-id>.zip` next to the source directory, or use the explicitly specified output path. Create parent directories and refuse to overwrite existing artifacts; make subsequent edits in the source directory.
 
-## 工作流程
+## Workflow
 
-1. 阅读 [format-and-loading.md](references/format-and-loading.md)，确认协议版本、包格式、资源和加载限制。
-2. 用 `scripts/theme_pack.py init <目录> --id <小写唯一ID> --name <名称>` 建立包含 light / dark 两套配色的主题。脚本以 skill 目录为基准找到模板，不依赖工作目录。内置 ID `default`、`brand`、`matrix` 以及退役 ID `light`、`matrix-dark`、`matrix-particles` 不能用于新主题。
-3. 制作边框、藤蔓、花瓣或独立动画时，阅读 [effect-anchors.md](references/effect-anchors.md)，使用组件的 `data-theme-anchor` 装饰层；`data-theme-part` 只用于普通 CSS 视觉定位，不会自动创建装饰层。不要给业务组件设置定位或尺寸。涉及聊天、输入区、A2UI、问答、图表或动效时读取 [agent-ui.md](references/agent-ui.md)，并结合 [tokens.md](references/tokens.md) 选择当前公开变量。先搭配全局表面色、正文色、强调色，再调整按钮、输入框、数据行。
-4. 能力和扩展配置页可用的稳定挂点为 `capability-packs-page`、`capability-center-card`、`capability-pack-detail-page`、`capability-configuration-page`、`capability-extension-tabs`，局部文字色变量为 `--tron-capability-effective-fg`、`--tron-capability-inactive-fg`、`--tron-capability-provider-fg`。旧页面的 `capability-pack-card`、`capability-implementation`、`capability-provider` 等挂点已不再由当前页面声明，不能继续作为有效接口。
-5. 图片和字体放在包内的 `assets/`。优先制作离线 ZIP；仅用配色时也可交付单个 `skin.json`。远程背景和字体仅支持 HTTPS，远程字体需要跨域许可；CSS 只能放在包内，不能引用远程文件。不要将用户提供的本地路径原样写入清单。
-6. 运行 `python3 scripts/theme_pack.py validate <目录或ZIP或JSON>`。修正报错；未知变量警告须核实，不能把未消费的变量当成已实现效果。脚本不渲染 CSS，还需检查可读性、按钮各状态、行选中状态、聊天 Markdown、Composer、QuestionCard 和图表。Tron 与共享 Agent UI 使用不同的控件变量前缀，不能假设 `--tron-*` 自动影响 A2UI。
-7. 运行 `python3 scripts/theme_pack.py pack <目录> <输出ZIP>`。脚本只打包清单及引用资源，确保 ZIP 根目录直接有 `skin.json`，不会混入系统文件或源目录外层。
-8. 有可操作的 Tron 实例时，按用户授权导入或在「外观 → 在线主题」安装并选择，在实际业务页面检查重复卡片/聊天消息的独立装饰、滚动和缩放、弹窗、系统减少动态效果，并检查按钮 hover/active/focus/disabled、输入框、斑马纹/hover/selected 数据行、Composer、聊天历史索引、图片缩略图和弹窗。切回内置主题检查样式清理，刷新检查恢复。没有实例时，明确报告仅完成静态校验，不声称验证了 UI。
-9. 交付包文件、关键配色/组件变量、导入步骤及验证边界。`version` 是包协议版本，固定为 3，不是主题发布版本；更新主题内容时换用新的 `id`，并同时提供两套配色。
+1. Read [format-and-loading.md](references/format-and-loading.md) to confirm protocol version, package format, assets, and loading limits.
+2. Run `scripts/theme_pack.py init <dir> --id <lowercase-unique-id> --name <name>` to scaffold a theme containing both light and dark palettes. The script locates templates relative to the skill directory, independent of the working directory. Built-in IDs `default`, `brand`, `matrix` and retired IDs `light`, `matrix-dark`, `matrix-particles` cannot be used for new themes.
+3. When authoring borders, vines, petals, or standalone animations, read [effect-anchors.md](references/effect-anchors.md) and use component `data-theme-anchor` decoration layers; `data-theme-part` is only for regular CSS visual targeting and does not automatically create decoration layers. Do not set positioning or dimensions on business components. When styling chat, composer, A2UI, Q&A, charts, or motion, read [agent-ui.md](references/agent-ui.md) together with [tokens.md](references/tokens.md) to pick current public variables. Set global surface, foreground, and accent colors first, then refine buttons, inputs, and table rows.
+4. Stable hooks available on capability and extension configuration pages are `capability-packs-page`, `capability-center-card`, `capability-pack-detail-page`, `capability-configuration-page`, and `capability-extension-tabs`, with local text-color variables `--tron-capability-effective-fg`, `--tron-capability-inactive-fg`, and `--tron-capability-provider-fg`. Legacy hooks such as `capability-pack-card`, `capability-implementation`, and `capability-provider` are no longer declared by the current pages and must not be used as active interfaces.
+5. Place images and fonts under `assets/` inside the pack. Prefer offline ZIP packs; a standalone `skin.json` is fine for color-only themes. Remote backgrounds and fonts support HTTPS only, and remote fonts require CORS; CSS must live inside the pack and cannot reference remote files. Never write raw local user paths into the manifest.
+6. Run `python3 scripts/theme_pack.py validate <dir-or-zip-or-json>`. Fix all errors; verify warnings about unknown variables, and never treat unconsumed variables as implemented effects. The script does not render CSS, so also review readability, button states, selected row states, chat Markdown, Composer, QuestionCard, and charts. Tron and shared Agent UI use separate control variable prefixes—do not assume `--tron-*` automatically affects A2UI.
+7. Run `python3 scripts/theme_pack.py pack <dir> <output-zip>`. The script packages only the manifest and referenced assets, placing `skin.json` directly at the ZIP root without OS metadata or an outer wrapper directory.
+8. When a live Tron instance is available, import or install and select the theme in "Appearance -> Online Themes" with user authorization. Verify independent decorations on repeated cards/chat messages, scrolling and resizing, dialogs, system reduced-motion, button hover/active/focus/disabled states, inputs, striped/hover/selected table rows, Composer, chat history rail, image thumbnails, and dialogs on real pages. Switch back to a built-in theme to verify style cleanup, and refresh to verify persistence. Without a live instance, clearly report that only static validation was performed—do not claim UI verification.
+9. Deliver the package file, key palette/component variables, import steps, and validation boundaries. `version` is the package protocol version, fixed at `3`, not the theme release version; when updating theme contents, use a new `id` and keep both palettes.
 
-## 随附示例
+## Bundled Example
 
-[Ocean 组件级示例](assets/ocean-detail/skin.json) 是可直接导入的完整配色示例，演示按钮状态、输入框聚焦、表格行样式和少量共享 Agent UI 变量。需要改造现有主题时可复制此目录并更换 `id`；从基础配色开始则使用 `assets/light/` 或 `assets/dark/` 模板。
+The [Ocean component-level example](assets/ocean-detail/skin.json) is a complete, directly importable palette example demonstrating button states, input focus, table row styles, and a few shared Agent UI variables. To build on an existing theme, copy this directory and change `id`; to start from a minimal palette, use the `assets/light/` or `assets/dark/` templates.
 
-示例源文件在 `assets/` 维护，ZIP 按需生成，不维护第二份二进制副本。校验和打包命令见 [加载说明](references/format-and-loading.md#随附-ocean-示例)。
+Example sources are maintained in `assets/`; generate ZIPs on demand rather than committing duplicate binary copies. See [format and loading](references/format-and-loading.md#bundled-ocean-example) for validation and packaging commands.
 
-## 共享 Agent UI 与动效
+## Shared Agent UI and Motion
 
-- Chat 使用 `--agent-ui-chat-*-color` 外部覆盖入口；Markdown 与语法高亮使用 `--agent-ui-markdown-*` / `--agent-ui-syntax-*`。旧 `--tron-markdown-*` / `--tron-syntax-*` 不能作为当前共享聊天的有效接口。
-- Composer 使用 `--agent-ui-composer-*` 及共享控件变量，挂点为 `composer` 与输入框的 `chat-input`；`--agent-ui-composer-skill-font-size` 和 `--agent-ui-composer-skill-max-width` 已不再生效。聊天历史索引使用 `--agent-ui-chat-history-*`，图片缩略图使用 `--agent-ui-chat-image-thumbnail-*`。
-- A2UI 使用 `--agent-ui-*` 通用控件和 `--agent-ui-a2ui-*` 专用变量。QuestionCard 的语义结构由客户端组合，主题调整外观，不修改问题内容、生命周期或交互协议。
-- 图表系列、图例、SVG 线条和阈值状态需成组检查。不要依赖内部 class 或 DOM 层级，使用公开 `data-theme-part`。
-- 主题变量不能覆盖宿主的动效策略。Tron 当前显式配置出现时长 180ms、位移 8px 和控件过渡 120ms，这些参数的根级 CSS 变量会被配置优先级遮蔽；`reduced` 偏好仍保留 90ms / 2px 的弱动效，`off` 才完全停用。只有宿主未配置的参数才继续读取效果专用变量和通用变量。关闭或减弱动画时必须保留完整内容及表单草稿。
-- Tron 终端读取 `--tron-terminal-*` ANSI 调色板；共享 Agent UI 终端的 `--ai-terminal-*` 语义变量不由 Tron 消费，不能混用两套接口。
+- Chat uses `--agent-ui-chat-*-color` external override entry points; Markdown and syntax highlighting use `--agent-ui-markdown-*` and `--agent-ui-syntax-*`. Legacy `--tron-markdown-*` and `--tron-syntax-*` are no longer valid interfaces for the current shared chat.
+- Composer uses `--agent-ui-composer-*` and shared control variables with hooks `composer` and `chat-input` on the editor; `--agent-ui-composer-skill-font-size` and `--agent-ui-composer-skill-max-width` no longer have any effect. Chat history rail uses `--agent-ui-chat-history-*`, and image thumbnails use `--agent-ui-chat-image-thumbnail-*`.
+- A2UI uses general `--agent-ui-*` controls and `--agent-ui-a2ui-*` specific variables. QuestionCard semantic structure is assembled by the client; themes adjust appearance only without altering question content, lifecycle, or interaction protocol.
+- Review chart series, legends, SVG strokes, and threshold states together. Do not rely on internal classes or DOM hierarchy—use public `data-theme-part` hooks.
+- Theme variables cannot override host motion policy. Tron currently configures enter duration `180ms`, distance `8px`, and control transition `120ms` explicitly; root-level CSS variables for these parameters are shadowed by configuration priority. The `reduced` preference still keeps a subtle `90ms / 2px` transition, and only `off` disables motion completely. Only parameters not explicitly configured by the host fall back to effect-specific and general variables. Disabling or reducing animations must preserve full content and form drafts.
+- Tron terminal reads the `--tron-terminal-*` ANSI palette; shared Agent UI terminal `--ai-terminal-*` semantic variables are not consumed by Tron and must not be mixed.
 
-## 精细控制
+## Fine-Grained Control
 
-- 按钮独立控制 `primary / secondary / outline / ghost / destructive / link` 的背景、前景、边框、悬停与按下状态。组件变量不需要改变全局强调色。
-- 数据行独立控制普通、斑马纹、悬停、选中、焦点、行高、单元格内边距和分隔线。固定列跟随所在行的背景。
-- 版本 3 可使用经过校验的包内 CSS，通过普通 CSS 选择器覆盖 Tron Web 页面内的匹配组件，并用 `data-theme-effect-layer="global"` 覆盖窗口，或用 `app-shell / sidebar / page / panel / card / chat / chat-message / dialog` 把装饰贴到各个组件实例；详见锚点参考；业务组件的尺寸、间距和布局属性受保护，只有标准特效选择器可使用受限定位和尺寸。CSS 不能引用包外资源，也不接受脚本、导入规则、嵌套规则或未列入白名单的 CSS 函数。不能用 JSON 匹配某条业务数据的 ID。
-- `resources.background` 会同时用于工作台和设置页；用户在「外观」启用自定义背景效果或背景图时，宿主会隐藏皮肤背景。`--tron-sidebar-bg-opacity` 与 `--tron-sidebar-bg-blur` 属于本机侧栏偏好，由宿主覆盖，不要写进主题包冒充效果。
-- 保留错误、警告、成功的可区分性；确保正文和禁用文本可读。终端与图谱颜色使用 HEX/RGB；代码、终端保持等宽字体。背景不强行铺到所有内容面板。
-- 不自动安装到运行中后端的磁盘目录或改 `active.json`。正常交付走「外观」导入，或「在线主题」安装；文件模式的限制与恢复方式见加载参考。
+- Buttons independently control `primary`, `secondary`, `outline`, `ghost`, `destructive`, and `link` backgrounds, foregrounds, borders, hover states, and active states. Component variables do not need to change the global accent color.
+- Table rows independently control normal, striped, hover, selected, and focus states, row height, cell padding, and dividers. Pinned columns follow the background of their row.
+- Version 3 supports validated in-pack CSS using ordinary CSS selectors to override matching components on Tron web pages, `data-theme-effect-layer="global"` to cover the viewport, or `app-shell`, `sidebar`, `page`, `panel`, `card`, `chat`, `chat-message`, and `dialog` to attach decorations to individual component instances (see effect-anchors reference). Dimensions, spacing, and layout properties of business components are protected; only standard effect selectors may use restricted positioning and sizing. CSS cannot reference external assets, scripts, `@import`, nested rules, or non-allowlisted CSS functions. JSON cannot match individual business record IDs.
+- `resources.background` applies to both the workbench and settings pages; when the user enables a custom background effect or image in "Appearance", the host hides the skin background. `--tron-sidebar-bg-opacity` and `--tron-sidebar-bg-blur` belong to local sidebar preferences and are overridden by the host; do not put them into a theme pack pretending they take effect.
+- Preserve clear distinctions between error, warning, and success states; keep body and disabled text readable. Use HEX/RGB for terminal and graph colors; keep monospace fonts for code and terminals. Do not force backgrounds onto every content panel.
+- Do not automatically install into a running backend's disk directory or edit `active.json`. Normal delivery goes through "Appearance" import or "Online Themes" installation; see format-and-loading reference for file-mode limits and recovery.

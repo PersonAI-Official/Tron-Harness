@@ -420,10 +420,7 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
             </div>
           ) : (
             <>
-              <p className="px-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">
-                {t("shell:settings.navigation")}
-              </p>
-              <nav className="tron-settings-navigation mt-3 flex gap-[12px] overflow-x-auto lg:hidden" aria-label={t("shell:settings.navigation")}>
+              <nav className="tron-settings-navigation flex gap-[12px] overflow-x-auto lg:hidden" aria-label={t("shell:settings.navigation")}>
                 {flatItems.map((item) => {
                   const Icon = item.icon;
                   const selected = item.label === activeItem;

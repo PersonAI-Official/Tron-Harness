@@ -63,7 +63,7 @@ agent.toolCatalog.domains.automation.name:
   en: "Automation Tools"
 
 agent.toolCatalog.domains.chat_attachment.description:
-  en: "List session attachments, parse complete JSON documents, and save arbitrary attachments (images, binaries, or text) into authorized workspace paths. Read session attachments and offloaded tool outputs with session_file_read."
+  en: "List session attachments and save arbitrary attachments (images, binaries, or text) into authorized workspace paths. Read session attachments and offloaded tool outputs with file_read."
 
 agent.toolCatalog.domains.chat_attachment.name:
   en: "Chat Attachment Tools"
@@ -81,7 +81,7 @@ agent.toolCatalog.domains.command.name:
   en: "Command Tools"
 
 agent.toolCatalog.domains.excel.description:
-  en: "Read and write XLSX worksheets and formulas."
+  en: "Create and update XLSX worksheets and formulas. Read XLSX files with file_read."
 
 agent.toolCatalog.domains.excel.name:
   en: "Excel tools"
@@ -99,7 +99,7 @@ agent.toolCatalog.domains.mcp.name:
   en: "MCP management"
 
 agent.toolCatalog.domains.media.description:
-  en: "Generate and inspect images, and read image and PDF files."
+  en: "Generate and inspect generated images. Read image and PDF files with file_read."
 
 agent.toolCatalog.domains.media.name:
   en: "Images and documents"
@@ -189,7 +189,7 @@ agent.toolCatalog.domains.web_search.name:
   en: "Web Page Reader"
 
 agent.toolCatalog.domains.word.description:
-  en: "Read, create and edit DOCX documents."
+  en: "Create and edit DOCX documents. Read DOCX files with file_read."
 
 agent.toolCatalog.domains.word.name:
   en: "Word tools"
@@ -246,7 +246,7 @@ agent.toolCatalog.productivity.params.fileRef.attachmentCode:
   en: "Attachment code shown in this chat's attachment context."
 
 agent.toolCatalog.productivity.params.fileRef.id:
-  en: "Id of an offloaded tool output (fileRef.kind = offloaded_output). Read the offloaded output with session_file_read."
+  en: "Id of an offloaded tool output (fileRef.kind = offloaded_output). Read the offloaded output with file_read."
 
 agent.toolCatalog.productivity.params.fileRef.kind:
   en: "File source: workspace_path, session_attachment, or offloaded_output."
@@ -1142,14 +1142,8 @@ agent.toolCatalog.categories.interaction:
 agent.toolCatalog.categories.execution:
   en: "Execution tools"
 
-agent.toolCatalog.categories.context_artifacts:
-  en: "Artifact tools"
-
 agent.toolCatalog.categories.connector_platform:
   en: "External platforms"
-
-agent.toolCatalog.categories.connector_topic:
-  en: "Work Topics"
 
 agent.toolCatalog.tools.assistant.soul_update.example.name:
   en: "Xiaochuan"

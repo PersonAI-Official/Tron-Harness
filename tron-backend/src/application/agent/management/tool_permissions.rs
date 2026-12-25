@@ -385,7 +385,6 @@ impl AgentManagementService {
             "agent.collaboration",
             "interaction",
             "execution",
-            "context.artifacts",
         ]
         .into_iter()
         .map(str::to_owned)

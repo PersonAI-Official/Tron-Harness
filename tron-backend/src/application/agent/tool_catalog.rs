@@ -83,9 +83,7 @@ pub(crate) fn builtin_category(code: &str) -> eliteforge_agent_core::ToolCategor
         "agent.collaboration" => Some("agent.toolCatalog.categories.collaboration"),
         "interaction" => Some("agent.toolCatalog.categories.interaction"),
         "execution" => Some("agent.toolCatalog.categories.execution"),
-        "context.artifacts" => Some("agent.toolCatalog.categories.context_artifacts"),
         "tron.connector.tools.platform" => Some("agent.toolCatalog.categories.connector_platform"),
-        "tron.connector.tools.topic" => Some("agent.toolCatalog.categories.connector_topic"),
         _ => None,
     };
     let names = match key {
@@ -203,7 +201,6 @@ pub(crate) use localization::{materialize_schema, translate};
 
 pub(crate) fn official_remote_descriptors() -> Vec<eliteforge_agent_core::ToolDescriptor> {
     let mut tools = eliteforge_agent_capability_official_personai::personai_tool_catalog();
-    tools.extend(eliteforge_agent_official_plugin_tools_media::media_tool_catalog());
     tools.push(eliteforge_agent_official_plugin_tools_web::web_read_descriptor());
     tools.extend(
         eliteforge_agent_connector::connector_tool_catalog()
@@ -253,21 +250,6 @@ fn official_remote_records() -> Vec<ToolCatalogRecord> {
             )
         })
         .collect::<Vec<_>>();
-    entries.extend(
-        eliteforge_agent_official_plugin_tools_media::media_tool_catalog()
-            .into_iter()
-            .map(|tool| {
-                (
-                    tool,
-                    eliteforge_agent_official_plugin_tools_media::media_tool_category(),
-                    source(
-                        "MediaToolsPlugin",
-                        "framework.media.tools",
-                        "framework.media",
-                    ),
-                )
-            }),
-    );
     entries.push((
         eliteforge_agent_official_plugin_tools_web::web_read_descriptor(),
         eliteforge_agent_official_plugin_tools_web::web_tool_category(),
@@ -291,7 +273,7 @@ fn official_remote_records() -> Vec<ToolCatalogRecord> {
     );
     entries.push((
         crate::application::topic::topic_read_tool_descriptor(),
-        builtin_category("tron.connector.tools.topic"),
+        builtin_category("tron.platform"),
         eliteforge_agent_core::ToolSource {
             provider_id: Some("TopicTools".into()),
             plugin_id: Some("tron.connector.tools".into()),
@@ -304,7 +286,7 @@ fn official_remote_records() -> Vec<ToolCatalogRecord> {
         .map(|(tool, category, source)| {
             let resolved = tool.resolve_display();
             let domain = if tool.call_name == "topic_read" {
-                "topic"
+                "harness_topic"
             } else if tool.call_name.starts_with("connector_") {
                 "connectors"
             } else if tool.call_name == "web_read" {

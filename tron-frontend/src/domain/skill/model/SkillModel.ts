@@ -32,6 +32,7 @@ export interface RegistrySkillRecord {
   lastUpdatedAt?: number | null;
   lastError?: string | null;
   providerPackId?: string | null;
+  providerPackName?: string | null;
   available: boolean;
   assigned: boolean;
   assignedAgentCount: number;
@@ -57,6 +58,7 @@ export interface RegistrySkillDetail {
   skillMarkdown: string;
   files: RegistrySkillFile[];
   providerPackId?: string | null;
+  providerPackName?: string | null;
   available: boolean;
   assigned: boolean;
   assignedAgentCount: number;

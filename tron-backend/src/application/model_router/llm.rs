@@ -141,7 +141,6 @@ pub(crate) fn runtime_from_agent(
             AgentModelProtocol::Responses => ModelProtocol::Responses,
             AgentModelProtocol::ChatCompletions => ModelProtocol::OpenAiCompatible,
             AgentModelProtocol::Embeddings => ModelProtocol::OpenAiCompatibleEmbedding,
-            AgentModelProtocol::Anthropic => ModelProtocol::Anthropic,
             AgentModelProtocol::Gemini => ModelProtocol::Gemini,
         },
         model_type: crate::domain::model::ModelType::Text,

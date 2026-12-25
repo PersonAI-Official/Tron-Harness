@@ -61,7 +61,6 @@ pub(crate) fn runtime_to_agent_model_config(config: &RuntimeModelConfig) -> Agen
         protocol: match config.protocol {
             ModelProtocol::Responses => AgentModelProtocol::Responses,
             ModelProtocol::OpenAiCompatibleEmbedding => AgentModelProtocol::Embeddings,
-            ModelProtocol::Anthropic => AgentModelProtocol::Anthropic,
             ModelProtocol::Gemini => AgentModelProtocol::Gemini,
             ModelProtocol::OpenAiCompatible | ModelProtocol::Rerank => {
                 AgentModelProtocol::ChatCompletions

@@ -12,7 +12,7 @@ import { normalizeReasoningEfforts } from "@/domain/model/constants/modelPageOpt
 import type { ReasoningEffort } from "@/domain/model/model";
 
 export const configuredProviderProtocols: ConfiguredProviderProtocol[] = [
-  "OpenAiChatCompletions", "OpenAiResponses", "AnthropicMessages", "GoogleGemini",
+  "OpenAiChatCompletions", "OpenAiResponses", "GoogleGemini",
 ];
 
 export const configuredProviderModelTypes: ConfiguredProviderModelType[] = [
@@ -24,7 +24,7 @@ export function isMediaModel(type: ConfiguredProviderModelType) {
 }
 export function supportsModelType(type: ConfiguredProviderModelType, protocol: ConfiguredProviderProtocol) {
   if (type === "Text") return true;
-  if (isMediaModel(type)) return protocol !== "AnthropicMessages";
+  if (isMediaModel(type)) return true;
   return ["OpenAiChatCompletions", "OpenAiResponses"].includes(protocol);
 }
 

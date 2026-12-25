@@ -6,6 +6,7 @@ mod productivity_tools;
 mod short_term_memory_tools;
 
 pub(crate) use file_access::artifact_access_from_run;
+pub(crate) use productivity_tools::office_format_decoders;
 
 use crate::domain::agent::{EffectiveTool, Tool, ToolError, ToolRegistry};
 use crate::{

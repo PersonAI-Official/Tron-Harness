@@ -63,8 +63,8 @@ impl FrameworkHost {
         if let Err(error) = capability_state::persist_pack_failures(&self.0.state_path, snapshot) {
             tracing::error!(%error, pack = id, "failed to persist capability package failure");
         }
-        if id == super::builtin_packs::PERSONAI_PACK_ID {
-            self.sync_personai_active_flag();
+        if let Some(pack) = super::host_pack_registry::host_pack_registry().get(id) {
+            pack.on_availability_changed(self);
         }
     }
 
@@ -77,8 +77,8 @@ impl FrameworkHost {
         if let Err(error) = capability_state::persist_pack_failures(&self.0.state_path, snapshot) {
             tracing::error!(%error, pack = id, "failed to clear capability package failure");
         }
-        if id == super::builtin_packs::PERSONAI_PACK_ID {
-            self.sync_personai_active_flag();
+        if let Some(pack) = super::host_pack_registry::host_pack_registry().get(id) {
+            pack.on_availability_changed(self);
         }
     }
 
@@ -118,14 +118,19 @@ impl FrameworkHost {
                 _ => vec![],
             };
             let installed = self.0.installed_packs.read().unwrap();
+            let registry = super::host_pack_registry::host_pack_registry();
             let owner = candidates.iter().find_map(|candidate| {
                 installed
                     .iter()
                     .find(|(id, plugins)| *id == candidate || plugins.contains(candidate))
                     .map(|(id, _)| id.clone())
+                    .or_else(|| registry.contains(candidate).then(|| candidate.clone()))
+                    .or_else(|| registry.plugin_owner(candidate).map(str::to_owned))
             });
             drop(installed);
-            if let Some(owner) = owner.filter(|id| !self.pack_unavailable(id)) {
+            if let Some(owner) = owner.filter(|id| {
+                self.pack_lifecycle(id).can_disable() && !self.pack_unavailable(id)
+            }) {
                 self.record_pack_failure(&owner, error.to_string(), true);
                 return true;
             }
@@ -152,9 +157,14 @@ impl FrameworkHost {
             .unwrap()
             .iter()
             .find(|(_, plugins)| plugins.contains(plugin))
-            .map(|(id, _)| id.clone());
+            .map(|(id, _)| id.clone())
+            .or_else(|| {
+                super::host_pack_registry::host_pack_registry()
+                    .plugin_owner(plugin)
+                    .map(str::to_owned)
+            });
         let Some(owner) = owner else { return false };
-        if self.pack_unavailable(&owner) {
+        if !self.pack_lifecycle(&owner).can_disable() || self.pack_unavailable(&owner) {
             return false;
         }
         self.record_pack_failure(&owner, error.to_string(), true);

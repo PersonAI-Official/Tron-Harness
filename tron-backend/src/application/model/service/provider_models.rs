@@ -253,7 +253,6 @@ impl ModelService {
         let protocol = match provider.protocol.model_protocol() {
             ModelProtocol::OpenAiCompatible => AgentModelProtocol::ChatCompletions,
             ModelProtocol::Responses => AgentModelProtocol::Responses,
-            ModelProtocol::Anthropic => AgentModelProtocol::Anthropic,
             ModelProtocol::Gemini => AgentModelProtocol::Gemini,
             _ => return Err(ModelError::InvalidProtocolModelType),
         };

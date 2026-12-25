@@ -86,111 +86,36 @@ pub(super) fn installed_contents(
 }
 
 pub(super) fn builtin_tool_descriptors(id: &str) -> Vec<eliteforge_agent_core::ToolDescriptor> {
-    use eliteforge_agent_official_plugin_tools_agents::*;
-    match id {
-        "framework.local-first" => {
-            let mut tools = eliteforge_agent_official_plugin_tools_local::local_tool_catalog();
-            tools.push(eliteforge_agent_official_plugin_tools_web::web_read_descriptor());
-            tools.extend(eliteforge_agent_official_plugin_tools_media::media_tool_catalog());
-            tools
-        }
-        "framework.tool-pack.agent-collaboration" => vec![
-            AskCallerTool::descriptor(),
-            AgentGetTool::descriptor(),
-            AgentSpawnTool::descriptor(),
-            ChildWaitTool::descriptor(),
-            ChildSendTool::descriptor(),
-            ChildAnswerTool::descriptor(),
-            ChildCancelTool::descriptor(),
-            ChildReadTool::descriptor(),
-            ChildListTool::descriptor(),
-            ThreadCreateTool::descriptor(),
-            ThreadSendTool::descriptor(),
-            ThreadAnswerTool::descriptor(),
-            ThreadWaitTool::descriptor(),
-            ThreadReadTool::descriptor(),
-            ThreadListTool::descriptor(),
-            ThreadCloseTool::descriptor(),
-        ],
-        "framework.a2ui" => eliteforge_agent_official_plugin_a2ui::tool_descriptors(),
-        "framework.personai" => eliteforge_agent_capability_official_personai::personai_tool_catalog(),
-        tron_harness_capability::PACK_ID => harness_tool_descriptors(),
-        eliteforge_agent_capability_official_remote_access::PACK_ID => {
-            vec![eliteforge_agent_capability_official_remote_access::tool_descriptor()]
-        }
-        _ => vec![],
-    }
-}
-
-/// Building the harness catalog resolves every tool schema and display resource,
-/// which costs seconds. The descriptors are compile-time metadata, so build the
-/// catalogue once for every capability listing instead of per request.
-fn harness_tool_descriptors() -> Vec<eliteforge_agent_core::ToolDescriptor> {
-    static CACHE: std::sync::OnceLock<Vec<eliteforge_agent_core::ToolDescriptor>> =
-        std::sync::OnceLock::new();
-    CACHE
-        .get_or_init(|| {
-            eliteforge_agent_core::ToolProvider::catalog_metadata(
-                &super::super::tools::HarnessTools,
-            )
-            .unwrap_or_default()
-            .into_iter()
-            .map(|tool| tool.descriptor)
-            .collect()
-        })
-        .clone()
+    super::super::host::host_pack_registry::host_pack_registry()
+        .get(id)
+        .map(|pack| pack.tool_descriptors())
+        .unwrap_or_default()
 }
 
 pub(super) fn builtin_contents(id: &str, locale: &str) -> Vec<CapabilityContentInfo> {
-    let mut items: Vec<_> = builtin_tool_descriptors(id)
-        .into_iter()
-        .map(|tool| content("Tool", tool.call_name, tool.description))
-        .collect();
-    if id == eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID {
-        items.push(content(
-            "Skill",
-            eliteforge_agent_official_plugin_a2ui::A2UI_SKILL_NAME,
-            "",
-        ));
+    let Some(pack) = super::super::host::host_pack_registry::host_pack_registry().get(id) else {
+        return Vec::new();
+    };
+    let catalog_groups = pack.catalog_metadata().unwrap_or_default();
+    let mut tools_by_plugin: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    let mut items = Vec::new();
+    for (plugin_id, entries) in catalog_groups {
+        let plugin_tools = tools_by_plugin.entry(plugin_id).or_default();
+        for entry in entries {
+            plugin_tools.push(entry.descriptor.call_name.clone());
+            items.push(content(
+                "Tool",
+                entry.descriptor.call_name,
+                entry.descriptor.description,
+            ));
+        }
     }
-    if id == "framework.external-agent" {
-        items.push(content(
-            "Runtime",
-            "Independent ExternalAgentLoop",
-            "Independent external execution with native session ownership and observation events",
-        ));
-    }
-    if id == eliteforge_agent_capability_official_development::PACK_ID {
-        items.extend(
-            eliteforge_agent_capability_official_development::skill_names()
-                .into_iter()
-                .map(|name| content("Skill", name, "")),
-        );
-    }
-    if id == eliteforge_agent_capability_official_remote_access::PACK_ID {
-        items.extend(
-            eliteforge_agent_capability_official_remote_access::skill_names()
-                .into_iter()
-                .map(|name| content("Skill", name, "")),
-        );
-    }
-    if id == tron_harness_capability::PACK_ID {
-        items.extend(
-            tron_harness_capability::skill_names()
-                .into_iter()
-                .map(|name| content("Skill", name, "")),
-        );
-        items.push(content(
-            "Context",
-            "TronContext",
-            tron_harness_capability::CONTEXT_IMPLEMENTATION_DESCRIPTION,
-        ));
-        items.push(content(
-            "Policy",
-            "Tron tool permissions",
-            tron_harness_capability::TOOL_IMPLEMENTATION_DESCRIPTION,
-        ));
-    }
+    items.extend(
+        pack.extra_contents()
+            .into_iter()
+            .map(|entry| content(entry.kind, entry.name, entry.description)),
+    );
     // Keep detail contributions and the extension catalog on the same source.
     items.extend(
         super::pack_extension_implementations(locale)
@@ -207,143 +132,39 @@ pub(super) fn builtin_contents(id: &str, locale: &str) -> Vec<CapabilityContentI
                 )
             }),
     );
-    let plugins = builtin_plugins(id);
-    let resources: &[(&str, &str)] = match id {
-        "framework.a2ui" => &[
-            (
-                "A2uiService",
-                "Shared surface state and interaction service",
-            ),
-            ("references/examples.json", "A2UI skill examples"),
-            ("catalog.json", "Negotiated component catalog index"),
-            ("protocol.json", "A2UI server-to-client protocol schema"),
-            ("common-types.json", "Shared A2UI schema types"),
-            (
-                "components/agent/",
-                "Per-component schemas for the negotiated Agent catalog",
-            ),
-            (
-                "components/minimal/",
-                "Per-component schemas for the negotiated minimal catalog",
-            ),
-        ],
-        "framework.local-first" => &[("PtyService", "Shared scoped PTY sessions")],
-        "framework.personai" => &[
-            ("PersonAiConnection", "Account-bound PersonAI connection"),
-            ("PersonAiServices", "PersonAI API clients"),
-            ("PersonAiModels", "PersonAI model catalog"),
-            ("PersonAiAutoRouter", "PersonAI quality-aware automatic routing"),
-        ],
-        _ => &[],
-    };
-    items.extend(
-        resources
-            .iter()
-            .map(|(name, description)| content("Resource", *name, *description)),
-    );
-    let plugin_items: Vec<_> = plugins
+    let plugin_items: Vec<_> = pack
+        .plugins()
         .iter()
-        .map(|plugin| plugin_content(plugin, &items))
+        .map(|plugin| {
+            let own_tools = tools_by_plugin
+                .get(plugin.id)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            plugin_content(plugin, own_tools, &items)
+        })
         .collect();
     items.extend(plugin_items);
     items
 }
 
-fn plugin_content(id: &str, contents: &[CapabilityContentInfo]) -> CapabilityContentInfo {
-    let (description, provides): (&str, &[&str]) = match id {
-        "framework.external-agent" => (
-            "Connect external agents to host execution and session bridging",
-            &["HostExternalAgent"],
-        ),
-        "framework.loop" => (
-            "Run external agents with native session ownership and observation events",
-            &["Independent ExternalAgentLoop"],
-        ),
-        "framework.pty.service" => (
-            "Manage scoped interactive terminal sessions",
-            &["PtyService"],
-        ),
-        "framework.local.scoped.tools" => (
-            "Provide filesystem and command tools within the authorized scope",
-            &["ScopedLocalToolsPlugin"],
-        ),
-        "tools.agents" => (
-            "Delegate to child agents and manage independent threads",
-            &["AgentToolsPlugin"],
-        ),
-        "agent.a2ui" => (
-            "Publish interactive interfaces with shared state, guidance and resources",
-            &["A2uiService", "A2UI Guidance", "a2ui-interface"],
-        ),
-        "capability.personai" => (
-            "Provide account-bound PersonAI tools and quality-aware routing",
-            &[
-                "PersonAiToolProvider",
-                "PersonAiConnection",
-                "PersonAiServices",
-                "PersonAiModels",
-            ],
-        ),
-        "capability.personai.auto-routers" => (
-            "Provide PersonAI quality-tier filtering and routing policies",
-            &["PersonAiAutoRouter", "PersonAiTextGenerationAutoRouter"],
-        ),
-        "framework.remote-access.tools" => (
-            "Manage mobile pairing, access tokens, and remote listener status",
-            &["RemoteAccessTools"],
-        ),
-        "framework.tools.discovery" => (
-            "Discover and execute available tools on demand",
-            &[
-                eliteforge_agent_core::TOOL_SEARCH_CALL_NAME,
-                eliteforge_agent_core::TOOL_EXECUTE_CALL_NAME,
-            ],
-        ),
-        "framework.web.tools" => (
-            "Fetch text from public webpages",
-            &["WebToolsPlugin", "web_read"],
-        ),
-        "framework.media.tools" => (
-            "Read images and PDF files within the authorized scope",
-            &["MediaToolsPlugin"],
-        ),
-        "tron.harness.tools" => ("Provide Tron business tools", &["Tron HarnessTools"]),
-        "tron.harness.tool-permissions" => (
-            "Apply platform tool permissions and risk approval",
-            &["TronToolPolicy"],
-        ),
-        "framework.context-assembler" => (
-            "Assemble bounded context for agent execution",
-            &["TronContext + bounded context preparation"],
-        ),
-        "official.plugin.auto-routing" => (
-            "Register provider-neutral automatic routing policies",
-            &["AutoRoutingPlugin"],
-        ),
-        _ => ("", &[]),
-    };
-    let mut item = content("Plugin", id, description);
-    // `builtin_contents` has no request locale (identity-only catalog callers use
-    // it too); the localized label is applied by the locale-aware listing path.
-    if let Some(name) = plugin_name_key(id) {
-        item.display_name = name.into();
+fn plugin_content(
+    meta: &super::super::host::host_pack_registry::HostPluginMeta,
+    own_tools: &[String],
+    contents: &[CapabilityContentInfo],
+) -> CapabilityContentInfo {
+    let mut item = content("Plugin", meta.id, meta.description);
+    item.display_name = meta.name_key.into();
+    item.provides = meta.provides.iter().map(|name| (*name).into()).collect();
+    for tool_name in own_tools {
+        if !item.provides.contains(tool_name) {
+            item.provides.push(tool_name.clone());
+        }
     }
-    item.provides = provides.iter().map(|name| (*name).into()).collect();
-    let provides_tools = matches!(
-        id,
-        "framework.local.scoped.tools"
-            | "tools.agents"
-            | "agent.a2ui"
-            | "capability.personai"
-            | "framework.web.tools"
-            | "framework.media.tools"
-            | "tron.harness.tools"
-    );
-    for entry in contents {
-        if (provides_tools && entry.kind == "Tool")
-            || (id == "agent.a2ui" && matches!(entry.kind.as_str(), "Resource" | "Skill"))
-        {
-            if !item.provides.contains(&entry.name) {
+    if meta.provides_pack_resources_and_skills {
+        for entry in contents {
+            if matches!(entry.kind.as_str(), "Resource" | "Skill")
+                && !item.provides.contains(&entry.name)
+            {
                 item.provides.push(entry.name.clone());
             }
         }
@@ -351,53 +172,9 @@ fn plugin_content(id: &str, contents: &[CapabilityContentInfo]) -> CapabilityCon
     item
 }
 
-fn plugin_name_key(id: &str) -> Option<&'static str> {
-    Some(match id {
-        "framework.external-agent" => "agent_runtime.capability.plugin.external_agent",
-        "framework.loop" => "agent_runtime.capability.plugin.external_agent_loop",
-        "framework.pty.service" => "agent_runtime.capability.plugin.scoped_terminal_service",
-        "framework.local.scoped.tools" => "agent_runtime.capability.plugin.scoped_local_tools",
-        "tools.agents" => "agent_runtime.capability.plugin.agent_collaboration_tools",
-        "agent.a2ui" => "agent_runtime.capability.plugin.a2ui_interfaces",
-        "capability.personai" => "agent_runtime.capability.plugin.personai_services",
-        "capability.personai.auto-routers" => "agent_runtime.capability.plugin.personai_services",
-        "framework.tools.discovery" => "agent_runtime.capability.plugin.tool_discovery",
-        "framework.web.tools" => "agent_runtime.capability.plugin.web_tools",
-        "framework.media.tools" => "agent_runtime.capability.plugin.media_tools",
-        "tron.harness.tools" => "agent_runtime.capability.plugin.tron_business_tools",
-        "tron.harness.tool-permissions" => "agent_runtime.capability.plugin.tron_tool_permissions",
-        "framework.context-assembler" => "agent_runtime.capability.plugin.context_assembly",
-        "official.plugin.auto-routing" => "agent_runtime.capability.plugin.auto_routing",
-        _ => return None,
-    })
-}
-
-pub(super) fn builtin_plugins(id: &str) -> &'static [&'static str] {
-    match id {
-        "framework.external-agent" => &["framework.external-agent", "framework.loop"],
-        "framework.local-first" => &[
-            "framework.pty.service",
-            "framework.local.scoped.tools",
-            "framework.web.tools",
-            "framework.media.tools",
-        ],
-        "framework.tool-pack.agent-collaboration" => &["tools.agents"],
-        "framework.a2ui" => &["agent.a2ui"],
-        "framework.personai" => &["capability.personai", "capability.personai.auto-routers"],
-        "tron.harness" => &[
-            "tron.harness.tools",
-            "tron.harness.tool-permissions",
-            "framework.context-assembler",
-        ],
-        "framework.remote-access" => &["framework.remote-access.tools"],
-        "auto-routing" => &["official.plugin.auto-routing"],
-        _ => &[],
-    }
-}
-
 pub(super) fn plugin_display_name(id: &str, locale: &str) -> Option<String> {
-    let key = plugin_name_key(id)?;
-    Some(tron_i18n::translate(locale, key).into_owned())
+    let meta = super::super::host::host_pack_registry::host_pack_registry().plugin_meta(id)?;
+    Some(tron_i18n::translate(locale, meta.name_key).into_owned())
 }
 
 pub(super) fn navigation_contents(

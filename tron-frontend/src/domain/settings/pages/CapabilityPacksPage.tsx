@@ -300,9 +300,6 @@ export function CapabilityPacksPage() {
               busy={busy}
               queuedItems={queue.pendingItemsByPack}
               onDetail={openDetail}
-              onInstallBuiltin={(pack) => {
-                void queue.installBuiltin(pack).catch(() => {});
-              }}
               onToggle={(pack) => queue.toggle(pack)}
               onRemove={(pack) => {
                 mutation.reset();

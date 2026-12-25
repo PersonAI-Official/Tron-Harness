@@ -1,7 +1,6 @@
 //! Tool settings consume inert metadata, independently of execution runtimes.
 use super::*;
 use crate::domain::agent::ToolCatalogIssue;
-use fw::ToolProvider;
 use std::collections::BTreeSet;
 
 type CatalogEntries = Vec<(fw::ToolCatalogEntry, fw::ToolSource)>;
@@ -151,93 +150,19 @@ async fn builtin_metadata() -> Result<&'static CatalogEntries, String> {
     static CATALOG: OnceCell<CatalogEntries> = OnceCell::const_new();
     CATALOG
         .get_or_try_init(|| async {
-            // These two plugins expose their canonical catalogs through services.
-            // Neither starts processes, opens databases, or discovers skill files.
-            let mut plugins = eliteforge_agent_plugin_core::PluginContainer::build(vec![
-                Arc::new(eliteforge_agent_official_plugin_tools_agents::AgentToolsPlugin),
-                Arc::new(eliteforge_agent_official_plugin_skills::SkillsPlugin::sources_only()),
-            ])
-            .await
-            .map_err(|error| error.to_string())?;
-            let services = plugins.services();
-            let mut providers = services
-                .providers::<fw::ToolProviderService>()
-                .into_iter()
-                .zip(services.all::<fw::ToolProviderService>())
-                .filter_map(|(id, provider)| {
-                    provider
-                        .0
-                        .catalog_metadata()
-                        .map(|entries| (id.to_owned(), entries))
-                })
-                .collect::<Vec<_>>();
-            plugins.close();
-            providers.extend([
-                (
-                    "tron.harness.tools".into(),
-                    HarnessTools.catalog_metadata().unwrap_or_default(),
-                ),
-                (
-                    "framework.local.scoped.tools".into(),
-                    eliteforge_agent_official_plugin_tools_local::local_tool_catalog_metadata(),
-                ),
-                (
-                    "framework.tools.discovery".into(),
-                    eliteforge_agent_official_plugin_tools_discovery::ToolDiscoveryPlugin::new()
-                        .catalog_metadata()
-                        .unwrap_or_default(),
-                ),
-                (
-                    "agent.a2ui".into(),
-                    eliteforge_agent_official_plugin_a2ui::A2uiService::new()
-                        .map_err(|error| error.to_string())?
-                        .catalog_metadata()
-                        .unwrap_or_default(),
-                ),
-                (
-                    "tron.connector.tools".into(),
-                    connector_tools::HostConnectorTools(std::sync::Weak::new())
-                        .catalog_metadata()
-                        .unwrap_or_default(),
-                ),
-                (
-                    builtin_packs::WEB_PLUGIN_ID.into(),
-                    builtin_packs::web_catalog_metadata(),
-                ),
-                (
-                    builtin_packs::MEDIA_PLUGIN_ID.into(),
-                    builtin_packs::media_catalog_metadata(),
-                ),
-                (
-                    builtin_packs::PERSONAI_PLUGIN_ID.into(),
-                    builtin_packs::personai_catalog_metadata(),
-                ),
-                (
-                    eliteforge_agent_capability_official_remote_access::TOOL_PROVIDER_ID.into(),
-                    super::super::host_remote_access::catalog_metadata(),
-                ),
-            ]);
-            let packs = super::super::capability_catalog::capability_pack_catalog();
             let mut entries = Vec::new();
-            for (plugin_id, tools) in providers {
-                let source = fw::ToolSource {
-                    provider_id: Some(if plugin_id == "tron.harness.tools" {
-                        crate::application::agent::tool_catalog::HARNESS_TOOL_PROVIDER_ID.into()
-                    } else {
-                        plugin_id.clone()
-                    }),
-                    pack_id: packs
-                        .iter()
-                        .find(|pack| {
-                            pack.contents
-                                .iter()
-                                .any(|item| item.kind == "Plugin" && item.name == plugin_id)
-                        })
-                        .map(|pack| pack.id.clone()),
-                    plugin_id: Some(plugin_id),
-                    adapter_id: None,
-                };
-                entries.extend(tools.into_iter().map(|entry| (entry, source.clone())));
+            let registry = super::host_pack_registry::host_pack_registry();
+            for pack in registry.all() {
+                let meta = pack.meta();
+                for (plugin_id, tools) in pack.catalog_metadata()? {
+                    let source = fw::ToolSource {
+                        provider_id: Some(registry.tool_provider_id(&plugin_id)),
+                        pack_id: Some(meta.id.to_owned()),
+                        plugin_id: Some(plugin_id),
+                        adapter_id: None,
+                    };
+                    entries.extend(tools.into_iter().map(|entry| (entry, source.clone())));
+                }
             }
             Ok(entries)
         })

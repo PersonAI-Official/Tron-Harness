@@ -14,13 +14,11 @@ impl FrameworkHost {
         }
         let parsed: eliteforge_agent_capability_runtime::CapabilityPackManifest =
             serde_json::from_value(manifest.clone()).map_err(|e| e.to_string())?;
-        let uninstalled = self.uninstalled_builtin_packs();
-        let all = crate::application::agent::query_installed_capability_packs_with_uninstalled(
+        let all = crate::application::agent::query_installed_capability_packs(
             &self.0.pack_root,
             "en-US",
             false,
             None,
-            &uninstalled,
         )?;
         let current = all.iter().find(|p| p.id == parsed.id);
         if current.map(|p| p.version.as_str()) != expected_version {
@@ -44,13 +42,11 @@ impl FrameworkHost {
         if manifest.dependencies.is_empty() {
             return Ok(());
         }
-        let uninstalled = self.uninstalled_builtin_packs();
-        let all = crate::application::agent::query_installed_capability_packs_with_uninstalled(
+        let all = crate::application::agent::query_installed_capability_packs(
             &self.0.pack_root,
             "en-US",
             false,
             None,
-            &uninstalled,
         )?;
         for dependency in &manifest.dependencies {
             if !all.iter().any(|p| {

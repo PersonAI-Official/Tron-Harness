@@ -4623,6 +4623,11 @@ export const pages = {
       refresh: "刷新",
       sync: "同步",
       uninstall: "卸载",
+      lifecycle: {
+        system: "核心",
+        builtin: "内置",
+        external: "外部",
+      },
       update: "更新",
     },
     columns: {
@@ -5920,7 +5925,7 @@ export const pages = {
       description: "当前助手通过自动路由选择模型。请前往自动路由设置启用至少一个对话模型来源，或检查模型供应商配置。",
     },
     dialogHints: {
-      customOrPreset: "支持 OpenAI、Anthropic、Gemini、DeepSeek、Ollama 等预设或自定义供应商。",
+      customOrPreset: "支持 OpenAI、Gemini、DeepSeek、Ollama 等预设或自定义供应商。",
       personAi: "也可直接授权连接 PersonAI 使用云端模型。",
     },
   },

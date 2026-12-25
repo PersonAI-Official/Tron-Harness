@@ -180,27 +180,41 @@ async fn enqueue_capability_operation(
         );
     }
     let operation = CapabilityQueueOperation::from(request.operation);
-    let is_builtin = crate::application::agent::capability_pack_catalog()
-        .iter()
-        .any(|pack| pack.id == pack_id);
     if operation == CapabilityQueueOperation::Install {
-        if !is_builtin {
-            return failure(
-                StatusCode::BAD_REQUEST,
-                "CAPABILITY_REQUEST_INVALID",
-                tron_i18n::t!("capabilities.center.invalid_request", locale = &auth.locale)
-                    .into_owned(),
-            );
-        }
-        if state.agent_framework.is_pack_installed(pack_id) {
-            return failure(
-                StatusCode::CONFLICT,
-                "CAPABILITY_PACK_ALREADY_INSTALLED",
-                tron_i18n::t!("capabilities.center.not_newer", locale = &auth.locale)
-                    .into_owned(),
-            );
-        }
-    } else if let Err(response) = ensure_pack_available(&state, pack_id, &auth.locale).await {
+        return failure(
+            StatusCode::BAD_REQUEST,
+            "CAPABILITY_REQUEST_INVALID",
+            tron_i18n::t!("capabilities.center.invalid_request", locale = &auth.locale)
+                .into_owned(),
+        );
+    }
+    if operation == CapabilityQueueOperation::Disable
+        && !state.agent_framework.pack_can_disable(pack_id)
+    {
+        return failure(
+            StatusCode::FORBIDDEN,
+            "CAPABILITY_SYSTEM_REQUIRED",
+            tron_i18n::t!(
+                "capabilities.queue.system_cannot_disable",
+                locale = &auth.locale
+            )
+            .into_owned(),
+        );
+    }
+    if operation == CapabilityQueueOperation::Uninstall
+        && !state.agent_framework.pack_can_uninstall(pack_id)
+    {
+        return failure(
+            StatusCode::FORBIDDEN,
+            "CAPABILITY_BUILTIN_IMMUTABLE",
+            tron_i18n::t!(
+                "capabilities.queue.builtin_cannot_uninstall",
+                locale = &auth.locale
+            )
+            .into_owned(),
+        );
+    }
+    if let Err(response) = ensure_pack_available(&state, pack_id, &auth.locale).await {
         return response;
     }
     let force = request.force && operation == CapabilityQueueOperation::Uninstall;

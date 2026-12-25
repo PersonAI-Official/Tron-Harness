@@ -181,28 +181,3 @@ fn truncate_chars(text: &str, max: usize) -> String {
     }
     format!("{}…", &text[..cut])
 }
-
-/// Usage README for a built-in capability pack, localized for the interface.
-pub(super) fn builtin_readme(id: &str, locale: &str) -> Option<String> {
-    let key = match id {
-        "framework.external-agent" => "agent_runtime.capability.pack.external_agent.readme",
-        "framework.local-first" => "agent_runtime.capability.pack.local_first.readme",
-        eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK => {
-            "agent_runtime.capability.pack.agent_collaboration.readme"
-        }
-        eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID => {
-            "agent_runtime.capability.pack.a2ui.readme"
-        }
-        "framework.personai" => "agent_runtime.capability.pack.personai.readme",
-        eliteforge_agent_capability_official_development::PACK_ID => {
-            "agent_runtime.capability.pack.development.readme"
-        }
-        eliteforge_agent_capability_official_remote_access::PACK_ID => {
-            "agent_runtime.capability.pack.remote_access.readme"
-        }
-        "auto-routing" => "agent_runtime.capability.pack.auto_routing.readme",
-        "tron.harness" => "agent_runtime.capability.pack.tron_harness.readme",
-        _ => return None,
-    };
-    Some(tron_i18n::translate(locale, key).into_owned())
-}

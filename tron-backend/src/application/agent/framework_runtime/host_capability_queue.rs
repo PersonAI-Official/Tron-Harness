@@ -640,14 +640,8 @@ impl FrameworkHost {
         &self,
         item: &CapabilityQueueItem,
     ) -> Result<Option<bool>, String> {
-        if Self::builtin_pack(&item.pack_id) && item.release_id.is_none() {
-            if self.ensure_external_idle().is_err() {
-                return Ok(None);
-            }
-            let pack = self
-                .install_builtin_pack(&item.pack_id, &item.locale)
-                .await?;
-            return Ok(Some(pack.effective));
+        if Self::builtin_pack(&item.pack_id) {
+            return Err("built-in and system capability packs do not need installation".into());
         }
         match self.prepare_capability_install(item).await? {
             PreparedInstall::WaitingForIdle => Ok(None),
@@ -916,17 +910,14 @@ impl FrameworkHost {
     async fn capability_queue_preflight(&self, item: &CapabilityQueueItem) -> Option<QueueFailure> {
         if item.operation == CapabilityQueueOperation::Install {
             if Self::builtin_pack(&item.pack_id) {
-                if item.release_id.is_some() {
-                    return Some(QueueFailure {
-                        message: tron_i18n::t!(
-                            "capabilities.center.builtin",
-                            locale = item.locale.as_str()
-                        )
-                        .into_owned(),
-                        code: Some(CAPABILITY_CENTER_INSTALL_INCOMPLETE.into()),
-                    });
-                }
-                return None;
+                return Some(QueueFailure {
+                    message: tron_i18n::t!(
+                        "capabilities.center.builtin",
+                        locale = item.locale.as_str()
+                    )
+                    .into_owned(),
+                    code: Some(CAPABILITY_CENTER_INSTALL_INCOMPLETE.into()),
+                });
             }
             if item.release_id.is_none()
                 || item
@@ -945,6 +936,22 @@ impl FrameworkHost {
             }
             return None;
         }
+        if item.operation == CapabilityQueueOperation::Disable
+            && !self.pack_can_disable(&item.pack_id)
+        {
+            return Some(QueueFailure {
+                message: "system capability packs cannot be disabled".into(),
+                code: None,
+            });
+        }
+        if item.operation == CapabilityQueueOperation::Uninstall
+            && !self.pack_can_uninstall(&item.pack_id)
+        {
+            return Some(QueueFailure {
+                message: "built-in and system capability packs cannot be uninstalled".into(),
+                code: Some(CAPABILITY_UNINSTALL_INCOMPLETE.to_string()),
+            });
+        }
         if Self::builtin_pack(&item.pack_id) {
             if !self.is_pack_installed(&item.pack_id) {
                 return Some(QueueFailure {
@@ -962,14 +969,12 @@ impl FrameworkHost {
         let root = self.0.pack_root.clone();
         let pack_id = item.pack_id.clone();
         let locale = item.locale.clone();
-        let uninstalled = self.uninstalled_builtin_packs();
         let installed = tokio::task::spawn_blocking(move || {
-            crate::application::agent::query_installed_capability_packs_with_uninstalled(
+            crate::application::agent::query_installed_capability_packs(
                 &root,
                 &locale,
                 false,
                 Some(&pack_id),
-                &uninstalled,
             )
             .map(|packs| !packs.is_empty())
         })

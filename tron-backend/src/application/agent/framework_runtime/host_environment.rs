@@ -12,39 +12,18 @@ impl FrameworkHost {
             return Ok(());
         };
         let mut sources: Vec<(String, Vec<fw::CapabilitySkillSource>)> = Vec::new();
-        if self.is_pack_installed("tron.harness") {
-            let harness = tron_harness_capability::TronHarness::new(Arc::new(HarnessTools), [])
-                .capability_pack();
-            sources.push((
-                "tron.harness".into(),
-                fw::CapabilityPack::registry_skill_sources(&harness),
-            ));
-        }
-        if self.is_pack_installed(eliteforge_agent_capability_official_remote_access::PACK_ID) {
-            let remote_access = super::super::host_remote_access::capability_pack();
-            sources.push((
-                eliteforge_agent_capability_official_remote_access::PACK_ID.into(),
-                fw::CapabilityPack::registry_skill_sources(&remote_access),
-            ));
-        }
-        if self.is_pack_installed(eliteforge_agent_capability_official_development::PACK_ID)
-            && self.is_implementation_enabled("framework.development.skills")
-        {
-            let development = eliteforge_agent_capability_official_development::capability_pack();
-            sources.push((
-                eliteforge_agent_capability_official_development::PACK_ID.into(),
-                fw::CapabilityPack::registry_skill_sources(&development),
-            ));
-        }
-        if self.is_pack_installed("framework.a2ui")
-            && self.is_implementation_enabled("agent.a2ui.skills")
-        {
-            let a2ui = eliteforge_agent_official_plugin_a2ui::A2uiPack::new()
-                .map_err(|e| e.to_string())?;
-            sources.push((
-                "framework.a2ui".into(),
-                fw::CapabilityPack::registry_skill_sources(&a2ui),
-            ));
+        for pack in super::host_pack_registry::host_pack_registry().all() {
+            let meta = pack.meta();
+            if !self.is_pack_active(meta.id)
+                || !super::host_pack_registry::host_pack_registry()
+                    .pack_skills_enabled(meta.id, |id| self.is_implementation_enabled(id))
+            {
+                continue;
+            }
+            let pack_sources = pack.skill_sources()?;
+            if !pack_sources.is_empty() {
+                sources.push((meta.id.to_owned(), pack_sources));
+            }
         }
         let manager =
             eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
@@ -420,11 +399,9 @@ impl FrameworkHost {
                     .any(|item| item.kind == "Plugin" && item.name == plugin_id)
             });
             let source = fw::ToolSource {
-                provider_id: Some(if plugin_id == "tron.harness.tools" {
-                    crate::application::agent::tool_catalog::HARNESS_TOOL_PROVIDER_ID.to_owned()
-                } else {
-                    plugin_id.to_owned()
-                }),
+                provider_id: Some(
+                    super::host_pack_registry::host_pack_registry().tool_provider_id(plugin_id),
+                ),
                 plugin_id: Some(plugin_id.to_owned()),
                 pack_id: pack.map(|pack| pack.id.clone()),
                 adapter_id: None,
@@ -580,180 +557,28 @@ impl FrameworkHost {
         packs: &BTreeMap<String, bool>,
         _implementations: &BTreeMap<String, bool>,
     ) -> Result<FrameworkBuilder, String> {
-        let uninstalled = self.0.uninstalled_builtins.read().unwrap().clone();
         let pack_active = |id: &str| {
-            !uninstalled.contains(id)
-                && packs
-                    .get(id)
-                    .copied()
-                    .unwrap_or_else(|| Self::builtin_pack(id))
+            let lifecycle = super::host_pack_registry::pack_lifecycle(id);
+            if lifecycle == super::host_pack_registry::PackLifecycle::System {
+                return true;
+            }
+            packs
+                .get(id)
+                .copied()
+                .unwrap_or_else(|| lifecycle.is_builtin())
                 && !self.pack_unavailable(id)
         };
-        // Scoped variable provider for declarative `http_tools` and WASM
-        // `host.http`: the same implementation is the factory default and is
-        // also inserted per-run in `RunContext.extensions` (run-scoped wins).
-        let http_declaration_factory =
-            match self.http_variable_provider() {
-                Some(provider) => {
-                    eliteforge_agent_official_plugin_tools_http::HttpDeclarationFactoryPlugin::new()
-                        .with_variable_provider(provider)
-                }
-                None => {
-                    eliteforge_agent_official_plugin_tools_http::HttpDeclarationFactoryPlugin::new()
-                }
-            };
-        let mut builder = Framework::builder()
-            .plugin(
-                self.telemetry()
-                    .await
-                    .map_err(|_| "telemetry initialization failed")?
-                    .plugin()?,
-            )
-            .capability_skills_root(self.0.path.with_extension("skills"))
-            .plugin(
-                eliteforge_agent_official_plugin_agui::AgUiPlugin::new(
-                    eliteforge_agent_official_plugin_agui::AgUiOptions {
-                        capacity: 1024,
-                        max_event_bytes: 4 * 1024 * 1024,
-                        include_error_details: true,
-                        ..Default::default()
-                    },
-                )
-                .map_err(|error| error.to_string())?,
-            )
-            .plugin(self.storage().await.map_err(|e| e.to_string())?.plugin())
-            // Built-in OAuth 2.0/2.1 default engine (`framework.oauth2.default`):
-            // extension point `framework.oauth2-engine`. Capability-pack engines
-            // and explicit user selections still take priority in `engine_for`.
-            .plugin(eliteforge_agent_official_plugin_oauth2::OAuth2DefaultPlugin::new())
-            // Tier 1 declarative HTTP factory: materializes `manifest.http_tools`
-            // into host tool bindings with allowed-host / SSRF / credential
-            // injection guards.
-            .plugin(http_declaration_factory)
-            // Always enable automatic tool output offloading (`64 KiB` text, `0` inline Base64 media)
-            // plus lazy `MediaHydrator` and `artifact_read` using the host LocalStorage artifact root.
-            .capability_pack(
-                eliteforge_agent_capability_official_local_first::tools::tool_output_offload_pack(
-                    Default::default(),
-                ),
-            )
-            // Stable gateway: every other provider's bindings become wrapped
-            // inventory so `request.tools` stays the three base entries plus
-            // the run's native whitelist and provider prompt caches survive.
-            .plugin(eliteforge_agent_official_plugin_tools_discovery::ToolDiscoveryPlugin::new())
-            .plugin(fw::AgentLoopPlugin::named(
-                "tron.continuation-loop",
-                eliteforge_agent_framework::ContinuationLoop,
-            ))
-            .plugin(eliteforge_agent_official_plugin_goal::GoalPlugin)
-            .plugin(eliteforge_agent_official_plugin_react::ReactPlugin)
-            .plugin(fw::AgentLoopPlugin::named(
-                "tron.summary-loop",
-                super::super::summary_loop::SummaryLoop,
-            ))
-            .plugin(fw::ContextAssemblerPlugin::named(
-                "tron.driver.context",
-                fw::DefaultContextAssembler::default(),
-            ))
-            .plugin(eliteforge_agent_framework::ModelRuntimePlugin::new(
-                eliteforge_agent_framework::ModelRuntime::new(
-                    eliteforge_agent_framework::ModelRuntimeUpdate::new("", 0, vec![]),
-                )
-                .map_err(|error| error.to_string())?,
-            ))
-            .plugin(fw::ToolProviderPlugin::new(
-                "tron.connector.tools",
-                connector_tools::HostConnectorTools(Arc::downgrade(&self.0)),
-            ))
-            .plugin(fw::ToolPolicyPlugin::new(
-                "tron.harness.tool-authority",
-                super::super::tools::ToolCatalogPolicy::shared(
-                    self.0.agent_management.get().cloned(),
-                    self.0.skill_registry.get().cloned(),
-                    self.weak(),
-                ),
-            ))
-            .plugin(fw::ToolMiddlewarePlugin::new(
-                "tron.harness.audit",
-                OptionalToolAudit(self.0.observe_enabled.clone()),
-            ));
+        let build_ctx = super::host_pack_registry::HostPackBuildContext { host: self };
+        let mut builder = Framework::builder();
+        for pack in super::host_pack_registry::host_pack_registry().all() {
+            let meta = pack.meta();
+            if meta.lifecycle == super::host_pack_registry::PackLifecycle::System
+                || pack_active(meta.id)
+            {
+                builder = pack.install_into(builder, &build_ctx).await?;
+            }
+        }
         let mut installed = BTreeMap::new();
-        if pack_active("framework.external-agent") {
-            let pack =
-                eliteforge_agent_capability_official_local_first::external::external_agent_pack(
-                    super::super::external::HostExternalAgent,
-                );
-            builder = builder.capability_pack(pack);
-        }
-        if pack_active("framework.local-first") {
-            // Local First is one capability pack over the local-first crate: scoped
-            // local tools, public web fetch and media readers.
-            let pack = eliteforge_agent_capability_official_local_first::tools::scoped_local_tools_pack_with_commands(
-                Arc::new(LocalScope),
-                self.pty(),
-                self.command_tasks(),
-            );
-            builder = builder
-                .capability_pack(pack)
-                .capability_pack(builtin_packs::web_capability_pack())
-                .capability_pack(builtin_packs::media_capability_pack());
-        }
-        if pack_active("auto-routing") {
-            let pack = eliteforge_agent_capability_official_auto_routing::AutoRoutingCapabilityPack(
-                eliteforge_agent_official_plugin_auto_routing::AutoRoutingPlugin::default_routers(),
-            );
-            builder = builder.capability_pack(pack);
-        }
-        if pack_active(
-            eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK,
-        ) {
-            let pack =
-                eliteforge_agent_capability_official_local_first::tools::agent_collaboration_pack();
-            builder = builder.capability_pack(pack);
-        }
-        if pack_active(eliteforge_agent_capability_official_development::PACK_ID) {
-            let pack = eliteforge_agent_capability_official_development::capability_pack();
-            builder = builder.capability_pack(pack);
-        }
-        if pack_active(eliteforge_agent_capability_official_remote_access::PACK_ID) {
-            let pack = super::super::host_remote_access::capability_pack();
-            builder = builder.capability_pack(pack);
-        }
-        if pack_active(tron_harness_capability::PACK_ID) {
-            let harness_pack =
-                tron_harness_capability::TronHarness::new(Arc::new(HarnessTools), [])
-                    .with_tool_policy(tron_harness_capability::TronToolPolicy(Arc::new(
-                        super::super::tools::PlatformPermissionSource(
-                            self.0.agent_management.get().cloned(),
-                        ),
-                    )))
-                    .with_context_preparation(TronContext, 32)
-                    .capability_pack();
-            let delivery_pack = tron_harness_capability::artifact_delivery_pack(
-                tron_harness_capability::ArtifactDeliveryConfig::default(),
-            );
-            let session_plan_pack = tron_harness_capability::session_plan_pack(
-                tron_harness_capability::SessionPlanConfig::default(),
-            );
-            builder = builder
-                .capability_pack(harness_pack)
-                .capability_pack(delivery_pack)
-                .capability_pack(session_plan_pack);
-        }
-        if pack_active(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID) {
-            let pack = eliteforge_agent_official_plugin_a2ui::A2uiPack::new()
-                .map_err(|e| e.to_string())?;
-            builder = builder.capability_pack(pack);
-        }
-        if pack_active(builtin_packs::PERSONAI_PACK_ID) {
-            let pack = builtin_packs::personai_capability_pack(Arc::downgrade(&self.0));
-            builder = builder.capability_pack(pack);
-        }
-        if let Some(skills) = self.0.skill_registry.get() {
-            builder = builder.plugin(eliteforge_agent_official_plugin_skills::SkillsPlugin::new(
-                skills.provider(),
-            ));
-        }
         let manager =
             eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
                 .map_err(|error| error.to_string())?;
@@ -843,19 +668,7 @@ impl FrameworkHost {
         Ok(builder)
     }
     pub(in crate::application::agent::framework_runtime) fn builtin_pack(id: &str) -> bool {
-        matches!(
-            id,
-            "framework.external-agent"
-                | "framework.remote-access"
-                | "framework.a2ui"
-                | "framework.local-first"
-                | "framework.tool-pack.agent-collaboration"
-                | "framework.personai"
-                | "framework.tools.discovery"
-                | "tron.harness"
-                | "auto-routing"
-                | eliteforge_agent_capability_official_development::PACK_ID
-        )
+        super::host_pack_registry::host_pack_registry().contains(id)
     }
     pub(super) fn main_selection(
         &self,
@@ -866,29 +679,27 @@ impl FrameworkHost {
     ) -> Result<AgentSelection, String> {
         let registry = framework.services().map_err(|e| e.to_string())?;
         let impl_enabled = |id: &str| implementations.get(id).copied().unwrap_or(true);
-        let uninstalled = self.0.uninstalled_builtins.read().unwrap().clone();
         let pack_enabled = |id: &str| {
-            !uninstalled.contains(id)
-                && packs
-                    .get(id)
-                    .copied()
-                    .unwrap_or_else(|| Self::builtin_pack(id))
+            let lifecycle = super::host_pack_registry::pack_lifecycle(id);
+            if lifecycle == super::host_pack_registry::PackLifecycle::System {
+                return true;
+            }
+            packs
+                .get(id)
+                .copied()
+                .unwrap_or_else(|| lifecycle.is_builtin())
                 && !self.pack_unavailable(id)
         };
-        if pack_enabled(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID)
-            && registry
-                .get::<eliteforge_agent_official_plugin_a2ui::A2uiService>()
-                .is_none()
-        {
-            return Err(
-                "A2UI is not installed in this Framework; restart the profile to enable it".into(),
-            );
+        let pack_registry = super::host_pack_registry::host_pack_registry();
+        for pack in pack_registry.all() {
+            if pack_enabled(pack.meta().id) {
+                pack.validate_runtime(&registry)?;
+            }
         }
         let installed = self.0.installed_packs.read().unwrap();
         for (id, active) in packs {
             if *active
                 && !Self::builtin_pack(id)
-                && !uninstalled.contains(id)
                 && !self.pack_unavailable(id)
                 && !installed.contains_key(id)
             {
@@ -917,7 +728,7 @@ impl FrameworkHost {
             external_agent: registry
                 .providers::<fw::ExternalAgentService>()
                 .into_iter()
-                .next()
+                .find(|id| impl_enabled(id))
                 .map(str::to_owned),
             model_strategy: match selected_implementations.get("model") {
                 Some(selected)
@@ -929,50 +740,35 @@ impl FrameworkHost {
                 }
                 _ => one(registry.providers::<fw::ModelStrategyService>())?,
             },
-            context_assembler: Some(
-                if pack_enabled("tron.harness") && impl_enabled("framework.context-assembler") {
-                    "framework.context-assembler"
-                } else {
-                    "tron.driver.context"
-                }
-                .into(),
-            ),
+            context_assembler: {
+                let assemblers = registry.providers::<fw::ContextAssemblerService>();
+                assemblers
+                    .iter()
+                    .copied()
+                    .find(|id| {
+                        pack_registry.plugin_owner(id).is_none_or(pack_enabled)
+                            && impl_enabled(id)
+                            && !pack_registry.is_fallback_context_assembler(id)
+                    })
+                    .or_else(|| {
+                        assemblers
+                            .iter()
+                            .copied()
+                            .find(|id| pack_registry.is_fallback_context_assembler(id))
+                    })
+                    .map(str::to_owned)
+            },
             tool_providers: Some(
                 registry
                     .providers::<fw::ToolProviderService>()
                     .into_iter()
                     .filter(|id| {
-                        // Gateway and output offload are host infrastructure and stay ready.
-                        if *id
-                            == "framework.tools.discovery"
-                            || *id
-                                == eliteforge_agent_capability_official_local_first::tools::TOOL_OUTPUT_OFFLOAD_PLUGIN_ID
-                        {
+                        if pack_registry.is_required_plugin(id) {
                             return true;
                         }
                         selected(id)
                             && impl_enabled(id)
-                            && (*id != "agent.a2ui"
-                                || pack_enabled(
-                                    eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID,
-                                ))
-                            && (*id != "tron.harness.tools" || pack_enabled("tron.harness"))
-                            && (*id != "tools.agents"
-                                || pack_enabled(
-                                    eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK,
-                                ))
-                            && (*id != "framework.local.scoped.tools"
-                                || pack_enabled("framework.local-first"))
-                            && (*id != eliteforge_agent_capability_official_remote_access::TOOL_PROVIDER_ID
-                                || pack_enabled(
-                                    eliteforge_agent_capability_official_remote_access::PACK_ID,
-                                ))
-                            && (*id != builtin_packs::PERSONAI_PLUGIN_ID
-                                || pack_enabled(builtin_packs::PERSONAI_PACK_ID))
-                            && (*id != builtin_packs::WEB_PLUGIN_ID
-                                || pack_enabled("framework.local-first"))
-                            && (*id != builtin_packs::MEDIA_PLUGIN_ID
-                                || pack_enabled("framework.local-first"))
+                            && pack_registry.plugin_owner(id).is_none_or(pack_enabled)
                     })
                     .map(str::to_owned)
                     .collect(),
@@ -981,7 +777,7 @@ impl FrameworkHost {
                 registry
                     .providers::<fw::ToolPolicyService>()
                     .into_iter()
-                    .filter(|id| *id == "tron.harness.tool-authority" || impl_enabled(id))
+                    .filter(|id| pack_registry.is_required_plugin(id) || impl_enabled(id))
                     .map(str::to_owned)
                     .collect(),
             ),
@@ -997,24 +793,19 @@ impl FrameworkHost {
                         .iter()
                         .filter(|(pack, _)| {
                             pack_enabled(pack)
-                                && match pack.as_str() {
-                                    eliteforge_agent_capability_official_development::PACK_ID => {
-                                        impl_enabled("framework.development.skills")
-                                    }
-                                    eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID => {
-                                        impl_enabled("agent.a2ui.skills")
-                                    }
-                                    _ => true,
-                                }
+                                && pack_registry.pack_skills_enabled(pack, impl_enabled)
                         })
                         .flat_map(|(_, names)| names.clone())
                         .chain(
-                            (pack_enabled(eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID)
-                                && impl_enabled("agent.a2ui.skills"))
-                            .then(|| {
-                                    eliteforge_agent_official_plugin_a2ui::A2UI_SKILL_NAME
-                                        .to_owned()
-                                }),
+                            pack_registry
+                                .all()
+                                .iter()
+                                .filter(|pack| {
+                                    let id = pack.meta().id;
+                                    pack_enabled(id)
+                                        && pack_registry.pack_skills_enabled(id, impl_enabled)
+                                })
+                                .flat_map(|pack| pack.bundled_skills()),
                         )
                         .collect::<std::collections::BTreeSet<_>>()
                         .into_iter()
@@ -1031,10 +822,11 @@ impl FrameworkHost {
                     })
                     .filter(|id| {
                         selected(id)
-                            && (*id != "agent.a2ui"
-                                || (pack_enabled(
-                                    eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID,
-                                ) && impl_enabled("agent.a2ui.context")))
+                            && pack_registry.is_context_source_enabled(
+                                id,
+                                pack_enabled,
+                                impl_enabled,
+                            )
                     })
                     .map(str::to_owned)
                     .collect(),
@@ -1106,36 +898,21 @@ impl FrameworkHost {
             .map_err(fw::AgentError::InvalidConfiguration)?;
         let packs = self.capability_packs();
         let implementations = self.implementation_state();
-        self.0.observe_enabled.store(
-            implementations
-                .get("tron.tool.audit")
-                .copied()
-                .unwrap_or(true),
-            std::sync::atomic::Ordering::Release,
-        );
+        self.sync_extension_runtime_hooks();
         // Discover before opening the Framework so a failed package lookup cannot
         // leave profile storage or plugin shutdown callbacks without an owner.
         let manager =
             eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
                 .map_err(|e| fw::AgentError::InvalidConfiguration(e.to_string()))?;
         let mut installed_skills = BTreeMap::new();
-        if self.is_pack_active(tron_harness_capability::PACK_ID) {
-            installed_skills.insert(
-                tron_harness_capability::PACK_ID.to_owned(),
-                tron_harness_capability::skill_names()
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>(),
-            );
-        }
-        if self.is_pack_active(eliteforge_agent_capability_official_development::PACK_ID) {
-            installed_skills.insert(
-                eliteforge_agent_capability_official_development::PACK_ID.to_owned(),
-                eliteforge_agent_capability_official_development::skill_names()
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect(),
-            );
+        for pack in super::host_pack_registry::host_pack_registry().all() {
+            let meta = pack.meta();
+            if self.is_pack_active(meta.id) {
+                let skills = pack.bundled_skills();
+                if !skills.is_empty() {
+                    installed_skills.insert(meta.id.to_owned(), skills);
+                }
+            }
         }
         let packages = manager
             .installed()
@@ -1223,7 +1000,7 @@ impl FrameworkHost {
     }
 }
 
-struct OptionalToolAudit(Arc<std::sync::atomic::AtomicBool>);
+pub(super) struct OptionalToolAudit(pub(super) Arc<std::sync::atomic::AtomicBool>);
 #[async_trait::async_trait]
 impl fw::ToolMiddleware for OptionalToolAudit {
     async fn intercept(

@@ -24,9 +24,9 @@ impl fw::ToolProvider for HostConnectorTools {
         }
         entries.push(fw::ToolCatalogEntry {
             descriptor: crate::application::topic::topic_read_tool_descriptor(),
-            domain_code: Some("topic".into()),
+            domain_code: Some("harness_topic".into()),
             category: Some(crate::application::agent::tool_catalog::builtin_category(
-                "tron.connector.tools.topic",
+                "tron.platform",
             )),
         });
         Some(entries)
@@ -108,9 +108,9 @@ impl fw::ToolProvider for HostConnectorTools {
                 crate::application::topic::topic_read_tool_descriptor(),
                 TopicRead(self.0.clone()),
             )
-            .with_domain_code("topic");
+            .with_domain_code("harness_topic");
             binding.category = Some(crate::application::agent::tool_catalog::builtin_category(
-                "tron.connector.tools.topic",
+                "tron.platform",
             ));
             binding.source = fw::ToolSource {
                 provider_id: Some("TopicTools".into()),

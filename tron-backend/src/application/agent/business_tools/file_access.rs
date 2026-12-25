@@ -328,7 +328,6 @@ pub(super) struct ResolvedInputFile {
     pub bytes: Vec<u8>,
     pub workspace_path: Option<PathBuf>,
     pub reference: Value,
-    pub attachment_record: Option<crate::domain::resource::ChatSessionAttachmentRecord>,
 }
 
 fn offloaded_output_reader<'a>(
@@ -538,7 +537,6 @@ pub(super) fn resolve_input_file_bounded(
                 bytes,
                 workspace_path: Some(path.clone()),
                 reference: json!({"kind":"workspace_path","path":path}),
-                attachment_record: None,
             })
         }
         AgentFileRef::SessionAttachment { attachment_code } => {
@@ -590,7 +588,6 @@ pub(super) fn resolve_input_file_bounded(
                     "kind":"session_attachment",
                     "attachmentCode":record.attachment_code,
                 }),
-                attachment_record: Some(record),
             })
         }
         AgentFileRef::OffloadedOutput { id } => {
@@ -608,7 +605,6 @@ pub(super) fn resolve_input_file_bounded(
                 bytes: artifact.bytes,
                 workspace_path: None,
                 reference: json!({"kind":"offloaded_output","id":id}),
-                attachment_record: None,
             })
         }
     }

@@ -29,6 +29,18 @@ pub(super) fn attach(context: &AgentRunContext, session: &str, request: &mut fw:
 }
 
 impl FrameworkHost {
+    pub(crate) fn file_coordination_backend(&self) -> Arc<dyn FileCoordinationBackend> {
+        if let Some(framework) = self.0.framework.get() {
+            framework
+                .services()
+                .ok()
+                .and_then(|services| services.extension::<dyn FileCoordinationBackend>())
+                .unwrap_or_else(default_file_coordination)
+        } else {
+            default_file_coordination()
+        }
+    }
+
     pub(crate) async fn invalidate_file_session(&self, session: &str) -> Result<(), String> {
         // Do not initialize another Framework during deletion or use the
         // storage-only Framework: it does not own the selected file backend.

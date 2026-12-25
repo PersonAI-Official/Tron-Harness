@@ -55,7 +55,6 @@ let systemAgentRegistry: SystemAgentSeed[] = [
     description: "Local CLI coding agent kept as a platform-level fallback executor.",
     models: [
       { modelId: "openai/gpt-4.1", displayName: "OpenAI GPT-4.1" },
-      { modelId: "anthropic/claude-sonnet-4", displayName: "Claude Sonnet 4" },
     ],
     name: "OpenCode",
     platformEnabled: false,

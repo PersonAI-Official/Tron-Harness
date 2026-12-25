@@ -51,9 +51,7 @@ fn failure(error: impl std::fmt::Display) -> fw::AgentError {
 }
 
 fn enabled(host: &FrameworkHost) -> bool {
-    host.is_pack_active(
-        eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK,
-    ) && host.is_implementation_enabled("tools.agents")
+    host.is_tool_provider_active("tools.agents")
 }
 
 pub(super) fn authorize_tools(host: &FrameworkHost, context: &mut AgentRunContext) {
@@ -715,6 +713,7 @@ impl Runtime {
         super::super::tools::attach_artifact_runtime(&host, context, &mut request.extensions)
             .await
             .map_err(failure)?;
+        super::super::tools::attach_workspace_file_access(&host, &mut request.extensions);
         if let Some(resources) = &host.0.resources {
             request.extensions.insert(
                 eliteforge_agent_official_plugin_tools_local::CommandOutputCaptureService(

@@ -21,15 +21,15 @@ use tron_i18n::t;
 const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_OUTPUT_BYTES: usize = 65536;
 
+pub(crate) use office::office_format_decoders;
+
 pub(super) fn tools(resources: ResourceService) -> Vec<Arc<dyn Tool>> {
     [
         "worktree_list",
         "worktree_create",
         "worktree_select",
-        "word_read",
         "word_create",
         "word_replace_text",
-        "excel_read",
         "excel_write",
     ]
     .into_iter()

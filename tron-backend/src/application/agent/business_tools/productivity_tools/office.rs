@@ -9,6 +9,249 @@ use tron_i18n::t;
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 const WORD_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
+fn active_error(message: impl ToString) -> eliteforge_agent_core::ToolError {
+    eliteforge_agent_core::ToolError::Failed(message.to_string())
+}
+
+fn is_zip_header(head: &[u8]) -> bool {
+    head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") || head.starts_with(b"PK\x07\x08")
+}
+
+pub(crate) fn office_format_decoders() -> Vec<eliteforge_agent_core::FileFormatDecoderPlugin> {
+    vec![
+        eliteforge_agent_core::FileFormatDecoderPlugin::new(
+            "tron.office.decoder.docx",
+            DocxFormatDecoder,
+        ),
+        eliteforge_agent_core::FileFormatDecoderPlugin::new(
+            "tron.office.decoder.xlsx",
+            XlsxFormatDecoder,
+        ),
+    ]
+}
+
+struct DocxFormatDecoder;
+
+#[async_trait::async_trait]
+impl eliteforge_agent_core::FileFormatDecoder for DocxFormatDecoder {
+    fn format_id(&self) -> &'static str {
+        "office.docx"
+    }
+
+    fn priority(&self) -> i32 {
+        80
+    }
+
+    fn matches(
+        &self,
+        probe: &eliteforge_agent_core::FileProbe<'_>,
+        options: &eliteforge_agent_core::FileReadDecodeOptions,
+    ) -> bool {
+        if options.spreadsheet.is_some() {
+            return false;
+        }
+        if options
+            .document
+            .as_ref()
+            .is_some_and(|d| d.start_page.is_some() || d.end_page.is_some())
+        {
+            return false;
+        }
+        probe.extension().as_deref() == Some("docx") && is_zip_header(probe.head_bytes)
+    }
+
+    async fn decode(
+        &self,
+        handle: &dyn eliteforge_agent_core::ResolvedFileHandle,
+        options: &eliteforge_agent_core::FileReadDecodeOptions,
+        context: &eliteforge_agent_core::RunContext,
+    ) -> Result<eliteforge_agent_core::ToolOutput, eliteforge_agent_core::ToolError> {
+        let bytes = handle.read_all(MAX_FILE_BYTES as usize, context).await?;
+        let path = handle.workspace_path().map(str::to_owned);
+        let file_name = handle.file_name().unwrap_or("document.docx").to_owned();
+        let file_ref = handle.canonical_reference();
+        let start = options
+            .document
+            .as_ref()
+            .and_then(|d| d.start_paragraph)
+            .unwrap_or(0);
+        let limit = options
+            .document
+            .as_ref()
+            .and_then(|d| d.limit)
+            .unwrap_or(100)
+            .clamp(1, 500);
+        let data = tokio::task::spawn_blocking(move || {
+            let entries = package(&bytes, "en-US").map_err(|e| active_error(e.to_string()))?;
+            let xml = xml_document(&entries, "en-US").map_err(|e| active_error(e.to_string()))?;
+            let doc = roxmltree::Document::parse(xml).map_err(active_error)?;
+            let paragraphs = doc
+                .descendants()
+                .filter(|node| node.has_tag_name((WORD_NS, "p")))
+                .collect::<Vec<_>>();
+            let mut total_bytes = 0usize;
+            let mut result = Vec::new();
+            for (index, paragraph) in paragraphs.iter().enumerate().skip(start).take(limit) {
+                let content = paragraph
+                    .descendants()
+                    .filter(|node| {
+                        node.ancestors()
+                            .find(|ancestor| ancestor.has_tag_name((WORD_NS, "p")))
+                            == Some(*paragraph)
+                    })
+                    .filter_map(|node| {
+                        if node.has_tag_name((WORD_NS, "t")) {
+                            node.text()
+                        } else if node.has_tag_name((WORD_NS, "br")) {
+                            Some("\n")
+                        } else if node.has_tag_name((WORD_NS, "tab")) {
+                            Some("\t")
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<String>();
+                if total_bytes + content.len() > MAX_OUTPUT_BYTES {
+                    if result.is_empty() {
+                        return Err(active_error(
+                            "single paragraph exceeds maximum output size",
+                        ));
+                    }
+                    break;
+                }
+                total_bytes += content.len();
+                result.push(json!({
+                    "index": index,
+                    "text": content,
+                    "inTable": paragraph.ancestors().any(|node| node.has_tag_name((WORD_NS, "tbl"))),
+                }));
+            }
+            Ok::<_, eliteforge_agent_core::ToolError>(json!({
+                "path": path,
+                "fileName": file_name,
+                "fileRef": file_ref,
+                "paragraphs": result,
+                "totalParagraphs": paragraphs.len(),
+                "nextParagraph": if start + result.len() < paragraphs.len() {
+                    Some(start + result.len())
+                } else {
+                    None
+                },
+            }))
+        })
+        .await
+        .map_err(active_error)??;
+        let mut output = eliteforge_agent_core::ToolOutput::text(data.to_string());
+        output.structured = Some(data);
+        Ok(output)
+    }
+}
+
+struct XlsxFormatDecoder;
+
+#[async_trait::async_trait]
+impl eliteforge_agent_core::FileFormatDecoder for XlsxFormatDecoder {
+    fn format_id(&self) -> &'static str {
+        "office.xlsx"
+    }
+
+    fn priority(&self) -> i32 {
+        80
+    }
+
+    fn matches(
+        &self,
+        probe: &eliteforge_agent_core::FileProbe<'_>,
+        options: &eliteforge_agent_core::FileReadDecodeOptions,
+    ) -> bool {
+        if options.document.is_some() {
+            return false;
+        }
+        probe.extension().as_deref() == Some("xlsx") && is_zip_header(probe.head_bytes)
+    }
+
+    async fn decode(
+        &self,
+        handle: &dyn eliteforge_agent_core::ResolvedFileHandle,
+        options: &eliteforge_agent_core::FileReadDecodeOptions,
+        context: &eliteforge_agent_core::RunContext,
+    ) -> Result<eliteforge_agent_core::ToolOutput, eliteforge_agent_core::ToolError> {
+        let bytes = handle.read_all(MAX_FILE_BYTES as usize, context).await?;
+        let path = handle.workspace_path().map(str::to_owned);
+        let file_name = handle.file_name().unwrap_or("workbook.xlsx").to_owned();
+        let file_ref = handle.canonical_reference();
+        let spreadsheet = options.spreadsheet.clone().unwrap_or_default();
+        let data = tokio::task::spawn_blocking(move || {
+            let _ = package(&bytes, "en-US").map_err(|e| active_error(e.to_string()))?;
+            let book =
+                umya_spreadsheet::reader::xlsx::read_reader(Cursor::new(&bytes), true)
+                    .map_err(active_error)?;
+            let sheets = book
+                .sheet_collection()
+                .iter()
+                .map(|sheet| sheet.name().to_string())
+                .collect::<Vec<_>>();
+            let Some(sheet_name) = spreadsheet.sheet.as_deref() else {
+                return Ok::<_, eliteforge_agent_core::ToolError>(json!({
+                    "path": path,
+                    "fileName": file_name,
+                    "fileRef": file_ref,
+                    "sheets": sheets,
+                }));
+            };
+            let sheet = book.sheet_by_name(sheet_name).map_err(active_error)?;
+            let row = spreadsheet.start_row.unwrap_or(1) as u64;
+            let rows = spreadsheet.rows.unwrap_or(50).clamp(1, 200) as u64;
+            let column = spreadsheet.start_column.unwrap_or(1) as u64;
+            let columns = spreadsheet.columns.unwrap_or(20).clamp(1, 100) as u64;
+            if row < 1
+                || row > 1_048_576
+                || row + rows - 1 > 1_048_576
+                || column < 1
+                || column > 16_384
+                || column + columns - 1 > 16_384
+            {
+                return Err(active_error("spreadsheet range out of bounds"));
+            }
+            let mut cells = Vec::new();
+            let mut total_bytes = 0usize;
+            for r in row..row + rows {
+                for c in column..column + columns {
+                    if let Some(cell) = sheet.cell((c as u32, r as u32)) {
+                        let value = cell.value().to_string();
+                        let formula = cell.formula().to_string();
+                        total_bytes += value.len() + formula.len();
+                        if total_bytes > MAX_OUTPUT_BYTES {
+                            return Err(active_error(
+                                "spreadsheet range exceeds maximum output size",
+                            ));
+                        }
+                        cells.push(json!({
+                            "row": r,
+                            "column": c,
+                            "value": value,
+                            "formula": formula,
+                        }));
+                    }
+                }
+            }
+            Ok(json!({
+                "path": path,
+                "fileName": file_name,
+                "fileRef": file_ref,
+                "sheet": sheet_name,
+                "cells": cells,
+                "formulaValues": "cached; not recalculated by this tool",
+            }))
+        })
+        .await
+        .map_err(active_error)??;
+        let mut output = eliteforge_agent_core::ToolOutput::text(data.to_string());
+        output.structured = Some(data);
+        Ok(output)
+    }
+}
+
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")

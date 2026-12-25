@@ -43,14 +43,12 @@ export function SystemConfigTable() {
   const { document, error, loading, save, saving } = useSystemConfig();
   const [changes, setChanges] = useState<Record<string, SystemConfigValue>>({});
   const [numericDrafts, setNumericDrafts] = useState<Record<string, string>>({});
-  const [expanded, setExpanded] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     const targetId = new URLSearchParams(location.search).get(settingHighlightParam);
     if (!targetId || !targetId.startsWith("general.system-config.")) return;
     const [, , groupId] = targetId.split(".");
-    setExpanded(true);
     if (groupId) {
       setExpandedGroups((current) => {
         if (current.has(groupId)) return current;
@@ -111,26 +109,14 @@ export function SystemConfigTable() {
           </h2>
           <InfoTooltip ariaLabel={t("settingsGeneral.systemConfig.help")}>{t("settingsGeneral.systemConfig.description")}</InfoTooltip>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {dirtyItems.length > 0 && <Button disabled={saving || hasInvalidThreshold} onClick={() => void handleSave()}>
+        {dirtyItems.length > 0 && <div className="flex flex-wrap items-center gap-3">
+          <Button disabled={saving || hasInvalidThreshold} onClick={() => void handleSave()}>
             {saving ? t("settingsGeneral.systemConfig.actions.saving") : t("settingsGeneral.systemConfig.actions.save", { count: dirtyItems.length })}
-          </Button>}
-          <Button
-            aria-controls="system-config-groups"
-            aria-expanded={expanded}
-            aria-label={t(`settingsGeneral.systemConfig.actions.${expanded ? "collapseLabel" : "expandLabel"}`)}
-            size="sm"
-            type="button"
-            variant="ghost"
-            onClick={() => setExpanded((current) => !current)}
-          >
-            {t(`settingsGeneral.systemConfig.actions.${expanded ? "collapse" : "expand"}`)}
-            <ChevronRight aria-hidden="true" data-icon="inline-end" className={`size-4 transition-transform motion-reduce:transition-none ${expanded ? "-rotate-90" : "rotate-90"}`} />
           </Button>
-        </div>
+        </div>}
       </div>
 
-        <div aria-labelledby="system-config-title" hidden={!expanded} id="system-config-groups" role="region">
+        <div aria-labelledby="system-config-title" id="system-config-groups" role="region">
           {loading && <p className="text-sm text-[var(--color-on-surface-variant)]">{t("settingsGeneral.systemConfig.loading")}</p>}
           {Boolean(error) && !loading && <p className="rounded-lg bg-[var(--color-error-container)] p-3 text-sm text-[var(--color-on-error-container)]">{error instanceof Error ? error.message : t("settingsGeneral.systemConfig.messages.loadFailed")}</p>}
 
@@ -198,16 +184,12 @@ export function SystemConfigTable() {
                         <div className="space-y-1">
                         <TextInput
                           aria-label={label}
-                          aria-describedby={defaultCommand ? `system-config-default-${item.path.replaceAll(".", "-")}` : undefined}
                           disabled={saving}
                           placeholder={item.sensitive ? t("settingsGeneral.systemConfig.sensitivePlaceholder") : defaultCommand}
                           type={item.sensitive ? "password" : "text"}
                           value={value === null ? "" : String(value)}
                           onChange={(event) => update(item.path, item.valueType === "number" ? (event.target.value === "" ? null : Number(event.target.value)) : (item.path.includes(".prices.") && event.target.value === "" ? null : event.target.value))}
                         />
-                        {defaultCommand && <p id={`system-config-default-${item.path.replaceAll(".", "-")}`} className="text-xs text-[var(--color-on-surface-variant)]">
-                          {t("settingsGeneral.systemConfig.defaultCommand", { command: defaultCommand })}
-                        </p>}
                         </div>
                       )}
                     </div>

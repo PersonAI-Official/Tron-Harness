@@ -22,9 +22,9 @@ pub enum TurnStateAdapter {
 impl TurnStateAdapter {
     pub fn new(protocol: AgentModelProtocol, responses_stateful_enabled: bool) -> Self {
         match protocol {
-            AgentModelProtocol::ChatCompletions
-            | AgentModelProtocol::Anthropic
-            | AgentModelProtocol::Gemini => Self::Chat(ChatTranscriptState::default()),
+            AgentModelProtocol::ChatCompletions | AgentModelProtocol::Gemini => {
+                Self::Chat(ChatTranscriptState::default())
+            }
             AgentModelProtocol::Responses => {
                 if responses_stateful_enabled {
                     Self::Responses(ResponsesItemState::default())

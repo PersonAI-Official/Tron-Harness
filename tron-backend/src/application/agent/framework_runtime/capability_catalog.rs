@@ -59,6 +59,12 @@ pub struct CapabilityPackInfo {
     /// Stable classification. `provider` is localized for display, so it must
     /// not be compared with the literal "External".
     pub builtin: bool,
+    /// Three-tier lifecycle governing disable and uninstall rules.
+    pub lifecycle: super::host::PackLifecycle,
+    /// Whether this pack can be disabled at runtime.
+    pub can_disable: bool,
+    /// Whether this pack can be uninstalled from disk.
+    pub can_uninstall: bool,
     pub kind: String,
     pub category: Option<String>,
     pub contents: Vec<CapabilityContentInfo>,
@@ -349,36 +355,13 @@ pub fn capability_pack_installed(root: &std::path::Path, id: &str) -> bool {
     })
 }
 
-pub fn builtin_pack_plugin_ids(id: &str) -> &'static [&'static str] {
-    contents::builtin_plugins(id)
-}
-
 pub fn query_installed_capability_packs(
     root: &std::path::Path,
     locale: &str,
     include_contents: bool,
     id: Option<&str>,
 ) -> Result<Vec<CapabilityPackInfo>, String> {
-    query_installed_capability_packs_with_uninstalled(
-        root,
-        locale,
-        include_contents,
-        id,
-        &std::collections::BTreeSet::new(),
-    )
-}
-
-pub fn query_installed_capability_packs_with_uninstalled(
-    root: &std::path::Path,
-    locale: &str,
-    include_contents: bool,
-    id: Option<&str>,
-    uninstalled_builtins: &std::collections::BTreeSet<String>,
-) -> Result<Vec<CapabilityPackInfo>, String> {
-    let mut packs: Vec<CapabilityPackInfo> = capability_pack_entries(include_contents, id, locale)
-        .into_iter()
-        .filter(|pack| !uninstalled_builtins.contains(&pack.id))
-        .collect();
+    let mut packs: Vec<CapabilityPackInfo> = capability_pack_entries(include_contents, id, locale);
     // Built-in pack labels are stable resource keys resolved with the request
     // locale; installed pack metadata belongs to its provider.
     for pack in packs.iter_mut() {
@@ -453,6 +436,9 @@ pub fn query_installed_capability_packs_with_uninstalled(
             updated_at: None,
             effective: false,
             builtin: false,
+            lifecycle: super::host::PackLifecycle::External,
+            can_disable: true,
+            can_uninstall: true,
             kind: "capability".into(),
             category: manifest.category.clone(),
             dependencies: graph.dependencies_of(&manifest.id),
@@ -471,78 +457,14 @@ pub fn query_installed_capability_packs_with_uninstalled(
 
 /// Stable resource keys for a built-in capability pack label.
 fn builtin_pack_text_keys(id: &str) -> Option<(&'static str, &'static str)> {
-    Some(match id {
-        "framework.external-agent" => (
-            "agent_runtime.capability.pack.external_agent.name",
-            "agent_runtime.capability.pack.external_agent.description",
-        ),
-        "framework.local-first" => (
-            "agent_runtime.capability.pack.local_first.name",
-            "agent_runtime.capability.pack.local_first.description",
-        ),
-        eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK => (
-            "agent_runtime.capability.pack.agent_collaboration.name",
-            "agent_runtime.capability.pack.agent_collaboration.description",
-        ),
-        eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID => (
-            "agent_runtime.capability.pack.a2ui.name",
-            "agent_runtime.capability.pack.a2ui.description",
-        ),
-        "framework.personai" => (
-            "agent_runtime.capability.pack.personai.name",
-            "agent_runtime.capability.pack.personai.description",
-        ),
-        eliteforge_agent_capability_official_development::PACK_ID => (
-            "agent_runtime.capability.pack.development.name",
-            "agent_runtime.capability.pack.development.description",
-        ),
-        eliteforge_agent_capability_official_remote_access::PACK_ID => (
-            "agent_runtime.capability.pack.remote_access.name",
-            "agent_runtime.capability.pack.remote_access.description",
-        ),
-        "tron.harness" => (
-            "agent_runtime.capability.pack.tron_harness.name",
-            "agent_runtime.capability.pack.tron_harness.description",
-        ),
-        "auto-routing" => (
-            "agent_runtime.capability.pack.auto_routing.name",
-            "agent_runtime.capability.pack.auto_routing.description",
-        ),
-        _ => return None,
-    })
-}
-
-/// Canonical English category labels for built-in capability packs.
-///
-/// Registry categories use the same English labels, so shared buckets such as
-/// `tools` and `development` merge instead of appearing twice.
-fn builtin_pack_category(id: &str) -> Option<&'static str> {
-    Some(match id {
-        "framework.local-first" => "tools",
-        "framework.external-agent"
-        | eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK => {
-            "agent collaboration"
-        }
-        eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID
-        | eliteforge_agent_capability_official_development::PACK_ID
-        | "tron.harness" => "development",
-        "framework.personai"
-        | eliteforge_agent_capability_official_remote_access::PACK_ID
-        | "auto-routing" => "platform services",
-        _ => return None,
-    })
+    let meta = super::host::host_pack_registry::host_pack_registry()
+        .get(id)?
+        .meta();
+    Some((meta.name_key, meta.description_key))
 }
 
 pub fn builtin_pack_categories() -> Vec<String> {
-    [
-        "tools",
-        "agent collaboration",
-        "development",
-        "platform services",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect()
+    super::host::host_pack_registry::host_pack_registry().categories()
 }
 
 /// Card description of an installed pack: the provider's localized
@@ -620,6 +542,9 @@ pub fn install_capability_pack(
         updated_at: None,
         effective: false,
         builtin: false,
+        lifecycle: super::host::PackLifecycle::External,
+        can_disable: true,
+        can_uninstall: true,
         kind: "capability".into(),
         category: installed.manifest.category.clone(),
         dependencies: graph.dependencies_of(&installed.manifest.id),
@@ -636,115 +561,47 @@ fn capability_pack_entries(
     id: Option<&str>,
     locale: &str,
 ) -> Vec<CapabilityPackInfo> {
-    [
-        (
-            "framework.external-agent",
-            "External Agent",
-            "External Agent Invocation and Session Bridge",
-            "EliteForge",
-            env!("TRON_FRAMEWORK_VERSION"),
-            Some("2026-09-27"),
-        ),
-        (
-            "framework.local-first",
-            "Local First",
-            "Scoped local tools, public web fetch and media reading",
-            "EliteForge",
-            env!("TRON_FRAMEWORK_VERSION"),
-            Some("2026-12-21"),
-        ),
-        (
-            eliteforge_agent_capability_official_local_first::tools::AGENT_COLLABORATION_PACK,
-            "Agent Collaboration",
-            "Named child-agent delegation and independent threads",
-            "EliteForge",
-            env!("TRON_FRAMEWORK_VERSION"),
-            Some("2026-10-09"),
-        ),
-        (
-            eliteforge_agent_official_plugin_a2ui::A2UI_PACK_ID,
-            "A2UI Interfaces",
-            "Optional interactive cards, forms, guidance and skills for A2UI v0.9.1 clients",
-            "EliteForge",
-            env!("TRON_FRAMEWORK_VERSION"),
-            Some("2026-10-10"),
-        ),
-        (
-            "framework.personai",
-            "PersonAI",
-            "Web search, image generation, task querying and AIGC detection with host credentials",
-            "EliteForge",
-            env!("TRON_FRAMEWORK_VERSION"),
-            Some("2026-10-10"),
-        ),
-        (
-            eliteforge_agent_capability_official_development::PACK_ID,
-            "EliteForge Agent Development",
-            "Framework and Agent UI development skills, including the Tron capability scaffold generator",
-            "EliteForge",
-            eliteforge_agent_capability_official_development::PACK_VERSION,
-            Some("2026-11-12"),
-        ),
-        (
-            eliteforge_agent_capability_official_remote_access::PACK_ID,
-            "Remote Access",
-            "Mobile pairing, short-lived access tokens and remote listener management for PersonAI products",
-            "EliteForge",
-            env!("TRON_FRAMEWORK_VERSION"),
-            Some("2026-11-14"),
-        ),
-        (
-            "auto-routing",
-            "Auto Routing",
-            "Provider-neutral automatic model routing policies",
-            "EliteForge",
-            env!("TRON_FRAMEWORK_VERSION"),
-            Some("2026-12-21"),
-        ),
-        (
-            "tron.harness",
-            "Tron Harness",
-            "Tron context, business tool policy and bundled theme / self-learning skills",
-            "Tron",
-            env!("CARGO_PKG_VERSION"),
-            Some("2026-10-10"),
-        ),
-    ]
-    .into_iter()
-    .filter(|entry| id.is_none_or(|id| entry.0 == id))
-    .map(
-        |(id, name, description, provider, version, updated_at)| CapabilityPackInfo {
-            last_error: None,
-            configurable: super::host::host_pack_configuration::builtin_pack_configurable(id),
-            contents: if include_contents {
-                builtin_contents(id, locale)
-            } else {
-                vec![]
-            },
-            id: id.into(),
-            name: name.into(),
-            version: version.into(),
-            cua_driver_sdk_version: None,
-            description: description.into(),
-            readme: if include_contents {
-                readme::builtin_readme(id, locale)
-            } else {
-                None
-            },
-            provider: provider.into(),
-            updated_at: updated_at.map(str::to_owned),
-            effective: true,
-            builtin: true,
-            kind: "capability".into(),
-            category: builtin_pack_category(id).map(str::to_owned),
-            // Built-in packs have no on-disk manifest; dependents are patched
-            // in by the installed-pack queries.
-            dependencies: vec![],
-            dependents: vec![],
-            external_accounts: vec![],
-        },
-    )
-    .collect()
+    super::host::host_pack_registry::host_pack_registry()
+        .all()
+        .iter()
+        .filter(|pack| id.is_none_or(|target| pack.meta().id == target))
+        .map(|pack| {
+            let meta = pack.meta();
+            CapabilityPackInfo {
+                last_error: None,
+                configurable: super::host::host_pack_configuration::builtin_pack_configurable(
+                    meta.id,
+                ),
+                contents: if include_contents {
+                    builtin_contents(meta.id, locale)
+                } else {
+                    vec![]
+                },
+                id: meta.id.into(),
+                name: meta.name.into(),
+                version: meta.version.into(),
+                cua_driver_sdk_version: None,
+                description: meta.description.into(),
+                readme: if include_contents {
+                    pack.readme(locale)
+                } else {
+                    None
+                },
+                provider: meta.provider.into(),
+                updated_at: meta.updated_at.map(str::to_owned),
+                effective: true,
+                builtin: meta.lifecycle.is_builtin(),
+                lifecycle: meta.lifecycle,
+                can_disable: meta.lifecycle.can_disable(),
+                can_uninstall: meta.lifecycle.can_uninstall(),
+                kind: "capability".into(),
+                category: Some(meta.category.to_owned()),
+                dependencies: vec![],
+                dependents: vec![],
+                external_accounts: vec![],
+            }
+        })
+        .collect()
 }
 
 pub fn capability_pack_catalog_with_state(
@@ -752,7 +609,11 @@ pub fn capability_pack_catalog_with_state(
 ) -> Vec<CapabilityPackInfo> {
     let mut packs = capability_pack_catalog();
     for pack in packs.iter_mut() {
-        pack.effective = enabled.get(&pack.id).copied().unwrap_or(true);
+        pack.effective = if pack.lifecycle == super::host::PackLifecycle::System {
+            true
+        } else {
+            enabled.get(&pack.id).copied().unwrap_or(true)
+        };
     }
     CapabilityPackInfo::sync_dependent_enabled(&mut packs);
     packs
@@ -812,21 +673,6 @@ fn extension_point_selection_mode(point: &str) -> ExtensionSelectionMode {
     }
 }
 
-fn is_builtin_pack_id(id: &str) -> bool {
-    matches!(
-        id,
-        "framework.external-agent"
-            | "framework.local-first"
-            | "framework.tool-pack.agent-collaboration"
-            | "framework.a2ui"
-            | "framework.personai"
-            | "framework.remote-access"
-            | "tron.harness"
-            | "auto-routing"
-    ) || id == eliteforge_agent_capability_official_development::PACK_ID
-        || id == eliteforge_agent_capability_official_remote_access::PACK_ID
-}
-
 struct BuiltinExtension {
     implementation_id: &'static str,
     raw_extension_point: &'static str,
@@ -839,218 +685,39 @@ struct BuiltinExtension {
     provider_pack_exists: bool,
 }
 
+fn host_core_extension_rows() -> Vec<BuiltinExtension> {
+    vec![BuiltinExtension {
+        implementation_id: "framework.model.connection.tron",
+        raw_extension_point: "framework.chat-model",
+        extension_name: "Model",
+        implementation: "TronChatModel",
+        description: "Tron chat model connection",
+        description_key: Some("capabilities.extension.model.connection.description"),
+        provider_pack_id: "framework.model.connection.tron",
+        provider: "Tron",
+        provider_pack_exists: false,
+    }]
+}
+
 fn builtin_extension_rows() -> Vec<BuiltinExtension> {
-    vec![
-        BuiltinExtension {
-            implementation_id: "framework.model.connection.tron",
-            raw_extension_point: "framework.chat-model",
-            extension_name: "Model",
-            implementation: "TronChatModel",
-            description: "Tron chat model connection",
-            description_key: Some("capabilities.extension.model.connection.description"),
-            provider_pack_id: "framework.model.connection.tron",
-            provider: "Tron",
-            provider_pack_exists: false,
-        },
-        BuiltinExtension {
-            implementation_id: "framework.local.scoped.tools",
-            raw_extension_point: "framework.tool-provider",
-            extension_name: "Tool",
-            implementation: "ScopedLocalToolsPlugin",
-            description: "Scoped local file, command and PTY tools",
-            description_key: Some("capabilities.extension.tools.local_scoped.description"),
-            provider_pack_id: "framework.local-first",
-            provider: "EliteForge",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "tron.harness.tools",
-            raw_extension_point: "framework.tool-provider",
-            extension_name: "Tool",
-            implementation: "Tron HarnessTools",
-            description: "Tron business tool provider",
-            description_key: Some("capabilities.extension.tools.harness.description"),
-            provider_pack_id: "tron.harness",
-            provider: "Tron",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "tron.harness.tool-permissions",
-            raw_extension_point: "framework.tool-policy",
-            extension_name: "Tool Policy",
-            implementation: "TronToolPolicy",
-            description: "Platform tool permissions and risk approval",
-            description_key: Some("capabilities.extension.tool_policy.description"),
-            provider_pack_id: "tron.harness",
-            provider: "Tron",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "tools.agents",
-            raw_extension_point: "framework.tool-provider",
-            extension_name: "Tool",
-            implementation: "AgentToolsPlugin",
-            description: "Child-agent and independent thread tools",
-            description_key: Some("capabilities.extension.tools.collaboration.description"),
-            provider_pack_id: "framework.tool-pack.agent-collaboration",
-            provider: "EliteForge",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "agent.a2ui",
-            raw_extension_point: "framework.tool-provider",
-            extension_name: "Tool",
-            implementation: "A2uiService",
-            description: "Publish, expand and manage interactive surfaces",
-            description_key: Some("capabilities.extension.tools.a2ui.description"),
-            provider_pack_id: "framework.a2ui",
-            provider: "EliteForge",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "framework.development.skills",
-            raw_extension_point: "framework.skills",
-            extension_name: "Skill",
-            implementation: "EliteForge Agent Development Skills",
-            description: "Embedded Framework integration, Agent UI integration and UI theme guidance",
-            description_key: Some("capabilities.extension.skill.development.description"),
-            provider_pack_id: eliteforge_agent_capability_official_development::PACK_ID,
-            provider: "EliteForge",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "agent.a2ui.skills",
-            raw_extension_point: "framework.skills",
-            extension_name: "Skill",
-            implementation: "A2UI Guidance",
-            description: "A2UI interface instructions and reference resources",
-            description_key: Some("capabilities.extension.skill.a2ui.description"),
-            provider_pack_id: "framework.a2ui",
-            provider: "EliteForge",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "agent.a2ui.context",
-            raw_extension_point: "framework.context-contributor",
-            extension_name: "Context",
-            implementation: "A2UI Guidance",
-            description: "Negotiated A2UI catalog and usage guidance",
-            description_key: Some("capabilities.extension.context.a2ui.description"),
-            provider_pack_id: "framework.a2ui",
-            provider: "EliteForge",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "capability.personai",
-            raw_extension_point: "framework.tool-provider",
-            extension_name: "Tool",
-            implementation: "PersonAiToolProvider",
-            description: "Account-bound remote tools",
-            description_key: Some("capabilities.extension.tools.personai.description"),
-            provider_pack_id: "framework.personai",
-            provider: "EliteForge",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "framework.web.tools",
-            raw_extension_point: "framework.tool-provider",
-            extension_name: "Tool",
-            implementation: "WebToolsPlugin",
-            description: "Public webpage fetching",
-            description_key: Some("capabilities.extension.tools.web.description"),
-            provider_pack_id: "framework.local-first",
-            provider: "EliteForge",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "framework.media.tools",
-            raw_extension_point: "framework.tool-provider",
-            extension_name: "Tool",
-            implementation: "MediaToolsPlugin",
-            description: "Scoped image and PDF readers",
-            description_key: Some("capabilities.extension.tools.media.description"),
-            provider_pack_id: "framework.local-first",
-            provider: "EliteForge",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "framework.remote-access.tools",
-            raw_extension_point: "framework.tool-provider",
-            extension_name: "Tool",
-            implementation: "RemoteAccessTools",
-            description: "Mobile pairing, access tokens and remote listener controls",
-            description_key: Some("capabilities.extension.tools.remote_access.description"),
-            provider_pack_id: eliteforge_agent_capability_official_remote_access::PACK_ID,
-            provider: "EliteForge",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "tron.tool.audit",
-            raw_extension_point: "framework.tool-middleware",
-            extension_name: "Observe",
-            implementation: "ToolAudit middleware",
-            description: "Tool audit middleware",
-            description_key: Some("capabilities.extension.observe.audit.description"),
-            provider_pack_id: "tron.tool.audit",
-            provider: "Tron",
-            provider_pack_exists: false,
-        },
-        BuiltinExtension {
-            implementation_id: "framework.context-assembler",
-            raw_extension_point: "framework.context-assembler",
-            extension_name: "Context",
-            implementation: "TronContext + bounded context preparation",
-            description: "Bounded Tron context preparation",
-            description_key: Some("capabilities.extension.context.harness.description"),
-            provider_pack_id: "tron.harness",
-            provider: "Tron",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "framework.external-agent",
-            raw_extension_point: "framework.external-agent",
-            extension_name: "External Agent",
-            implementation: "HostExternalAgent",
-            description: "Host adapter for external Agent execution and session bridging",
-            description_key: Some("capabilities.extension.external_agent.host.description"),
-            provider_pack_id: "framework.external-agent",
-            provider: "Tron",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "framework.loop",
-            raw_extension_point: "framework.agent-loop",
-            extension_name: "Runtime",
-            implementation: "Independent ExternalAgentLoop",
-            description: "Independent external execution with native session ownership and observation events",
-            description_key: Some("capabilities.extension.external_agent.runtime.description"),
-            provider_pack_id: "framework.external-agent",
-            provider: "EliteForge",
-            provider_pack_exists: true,
-        },
-        BuiltinExtension {
-            implementation_id: "framework.storage.local",
-            raw_extension_point: "framework.conversation-store",
-            extension_name: "Storage",
-            implementation: "LocalStoragePlugin",
-            description: "Local SQLite and filesystem storage",
-            description_key: Some("capabilities.extension.storage.local.description"),
-            provider_pack_id: "framework.storage.local",
-            provider: "EliteForge",
-            provider_pack_exists: false,
-        },
-        BuiltinExtension {
-            implementation_id: "framework.oauth2.default",
-            raw_extension_point: "framework.oauth2-engine",
-            extension_name: "OAuth 2.1",
-            implementation: "Framework OAuth2 default engine",
-            description: "Built-in OAuth 2.0 / 2.1 + MCP discovery engine",
-            description_key: Some("capabilities.extension.oauth2.default.description"),
-            provider_pack_id: "framework.oauth2.default",
-            provider: "EliteForge",
-            provider_pack_exists: false,
-        },
-    ]
+    let mut rows = host_core_extension_rows();
+    for pack in super::host::host_pack_registry::host_pack_registry().all() {
+        let pack_id = pack.meta().id;
+        for ext in pack.extensions() {
+            rows.push(BuiltinExtension {
+                implementation_id: ext.implementation_id,
+                raw_extension_point: ext.raw_extension_point,
+                extension_name: ext.extension_name,
+                implementation: ext.implementation,
+                description: ext.description,
+                description_key: ext.description_key,
+                provider_pack_id: pack_id,
+                provider: ext.provider,
+                provider_pack_exists: true,
+            });
+        }
+    }
+    rows
 }
 
 fn builtin_extension_implementations(locale: &str) -> Vec<ExtensionImplementationInfo> {
@@ -1101,9 +768,6 @@ fn builtin_extension_implementations(locale: &str) -> Vec<ExtensionImplementatio
 fn core_service_name_key(id: &str) -> Option<&'static str> {
     Some(match id {
         "framework.model.connection.tron" => "capabilities.extension.model.connection.name",
-        "tron.tool.audit" => "capabilities.extension.observe.audit.name",
-        "framework.storage.local" => "capabilities.extension.storage.local.name",
-        "framework.oauth2.default" => "capabilities.extension.oauth2.default.name",
         _ => return None,
     })
 }
@@ -1121,9 +785,13 @@ fn pack_enabled_for(
         // Core host services have no capability pack switch.
         return true;
     }
+    let lifecycle = super::host::host_pack_registry::pack_lifecycle(pack_id);
+    if lifecycle == super::host::PackLifecycle::System {
+        return true;
+    }
     match packs.get(pack_id) {
         Some(enabled) => *enabled,
-        None => is_builtin_pack_id(pack_id),
+        None => lifecycle.is_builtin(),
     }
 }
 
@@ -1177,6 +845,13 @@ fn finalize_extension_statuses(
             item.can_toggle = false;
             continue;
         }
+        if super::host::host_pack_registry::host_pack_registry()
+            .is_required_extension(&item.implementation_id)
+        {
+            item.status = ExtensionImplementationStatus::Required;
+            item.can_toggle = false;
+            continue;
+        }
         let enabled = implementations
             .get(&item.implementation_id)
             .copied()
@@ -1211,13 +886,9 @@ pub fn extension_implementation_catalog_with_state(
     packs: &std::collections::BTreeMap<String, bool>,
     implementations: &std::collections::BTreeMap<String, bool>,
     selected_implementations: &std::collections::BTreeMap<String, String>,
-    uninstalled_builtins: &std::collections::BTreeSet<String>,
     locale: &str,
 ) -> Vec<ExtensionImplementationInfo> {
-    let mut items: Vec<ExtensionImplementationInfo> = builtin_extension_implementations(locale)
-        .into_iter()
-        .filter(|item| !uninstalled_builtins.contains(&item.provider_pack_id))
-        .collect();
+    let mut items: Vec<ExtensionImplementationInfo> = builtin_extension_implementations(locale);
     for item in items.iter_mut() {
         item.pack_enabled =
             pack_enabled_for(packs, &item.provider_pack_id, item.provider_pack_exists);
@@ -1233,29 +904,10 @@ pub fn installed_extension_implementations(
     selected_implementations: &std::collections::BTreeMap<String, String>,
     locale: &str,
 ) -> Result<Vec<ExtensionImplementationInfo>, String> {
-    installed_extension_implementations_with_uninstalled(
-        root,
-        packs,
-        implementations,
-        selected_implementations,
-        locale,
-        &std::collections::BTreeSet::new(),
-    )
-}
-
-pub fn installed_extension_implementations_with_uninstalled(
-    root: &std::path::Path,
-    packs: &std::collections::BTreeMap<String, bool>,
-    implementations: &std::collections::BTreeMap<String, bool>,
-    selected_implementations: &std::collections::BTreeMap<String, String>,
-    locale: &str,
-    uninstalled_builtins: &std::collections::BTreeSet<String>,
-) -> Result<Vec<ExtensionImplementationInfo>, String> {
     let mut items: Vec<ExtensionImplementationInfo> = extension_implementation_catalog_with_state(
         packs,
         implementations,
         selected_implementations,
-        uninstalled_builtins,
         locale,
     );
     for (_, _, manifest) in latest_installed_manifests(root)? {

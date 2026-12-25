@@ -261,8 +261,8 @@ help:
 	@echo "  make desktop-clean     Remove desktop build artifacts"
 	@echo ""
 	@echo "Skill commands:"
-	@echo "  make skill-memory-dreaming-check"
-	@echo "                    Validate the memory dreaming skill"
+	@echo "  make skill-self-learning-check"
+	@echo "                    Validate the self-learning skill"
 	@echo "  make skill-theme-check"
 	@echo "                    Validate the theme skill"
 	@echo "  make skill-creator-check"
@@ -591,9 +591,9 @@ desktop-clean:
 	$(call REMOVE_FILE,$(ELECTRON_DIR)/resources/update-config.json)
 	$(call REMOVE,$(ELECTRON_DIR)/node_modules)
 
-.PHONY: skill-memory-dreaming-check
-skill-memory-dreaming-check:
-	$(PYTHON) "$(SKILL_VALIDATOR)" tron-backend/crates/tron-harness-capability/skills/eliteforge-memory-dreaming
+.PHONY: skill-self-learning-check
+skill-self-learning-check:
+	$(PYTHON) "$(SKILL_VALIDATOR)" tron-backend/crates/tron-harness-capability/skills/self-learning
 
 .PHONY: skill-theme-check
 skill-theme-check:

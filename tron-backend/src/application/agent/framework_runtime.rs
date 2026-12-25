@@ -44,16 +44,14 @@ impl From<crate::domain::agent::AgentError> for NativeResumeError {
 mod host_remote_access;
 pub use capability_catalog::{
     CapabilityPackInfo, ExtensionImplementationInfo, ExtensionImplementationStatus,
-    ExtensionSelectionMode, builtin_pack_categories, builtin_pack_plugin_ids,
-    capability_pack_catalog, capability_pack_catalog_with_state, capability_pack_installed,
+    ExtensionSelectionMode, builtin_pack_categories, capability_pack_catalog, capability_pack_catalog_with_state, capability_pack_installed,
     extension_implementation_catalog, extension_implementation_catalog_with_state,
     install_capability_pack, installed_capability_packs, installed_extension_implementations,
-    installed_extension_implementations_with_uninstalled, query_installed_capability_packs,
-    query_installed_capability_packs_with_uninstalled,
+    query_installed_capability_packs,
 };
 pub use host::{
     AssistantThreadCatalogItem, CapabilityQueueEnqueueError, CapabilityQueueSnapshot,
-    FrameworkHost, SubagentRecord, SubagentView, ThreadFeedback, ThreadFeedbackSink,
+    FrameworkHost, PackLifecycle, SubagentRecord, SubagentView, ThreadFeedback, ThreadFeedbackSink,
 };
 pub(crate) use host::{
     ImplementationToggleError, PackConfigurationError, PackConfigurationSnapshot, PendingSudoInput,

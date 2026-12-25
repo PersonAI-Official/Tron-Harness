@@ -31,7 +31,6 @@ impl From<AgentModelProtocol> for sdk::AgentModelProtocol {
             AgentModelProtocol::ChatCompletions => Self::ChatCompletions,
             AgentModelProtocol::Responses => Self::Responses,
             AgentModelProtocol::Embeddings => Self::Embeddings,
-            AgentModelProtocol::Anthropic => Self::Anthropic,
             AgentModelProtocol::Gemini => Self::Gemini,
         }
     }
@@ -43,7 +42,6 @@ impl From<sdk::AgentModelProtocol> for AgentModelProtocol {
             sdk::AgentModelProtocol::ChatCompletions => Self::ChatCompletions,
             sdk::AgentModelProtocol::Responses => Self::Responses,
             sdk::AgentModelProtocol::Embeddings => Self::Embeddings,
-            sdk::AgentModelProtocol::Anthropic => Self::Anthropic,
             sdk::AgentModelProtocol::Gemini => Self::Gemini,
         }
     }

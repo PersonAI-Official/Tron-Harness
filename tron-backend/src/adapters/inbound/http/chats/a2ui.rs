@@ -37,12 +37,20 @@ pub struct StateResponse {
     pending_interactions: Vec<a2ui::InteractionSurface>,
 }
 async fn service(state: &AppState) -> Result<std::sync::Arc<a2ui::A2uiService>, fw::AgentError> {
-    state
+    let services = state
         .agent_framework
         .runtime_framework()
         .await
         .map_err(|_| fw::AgentError::Run("Framework unavailable".into()))?
-        .services()?
+        .services()?;
+    let enabled = services
+        .providers::<a2ui::A2uiService>()
+        .into_iter()
+        .any(|id| state.agent_framework.is_implementation_enabled(id));
+    if !enabled {
+        return Err(fw::AgentError::Run("A2UI unavailable".into()));
+    }
+    services
         .get::<a2ui::A2uiService>()
         .ok_or_else(|| fw::AgentError::Run("A2UI unavailable".into()))
 }
@@ -54,9 +62,7 @@ pub async fn state(
     if let Err(error) = app.chats.get_session(&session) {
         return super::error_mapper::chat_error_response(error);
     }
-    if !app.agent_framework.is_pack_active(a2ui::A2UI_PACK_ID)
-        || !app.agent_framework.is_implementation_enabled("agent.a2ui")
-    {
+    let Ok(svc) = service(&app).await else {
         return Json(ApiResponse::success(StateResponse {
             session_id: session,
             revision: 0,
@@ -64,8 +70,8 @@ pub async fn state(
             pending_interactions: vec![],
         }))
         .into_response();
-    }
-    let result = async { service(&app).await?.state(&session).await }.await;
+    };
+    let result = svc.state(&session).await;
     match result {
         Ok(s) => Json(ApiResponse::success(StateResponse {
             session_id: s.session_id,
@@ -87,11 +93,10 @@ pub async fn action(
     if let Err(e) = app.chats.ensure_session_writable(&session) {
         return super::error_mapper::chat_error_response(e);
     }
-    if !app.agent_framework.is_pack_active(a2ui::A2UI_PACK_ID)
-        || !app.agent_framework.is_implementation_enabled("agent.a2ui")
-    {
-        return error(fw::AgentError::State(fw::StateError::NotFound), locale);
-    }
+    let service = match service(&app).await {
+        Ok(s) => s,
+        Err(_) => return error(fw::AgentError::State(fw::StateError::NotFound), locale),
+    };
     let Json(request) = match request {
         Ok(v) => v,
         Err(_) => {
@@ -100,10 +105,6 @@ pub async fn action(
                 locale,
             );
         }
-    };
-    let service = match service(&app).await {
-        Ok(s) => s,
-        Err(e) => return error(e, locale),
     };
     let input = a2ui::ActionInput {
         action_id: request.action_id,

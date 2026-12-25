@@ -1,0 +1,4 @@
+interface:
+  display_name: "Self-learning Skill"
+  short_description: "Incrementally analyze verified experience by batch and continue the existing Skill generation, validation, and approval workflow."
+  default_prompt: "Use $self-learning to distill reusable Skills following the host batch protocol."

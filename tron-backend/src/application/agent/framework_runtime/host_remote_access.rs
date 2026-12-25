@@ -53,6 +53,7 @@ impl fw::ToolProvider for PlatformCategorizedTools {
             entries
                 .into_iter()
                 .map(|mut entry| {
+                    entry.domain_code = Some("harness_remote_access".into());
                     entry.category = Some(platform_category());
                     entry
                 })
@@ -63,6 +64,7 @@ impl fw::ToolProvider for PlatformCategorizedTools {
     async fn lease(&self, run: &fw::RunContext) -> Result<fw::ToolLease, fw::AgentError> {
         let mut lease = self.inner.lease(run).await?;
         for tool in &mut lease.tools {
+            tool.domain_code = Some("harness_remote_access".into());
             tool.category = Some(platform_category());
         }
         Ok(lease)

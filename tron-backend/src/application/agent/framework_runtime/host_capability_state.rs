@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     path::Path,
 };
@@ -12,8 +12,6 @@ struct CapabilityState {
     implementations: BTreeMap<String, bool>,
     #[serde(default)]
     selected_implementations: BTreeMap<String, String>,
-    #[serde(default)]
-    uninstalled_builtins: BTreeSet<String>,
     #[serde(default)]
     configurations: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
@@ -55,7 +53,6 @@ pub(super) fn load_capability_state(
     BTreeMap<String, bool>,
     BTreeMap<String, bool>,
     BTreeMap<String, String>,
-    BTreeSet<String>,
 ) {
     fs::read(path)
         .ok()
@@ -65,7 +62,6 @@ pub(super) fn load_capability_state(
                 state.packs,
                 state.implementations,
                 state.selected_implementations,
-                state.uninstalled_builtins,
             )
         })
         .unwrap_or_default()
@@ -74,11 +70,9 @@ pub(super) fn load_capability_state(
 pub(super) fn persist_pack_state(
     path: &Path,
     packs: &BTreeMap<String, bool>,
-    uninstalled_builtins: &BTreeSet<String>,
 ) -> Result<(), String> {
     let mut state = read_state(path)?;
     state.packs = packs.clone();
-    state.uninstalled_builtins = uninstalled_builtins.clone();
     write_state(path, &state)
 }
 

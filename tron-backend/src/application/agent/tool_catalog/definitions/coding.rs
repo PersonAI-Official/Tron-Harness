@@ -3,7 +3,7 @@ use serde_json::json;
 use crate::domain::agent::{ToolAvailabilityState, ToolOperationKind};
 
 use super::{
-    ToolCatalogDefinition, file_reference_schema, file_source_selector_schema,
+    ToolCatalogDefinition, file_source_selector_schema,
     saved_file_reference_schema, schema,
 };
 
@@ -36,19 +36,6 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
             sample_result_summary_i18n_key: "",
         },
         ToolCatalogDefinition {
-            tool_code: "fs.read_text",
-            tool_name: "fs_read_text".into(),
-            domain_code: "fs",
-            category_code: "system.command",
-            name_i18n_key: "",
-            description_i18n_key: "",
-            operation_kind: ToolOperationKind::Query,
-            input_schema: official_schema("fs_read_text"),
-            module_owner: "coding",
-            availability_state: ToolAvailabilityState::Available,
-            sample_result_summary_i18n_key: "",
-        },
-        ToolCatalogDefinition {
             tool_code: "chat_attachment.list",
             tool_name: "chat_attachment_list".into(),
             domain_code: "chat_attachment",
@@ -68,67 +55,6 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
             module_owner: "coding",
             availability_state: ToolAvailabilityState::Available,
             sample_result_summary_i18n_key: "agent.toolCatalog.tools.chat_attachment.list.sampleResultSummary",
-        },
-        ToolCatalogDefinition {
-            tool_code: "chat_attachment.read_text",
-            tool_name: "chat_attachment_read_text".into(),
-            domain_code: "chat_attachment",
-            category_code: "document.media",
-            name_i18n_key: "agent.toolCatalog.tools.chat_attachment.read_text.name",
-            description_i18n_key: "agent.toolCatalog.tools.chat_attachment.read_text.description",
-            operation_kind: ToolOperationKind::Query,
-            input_schema: schema(
-                "agent.toolCatalog.tools.chat_attachment.read_text.description",
-                json!([
-                    { "attachmentCode": "ATTACHMENT-1", "startByte": 0, "maxBytes": 65536 },
-                    { "fileRef": { "kind": "offloaded_output", "id": "00000000-0000-4000-8000-000000000000" }, "offset": 0, "maxBytes": 65536 }
-                ]),
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "fileRef": saved_file_reference_schema(),
-                        "attachmentCode": { "type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.read_text.params.attachmentCode" },
-                        "startByte": { "type": "integer", "minimum": 0, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.read_text.params.startByte" },
-                        "offset": { "type": "integer", "minimum": 0, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.read_text.params.offset" },
-                        "maxBytes": { "type": "integer", "minimum": 1, "maximum": 262144, "default": 65536, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.read_text.params.maxBytes" }
-                    },
-                    "allOf": [file_source_selector_schema("attachmentCode")],
-                    "additionalProperties": false
-                }),
-            ),
-            module_owner: "coding",
-            availability_state: ToolAvailabilityState::Available,
-            sample_result_summary_i18n_key: "agent.toolCatalog.tools.chat_attachment.read_text.sampleResultSummary",
-        },
-        ToolCatalogDefinition {
-            tool_code: "chat_attachment.parse_json",
-            tool_name: "chat_attachment_parse_json".into(),
-            domain_code: "chat_attachment",
-            category_code: "document.media",
-            name_i18n_key: "agent.toolCatalog.tools.chat_attachment.parse_json.name",
-            description_i18n_key: "agent.toolCatalog.tools.chat_attachment.parse_json.description",
-            operation_kind: ToolOperationKind::Query,
-            input_schema: schema(
-                "agent.toolCatalog.tools.chat_attachment.parse_json.description",
-                json!([
-                    { "fileRef": {"kind":"session_attachment", "attachmentCode": "ATTACHMENT-1"}, "jsonPath": "/topics" },
-                    { "fileRef": {"kind":"offloaded_output", "id": "00000000-0000-4000-8000-000000000000"}, "jsonPath": "/items" }
-                ]),
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "fileRef": file_reference_schema(),
-                        "attachmentCode": { "type": "string", "minLength": 1, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.parse_json.params.attachmentCode" },
-                        "jsonPath": { "type": "string", "default": "", "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.parse_json.params.jsonPath" },
-                        "maxValueBytes": { "type": "integer", "minimum": 1, "maximum": 262144, "default": 65536, "x-i18n-description-key": "agent.toolCatalog.tools.chat_attachment.parse_json.params.maxValueBytes" }
-                    },
-                    "allOf": [file_source_selector_schema("attachmentCode")],
-                    "additionalProperties": false
-                }),
-            ),
-            module_owner: "coding",
-            availability_state: ToolAvailabilityState::Available,
-            sample_result_summary_i18n_key: "agent.toolCatalog.tools.chat_attachment.parse_json.sampleResultSummary",
         },
         ToolCatalogDefinition {
             tool_code: "chat_attachment.save",

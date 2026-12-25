@@ -1,8 +1,6 @@
 //! Join the GitHub registry catalog to this profile's installed runtime, before paging local filters.
 use crate::application::{
-    agent::{
-        CapabilityPackInfo, FrameworkHost, query_installed_capability_packs_with_uninstalled,
-    },
+    agent::{CapabilityPackInfo, FrameworkHost, query_installed_capability_packs},
     capability::{
         error::CapabilityCenterError,
         github_registry::{
@@ -52,6 +50,9 @@ pub struct CenterPack {
     pub enabled: bool,
     pub last_error: Option<String>,
     pub builtin: bool,
+    pub lifecycle: crate::application::agent::PackLifecycle,
+    pub can_disable: bool,
+    pub can_uninstall: bool,
     pub update_available: bool,
     pub update_check_failed: bool,
     pub file_size: Option<u64>,
@@ -101,6 +102,11 @@ impl CenterPack {
             enabled: local.is_some_and(|p| p.effective),
             last_error: last_error.or_else(|| local.and_then(|p| p.last_error.clone())),
             builtin: local.is_some_and(|p| p.builtin),
+            lifecycle: local
+                .map(|p| p.lifecycle)
+                .unwrap_or(crate::application::agent::PackLifecycle::External),
+            can_disable: local.map(|p| p.can_disable).unwrap_or(true),
+            can_uninstall: local.map(|p| p.can_uninstall).unwrap_or(true),
             update_available,
             update_check_failed: false,
             file_size: Some(latest.file_size),
@@ -136,6 +142,11 @@ impl CenterPack {
             enabled: local.is_some_and(|p| p.effective),
             last_error: local.and_then(|p| p.last_error.clone()),
             builtin: local.is_some_and(|p| p.builtin),
+            lifecycle: local
+                .map(|p| p.lifecycle)
+                .unwrap_or(crate::application::agent::PackLifecycle::External),
+            can_disable: local.map(|p| p.can_disable).unwrap_or(true),
+            can_uninstall: local.map(|p| p.can_uninstall).unwrap_or(true),
             update_available,
             update_check_failed: false,
             file_size: Some(detail.file_size),
@@ -173,6 +184,9 @@ impl CenterPack {
             enabled: pack.effective,
             last_error: pack.last_error,
             builtin,
+            lifecycle: pack.lifecycle,
+            can_disable: pack.can_disable,
+            can_uninstall: pack.can_uninstall,
             update_available: false,
             update_check_failed: failed,
             file_size: None,
@@ -184,34 +198,6 @@ impl CenterPack {
             platform_scope,
             platforms,
             compatible_with_current_platform: compatible,
-        }
-    }
-
-    fn uninstalled_builtin(pack: CapabilityPackInfo) -> Self {
-        Self {
-            pack_id: pack.id,
-            release_id: None,
-            name: pack.name,
-            description: pack.description,
-            author: pack.provider,
-            version: pack.version,
-            source: "official".into(),
-            category: pack.category,
-            installed_version: None,
-            enabled: false,
-            last_error: None,
-            builtin: true,
-            update_available: false,
-            update_check_failed: false,
-            file_size: None,
-            downloads: None,
-            stars: None,
-            repo_url: None,
-            platform: None,
-            runtime: None,
-            platform_scope: PlatformScope::Universal,
-            platforms: vec![],
-            compatible_with_current_platform: true,
         }
     }
 }
@@ -232,10 +218,9 @@ pub async fn installed(
 ) -> Result<Vec<CapabilityPackInfo>, CapabilityCenterError> {
     let root = host.pack_root().to_path_buf();
     let locale = locale.to_owned();
-    let uninstalled = host.uninstalled_builtin_packs();
     let errors = host.pack_errors();
     let mut records = tokio::task::spawn_blocking(move || {
-        query_installed_capability_packs_with_uninstalled(&root, &locale, false, None, &uninstalled)
+        query_installed_capability_packs(&root, &locale, false, None)
     })
     .await
     .map_err(|_| CapabilityCenterError::StorageFailed)?
@@ -353,26 +338,6 @@ pub async fn page(
                 // universal); platform-specific packs for other hosts stay hidden.
                 if record.compatible_with_current_platform {
                     records.push(record);
-                }
-            }
-            let uninstalled = host.uninstalled_builtin_packs();
-            let dir = host.pack_root().to_path_buf();
-            let loc = locale.to_owned();
-            if let Ok(Ok(all_builtins)) = tokio::task::spawn_blocking(move || {
-                crate::application::agent::query_installed_capability_packs(
-                    &dir, &loc, false, None,
-                )
-            })
-            .await
-            {
-                for pack in all_builtins {
-                    if !pack.builtin
-                        || !uninstalled.contains(&pack.id)
-                        || records.iter().any(|r| r.pack_id == pack.id)
-                    {
-                        continue;
-                    }
-                    records.push(CenterPack::uninstalled_builtin(pack));
                 }
             }
         }

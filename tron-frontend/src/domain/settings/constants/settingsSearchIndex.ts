@@ -28,7 +28,7 @@ export const settingsNavKeywords: Readonly<Record<string, readonly string[]>> = 
   "/settings/appearance": ["appearance", "theme", "skin", "dark", "light", "font", "size", "background", "wallpaper", "sidebar", "motion", "animation", "typing", "typewriter", "外观", "主题", "皮肤", "深色", "浅色", "字体", "字号", "背景", "壁纸", "动效", "动画", "打字"],
   "/settings/shortcuts": ["shortcuts", "hotkey", "keybinding", "keyboard", "快捷键", "热键", "按键", "键盘"],
   "/settings/update-sources": ["update", "source", "sources", "mirror", "github", "personai", "release", "wsl", "更新源", "更新源管理", "更新", "镜像", "版本"],
-  "/settings/model-providers": ["model", "provider", "llm", "openai", "anthropic", "claude", "gemini", "deepseek", "api key", "endpoint", "模型", "供应商", "大模型", "密钥"],
+  "/settings/model-providers": ["model", "provider", "llm", "openai", "gemini", "deepseek", "api key", "endpoint", "模型", "供应商", "大模型", "密钥"],
   "/settings/automatic-routers": ["router", "routing", "auto", "voice", "stt", "tts", "vision", "路由", "自动路由", "语音"],
   "/settings/context-layout": ["context", "layout", "memory", "prompt", "上下文", "上下文配置"],
   "/settings/prompts": ["prompt", "system prompt", "template", "提示词", "模板"],

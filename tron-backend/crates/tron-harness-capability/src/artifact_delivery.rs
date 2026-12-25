@@ -22,7 +22,7 @@ use eliteforge_agent_core::{
     AgentError, CapabilityPackBuilder, ContextBlock, ContextContributor, ContextContributorPlugin,
     ContextInput, ContextSourceKind, ManagedDeveloperPrompts, Message, OutputEvent, RunContext,
     Tool, ToolBinding, ToolCatalogEntry, ToolCategory, ToolDescriptor, ToolError, ToolLease,
-    ToolOutput, ToolProvider, ToolProviderPlugin,
+    ToolOperationKind, ToolOutput, ToolProvider, ToolProviderPlugin,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -435,12 +435,13 @@ fn descriptor(max_files: usize) -> ToolDescriptor {
             }
         }),
     )
+    .with_operation_kind(ToolOperationKind::Command)
 }
 
 /// Catalog category shown by the host tool settings page. Every leased tool
 /// must declare one; the catalog rejects uncategorized bindings.
 pub fn tool_category() -> ToolCategory {
-    ToolCategory::named("tron.artifact-delivery.tool", "Artifact delivery")
+    ToolCategory::named("tron.platform", "Platform tools")
 }
 
 /// Tool provider registered by the pack.
@@ -464,7 +465,7 @@ impl ToolProvider for ArtifactToolProvider {
     fn catalog_metadata(&self) -> Option<Vec<ToolCatalogEntry>> {
         Some(vec![ToolCatalogEntry {
             descriptor: descriptor(self.config.max_files_per_call),
-            domain_code: Some("artifacts".into()),
+            domain_code: Some("harness_artifacts".into()),
             category: Some(tool_category()),
         }])
     }
@@ -483,7 +484,7 @@ impl ToolProvider for ArtifactToolProvider {
                     config: self.config.clone(),
                 },
             )
-            .with_domain_code("artifacts")
+            .with_domain_code("harness_artifacts")
             .with_category(tool_category()),
         ]))
     }
