@@ -37,7 +37,6 @@ export const systemConfigDescriptions = {
   "systemAgents_codexCommand": "Command or executable path for the Codex external agent; defaults to codex. It must be available to the backend process. Leave blank to disable scanning.",
   "systemAgents_opencodeCommand": "Command or executable path for the OpenCode external agent; defaults to opencode. It must be available to the backend process. Leave blank to disable scanning.",
   "systemAgents_dshCommand": "Command or executable path for the DeepSeek Harness external agent; defaults to dsh. On macOS, the desktop bundle is checked if the default command is not on PATH. Leave empty to stop scanning. Login credentials are managed by dsh.",
-  "variableCrypto_keyBase64": "Base64 encryption key for sensitive public-variable values. Migrate existing encrypted values before changing the key, or old values cannot be decrypted.",
   "resource_storage_defaultProfile": "Storage profile used by default for new file resources. It must reference a configured entry in profiles.",
   "shortTermMemory_context_defaultContextWindowTokens": "Fallback context-window size in tokens when the model does not report one. A known model window takes priority; this cannot enlarge the model window.",
   "shortTermMemory_compaction_autoEnabled": "Enables automatic conversation-history compression. At budget thresholds it generates summaries while preserving required recent turns and tool interactions. Disabled means history is not compressed automatically.",

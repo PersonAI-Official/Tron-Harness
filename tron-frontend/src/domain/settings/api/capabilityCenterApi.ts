@@ -58,6 +58,11 @@ export interface CenterPack {
   /** `declarative` | `wasm` | `native`. Optional on older backends. */
   runtime?: CapabilityRuntimeKind | string | null;
   compatibleWithCurrentPlatform: boolean;
+  /**
+   * Enabled skills in this pack that no Agent is assigned to. Zero when the
+   * pack is not enabled, has no skills, or the backend predates the field.
+   */
+  unassignedSkillCount?: number | null;
 }
 
 export interface CenterPage {

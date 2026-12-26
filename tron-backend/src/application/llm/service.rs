@@ -156,6 +156,57 @@ impl LlmRuntimeService {
         })
     }
 
+    pub async fn probe_text_with_config(
+        &self,
+        config: &RuntimeModelConfig,
+    ) -> Result<String, String> {
+        let output = self.client.generate(config, "Reply with OK only.").await?;
+        let trimmed = output.trim();
+        if trimmed.is_empty() {
+            return Err("text generation response was empty".into());
+        }
+        Ok(trimmed.to_owned())
+    }
+
+    pub async fn probe_embedding_with_config(
+        &self,
+        config: &RuntimeModelConfig,
+        dimensions: Option<usize>,
+    ) -> Result<usize, String> {
+        let vector = match dimensions {
+            Some(dimension) => {
+                let (vectors, _) = self
+                    .client
+                    .embed_batch_with_model(config, &["ping".to_owned()], dimension)
+                    .await?;
+                vectors
+                    .into_iter()
+                    .next()
+                    .map(|v| v.values)
+                    .ok_or_else(|| "embedding response was empty".to_owned())?
+            }
+            None => self.client.embed(config, "ping").await?,
+        };
+        if vector.is_empty() {
+            return Err("embedding response contained an empty vector".into());
+        }
+        Ok(vector.len())
+    }
+
+    pub async fn probe_rerank_with_config(
+        &self,
+        config: &RuntimeModelConfig,
+    ) -> Result<usize, String> {
+        let hits = self
+            .client
+            .rerank(config, "ping", &["ping".to_owned()], Some(1))
+            .await?;
+        if hits.is_empty() {
+            return Err("rerank response contained no results".into());
+        }
+        Ok(hits.len())
+    }
+
     /// Pin the existing resolved model before indexing any document chunks.
     pub fn resolve_embedding_index_model_code(
         &self,

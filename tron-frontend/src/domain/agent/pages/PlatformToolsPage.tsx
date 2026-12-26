@@ -208,17 +208,9 @@ export function PlatformToolsPage() {
                           <p className="font-medium text-[var(--color-on-surface)]">{tool.name || tool.toolName}</p>
                           {tool.name && tool.name !== tool.toolName && <p className="mt-1 break-all font-mono text-xs text-[var(--color-on-surface-variant)]">{tool.toolName}</p>}
                           {tool.assignable === false && <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">{tool.disabledReason || pageT("categories.unavailable", "Unavailable")}</p>}
-                          <details className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-                            <summary>{pageT("categories.source", "Source")}: {tool.source?.providerId ?? tool.source?.pluginId ?? pageT("categories.unknown", "Unknown")}</summary>
-                            <dl className="mt-1 space-y-0.5">
-                              {([
-                                ["pack", tool.source?.packId],
-                                ["plugin", tool.source?.pluginId],
-                              ] as const).filter(([, value]) => value).map(([key, value]) => (
-                                <div key={key}><dt className="inline">{pageT(`categories.${key}`, key)}: </dt><dd className="inline break-all">{value}</dd></div>
-                              ))}
-                            </dl>
-                          </details>
+                          <p className="mt-1 break-all text-xs text-[var(--color-on-surface-variant)]">
+                            {tool.source?.packId ?? pageT("categories.unknown", "Unknown")}
+                          </p>
                         </td>
                         <td className="px-4 py-2.5 text-[13px] text-[var(--color-on-surface-variant)]">{tool.description}</td>
                         <td className="whitespace-nowrap px-4 py-2.5">{tool.operationKind === "unknown" ? pageT("categories.unknownKind", "Undeclared") : t(`common:toolOperationKind.${tool.operationKind}`, { defaultValue: tool.operationKind })}</td>

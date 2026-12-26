@@ -11,8 +11,8 @@ use crate::{
     adapters::inbound::http::auth::RequestAuthContext,
     application::mcp::{McpOAuthDiscoverySummary, McpOAuthStatusView, McpService},
     domain::mcp::{
-        McpServerAuthKind, PlatformMcpServerListQuery, PlatformMcpServerRecord,
-        WorkspaceMcpServerListQuery,
+        McpAuthReadiness, McpServerAuthKind, PlatformMcpServerListQuery,
+        PlatformMcpServerRecord, WorkspaceMcpServerListQuery,
     },
     response::ApiResponse,
 };
@@ -58,16 +58,12 @@ pub async fn list_platform_servers(
             let statuses = mcp
                 .mcp_oauth_status_map(&auth.user().user_code, &records)
                 .await;
-            Json(ApiResponse::protocol_success(
-                records
-                    .into_iter()
-                    .map(|server| {
-                        let oauth_status = statuses.get(&server.server_code).cloned();
-                        server_assignment_vo(&mcp, &auth, server, oauth_status)
-                    })
-                    .collect::<Vec<_>>(),
-            ))
-            .into_response()
+            let mut items = Vec::with_capacity(records.len());
+            for server in records {
+                let oauth_status = statuses.get(&server.server_code).cloned();
+                items.push(server_assignment_vo(&mcp, &auth, server, oauth_status).await);
+            }
+            Json(ApiResponse::protocol_success(items)).into_response()
         }
         Err(error) => mcp_error_response(error),
     }
@@ -81,12 +77,9 @@ pub async fn get_platform_server(
     match mcp.get_platform_server(&server_code) {
         Ok(record) => {
             let oauth_status = server_oauth_status(&mcp, &auth, &record).await;
-            Json(ApiResponse::success(server_assignment_vo(
-                &mcp,
-                &auth,
-                record,
-                oauth_status,
-            )))
+            Json(ApiResponse::success(
+                server_assignment_vo(&mcp, &auth, record, oauth_status).await,
+            ))
             .into_response()
         }
         Err(error) => mcp_error_response(error),
@@ -103,12 +96,9 @@ pub async fn create_platform_server(
             let oauth_status = server_oauth_status(&mcp, &auth, &record).await;
             (
                 StatusCode::CREATED,
-                Json(ApiResponse::success(server_assignment_vo(
-                    &mcp,
-                    &auth,
-                    record,
-                    oauth_status,
-                ))),
+                Json(ApiResponse::success(
+                    server_assignment_vo(&mcp, &auth, record, oauth_status).await,
+                )),
             )
                 .into_response()
         }
@@ -147,12 +137,9 @@ pub async fn patch_platform_server(
     match mcp.update_platform_server(&server_code, request.into()) {
         Ok(record) => {
             let oauth_status = server_oauth_status(&mcp, &auth, &record).await;
-            Json(ApiResponse::success(server_assignment_vo(
-                &mcp,
-                &auth,
-                record,
-                oauth_status,
-            )))
+            Json(ApiResponse::success(
+                server_assignment_vo(&mcp, &auth, record, oauth_status).await,
+            ))
             .into_response()
         }
         Err(error) => mcp_error_response(error),
@@ -176,12 +163,9 @@ pub async fn verify_platform_server(
     {
         Ok(record) => {
             let oauth_status = server_oauth_status(&mcp, &auth, &record).await;
-            Json(ApiResponse::success(server_assignment_vo(
-                &mcp,
-                &auth,
-                record,
-                oauth_status,
-            )))
+            Json(ApiResponse::success(
+                server_assignment_vo(&mcp, &auth, record, oauth_status).await,
+            ))
             .into_response()
         }
         Err(error) => mcp_error_response(error),
@@ -196,12 +180,9 @@ pub async fn enable_platform_server(
     match mcp.enable_platform_server(&server_code) {
         Ok(record) => {
             let oauth_status = server_oauth_status(&mcp, &auth, &record).await;
-            Json(ApiResponse::success(server_assignment_vo(
-                &mcp,
-                &auth,
-                record,
-                oauth_status,
-            )))
+            Json(ApiResponse::success(
+                server_assignment_vo(&mcp, &auth, record, oauth_status).await,
+            ))
             .into_response()
         }
         Err(error) => mcp_error_response(error),
@@ -216,12 +197,9 @@ pub async fn disable_platform_server(
     match mcp.disable_platform_server(&server_code) {
         Ok(record) => {
             let oauth_status = server_oauth_status(&mcp, &auth, &record).await;
-            Json(ApiResponse::success(server_assignment_vo(
-                &mcp,
-                &auth,
-                record,
-                oauth_status,
-            )))
+            Json(ApiResponse::success(
+                server_assignment_vo(&mcp, &auth, record, oauth_status).await,
+            ))
             .into_response()
         }
         Err(error) => mcp_error_response(error),
@@ -243,12 +221,9 @@ pub async fn refresh_platform_server_health(
     {
         Ok(record) => {
             let oauth_status = server_oauth_status(&mcp, &auth, &record).await;
-            Json(ApiResponse::success(server_assignment_vo(
-                &mcp,
-                &auth,
-                record,
-                oauth_status,
-            )))
+            Json(ApiResponse::success(
+                server_assignment_vo(&mcp, &auth, record, oauth_status).await,
+            ))
             .into_response()
         }
         Err(error) => mcp_error_response(error),
@@ -395,7 +370,7 @@ async fn server_oauth_status(
         .ok()
 }
 
-fn server_assignment_vo(
+async fn server_assignment_vo(
     mcp: &McpService,
     auth: &RequestAuthContext,
     server: PlatformMcpServerRecord,
@@ -406,6 +381,9 @@ fn server_assignment_vo(
     let oauth_authorized = oauth_status
         .as_ref()
         .is_some_and(|status| status.authorized);
+    let auth_readiness = mcp
+        .evaluate_auth_readiness(&server, Some(&auth.user().user_code), None, &auth.locale)
+        .await;
     PlatformMcpAssignmentVo {
         provider_pack_id: owner.as_ref().map(|o| o.pack_id.clone()),
         assignable: server.enabled,
@@ -419,6 +397,7 @@ fn server_assignment_vo(
         oauth_status,
         oauth_authorized,
         oauth_discovery,
+        auth_readiness,
         server,
     }
 }
@@ -436,6 +415,8 @@ struct PlatformMcpAssignmentVo {
     /// Non-sensitive summary of persisted MCP OAuth discovery; the provider
     /// spec / client secret envelope in `authPayload.oauth` is never serialized.
     oauth_discovery: Option<McpOAuthDiscoverySummary>,
+    /// Local, side-effect-free auth readiness (Contract A).
+    auth_readiness: McpAuthReadiness,
 }
 
 #[derive(serde::Serialize)]

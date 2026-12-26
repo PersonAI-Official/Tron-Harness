@@ -10,6 +10,11 @@ use crate::application::capability::{
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
+pub(super) const LOCAL_IMPORT_RELEASE_ID: &str = "local:import";
+// Keep newly written staged archives and temp files safe from a concurrent
+// prune pass between `write_staged_download` and `enqueue_queue_item`.
+const STAGED_FILE_PRUNE_GRACE: std::time::Duration = std::time::Duration::from_secs(60);
+
 const BUSY_MESSAGES: [&str; 3] = [
     "internal agent is busy",
     "native continuation is busy",
@@ -20,6 +25,20 @@ const BUSY_MESSAGES: [&str; 3] = [
 pub enum CapabilityQueueEnqueueError {
     Full,
     Unavailable(String),
+}
+
+#[derive(Debug)]
+pub enum LocalImportEnqueueError {
+    Rejected(String),
+    Full,
+    Unavailable(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct LocalImportEnqueued {
+    pub item: CapabilityQueueItem,
+    pub was_empty: bool,
+    pub version: String,
 }
 
 #[derive(Debug, Clone)]
@@ -164,7 +183,7 @@ struct StagedDownloadMetadata {
     expected_signing_key_id: Option<String>,
 }
 
-fn is_busy_message(error: &str) -> bool {
+pub(super) fn is_busy_message(error: &str) -> bool {
     BUSY_MESSAGES.contains(&error)
 }
 
@@ -364,6 +383,97 @@ impl FrameworkHost {
         Ok(enqueued)
     }
 
+    /// Validate and stage a local capability ZIP archive, then append it to
+    /// the persistent execution queue. The staged file is written before the
+    /// SQLite row is inserted so the runner never wakes up to a missing file.
+    pub async fn enqueue_local_import(
+        &self,
+        bytes: Vec<u8>,
+        locale: &str,
+    ) -> Result<LocalImportEnqueued, LocalImportEnqueueError> {
+        let host = self.clone();
+        let (bytes, package_id, package_name, version, manifest, expected_sha256) =
+            tokio::task::spawn_blocking(move || {
+                use sha2::{Digest, Sha256};
+                let (package_id, package_name, version, manifest) = host
+                    .inspect_import_archive(&bytes, None, None)
+                    .map_err(LocalImportEnqueueError::Rejected)?;
+                let expected_sha256 = hex::encode(Sha256::digest(&bytes));
+                Ok::<_, LocalImportEnqueueError>((
+                    bytes,
+                    package_id,
+                    package_name,
+                    version,
+                    manifest,
+                    expected_sha256,
+                ))
+            })
+            .await
+            .map_err(|e| LocalImportEnqueueError::Unavailable(e.to_string()))??;
+        let sequence = self.next_sequence().map_err(|err| match err {
+            CapabilityQueueEnqueueError::Full => LocalImportEnqueueError::Full,
+            CapabilityQueueEnqueueError::Unavailable(msg) => {
+                LocalImportEnqueueError::Unavailable(msg)
+            }
+        })?;
+        let item_id = eliteforge_agent_core::SessionRecord::new("").id;
+        if let Err(err) = self
+            .write_staged_download(&item_id, &bytes, &manifest, None)
+            .await
+        {
+            self.remove_staged_download(&item_id);
+            return Err(LocalImportEnqueueError::Unavailable(err));
+        }
+        let item = CapabilityQueueItem {
+            sequence,
+            id: item_id.clone(),
+            pack_id: package_id.clone(),
+            pack_name: Self::normalize_pack_name(&package_id, Some(&package_name)),
+            operation: CapabilityQueueOperation::Install,
+            force: false,
+            release_id: Some(LOCAL_IMPORT_RELEASE_ID.to_owned()),
+            expected_installed_version: None,
+            expected_sha256: Some(expected_sha256.clone()),
+            locale: locale.to_owned(),
+            created_at: chrono::Utc::now().timestamp_millis(),
+            status: CapabilityQueueStatus::Queued,
+        };
+        match self.enqueue_queue_item(item) {
+            Ok((existing, was_empty)) => {
+                if existing.id != item_id {
+                    self.remove_staged_download(&item_id);
+                    if existing.release_id.as_deref() != Some(LOCAL_IMPORT_RELEASE_ID)
+                        || existing.expected_sha256.as_deref() != Some(expected_sha256.as_str())
+                    {
+                        return Err(LocalImportEnqueueError::Rejected(tron_i18n::t!(
+                            "capabilities.queue.install_already_queued",
+                            locale = locale,
+                            name = existing.pack_name.as_str()
+                        )));
+                    }
+                    return Ok(LocalImportEnqueued {
+                        item: existing,
+                        was_empty: false,
+                        version,
+                    });
+                }
+                Ok(LocalImportEnqueued {
+                    item: existing,
+                    was_empty,
+                    version,
+                })
+            }
+            Err(CapabilityQueueEnqueueError::Full) => {
+                self.remove_staged_download(&item_id);
+                Err(LocalImportEnqueueError::Full)
+            }
+            Err(CapabilityQueueEnqueueError::Unavailable(err)) => {
+                self.remove_staged_download(&item_id);
+                Err(LocalImportEnqueueError::Unavailable(err))
+            }
+        }
+    }
+
     fn install_queue_item(
         &self,
         pack_id: &str,
@@ -423,8 +533,20 @@ impl FrameworkHost {
             .filter(|item| item.operation == CapabilityQueueOperation::Install)
             .map(|item| item.id.as_str())
             .collect::<std::collections::HashSet<_>>();
+        let now = std::time::SystemTime::now();
         for entry in entries.flatten() {
             let path = entry.path();
+            let is_recent = entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .ok()
+                .is_some_and(|modified| {
+                    now.duration_since(modified)
+                        .map_or(true, |age| age < STAGED_FILE_PRUNE_GRACE)
+                });
+            if is_recent {
+                continue;
+            }
             let name = entry.file_name();
             let name = name.to_string_lossy();
             let item_id = name
@@ -550,7 +672,7 @@ impl FrameworkHost {
             .into_owned()
         })?;
         let detail = registry
-            .resolve_release_with_expected_sha256(release_id, &item.locale, Some(expected_sha256))
+            .resolve_release_for_install(release_id, &item.locale, expected_sha256)
             .await
             .map_err(|e| match e {
                 crate::application::capability::error::CapabilityCenterError::IntegrityMismatch(
@@ -643,6 +765,35 @@ impl FrameworkHost {
         if Self::builtin_pack(&item.pack_id) {
             return Err("built-in and system capability packs do not need installation".into());
         }
+        if item.release_id.as_deref() == Some(LOCAL_IMPORT_RELEASE_ID) {
+            let expected_sha256 = item
+                .expected_sha256
+                .as_deref()
+                .filter(|sha| crate::application::capability::github_registry::is_hex_sha256(sha))
+                .ok_or_else(|| {
+                    tron_i18n::t!(
+                        "capabilities.center.invalid_request",
+                        locale = item.locale.as_str()
+                    )
+                    .into_owned()
+                })?;
+            let Some((bytes, _manifest, _expected_signing_key_id)) =
+                self.read_staged_download(&item.id, expected_sha256).await?
+            else {
+                return Err(tron_i18n::t!(
+                    "capabilities.center.local_import_missing",
+                    locale = item.locale.as_str()
+                )
+                .into_owned());
+            };
+            if self.ensure_external_idle().is_err() {
+                return Ok(None);
+            }
+            let pack = self
+                .import_pack_checked(bytes, None, None, false, item.locale.clone())
+                .await?;
+            return Ok(Some(pack.effective));
+        }
         match self.prepare_capability_install(item).await? {
             PreparedInstall::WaitingForIdle => Ok(None),
             PreparedInstall::AlreadyInstalled => {
@@ -689,7 +840,7 @@ impl FrameworkHost {
         if self.is_pack_active(&item.pack_id) {
             return Ok(true);
         }
-        self.set_pack_enabled(&item.pack_id, true).await?;
+        self.set_pack_enabled(&item.pack_id, true, &item.locale).await?;
         Ok(self.is_pack_active(&item.pack_id))
     }
 
@@ -757,11 +908,11 @@ impl FrameworkHost {
                         .await
                         .map(|()| Some(false)),
                     CapabilityQueueOperation::Enable => self
-                        .set_pack_enabled(&item.pack_id, true)
+                        .set_pack_enabled(&item.pack_id, true, &item.locale)
                         .await
                         .map(|()| Some(true)),
                     CapabilityQueueOperation::Disable => self
-                        .set_pack_enabled(&item.pack_id, false)
+                        .set_pack_enabled(&item.pack_id, false, &item.locale)
                         .await
                         .map(|()| Some(false)),
                     CapabilityQueueOperation::Install => {
@@ -1122,60 +1273,116 @@ impl FrameworkHost {
             return;
         };
         let locale = item.locale.as_str();
-        let (title, body) = match (item.operation, outcome) {
-            (CapabilityQueueOperation::Enable, _) => (
-                tron_i18n::t!("capabilities.queue.enabled_title", locale = locale).into_owned(),
-                tron_i18n::t!(
-                    "capabilities.queue.enabled_body",
-                    locale = locale,
-                    name = item.pack_name.as_str()
-                ),
-            ),
-            (CapabilityQueueOperation::Disable, _) => (
-                tron_i18n::t!("capabilities.queue.disabled_title", locale = locale).into_owned(),
-                tron_i18n::t!(
-                    "capabilities.queue.disabled_body",
-                    locale = locale,
-                    name = item.pack_name.as_str()
-                ),
-            ),
-            (CapabilityQueueOperation::Uninstall, _) => (
-                tron_i18n::t!("capabilities.queue.uninstalled_title", locale = locale).into_owned(),
-                tron_i18n::t!(
-                    "capabilities.queue.uninstalled_body",
-                    locale = locale,
-                    name = item.pack_name.as_str()
-                ),
-            ),
-            (CapabilityQueueOperation::Install, Ok(true)) => (
-                tron_i18n::t!("capabilities.queue.installed_title", locale = locale).into_owned(),
-                tron_i18n::t!(
-                    "capabilities.queue.installed_body",
-                    locale = locale,
-                    name = item.pack_name.as_str()
-                ),
-            ),
-            (CapabilityQueueOperation::Install, Ok(false)) => (
-                tron_i18n::t!("capabilities.queue.installed_title", locale = locale).into_owned(),
-                tron_i18n::t!(
-                    "capabilities.queue.installed_disabled_body",
-                    locale = locale,
-                    name = item.pack_name.as_str()
-                ),
-            ),
-            (CapabilityQueueOperation::Install, Err(error)) => (
-                tron_i18n::t!("capabilities.queue.install_failed_title", locale = locale)
+        // Only a completed enable makes skills active: an Install whose pack
+        // remains disabled (`Ok(false)`, e.g. a local import or an upgrade of
+        // a disabled pack) must keep the original notice.
+        let enabled_in_effect = matches!(
+            (item.operation, outcome),
+            (CapabilityQueueOperation::Enable, Ok(true))
+                | (CapabilityQueueOperation::Install, Ok(true))
+        );
+        let unassigned_skills = if enabled_in_effect {
+            match self.unassigned_pack_skills() {
+                Ok(mut groups) => groups.remove(&item.pack_id).unwrap_or_default(),
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        pack = %item.pack_id,
+                        "unassigned pack skill lookup failed"
+                    );
+                    Vec::new()
+                }
+            }
+        } else {
+            Vec::new()
+        };
+        let has_unassigned_skills = !unassigned_skills.is_empty();
+        let (title, body) = if has_unassigned_skills {
+            let skills = unassigned_skill_notice(&unassigned_skills);
+            (
+                tron_i18n::t!("capabilities.queue.unassigned_skills_title", locale = locale)
                     .into_owned(),
                 tron_i18n::t!(
-                    "capabilities.queue.install_failed_body",
+                    "capabilities.queue.unassigned_skills_body",
                     locale = locale,
                     name = item.pack_name.as_str(),
-                    error = error
+                    skills = skills.as_str()
                 ),
-            ),
+            )
+        } else {
+            match (item.operation, outcome) {
+                (CapabilityQueueOperation::Enable, _) => (
+                    tron_i18n::t!("capabilities.queue.enabled_title", locale = locale).into_owned(),
+                    tron_i18n::t!(
+                        "capabilities.queue.enabled_body",
+                        locale = locale,
+                        name = item.pack_name.as_str()
+                    ),
+                ),
+                (CapabilityQueueOperation::Disable, _) => (
+                    tron_i18n::t!("capabilities.queue.disabled_title", locale = locale).into_owned(),
+                    tron_i18n::t!(
+                        "capabilities.queue.disabled_body",
+                        locale = locale,
+                        name = item.pack_name.as_str()
+                    ),
+                ),
+                (CapabilityQueueOperation::Uninstall, _) => (
+                    tron_i18n::t!("capabilities.queue.uninstalled_title", locale = locale).into_owned(),
+                    tron_i18n::t!(
+                        "capabilities.queue.uninstalled_body",
+                        locale = locale,
+                        name = item.pack_name.as_str()
+                    ),
+                ),
+                (CapabilityQueueOperation::Install, Ok(true)) => (
+                    tron_i18n::t!("capabilities.queue.installed_title", locale = locale).into_owned(),
+                    tron_i18n::t!(
+                        "capabilities.queue.installed_body",
+                        locale = locale,
+                        name = item.pack_name.as_str()
+                    ),
+                ),
+                (CapabilityQueueOperation::Install, Ok(false))
+                    if item.release_id.as_deref() == Some(LOCAL_IMPORT_RELEASE_ID) =>
+                {
+                    (
+                        tron_i18n::t!("capabilities.queue.imported_title", locale = locale)
+                            .into_owned(),
+                        tron_i18n::t!(
+                            "capabilities.queue.imported_body",
+                            locale = locale,
+                            name = item.pack_name.as_str()
+                        ),
+                    )
+                }
+                (CapabilityQueueOperation::Install, Ok(false)) => (
+                    tron_i18n::t!("capabilities.queue.installed_title", locale = locale).into_owned(),
+                    tron_i18n::t!(
+                        "capabilities.queue.installed_disabled_body",
+                        locale = locale,
+                        name = item.pack_name.as_str()
+                    ),
+                ),
+                (CapabilityQueueOperation::Install, Err(error)) => (
+                    tron_i18n::t!("capabilities.queue.install_failed_title", locale = locale)
+                        .into_owned(),
+                    tron_i18n::t!(
+                        "capabilities.queue.install_failed_body",
+                        locale = locale,
+                        name = item.pack_name.as_str(),
+                        error = error
+                    ),
+                ),
+            }
         };
         // A removed or uninstalled package has no detail page to open.
-        let href = if item.operation == CapabilityQueueOperation::Uninstall
+        let href = if has_unassigned_skills {
+            format!(
+                "/settings/capability-packs/{}?assignSkills=1",
+                item.pack_id
+            )
+        } else if item.operation == CapabilityQueueOperation::Uninstall
             || (item.operation == CapabilityQueueOperation::Install && outcome.is_err())
         {
             "/settings/capability-packs".to_string()
@@ -1198,4 +1405,32 @@ impl FrameworkHost {
             tracing::warn!(%error, pack = %item.pack_id, "capability queue notification failed");
         }
     }
+}
+
+/// At most this many skill names are listed in one queue notice; longer packs
+/// are summarized with a trailing ellipsis instead of an unbounded message.
+const UNASSIGNED_SKILL_NOTICE_LIMIT: usize = 5;
+/// Hard character budget for the joined skill-name fragment.
+const UNASSIGNED_SKILL_NOTICE_MAX_CHARS: usize = 180;
+
+fn unassigned_skill_notice(names: &[String]) -> String {
+    let mut text = String::new();
+    for (index, name) in names.iter().take(UNASSIGNED_SKILL_NOTICE_LIMIT).enumerate() {
+        if index > 0 {
+            text.push_str(", ");
+        }
+        text.push_str(name);
+        if text.chars().count() >= UNASSIGNED_SKILL_NOTICE_MAX_CHARS {
+            text = text
+                .chars()
+                .take(UNASSIGNED_SKILL_NOTICE_MAX_CHARS)
+                .collect();
+            text.push('…');
+            return text;
+        }
+    }
+    if names.len() > UNASSIGNED_SKILL_NOTICE_LIMIT {
+        text.push_str(", …");
+    }
+    text
 }

@@ -16,7 +16,10 @@ import {
   type CenterQuery,
   type CenterStatus,
 } from "../api/capabilityCenterApi";
-import { importCapabilityPack } from "../api/capabilityApi";
+import {
+  importCapabilityPack,
+  type ImportCapabilityPackResult,
+} from "../api/capabilityApi";
 
 export type CenterAction =
   | {
@@ -57,11 +60,17 @@ function parseQuery(searchParams: URLSearchParams): CenterQuery {
   };
 }
 
-export function useCapabilityCenter() {
+interface UseCapabilityCenterOptions {
+  onLocalImportQueued?: (itemId: string) => void;
+}
+
+export function useCapabilityCenter(options?: UseCapabilityCenterOptions) {
   const { t, i18n } = useTranslation("pages");
   const toast = useToast();
   const client = useQueryClient();
   const lock = useRef(false);
+  const onLocalImportQueuedRef = useRef(options?.onLocalImportQueued);
+  onLocalImportQueuedRef.current = options?.onLocalImportQueued;
   useEffect(() => {
     const changed = () => {
       if (!lock.current)
@@ -154,7 +163,15 @@ export function useCapabilityCenter() {
           action.installedVersion,
           action.expectedSha256
         );
-      return importCapabilityPack(action.file);
+      const result = await importCapabilityPack(action.file);
+      if (result.status === "failed") {
+        // Route immediate import failures through the mutation error path so
+        // callers keep the confirm dialog open and can show the real reason.
+        throw new Error(
+          result.error?.trim() || t("capabilityCenter.operationFailed")
+        );
+      }
+      return result;
     },
     onSuccess: (result, action) => {
       if (action.kind === "install") {
@@ -169,15 +186,35 @@ export function useCapabilityCenter() {
         toast.success(t(`capabilityCenter.${key}`));
         return;
       }
-      toast.success(t("capabilityCenter.importedNotice"));
+      const importResult = result as ImportCapabilityPackResult;
+      if (importResult.status === "failed") {
+        toast.error(
+          importResult.error?.trim() || t("capabilityCenter.operationFailed"),
+          { title: t("capabilityCenter.operationFailed") }
+        );
+        return;
+      }
+      if (importResult.status === "pending") {
+        if (importResult.itemId) {
+          onLocalImportQueuedRef.current?.(importResult.itemId);
+        }
+        toast.info(t("capabilityCenter.importQueuedNotice"));
+        return;
+      }
+      toast.success(
+        t(
+          importResult.enabled
+            ? "capabilityCenter.installedNotice"
+            : "capabilityCenter.importedNotice"
+        )
+      );
     },
     onError: (error) =>
       toast.error(error.message, {
         title: t("capabilityCenter.operationFailed"),
       }),
-    onSettled: async (result, error, action) => {
+    onSettled: async (result, error) => {
       const pending =
-        action.kind === "install" &&
         result != null &&
         "status" in result &&
         result.status === "pending";

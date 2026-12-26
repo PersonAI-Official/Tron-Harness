@@ -213,6 +213,27 @@ impl SkillRegistryService {
             .map(|a| a.agent_code)
             .collect())
     }
+    /// Per-pack open skill-grant work: names of currently available pack skills
+    /// that no agent holds enabled. Packs whose skills are all assigned (or
+    /// that own no skills) are omitted.
+    pub fn unassigned_pack_skills(&self) -> Result<BTreeMap<String, Vec<String>>, SkillError> {
+        let summary = self
+            .repository
+            .lock()
+            .unwrap()
+            .list_pack_skill_assignment_summary()?;
+        let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for item in summary {
+            if item.assigned_agent_count > 0 || !self.skill_available(&item.skill_name) {
+                continue;
+            }
+            groups
+                .entry(item.pack_id)
+                .or_default()
+                .push(item.skill_name);
+        }
+        Ok(groups)
+    }
     pub fn replace_skill_agents(&self, name: &str, agents: &[String]) -> Result<(), SkillError> {
         let _guard = self.capabilities.get().map(|r| r.assignment_guard());
         let valid = self

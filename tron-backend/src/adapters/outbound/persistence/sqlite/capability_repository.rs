@@ -39,35 +39,30 @@ impl CapabilityResourceRepository for SqliteCapabilityRepository {
             let tx=c.transaction().map_err(failure)?;
             let existing=resources(&tx)?;
             let controlled = items.iter().filter(|resource| computer_use::is_pack(&resource.pack_id)).cloned().collect::<Vec<_>>();
-            let introduced = controlled.iter().filter(|resource| resource.available
-                && !existing.iter().any(|old| old.kind == resource.kind && old.code == resource.code)).cloned().collect::<Vec<_>>();
             for r in items {
                 if existing.iter().any(|e| e.kind==r.kind && e.code==r.code && e.pack_id!=r.pack_id) { return Err(format!("resource {} conflicts with another capability pack",r.code)); }
                 tx.execute("INSERT INTO capability_resource_ownership VALUES(?1,?2,?3,?4) ON CONFLICT(resource_kind,resource_code) DO UPDATE SET available=excluded.available",params![r.pack_id,r.kind,r.code,r.available]).map_err(failure)?;
             }
-            if !introduced.is_empty() { update_assignments(&tx, &introduced, true, false)?; }
-            if !controlled.is_empty() { update_assignments(&tx, &controlled, true, true)?; }
+            // Pack registration never backfills agent selections; only the
+            // computer-use isolation guard still strips restricted resources.
+            if !controlled.is_empty() { update_assignments(&tx, &controlled, true)?; }
             tx.commit().map_err(failure)
         },||"capability storage unavailable".into())
     }
-    fn transition(&mut self, pack: &str, enabled: bool, agents: &[String]) -> Result<(), String> {
+    fn transition(&mut self, pack: &str, enabled: bool, _agents: &[String]) -> Result<(), String> {
         let pack = pack.to_owned();
-        let agents = agents
-            .iter()
-            .filter(|agent| !computer_use::is_pack(&pack) || computer_use::allows(agent))
-            .cloned()
-            .collect::<Vec<_>>();
         self.0.call(move |c| {
             let tx=c.transaction().map_err(failure)?;
             let owned=resources(&tx)?.into_iter().filter(|r|r.pack_id==pack).collect::<Vec<_>>();
-            let changed=owned.iter().any(|r|r.available!=enabled);
             tx.execute("UPDATE capability_resource_ownership SET available=?2 WHERE pack_id=?1",params![pack,enabled]).map_err(failure)?;
             for r in &owned { if r.kind=="mcp" { tx.execute("UPDATE platform_mcp_servers SET enabled=?2 WHERE server_code=?1",params![r.code,enabled]).map_err(failure)?; } }
-            if !enabled || changed {
-                update_assignments(&tx,&owned,enabled,false)?;
-                tx.execute("UPDATE registry_skills SET available=?2 WHERE provider_pack_id=?1",params![pack,enabled]).map_err(failure)?;
+            // Enabling only publishes the pack's skills (and resources above);
+            // agent grants are never backfilled. Disabling still clears stale
+            // tool, MCP and skill grants from every agent.
+            tx.execute("UPDATE registry_skills SET available=?2 WHERE provider_pack_id=?1",params![pack,enabled]).map_err(failure)?;
+            if !enabled {
+                update_assignments(&tx,&owned,false)?;
                 tx.execute("UPDATE agent_skill_assignments SET enabled=0 WHERE skill_name IN (SELECT skill_name FROM registry_skills WHERE provider_pack_id=?1)",[&pack]).map_err(failure)?;
-                if enabled {for agent in &agents {tx.execute("INSERT INTO agent_skill_assignments SELECT ?1,skill_name,1 FROM registry_skills WHERE provider_pack_id=?2 ON CONFLICT(agent_code,skill_name) DO UPDATE SET enabled=1",params![agent,pack]).map_err(failure)?;}}
             }
             tx.commit().map_err(failure)
         },||"capability storage unavailable".into())
@@ -81,7 +76,7 @@ impl CapabilityResourceRepository for SqliteCapabilityRepository {
                     .into_iter()
                     .filter(|r| r.pack_id == pack)
                     .collect::<Vec<_>>();
-                update_assignments(&tx, &owned, false, false)?;
+                update_assignments(&tx, &owned, false)?;
                 for r in &owned {
                     match r.kind.as_str() {
                         "mcp" => {
@@ -163,10 +158,13 @@ impl CapabilityResourceRepository for SqliteCapabilityRepository {
         )
     }
 }
+/// Remove pack-owned tool and MCP selections from agent policies. Enabling a
+/// pack never adds to those selections; this helper only cleans up when a pack
+/// is disabled or removed, or, with `only_other_controllers`, enforces the
+/// computer-use isolation rule for non-controller agents during registration.
 fn update_assignments(
     c: &Connection,
     owned: &[CapabilityResource],
-    enabled: bool,
     only_other_controllers: bool,
 ) -> Result<(), String> {
     let controlled = owned
@@ -204,21 +202,10 @@ fn update_assignments(
             serde_json::from_str(&json).map_err(|e| e.to_string())?;
         for (key, codes) in [("selectedToolCodes", &tools), ("selectedServerCodes", &mcp)] {
             let values = config[key].as_array().cloned().unwrap_or_default();
-            let mut values = values
+            let values = values
                 .into_iter()
                 .filter(|v| !v.as_str().is_some_and(|v| codes.iter().any(|c| c == v)))
                 .collect::<Vec<_>>();
-            if enabled {
-                values.extend(
-                    codes
-                        .iter()
-                        .filter(|code| {
-                            !controlled.contains(code.as_str()) || computer_use::allows(&agent)
-                        })
-                        .cloned()
-                        .map(serde_json::Value::String),
-                );
-            }
             config[key] = serde_json::Value::Array(values);
         }
         if !controlled.is_empty() && !computer_use::allows(&agent) {
@@ -257,9 +244,6 @@ fn update_assignments(
                 ],
             )
             .map_err(failure)?;
-            if enabled && !only_other_controllers {
-                c.execute(&format!("INSERT INTO {table}(workspace_code,agent_code,{column},created_at,updated_at) SELECT workspace_code,agent_code,?1,?2,?2 FROM workspace_internal_agent_policies WHERE (?3=0 OR agent_code IN (?4,?5)) ON CONFLICT DO NOTHING"),params![code,chrono::Utc::now().timestamp_millis(),controlled.contains(code.as_str()),computer_use::CONTROLLERS[0],computer_use::CONTROLLERS[1]]).map_err(failure)?;
-            }
         }
     }
     Ok(())

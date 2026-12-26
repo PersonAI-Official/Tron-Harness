@@ -93,6 +93,34 @@ export function deleteConfiguredProvider(providerId: string) {
   });
 }
 
+export interface ConfiguredModelTestRequest {
+  providerId?: string | null;
+  protocol: ConfiguredProviderProtocol;
+  baseUrl: string;
+  apiKey: string | null;
+  requestHeaders: Record<string, string>;
+  modelId: string;
+  modelType: ConfiguredProviderModelType;
+  dimension?: number | null;
+  contextWindowTokens?: number | null;
+  maxOutputTokens?: number | null;
+  reasoning: boolean;
+  supportsDeveloperRole: boolean;
+}
+
+export interface ConfiguredModelTestResult {
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+  outputPreview?: string | null;
+}
+
+export function testConfiguredProviderModel(body: ConfiguredModelTestRequest, signal?: AbortSignal) {
+  return requestApi<ConfiguredModelTestResult>("POST /api/v1/model-providers/configured/test-model", {
+    body, signal,
+  });
+}
+
 export function fetchProviderPresets(signal?: AbortSignal) {
   return requestApi<ProviderPreset[]>("GET /api/v1/model-providers/presets", { signal });
 }

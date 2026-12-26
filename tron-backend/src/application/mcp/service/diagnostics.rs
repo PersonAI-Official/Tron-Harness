@@ -23,6 +23,10 @@ use serde_json::json;
 pub(crate) enum McpDiagnostic {
     GoogleServiceDisabled,
     GoogleOAuthClientNotEnabledForAgent,
+    /// Locally the account looked granted, but the remote API still rejected
+    /// the token for missing OAuth scopes (for example a partial consent or a
+    /// scope revoked at the provider).
+    GoogleInsufficientScopes,
 }
 
 impl McpDiagnostic {
@@ -35,6 +39,11 @@ impl McpDiagnostic {
             .into_owned(),
             Self::GoogleOAuthClientNotEnabledForAgent => tron_i18n::t!(
                 "tron.mcp.diagnostic.google_oauth_client_not_ai_agent",
+                locale = locale
+            )
+            .into_owned(),
+            Self::GoogleInsufficientScopes => tron_i18n::t!(
+                "tron.mcp.diagnostic.google_insufficient_scopes",
                 locale = locale
             )
             .into_owned(),
@@ -83,6 +92,22 @@ pub(crate) fn classify_google_mcp_failure(status: u16, body: &str) -> Option<Mcp
     if client_rejected {
         return Some(McpDiagnostic::GoogleOAuthClientNotEnabledForAgent);
     }
+    // Remote fallback for an account that appears locally granted (or was
+    // granted through an older consent) but whose token is rejected for missing
+    // scopes. Google surfaces this as 403 `ACCESS_TOKEN_SCOPE_INSUFFICIENT`,
+    // `insufficientPermissions` or a bare RFC 6750 `insufficient_scope`.
+    let insufficient_scopes = lower.contains("insufficient_scope")
+        || lower.contains("insufficient scope")
+        || lower.contains("insufficient_scopes")
+        || lower.contains("insufficient authentication scopes")
+        || lower.contains("access_token_scope_insufficient")
+        || lower.contains("insufficientpermissions")
+        || lower.contains("insufficient permissions")
+        || lower.contains("scope was not granted")
+        || lower.contains("scopes not granted");
+    if insufficient_scopes {
+        return Some(McpDiagnostic::GoogleInsufficientScopes);
+    }
     None
 }
 
@@ -117,8 +142,22 @@ pub(crate) async fn probe_google_mcp_failure(
         .await
         .ok()?;
     let status = response.status().as_u16();
+    // Some OAuth/MCP endpoints send an empty body and only a
+    // `WWW-Authenticate: Bearer error="insufficient_scope"` challenge; include
+    // the bounded challenge so the remote fallback can still classify it.
+    let challenge = response
+        .headers()
+        .get(reqwest::header::WWW_AUTHENTICATE)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.chars().take(2048).collect::<String>())
+        .unwrap_or_default();
     let bytes = response.bytes().await.ok()?;
     let bounded = &bytes[..bytes.len().min(256 * 1024)];
-    let text = String::from_utf8_lossy(bounded);
+    let body = String::from_utf8_lossy(bounded);
+    let text = if challenge.is_empty() {
+        body.into_owned()
+    } else {
+        format!("{challenge}\n{body}")
+    };
     classify_google_mcp_failure(status, &text)
 }

@@ -52,6 +52,31 @@ export interface McpOAuthDisconnectResult {
   disconnected: boolean;
 }
 
+/**
+ * Local authorization readiness reported by the MCP layer (Contract A).
+ * It is independent from the remote health probe: an unready server must not
+ * be shown as an unhealthy connection.
+ */
+export type McpAuthReadinessStatus =
+  | "ready"
+  | "oauth_client_required"
+  | "account_not_connected"
+  | "missing_scopes"
+  | "reauth_required"
+  | "credentials_missing";
+
+/** Read-only readiness snapshot returned on platform MCP server records. */
+export interface McpAuthReadiness {
+  status: McpAuthReadinessStatus;
+  ready: boolean;
+  message?: string | null;
+  accountKind?: string | null;
+  providerId?: string | null;
+  providerName?: string | null;
+  missingScopes?: string[];
+  actionHref?: string | null;
+}
+
 export interface PlatformMcpGatewayConfig {
   gatewayEnabled: boolean;
   variablesEndpointEnabled: boolean;
@@ -84,6 +109,7 @@ export interface PlatformMcpServerRecord {
   discoveredSkillsPreview: McpDiscoveredSkillPreview[];
   oauthStatus: McpOAuthStatus | null;
   oauthAuthorized: boolean;
+  authReadiness?: McpAuthReadiness | null;
   enabled: boolean;
   lastHealthStatus: McpHealthStatus;
   lastHealthMessage: string | null;

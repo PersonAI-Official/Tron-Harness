@@ -10,7 +10,10 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useLocaleFormatters } from "@/shared/hooks/useLocaleFormatters";
 import { cn } from "@/shared/lib/utils";
 import { useCapabilityCenter } from "../hooks/useCapabilityCenter";
-import { useCapabilityQueue } from "../hooks/useCapabilityQueue";
+import {
+  DURABLE_PACK_IN_USE,
+  useCapabilityQueue,
+} from "../hooks/useCapabilityQueue";
 import { CapabilityCenterList } from "../components/CapabilityCenterList";
 import {
   CapabilityExecutionQueueDialog,
@@ -21,14 +24,31 @@ import { CapabilityReleaseDialog } from "../components/CapabilityReleaseDialog";
 import { GithubInstallDialog } from "../components/GithubInstallDialog";
 import type { CenterPack, CenterStatus } from "../api/capabilityCenterApi";
 
-/** Backend `uninstall_pack` code for a package still pinned by unfinished runs. */
-const DURABLE_PACK_IN_USE = "101031002";
-
 export function CapabilityPacksPage() {
   const { t } = useTranslation("pages");
   const { formatNumber } = useLocaleFormatters();
   const text = (key: string, options?: { defaultValue?: string }) =>
     t(`capabilityCenter.${key}`, options);
+  const [selected, setSelected] = useState<CenterPack | null>(null);
+  const [remove, setRemove] = useState<CenterPack | null>(null);
+  const [forceRemove, setForceRemove] = useState<Pick<
+    CenterPack,
+    "packId" | "name"
+  > | null>(null);
+  const [pendingImport, setPendingImport] = useState<File | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [githubOpen, setGithubOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const queue = useCapabilityQueue({
+    onForceUninstallRequired: (entry) => {
+      setRemove((current) =>
+        current?.packId === entry.packId ? null : current
+      );
+      setForceRemove({ packId: entry.packId, name: entry.packName });
+    },
+  });
   const {
     query,
     filters,
@@ -38,17 +58,9 @@ export function CapabilityPacksPage() {
     mutation,
     execute,
     refresh,
-  } = useCapabilityCenter();
-  const queue = useCapabilityQueue();
-  const [selected, setSelected] = useState<CenterPack | null>(null);
-  const [remove, setRemove] = useState<CenterPack | null>(null);
-  const [forceRemove, setForceRemove] = useState<CenterPack | null>(null);
-  const [pendingImport, setPendingImport] = useState<File | null>(null);
-  const [queueOpen, setQueueOpen] = useState(false);
-  const [logOpen, setLogOpen] = useState(false);
-  const [githubOpen, setGithubOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
+  } = useCapabilityCenter({
+    onLocalImportQueued: queue.markLocalImport,
+  });
   const busy = mutation.isPending || queue.pending;
   const data = page.data;
   const records = data?.records ?? [];

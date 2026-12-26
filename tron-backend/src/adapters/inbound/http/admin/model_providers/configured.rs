@@ -332,6 +332,257 @@ pub(super) async fn delete(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct TestConfiguredModelRequest {
+    provider_id: Option<String>,
+    protocol: ConfiguredProviderProtocol,
+    base_url: String,
+    api_key: Option<String>,
+    #[serde(default)]
+    request_headers: BTreeMap<String, String>,
+    model_id: String,
+    #[serde(default)]
+    model_type: ConfiguredProviderModelType,
+    dimension: Option<u32>,
+    context_window_tokens: Option<u32>,
+    max_output_tokens: Option<u32>,
+    #[serde(default)]
+    reasoning: bool,
+    #[serde(default)]
+    supports_developer_role: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TestConfiguredModelResponse {
+    ok: bool,
+    latency_ms: u64,
+    message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_preview: Option<String>,
+}
+
+const MODEL_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn format_probe_error(raw: String, api_key: &str) -> String {
+    let message = match eliteforge_agent_official_plugin_model_http::decode_model_error(&raw) {
+        Some(error) => error.to_string(),
+        None => raw,
+    };
+    let message = if !api_key.is_empty() {
+        message.replace(api_key, "***")
+    } else {
+        message
+    };
+    let trimmed = message.trim();
+    if trimmed.chars().count() > 500 {
+        format!("{}…", trimmed.chars().take(500).collect::<String>())
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn truncate_preview(text: &str) -> String {
+    let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if compact.chars().count() > 120 {
+        format!("{}…", compact.chars().take(120).collect::<String>())
+    } else {
+        compact
+    }
+}
+
+pub(super) async fn test_model(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Result<Json<TestConfiguredModelRequest>, JsonRejection>,
+) -> Response {
+    let Ok(Json(request)) = request else {
+        return error_response(ConfiguredProviderError::InvalidModels, &headers);
+    };
+    let locale = SupportedLocale::from_request(
+        headers
+            .get("accept-language")
+            .and_then(|header| header.to_str().ok()),
+    );
+    let model_id = request.model_id.trim();
+    if model_id.is_empty() || model_id.len() > 256 || request.dimension == Some(0) {
+        return error_response(ConfiguredProviderError::InvalidModels, &headers);
+    }
+    let Some(protocol) = request.model_type.protocol(request.protocol) else {
+        return error_response(ConfiguredProviderError::InvalidModels, &headers);
+    };
+    if let Err(error) = crate::application::model_provider::validate_provider_connection(
+        &request.base_url,
+        &request.request_headers,
+        request.api_key.as_deref(),
+    ) {
+        return error_response(error, &headers);
+    }
+    let explicit_key = request
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let api_key = match explicit_key {
+        Some(key) => key,
+        None => match request
+            .provider_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            Some(provider_id) => {
+                let saved = match state.model_providers.get_configured_provider(provider_id) {
+                    Ok(provider) => provider,
+                    Err(error) => return error_response(error, &headers),
+                };
+                match state
+                    .model_providers
+                    .reveal_configured_api_key(&saved.encrypted_api_key)
+                {
+                    Ok(key) => key,
+                    Err(_) => return error_response(ConfiguredProviderError::Storage, &headers),
+                }
+            }
+            None => String::new(),
+        },
+    };
+    let model_type = request.model_type.model_type();
+    let max_tokens = if matches!(request.model_type, ConfiguredProviderModelType::Text) {
+        Some(
+            request
+                .max_output_tokens
+                .filter(|&value| value > 0)
+                .map_or(1024, |value| value.min(1024)),
+        )
+    } else {
+        None
+    };
+    let config = crate::application::model::RuntimeModelConfig {
+        route: None,
+        request_headers: request.request_headers,
+        model_code: format!("PROBE:{model_id}"),
+        protocol,
+        model_type,
+        base_url: request.base_url.trim().trim_end_matches('/').to_owned(),
+        api_path: None,
+        api_key: api_key.clone(),
+        model_name: model_id.to_owned(),
+        thinking_enabled: request.reasoning
+            && request.model_type == ConfiguredProviderModelType::Text,
+        supports_developer_role: request.supports_developer_role
+            && request.protocol == ConfiguredProviderProtocol::OpenAiChatCompletions
+            && request.model_type == ConfiguredProviderModelType::Text,
+        reasoning_effort: None,
+        responses_stateful_enabled: false,
+        temperature: None,
+        max_tokens,
+        context_window_tokens: request
+            .context_window_tokens
+            .filter(|&value| value > 0)
+            .or(Some(8_192)),
+        top_p: None,
+        max_retries: Some(0),
+    };
+    let started = std::time::Instant::now();
+    let outcome: Result<(String, Option<String>), String> = match request.model_type {
+        ConfiguredProviderModelType::Text => {
+            match tokio::time::timeout(
+                MODEL_PROBE_TIMEOUT,
+                state.llm_runtime.probe_text_with_config(&config),
+            )
+            .await
+            {
+                Ok(Ok(output)) => Ok((
+                    tron_i18n::t!("model_provider.test_ok", locale = locale).to_string(),
+                    Some(truncate_preview(&output)),
+                )),
+                Ok(Err(error)) => Err(format_probe_error(error, &api_key)),
+                Err(_) => Err(tron_i18n::t!(
+                    "model_provider.test_timeout",
+                    locale = locale,
+                    seconds = MODEL_PROBE_TIMEOUT.as_secs()
+                )
+                .to_string()),
+            }
+        }
+        ConfiguredProviderModelType::TextEmbedding
+        | ConfiguredProviderModelType::MultimodalEmbedding => {
+            let dimensions = request.dimension.map(|value| value as usize);
+            match tokio::time::timeout(
+                MODEL_PROBE_TIMEOUT,
+                state
+                    .llm_runtime
+                    .probe_embedding_with_config(&config, dimensions),
+            )
+            .await
+            {
+                Ok(Ok(actual_dimension)) => Ok((
+                    tron_i18n::t!(
+                        "model_provider.test_embedding_ok",
+                        locale = locale,
+                        dimension = actual_dimension
+                    )
+                    .to_string(),
+                    None,
+                )),
+                Ok(Err(error)) => Err(format_probe_error(error, &api_key)),
+                Err(_) => Err(tron_i18n::t!(
+                    "model_provider.test_timeout",
+                    locale = locale,
+                    seconds = MODEL_PROBE_TIMEOUT.as_secs()
+                )
+                .to_string()),
+            }
+        }
+        ConfiguredProviderModelType::TextRerank
+        | ConfiguredProviderModelType::MultimodalRerank => {
+            match tokio::time::timeout(
+                MODEL_PROBE_TIMEOUT,
+                state.llm_runtime.probe_rerank_with_config(&config),
+            )
+            .await
+            {
+                Ok(Ok(count)) => Ok((
+                    tron_i18n::t!(
+                        "model_provider.test_rerank_ok",
+                        locale = locale,
+                        count = count
+                    )
+                    .to_string(),
+                    None,
+                )),
+                Ok(Err(error)) => Err(format_probe_error(error, &api_key)),
+                Err(_) => Err(tron_i18n::t!(
+                    "model_provider.test_timeout",
+                    locale = locale,
+                    seconds = MODEL_PROBE_TIMEOUT.as_secs()
+                )
+                .to_string()),
+            }
+        }
+        _ => Err(tron_i18n::t!("model_provider.test_unsupported_type", locale = locale).to_string()),
+    };
+    let latency_ms = started.elapsed().as_millis() as u64;
+    let body = match outcome {
+        Ok((message, output_preview)) => TestConfiguredModelResponse {
+            ok: true,
+            latency_ms,
+            message,
+            output_preview,
+        },
+        Err(message) => TestConfiguredModelResponse {
+            ok: false,
+            latency_ms,
+            message,
+            output_preview: None,
+        },
+    };
+    Json(ApiResponse::protocol_success(body)).into_response()
+}
+
 pub(super) fn error_response(error: ConfiguredProviderError, headers: &HeaderMap) -> Response {
     let descriptor = error.descriptor();
     let locale = SupportedLocale::from_request(

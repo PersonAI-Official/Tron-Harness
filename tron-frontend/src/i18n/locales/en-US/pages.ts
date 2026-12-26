@@ -55,7 +55,48 @@ export const pages = {
     forceUnavailable: "Could not disconnect the account: {{reason}}",
     orphanProvider: "The capability pack providing this account is disabled or uninstalled, so a new authorization cannot start. You can still disconnect the account or set it as default.",
     popupBlocked: "The browser blocked the authorization window. Please open the authorization link manually.",
+    oauthClient: {
+      title: "OAuth Client Credentials",
+      description: "Provide your own OAuth 2.0 Client ID and Client Secret. Values are stored encrypted in the local vault (master key in OS keychain or TRON_MASTER_KEY) and never leave this host.",
+      statusConfigured: "OAuth client configured",
+      statusEnv: "Configured via environment",
+      statusRequired: "OAuth client required",
+      envNotice: "Credentials are currently loaded from host environment variables. Saving here overrides them in the encrypted local vault.",
+      redirectUri: "Authorized Redirect URI",
+      readOnly: "Read-only",
+      copy: "Copy",
+      redirectCopied: "Redirect URI copied",
+      redirectCopyFailed: "Could not copy Redirect URI; copy it manually.",
+      clientId: "Client ID",
+      clientIdPlaceholder: "Enter your OAuth Client ID",
+      clientIdRequired: "Client ID is required.",
+      clientSecretRequired: "Client Secret (required)",
+      clientSecretOptional: "Client Secret (optional)",
+      clientSecretPlaceholder: "Enter your OAuth Client Secret",
+      clientSecretConfiguredPlaceholder: "Configured — leave blank to keep existing",
+      clientSecretRequiredError: "Client Secret is required for this provider.",
+      save: "Save credentials",
+      clear: "Clear credentials",
+      saved: "OAuth client credentials saved",
+      saveFailed: "Failed to save OAuth client credentials",
+      cleared: "OAuth client credentials cleared",
+      clearFailed: "Failed to clear OAuth client credentials",
+      configure: "Configure credentials",
+      saveAndConnect: "Save and connect",
+      saveAndConnectStartFailed: "Credentials were saved, but authorization could not be started: {{message}}",
+    },
     defaultScopes: { openid: "OpenID sign-in identity", userinfo: { email: "Email address", profile: "Basic profile" } },
+    addAccount: "Add account",
+    scopesDialog: {
+      "open": "Scopes ({{count}})",
+      "title": "{{name}} scopes",
+      "description": "All scopes declared by this provider. Connecting an account requests all of them at once.",
+      "empty": "This provider has not declared any scopes.",
+      "accountStatus": "Account authorization",
+      "accountGranted": "{{granted}} of {{total}} scopes granted",
+      "noAccounts": "No account is connected yet."
+    },
+    missingPermissions: "Additional permissions required",
   },
   contextLayout: {
     updateMode: "Updates",
@@ -483,6 +524,15 @@ export const pages = {
     packDisabled: "The owning capability pack is disabled",
     resourceDisabled: "Resource is disabled",
     uninstallPack: "Uninstall capability pack",
+    personaiGroup: "Personal assistants (PersonAI)",
+    internalAgentsGroup: "Internal agents (Agents)",
+    selectMainAgents: "Select main assistant and main agent",
+    batchDescription: "Assign Agents to {{count}} skills",
+    batchSkillsLabel: "Skills in this assignment",
+    batchHint: "Saving replaces the Agent assignments of all {{count}} skills with this selection.",
+    selectedCount: "{{count}} Agents selected",
+    noAgents: "No Agents available",
+    noMatchingAgents: "No matching Agents",
   },
   modelAutoRoutes: { multimodalEmbedding: "Multimodal Embedding Automatic Routing", chat: "Conversation Automatic Routing", embedding: "Embedding Automatic Routing", rerank: "Rerank Automatic Routing" },
   ragUnified: {
@@ -2766,7 +2816,9 @@ export const pages = {
         "productivity": "Productivity",
         "tools": "Tools",
         "platform services": "Platform services",
-        "agent collaboration": "Agent collaboration"
+        "agent collaboration": "Agent collaboration",
+        "runtime engine": "Runtime engine",
+        "model routing": "Model routing"
     },
     "categories": "Categories",
     "allCategories": "All categories",
@@ -2805,7 +2857,12 @@ export const pages = {
     "installing": "Downloading and installing…",
     "importNotice": "Review the source and permissions before continuing. Archives are validated; unsigned packs use the development policy, and signed packs must pass local trust verification. Imported packs remain disabled until you enable them.",
     "installQueuedNotice": "Added to the installation queue. Downloading and installing in the background.",
+    "importQueuedNotice": "Added to the execution queue. Importing in the background (kept disabled).",
     "installedNotice": "Installation complete. The capability pack is enabled.",
+    "lifecycle": {
+      "system": "System",
+      "builtin": "Built-in"
+    },
     "installedDisabledNotice": "Update complete. The capability pack remains disabled.",
     "importedNotice": "Import complete. The pack is disabled.",
     "uninstalledNotice": "Capability pack uninstalled.",
@@ -2863,7 +2920,7 @@ export const pages = {
       "logEmpty": "No operations have run yet",
       "succeeded": "Succeeded",
       "failed": "Failed",
-      "queuedNotice": "The operation was added to the task queue and will run when the Agent is idle.",
+      "queuedNotice": "Added to the execution queue. Running in the background (waits if the Agent is busy).",
       "enqueueFailed": "Could not add the operation to the task queue",
       "loading": "Loading the task queue…",
       "loadFailed": "Could not load the task queue",
@@ -2898,7 +2955,8 @@ export const pages = {
       "recommended": "Recommended",
       "recommendedHint": "Matches the current host OS and architecture.",
       "reviewAndInstall": "Review & Install"
-    }
+    },
+    unassignedSkills: "Unassigned skills ({{count}})",
 },
   capabilityManagement: {
     noDescription: "No description declared.",
@@ -3136,6 +3194,31 @@ export const pages = {
         pattern: "Does not match the required format",
         invalidJson: "Invalid JSON.",
       },
+    },
+    unassignedSkills: {
+      "title": "Skills not yet assigned",
+      "description": "This capability pack is active but has unassigned skills: {{count}}. Assign them to Agents so they can be used.",
+      "assignNow": "Assign now"
+    },
+    skills: {
+      "assign": "Assign",
+      "assignedCount": "{{count}} assigned",
+      "unassigned": "Unassigned",
+      "assignAll": "Assign all skills",
+      "summary": "{{total}} skills · {{count}} unassigned",
+      "loadFailed": "Could not load skill assignments"
+    },
+    oauth: {
+      "title": "OAuth services and declared scopes",
+      "description": "OAuth services and scopes declared by this capability pack. One authorization can cover every declared scope.",
+      "configureAccounts": "Configure accounts",
+      "providerId": "Provider ID",
+      "accountKind": "Account kind",
+      "clientSecretRequired": "Client secret required",
+      "scopesCount": "{{count}} scopes",
+      "defaultScopes": "Default scopes",
+      "emptyScopes": "No scopes declared",
+      "scopeId": "Scope ID"
     },
   },
   settingsTools: {
@@ -3490,6 +3573,7 @@ export const pages = {
           development: "Development",
           design: "Design",
           mainAgent: "Main Agent",
+          platform: "Platform",
         },
         builtIn: "Built-in agent",
       },
@@ -3592,6 +3676,10 @@ export const pages = {
           name: "Explore Agent",
           description: "Built-in agent for read-only exploration.",
         },
+        tronAgent: {
+          "name": "Platform Agent",
+          "description": "Built-in platform agent for CRUD management of Tron platform resources, configuration and data."
+        },
       },
       description:
         "Manage internal agent policy and tool assignment for the selected workspace.",
@@ -3618,12 +3706,14 @@ export const pages = {
         toolAssignmentMode: {
           ariaLabel: "Explain tool assignment mode",
           summary:
-            "Controls which platform business tools are assigned to this internal agent.",
+            "Controls which tools are assigned to this internal agent. MCP access is configured separately.",
           optionOne:
-            "All platform tools: assign every platform tool in the registry to this agent.",
+            "All platform tools: assign tools in the Tron platform category only (MCP servers are controlled separately). Coding, terminal, document, network and external capability-pack tools are not included; choose All tools to include them.",
           optionTwo:
             "Selected tools: assign only the specific tools you choose below.",
           optionThree: "All read-only tools: automatically select tools declared as queries each run. Mutating and unknown tools are excluded. Declarations do not enforce execution isolation.",
+          optionAllTools: "All tools: assign every available tool, including platform tools and enabled capability-pack tools. MCP access still follows the MCP access mode.",
+          optionSelectedCategories: "Selected categories: assign tools from the chosen tool categories. New tools in those categories are included automatically.",
         },
         nativeToolSchemeCode: {
           ariaLabel: "Explain tool exposure scheme",
@@ -3698,15 +3788,18 @@ export const pages = {
         workspaceOnly: "Requires a workspace; unavailable to PersonAI",
         replacedByAssistant: "The corresponding PersonAI tool is used at runtime",
         unavailable: "Currently unavailable for assignment",
+        allToolsHint: "Includes all tools available to PersonAI. Platform permissions still apply.",
+        allPlatformToolsHint: "Automatically includes Tron platform-category tools (MCP servers are controlled separately). Coding, terminal, document, network and external capability-pack tools are not included.",
       },
       modes: {
         selectedCategories: "Selected categories",
         allEnabledServers: "All enabled servers",
-        allTools: "All platform tools",
+        allTools: "All tools",
         mcpDisabled: "Disabled",
         allReadOnlyTools: "All read-only tools",
         selectedTools: "Selected tools",
         selectedServers: "Selected servers",
+        allPlatformTools: "All platform tools",
       },
       assignmentDialog: {
         mcpTitle: "Choose MCP servers",
@@ -4064,7 +4157,6 @@ export const pages = {
         server: { label: "Server" },
         shortTermMemory: { label: "Conversations and goals" },
         systemAgents: { label: "External agents" },
-        variableCrypto: { label: "Variable encryption" },
       },
       descriptions: systemConfigDescriptions,
       fieldHelp: "Show help for {{path}}",
@@ -4755,6 +4847,8 @@ export const pages = {
     },
     filters: {
       allSources: "All Sources",
+      assignment: "Assignment",
+      allAssignments: "All",
     },
     detail: {
       backToSkills: "Back to Skills",
@@ -4768,6 +4862,8 @@ export const pages = {
     },
     pagination: { itemLabel: "skills" },
     title: "Skills",
+    unassigned: "Unassigned",
+    emptyUnassigned: "No unassigned skills",
   },
   skills: {
     actions: {
@@ -5002,6 +5098,21 @@ export const pages = {
         "Draft configuration verified against the platform MCP runtime.",
       noIssues: "No issues reported.",
       title: "Verification result",
+    },
+    authReadiness: {
+      "status": {
+        "ready": "Ready",
+        "oauthClientRequired": "OAuth client required",
+        "accountNotConnected": "Account not connected",
+        "missingScopes": "Missing scopes",
+        "reauthRequired": "Reauthorization required",
+        "credentialsMissing": "Credentials missing",
+        "notReady": "Not ready"
+      },
+      "goToAccounts": "Go to accounts",
+      "hint": "This MCP server is not ready yet. Complete the required setup, then verify the server again.",
+      goToVariables: "Go to variables",
+      goToMcpServer: "Authorize MCP server",
     },
   },
   admin: {

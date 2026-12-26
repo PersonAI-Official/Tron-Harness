@@ -26,7 +26,14 @@ export function PageHeader({ actions, breadcrumbs, className }: PageHeaderProps)
   }
 
   return (
-    <header className={cn("mb-6 flex flex-col gap-4", className)}>
+    <header
+      className={cn(
+        hasBreadcrumbs
+          ? "mb-4 flex flex-wrap items-center justify-between gap-3"
+          : "mb-4 flex flex-wrap items-center justify-end gap-[12px]",
+        className,
+      )}
+    >
       {hasBreadcrumbs ? (
         <nav className="flex flex-wrap items-center text-[12px] text-[var(--color-on-surface-variant)]" aria-label="Breadcrumb">
           {visibleBreadcrumbs.map((item, index) => (

@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use eliteforge_agent_external_account::OAuth2ProviderSpec;
+
 #[path = "capability_contents.rs"]
 mod contents;
 use contents::{CapabilityContentInfo, builtin_contents, installed_contents};
@@ -42,6 +44,51 @@ pub struct CapabilityPackDependent {
     pub enabled: bool,
 }
 
+/// OAuth2 provider contract declared by a capability pack manifest.
+///
+/// Only the display metadata and the declared scope catalog are exposed; OAuth
+/// endpoints and any client credentials stay in the manifest / host vault.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilityOAuth2Provider {
+    pub id: String,
+    pub account_kind: String,
+    pub display_name: String,
+    pub client_secret_required: bool,
+    pub default_scopes: Vec<String>,
+    pub scopes: Vec<CapabilityOAuth2Scope>,
+}
+
+/// One scope a manifest-declared OAuth2 provider may grant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilityOAuth2Scope {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+}
+
+impl From<&OAuth2ProviderSpec> for CapabilityOAuth2Provider {
+    fn from(provider: &OAuth2ProviderSpec) -> Self {
+        Self {
+            id: provider.id.clone(),
+            account_kind: provider.account_kind.clone(),
+            display_name: provider.display_name.clone(),
+            client_secret_required: provider.client_secret_required,
+            default_scopes: provider.default_scopes.clone(),
+            scopes: provider
+                .scopes
+                .iter()
+                .map(|scope| CapabilityOAuth2Scope {
+                    id: scope.id.clone(),
+                    name: scope.name.clone(),
+                    description: scope.description.clone().unwrap_or_default(),
+                })
+                .collect(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CapabilityPackInfo {
@@ -77,6 +124,11 @@ pub struct CapabilityPackInfo {
     /// External account kinds and scopes the package may use, read from its
     /// manifest. Empty for built-in packs, which have no on-disk manifest.
     pub external_accounts: Vec<eliteforge_agent_external_account::ExternalAccountRequirement>,
+    /// OAuth2 providers and their complete display scope catalog declared by
+    /// the manifest. Empty for built-in packs.
+    pub oauth2_providers: Vec<CapabilityOAuth2Provider>,
+    /// Enabled pack skills that currently have no enabled agent grant.
+    pub unassigned_skill_count: usize,
 }
 
 impl CapabilityPackInfo {
@@ -444,6 +496,12 @@ pub fn query_installed_capability_packs(
             dependencies: graph.dependencies_of(&manifest.id),
             dependents: graph.dependents_of(&manifest.id),
             external_accounts: manifest.external_accounts.clone(),
+            oauth2_providers: manifest
+                .oauth2_providers
+                .iter()
+                .map(CapabilityOAuth2Provider::from)
+                .collect(),
+            unassigned_skill_count: 0,
         });
     }
     // Built-in packs carry no manifest dependencies but can still be depended on
@@ -465,6 +523,14 @@ fn builtin_pack_text_keys(id: &str) -> Option<(&'static str, &'static str)> {
 
 pub fn builtin_pack_categories() -> Vec<String> {
     super::host::host_pack_registry::host_pack_registry().categories()
+}
+
+/// Whether a capability pack id belongs to the compiled-in host pack registry
+/// (system or built-in). This is the same predicate as
+/// `FrameworkHost::builtin_pack`, exposed for layers that must distinguish
+/// built-in default skills from externally installed packs.
+pub fn is_builtin_capability_pack(id: &str) -> bool {
+    super::host::host_pack_registry::host_pack_registry().contains(id)
 }
 
 /// Card description of an installed pack: the provider's localized
@@ -550,6 +616,13 @@ pub fn install_capability_pack(
         dependencies: graph.dependencies_of(&installed.manifest.id),
         dependents: graph.dependents_of(&installed.manifest.id),
         external_accounts: installed.manifest.external_accounts.clone(),
+        oauth2_providers: installed
+            .manifest
+            .oauth2_providers
+            .iter()
+            .map(CapabilityOAuth2Provider::from)
+            .collect(),
+        unassigned_skill_count: 0,
     })
 }
 
@@ -599,6 +672,8 @@ fn capability_pack_entries(
                 dependencies: vec![],
                 dependents: vec![],
                 external_accounts: vec![],
+                oauth2_providers: vec![],
+                unassigned_skill_count: 0,
             }
         })
         .collect()
@@ -660,7 +735,7 @@ fn extension_point_name(point: &str) -> &str {
         "observe" => "Observe",
         "runtime" => "Runtime",
         "external-agent" => "External Agent",
-        "oauth2-engine" => "OAuth 2.1",
+        "oauth2-engine" => "OAuth",
         "storage" => "Storage",
         other => other,
     }

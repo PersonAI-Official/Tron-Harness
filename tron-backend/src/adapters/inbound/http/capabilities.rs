@@ -5,7 +5,7 @@ use crate::{
             CapabilityPackInfo, PackConfigurationError, PackConfigurationSnapshot,
             installed_extension_implementations, query_installed_capability_packs,
         },
-        capability::CAPABILITY_UNINSTALL_REFERENCED,
+        capability::{CAPABILITY_UNINSTALL_REFERENCED, CapabilityQueueOutcome},
     },
     response::ApiResponse,
 };
@@ -244,11 +244,23 @@ async fn list_capability_packs(
                         (id, enabled)
                     })
                     .collect();
+                let unassigned = match state.agent_framework.unassigned_pack_skills() {
+                    Ok(groups) => groups,
+                    Err(error) => {
+                        tracing::warn!(%error, "failed to aggregate unassigned pack skills");
+                        std::collections::BTreeMap::new()
+                    }
+                };
                 for pack in &mut records {
                     if pack.kind == "capability" {
                         pack.effective = state.agent_framework.is_pack_active(&pack.id);
                     }
                     pack.last_error = errors.get(&pack.id).cloned();
+                    pack.unassigned_skill_count = if pack.effective {
+                        unassigned.get(&pack.id).map_or(0, Vec::len)
+                    } else {
+                        0
+                    };
                 }
                 // `dependents[].enabled` follows the host's active state of the
                 // full installed set.
@@ -530,7 +542,7 @@ async fn set_pack_enabled(
     }
     match state
         .agent_framework
-        .set_pack_enabled(&id, request.enabled)
+        .set_pack_enabled(&id, request.enabled, &locale)
         .await
     {
         Ok(()) => {
@@ -546,6 +558,17 @@ async fn set_pack_enabled(
         }
         Err(error) => failure(StatusCode::CONFLICT, "CAPABILITY_RECONFIGURE_FAILED", error),
     }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportPackVo {
+    pack_id: String,
+    version: String,
+    enabled: bool,
+    item_id: String,
+    status: &'static str,
+    error: Option<String>,
 }
 
 async fn import_pack(
@@ -595,14 +618,59 @@ async fn import_pack(
             tron_i18n::t!("capabilities.file_required", locale = &auth.locale).into_owned(),
         );
     };
-    match state
+    let enqueued = match state
         .agent_framework
-        .import_pack(bytes.to_vec(), &auth.locale)
+        .enqueue_local_import(bytes.to_vec(), &auth.locale)
         .await
     {
-        Ok(pack) => Json(ApiResponse::protocol_success(pack)).into_response(),
-        Err(error) => failure(StatusCode::CONFLICT, "CAPABILITY_IMPORT_REJECTED", error),
+        Ok(result) => result,
+        Err(crate::application::agent::LocalImportEnqueueError::Rejected(error)) => {
+            return failure(StatusCode::CONFLICT, "CAPABILITY_IMPORT_REJECTED", error);
+        }
+        Err(crate::application::agent::LocalImportEnqueueError::Full) => {
+            return failure(
+                StatusCode::CONFLICT,
+                "CAPABILITY_QUEUE_FULL",
+                tron_i18n::t!("capabilities.queue.full", locale = &auth.locale).into_owned(),
+            );
+        }
+        Err(crate::application::agent::LocalImportEnqueueError::Unavailable(error)) => {
+            tracing::warn!(%error, "local capability import queue enqueue failed");
+            return failure(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "CAPABILITY_QUEUE_UNAVAILABLE",
+                tron_i18n::t!("capabilities.queue.unavailable", locale = &auth.locale).into_owned(),
+            );
+        }
+    };
+    // Mirror the direct queue endpoint: an empty queue with idle Agents is
+    // drained immediately so a local ZIP import reports its real outcome
+    // instead of always answering "pending".
+    if enqueued.was_empty && state.agent_framework.external_idle() {
+        if let Err(error) = state.agent_framework.process_capability_queue(1).await {
+            tracing::warn!(%error, "local capability import immediate pass failed");
+        }
     }
+    let (status, error) = match state.agent_framework.capability_queue_outcome(&enqueued.item.id) {
+        Ok(CapabilityQueueOutcome::Succeeded) => ("succeeded", None),
+        Ok(CapabilityQueueOutcome::Failed { error, .. }) => ("failed", Some(error)),
+        Ok(CapabilityQueueOutcome::Pending) => ("pending", None),
+        Err(error) => {
+            tracing::warn!(%error, "local capability import outcome lookup failed");
+            ("pending", None)
+        }
+    };
+    let enabled =
+        status == "succeeded" && state.agent_framework.is_pack_active(&enqueued.item.pack_id);
+    Json(ApiResponse::protocol_success(ImportPackVo {
+        pack_id: enqueued.item.pack_id,
+        version: enqueued.version,
+        enabled,
+        item_id: enqueued.item.id,
+        status,
+        error,
+    }))
+    .into_response()
 }
 fn failure(status: StatusCode, code: &'static str, message: String) -> Response {
     (status, Json(ApiResponse::error(code, message))).into_response()

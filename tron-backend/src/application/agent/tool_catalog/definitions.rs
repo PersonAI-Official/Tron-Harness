@@ -254,9 +254,24 @@ pub(super) fn domain_definitions() -> Vec<ToolDomainDefinition> {
             description_i18n_key: "agent.toolCatalog.domains.workspace.description",
         },
         ToolDomainDefinition {
-            domain_code: "connectors",
-            name_i18n_key: "agent.toolCatalog.domains.connectors.name",
-            description_i18n_key: "agent.toolCatalog.domains.connectors.description",
+            domain_code: "harness_session",
+            name_i18n_key: "agent.toolCatalog.domains.session.name",
+            description_i18n_key: "agent.toolCatalog.domains.session.description",
+        },
+        ToolDomainDefinition {
+            domain_code: "harness_project",
+            name_i18n_key: "agent.toolCatalog.domains.project.name",
+            description_i18n_key: "agent.toolCatalog.domains.project.description",
+        },
+        ToolDomainDefinition {
+            domain_code: "harness_topic",
+            name_i18n_key: "agent.toolCatalog.domains.topic.name",
+            description_i18n_key: "agent.toolCatalog.domains.topic.description",
+        },
+        ToolDomainDefinition {
+            domain_code: "code_repo",
+            name_i18n_key: "agent.toolCatalog.domains.code_repo.name",
+            description_i18n_key: "agent.toolCatalog.domains.code_repo.description",
         },
         ToolDomainDefinition {
             domain_code: "native",

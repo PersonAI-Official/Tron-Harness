@@ -5,7 +5,7 @@ use serde_yaml::Value;
 
 use super::{SystemConfigError, SystemConfigItem};
 
-const REMOVED_CONFIG_SECTIONS: &[&str] = &["auth", "mineru", "ragRetrieval"];
+const REMOVED_CONFIG_SECTIONS: &[&str] = &["auth", "mineru", "ragRetrieval", "variableCrypto"];
 // Internal schema-tracking metadata preserved on disk, never edited via UI.
 const INTERNAL_METADATA_PATHS: &[&str] = &["configVersion"];
 // Removed settings have no runtime consumer and must not reappear from old YAML.
@@ -116,7 +116,6 @@ fn effect_reason(path: &str, runtime_bound: bool) -> &'static str {
         "hotUpdate" if path.starts_with("shortTermMemory.") => "nextMemoryOperation",
         "hotUpdate" if path == "terminalWorkingDirectory" => "newTerminal",
         "hotUpdate" => "nextOperation",
-        "migration" if path == "variableCrypto.keyBase64" => "encryptedData",
         "migration" => "storedData",
         _ if path.starts_with("httpClients.") => "httpPool",
         _ if path.starts_with("eventBus.") => "eventQueues",
@@ -137,10 +136,7 @@ fn is_migration(path: &str) -> bool {
     {
         return true;
     }
-    matches!(
-        path,
-        "databaseUrl" | "graphStoragePath" | "variableCrypto.keyBase64"
-    )
+    matches!(path, "databaseUrl" | "graphStoragePath")
 }
 
 fn is_sensitive(path: &str) -> bool {

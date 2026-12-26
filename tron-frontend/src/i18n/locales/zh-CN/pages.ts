@@ -55,7 +55,48 @@ export const pages = {
     forceUnavailable: "无法断开账号：{{reason}}",
     orphanProvider: "提供此账号的能力包已停用或卸载，无法发起新的授权；仍可断开账号或将其设为默认。",
     popupBlocked: "浏览器拦截了授权窗口，请手动打开授权链接。",
+    oauthClient: {
+      title: "OAuth 客户端凭据",
+      description: "填写你自己的 OAuth 2.0 Client ID 与 Client Secret。凭据会加密保存在本地保险库中（主密钥位于系统钥匙串或 TRON_MASTER_KEY），不会离开本机。",
+      statusConfigured: "已配置 OAuth 客户端",
+      statusEnv: "来自环境变量",
+      statusRequired: "需配置 OAuth 客户端",
+      envNotice: "当前正使用宿主环境变量中的凭据；在此保存后会覆盖为本地加密保险库中的凭据。",
+      redirectUri: "授权回调地址（Redirect URI）",
+      readOnly: "只读",
+      copy: "复制",
+      redirectCopied: "已复制回调地址",
+      redirectCopyFailed: "复制失败，请手动复制回调地址。",
+      clientId: "Client ID",
+      clientIdPlaceholder: "输入 OAuth Client ID",
+      clientIdRequired: "请填写 Client ID。",
+      clientSecretRequired: "Client Secret（必填）",
+      clientSecretOptional: "Client Secret（选填）",
+      clientSecretPlaceholder: "输入 OAuth Client Secret",
+      clientSecretConfiguredPlaceholder: "已配置，留空则保持不变",
+      clientSecretRequiredError: "该服务提供商必须填写 Client Secret。",
+      save: "保存凭据",
+      clear: "清除凭据",
+      saved: "OAuth 客户端凭据已保存",
+      saveFailed: "保存 OAuth 客户端凭据失败",
+      cleared: "OAuth 客户端凭据已清除",
+      clearFailed: "清除 OAuth 客户端凭据失败",
+      configure: "配置凭据",
+      saveAndConnect: "保存并连接",
+      saveAndConnectStartFailed: "凭据已保存，但无法发起授权：{{message}}",
+    },
     defaultScopes: { openid: "OpenID 登录身份", userinfo: { email: "邮箱地址", profile: "基本资料" } },
+    addAccount: "添加账号",
+    scopesDialog: {
+      "open": "权限范围（{{count}}）",
+      "title": "{{name}} 的权限范围",
+      "description": "此服务商声明的全部权限范围；连接账号时会一次请求全部授权。",
+      "empty": "此服务商尚未声明权限范围。",
+      "accountStatus": "账号授权状态",
+      "accountGranted": "已授权 {{granted}} / {{total}} 项权限",
+      "noAccounts": "尚未连接账号。"
+    },
+    missingPermissions: "需补充权限",
   },
   contextLayout: {
     updateMode: "更新方式",
@@ -482,6 +523,15 @@ export const pages = {
     packDisabled: "所属能力包已禁用",
     resourceDisabled: "资源已禁用",
     uninstallPack: "卸载能力包",
+    personaiGroup: "个人助手（PersonAI）",
+    internalAgentsGroup: "内部智能体（Agents）",
+    selectMainAgents: "勾选主助手与主智能体",
+    batchDescription: "为 {{count}} 个技能批量分配 Agent",
+    batchSkillsLabel: "本次分配的技能",
+    batchHint: "保存后会用当前勾选替换这 {{count}} 个技能的全部 Agent 分配。",
+    selectedCount: "已勾选 {{count}} 个 Agent",
+    noAgents: "暂无可分配的 Agent",
+    noMatchingAgents: "没有匹配的 Agent",
   },
   modelAutoRoutes: { multimodalEmbedding: "多模态向量自动路由", chat: "对话自动路由", embedding: "向量自动路由", rerank: "重排自动路由" },
   ragUnified: {
@@ -2689,7 +2739,9 @@ export const pages = {
         "productivity": "效率",
         "tools": "工具",
         "platform services": "平台服务",
-        "agent collaboration": "智能体协作"
+        "agent collaboration": "智能体协作",
+        "runtime engine": "运行引擎",
+        "model routing": "模型调度"
     },
     "categories": "分类",
     "allCategories": "全部分类",
@@ -2728,7 +2780,12 @@ export const pages = {
     "installing": "正在下载并安装…",
     "importNotice": "请确认来源与权限可信。安装器会校验归档；未签名包按开发策略导入，签名包仍须通过本机信任校验。导入后保持停用，启用后才运行。",
     "installQueuedNotice": "已加入安装队列，正在后台下载并安装。",
+    "importQueuedNotice": "已加入执行队列，正在后台导入（保持停用）。",
     "installedNotice": "安装完成，能力包已启用。",
+    "lifecycle": {
+      "system": "系统",
+      "builtin": "内置"
+    },
     "installedDisabledNotice": "升级完成，能力包保持停用。",
     "importedNotice": "导入完成，能力包已停用。",
     "uninstalledNotice": "能力包已卸载。",
@@ -2785,7 +2842,7 @@ export const pages = {
       "logEmpty": "暂无操作记录",
       "succeeded": "成功",
       "failed": "失败",
-      "queuedNotice": "操作已加入任务队列，Agent 空闲后自动执行。",
+      "queuedNotice": "已加入执行队列，正在后台处理（Agent 运行中则等待空闲）。",
       "enqueueFailed": "无法加入任务队列",
       "loading": "正在加载任务队列…",
       "loadFailed": "任务队列加载失败",
@@ -2820,7 +2877,8 @@ export const pages = {
       "recommended": "推荐",
       "recommendedHint": "匹配当前宿主操作系统与 CPU 架构。",
       "reviewAndInstall": "审阅并安装"
-    }
+    },
+    unassignedSkills: "待分配技能（{{count}}）",
 },
   capabilityManagement: {
     noDescription: "此内容未声明描述。",
@@ -3058,6 +3116,31 @@ export const pages = {
         pattern: "格式不符合要求",
         invalidJson: "JSON 格式不正确。",
       },
+    },
+    unassignedSkills: {
+      "title": "有技能尚未分配",
+      "description": "该能力包已生效，但有 {{count}} 个技能尚未分配。请分配给 Agent 以便使用。",
+      "assignNow": "立即分配"
+    },
+    skills: {
+      "assign": "分配",
+      "assignedCount": "已分配 {{count}}",
+      "unassigned": "未分配",
+      "assignAll": "批量分配",
+      "summary": "共 {{total}} 个技能，{{count}} 个未分配",
+      "loadFailed": "技能分配信息加载失败"
+    },
+    oauth: {
+      "title": "OAuth 服务与声明权限（Scopes）",
+      "description": "该能力包声明的 OAuth 服务及权限范围。完成一次授权即可覆盖全部声明的 Scopes。",
+      "configureAccounts": "前往配置账号",
+      "providerId": "提供方 ID",
+      "accountKind": "账号类型",
+      "clientSecretRequired": "需要 Client Secret",
+      "scopesCount": "{{count}} 个 Scopes",
+      "defaultScopes": "默认 Scopes",
+      "emptyScopes": "未声明任何 Scope",
+      "scopeId": "Scope ID"
     },
   },
   settingsTools: {
@@ -3408,6 +3491,7 @@ export const pages = {
           development: "开发",
           design: "设计",
           mainAgent: "主智能体",
+          platform: "平台",
         },
         builtIn: "内置智能体",
       },
@@ -3508,6 +3592,10 @@ export const pages = {
           name: "探索智能体",
           description: "只读探索任务使用的内置智能体。",
         },
+        tronAgent: {
+          "name": "平台智能体",
+          "description": "专注 Tron 平台资源、配置与数据增删改查的内置平台智能体。"
+        },
       },
       description: "管理当前工作区内部智能体的策略和工具分配。",
       empty: "当前工作区没有内部智能体。",
@@ -3531,11 +3619,13 @@ export const pages = {
         optionLabel: "选项说明",
         toolAssignmentMode: {
           ariaLabel: "解释工具分配模式",
-          summary: "控制这个内部智能体最终被分配哪些平台业务工具。",
+          summary: "控制这个内部智能体最终被分配哪些工具；MCP 服务单独配置。",
           optionOne:
-            "全部平台工具：把当前注册表里的全部平台工具都分配给该智能体。",
+            "全部平台工具：仅分配 Tron 平台分类中的工具（MCP 服务单独控制）；不包含编码、终端、文档、联网和外部能力包工具，如需包含请选择「所有工具」。",
           optionTwo: "指定工具：只分配你在下方明确勾选的工具。",
           optionThree: "所有只读工具：每次运行自动选择明确声明为查询的工具；修改和未知工具不加入。此声明不代表执行隔离。",
+          optionAllTools: "所有工具：分配所有可用工具，包括平台工具和已启用的能力包工具；MCP 服务仍由 MCP 访问模式独立控制。",
+          optionSelectedCategories: "按工具分类：分配所选工具分类中的工具；这些分类后续新增的工具会自动纳入。",
         },
         nativeToolSchemeCode: {
           ariaLabel: "解释工具暴露方案",
@@ -3609,15 +3699,18 @@ export const pages = {
         workspaceOnly: "需要工作区，PersonAI 不可使用",
         replacedByAssistant: "运行时使用对应的 PersonAI 专属工具",
         unavailable: "当前不可分配",
+        allToolsHint: "包含 PersonAI 可用的所有工具；实际使用仍受平台权限限制。",
+        allPlatformToolsHint: "自动纳入 Tron 平台分类中的工具（MCP 服务单独控制）；不包含编码、终端、文档、联网和外部能力包工具。",
       },
       modes: {
         selectedCategories: "按工具分类",
         allEnabledServers: "全部已启用服务",
-        allTools: "全部平台工具",
+        allTools: "所有工具",
         mcpDisabled: "禁用",
         allReadOnlyTools: "所有只读工具",
         selectedTools: "指定工具",
         selectedServers: "指定服务",
+        allPlatformTools: "全部平台工具",
       },
       assignmentDialog: {
         mcpTitle: "选择 MCP 服务",
@@ -3972,7 +4065,6 @@ export const pages = {
         server: { label: "服务端" },
         shortTermMemory: { label: "对话与目标" },
         systemAgents: { label: "外部智能体" },
-        variableCrypto: { label: "变量加密" },
       },
       descriptions: systemConfigDescriptions,
       fieldHelp: "查看 {{path}} 字段说明",
@@ -4637,6 +4729,8 @@ export const pages = {
     },
     filters: {
       allSources: "全部来源",
+      assignment: "分配状态",
+      allAssignments: "全部",
     },
     detail: {
       backToSkills: "返回技能列表",
@@ -4650,6 +4744,8 @@ export const pages = {
     },
     pagination: { itemLabel: "技能" },
     title: "技能",
+    unassigned: "未分配",
+    emptyUnassigned: "没有未分配技能",
   },
   skills: {
     actions: {
@@ -4859,6 +4955,21 @@ export const pages = {
       description: "草稿配置已通过平台 MCP 运行时验证。",
       noIssues: "未报告问题。",
       title: "验证结果",
+    },
+    authReadiness: {
+      "status": {
+        "ready": "已就绪",
+        "oauthClientRequired": "需配置 OAuth 客户端",
+        "accountNotConnected": "待连接账号",
+        "missingScopes": "缺少权限范围",
+        "reauthRequired": "需重新授权",
+        "credentialsMissing": "缺少凭据",
+        "notReady": "未就绪"
+      },
+      "goToAccounts": "前往账号页",
+      "hint": "此 MCP 服务尚未就绪，请完成所需配置后重新验证。",
+      goToVariables: "前往变量设置",
+      goToMcpServer: "前往 MCP 服务授权",
     },
   },
   admin: {

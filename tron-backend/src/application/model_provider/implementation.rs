@@ -27,7 +27,7 @@ mod chat_auto_routes;
 mod configured_providers;
 pub use configured_providers::{
     ApplicationErrorDescriptor, ConfiguredProviderCommand,
-    configured_provider_preset_not_found_descriptor,
+    configured_provider_preset_not_found_descriptor, validate_provider_connection,
 };
 mod person_ai_services;
 mod person_ai_tools;

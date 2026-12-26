@@ -76,6 +76,37 @@ pub struct McpService {
     variables: VariableService,
     #[allow(dead_code)]
     http_client: Client,
+    /// Application-bound notice sink (PersonAI notice center). Bound from
+    /// `app.rs` after the PersonAI service exists; absent in embedded/test
+    /// hosts, where notices are only logged.
+    notifications: Arc<std::sync::OnceLock<Arc<dyn McpNotificationSink>>>,
+    /// Profile owner used by background flows (OAuth callback, pack enable)
+    /// when the caller has no request user context. Bound from `app.rs`.
+    default_owner: Arc<std::sync::OnceLock<String>>,
+}
+
+/// Notice pushed by an MCP background flow (after an OAuth callback or a
+/// capability-pack enable). Kept independent from the PersonAI service so MCP
+/// does not depend on the assistant application layer directly.
+#[derive(Debug, Clone)]
+pub struct McpNotification {
+    pub dedup_key: String,
+    pub title: String,
+    pub body: String,
+    pub category: String,
+    pub target: serde_json::Value,
+}
+
+/// Sink used by [`McpService`] to deliver platform notices.
+pub trait McpNotificationSink: Send + Sync {
+    fn notify(&self, notification: McpNotification) -> Result<(), String>;
+
+    /// Retire prior notices matching a dedup-key prefix (for example when a
+    /// server becomes ready again). Best effort.
+    fn resolve_by_prefix(&self, prefix: &str) -> Result<(), String> {
+        let _ = prefix;
+        Ok(())
+    }
 }
 
 impl McpService {
@@ -95,6 +126,8 @@ impl McpService {
             workspaces,
             variables,
             http_client,
+            notifications: Default::default(),
+            default_owner: Default::default(),
         }
     }
 
@@ -118,6 +151,17 @@ impl McpService {
         resources: crate::application::capability::CapabilityResources,
     ) {
         let _ = self.capabilities.set(resources);
+    }
+
+    /// Bind the application shell's notification sink (PersonAI notice center).
+    pub fn bind_notifications(&self, sink: Arc<dyn McpNotificationSink>) {
+        let _ = self.notifications.set(sink);
+    }
+
+    /// Bind the profile owner that background flows use when no explicit
+    /// `user_code` is available (single-profile local mode).
+    pub fn bind_default_user_code(&self, user_code: String) {
+        let _ = self.default_owner.set(user_code);
     }
     pub fn capability_resource(
         &self,
@@ -384,6 +428,12 @@ impl McpService {
                 .upsert_platform_server(&verified)?;
         }
         if verified.last_health_status == McpHealthStatus::Healthy {
+            if should_persist {
+                // Manual Verify / refresh succeeded: retire the stale readiness
+                // guide and health-failure notices for this server, matching
+                // the automatic probe cleanup.
+                self.clear_health_notifications(&verified.server_code);
+            }
             Ok(verified)
         } else {
             Err(McpError::VerificationFailed(
@@ -631,6 +681,19 @@ impl McpService {
         user_code: Option<&str>,
         locale: &str,
     ) -> Result<PlatformMcpServerRecord, McpError> {
+        // Readiness is not a health problem: when the account or scopes are not
+        // ready, report the precise local reason and leave last_health_status
+        // untouched instead of overwriting it with UNHEALTHY.
+        let readiness = self
+            .evaluate_auth_readiness(server, user_code, workspace_code, locale)
+            .await;
+        if !readiness.ready {
+            return Err(McpError::VerificationFailed(
+                readiness.message.unwrap_or_else(|| {
+                    tron_i18n::t!("tron.mcp.readiness.not_ready", locale = locale).into_owned()
+                }),
+            ));
+        }
         let checked_at = current_timestamp();
         let outcome = self
             .verify_connection(server, workspace_code, user_code, locale)

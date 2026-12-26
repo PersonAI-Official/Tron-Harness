@@ -169,9 +169,6 @@ shortTermMemory:
   goalLoop:
     maxRuns: 20
 
-variableCrypto:
-  keyBase64: sbxNdQm4XiwQyfXNEtjZCQ==
-
 eventBus:
   enabled: true
   criticalIngressCapacity: 128

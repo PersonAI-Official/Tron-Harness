@@ -9,14 +9,37 @@ pub enum ManagedAgentType {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "snake_case")]
 pub enum ToolAssignmentMode {
+    #[serde(alias = "ALL_TOOLS", alias = "AllTools", alias = "allTools")]
+    AllTools,
+    #[serde(
+        alias = "ALL_PLATFORM_TOOLS",
+        alias = "AllPlatformTools",
+        alias = "allPlatformTools"
+    )]
     AllPlatformTools,
-    #[serde(rename = "SelectedCategories", alias = "SELECTED_CATEGORIES")]
-    SelectedCategories,
-    SelectedTools,
-    #[serde(rename = "AllReadOnlyTools", alias = "ALL_READ_ONLY_TOOLS")]
+    #[serde(
+        alias = "ALL_READ_ONLY_TOOLS",
+        alias = "AllReadOnlyTools",
+        alias = "allReadOnlyTools",
+        alias = "allreadonlytools"
+    )]
     AllReadOnlyTools,
+    #[serde(
+        alias = "SELECTED_CATEGORIES",
+        alias = "SelectedCategories",
+        alias = "selectedCategories",
+        alias = "selectedcategories"
+    )]
+    SelectedCategories,
+    #[serde(
+        alias = "SELECTED_TOOLS",
+        alias = "SelectedTools",
+        alias = "selectedTools",
+        alias = "selectedtools"
+    )]
+    SelectedTools,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

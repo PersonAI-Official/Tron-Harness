@@ -11,6 +11,14 @@ pub(crate) struct RuntimeFrameworkLease {
     framework: Framework,
     _lease: tokio::sync::OwnedRwLockReadGuard<()>,
 }
+impl RuntimeFrameworkLease {
+    pub(super) fn new(framework: Framework, lease: tokio::sync::OwnedRwLockReadGuard<()>) -> Self {
+        Self {
+            framework,
+            _lease: lease,
+        }
+    }
+}
 impl Deref for RuntimeFrameworkLease {
     type Target = Framework;
     fn deref(&self) -> &Self::Target {

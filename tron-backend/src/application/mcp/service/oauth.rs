@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use super::McpService;
 use crate::{
-    application::external_account::RegisteredProvider,
+    application::external_account::{ExternalAccountCatalogProvider, RegisteredProvider},
     domain::{
         external_account::PLATFORM_WORKSPACE_CODE,
         mcp::{McpError, McpServerAuthKind, PlatformMcpServerRecord},
@@ -142,6 +142,44 @@ impl McpService {
             .get()
             .cloned()
             .ok_or(McpError::OAuthUnavailable)
+    }
+
+    /// Inert provider catalog synthesized from persisted MCP OAuth discovery
+    /// without decrypting client secrets.
+    pub(crate) fn oauth_catalog_providers(&self) -> Vec<ExternalAccountCatalogProvider> {
+        let servers = match self
+            .repository
+            .lock()
+            .expect("MCP repository mutex poisoned")
+            .list_platform_servers()
+        {
+            Ok(servers) => servers,
+            Err(_) => return Vec::new(),
+        };
+        servers
+            .into_iter()
+            .filter(|server| server.auth_kind == McpServerAuthKind::McpOAuth)
+            .filter_map(|server| {
+                let stored = self.stored_discovery_raw(&server)?;
+                let provider_id = stored.provider_spec.id.clone();
+                let has_managed_client_secret = stored
+                    .client_secret_encrypted
+                    .as_deref()
+                    .is_some_and(|value| !value.trim().is_empty())
+                    || stored
+                        .provider_spec
+                        .client_secret
+                        .as_ref()
+                        .is_some_and(|secret| !secret.is_empty());
+                Some(ExternalAccountCatalogProvider {
+                    pack_id: provider_id,
+                    pack_name: server.name,
+                    spec: stored.provider_spec,
+                    resource: Some(server.url),
+                    has_managed_client_secret,
+                })
+            })
+            .collect()
     }
 
     /// Provider registrations synthesized from persisted MCP OAuth discovery.

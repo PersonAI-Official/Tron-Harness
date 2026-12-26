@@ -16,6 +16,7 @@ pub use execution_context::{
 };
 pub use framework_runtime::{
     AssistantThreadCatalogItem, CapabilityPackInfo, CapabilityQueueEnqueueError,
+    LocalImportEnqueueError, LocalImportEnqueued,
     CapabilityQueueSnapshot, ExtensionImplementationInfo, ExtensionImplementationStatus,
     ExtensionSelectionMode, FrameworkHost, PackLifecycle, SubagentRecord, SubagentView,
     ThreadFeedback, ThreadFeedbackSink, capability_pack_catalog,

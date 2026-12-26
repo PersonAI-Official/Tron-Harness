@@ -8,6 +8,7 @@ import { useLocaleFormatters } from "@/shared/hooks/useLocaleFormatters";
 import { capabilityDescription } from "../model/capabilityDescription";
 import { formatCapabilityTierLabel } from "../model/platformLabels";
 import type { CenterPack } from "../api/capabilityCenterApi";
+import { readUnassignedSkillCount } from "../api/capabilityApi";
 import type { CapabilityQueueItem } from "../api/capabilityQueueApi";
 
 interface Props {
@@ -29,7 +30,12 @@ export function CapabilityCenterList({
   const { t } = useTranslation("pages");
   const { formatNumber } = useLocaleFormatters();
   const location = useLocation();
-  const text = (key: string) => t(`capabilityCenter.${key}`);
+  const text = (key: string, options?: Record<string, unknown>) =>
+    t(`capabilityCenter.${key}`, options);
+  const assignSearch = new URLSearchParams(location.search);
+  assignSearch.delete("tab");
+  assignSearch.set("assignSkills", "1");
+  const assignSkillsSearch = assignSearch.toString();
   const tierLabels = {
     universal: text("universal"),
     declarative: text("runtimeTier.declarative"),
@@ -48,6 +54,12 @@ export function CapabilityCenterList({
         const installQueued = queuedItem?.operation === "install";
         const installRunning = installQueued && queuedItem.status === "running";
         const archBadge = formatCapabilityTierLabel(pack, tierLabels);
+        const unassignedSkillCount = readUnassignedSkillCount(pack);
+        const hasActions = Boolean(
+          (pack.installedVersion && (pack.canUninstall || pack.canDisable)) ||
+            (pack.releaseId && (!pack.installedVersion || pack.updateAvailable))
+        );
+        const showFooter = pack.stars != null || hasActions;
         return (
           <li key={pack.packId} className="min-w-0">
             <Card
@@ -95,7 +107,12 @@ export function CapabilityCenterList({
                   </h2>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {pack.lifecycle === "system" ? (
-                      <Badge variant="info">{text("lifecycle.system")}</Badge>
+                      <Badge
+                        variant="info"
+                        className="border-info-foreground/20 bg-info-foreground/10"
+                      >
+                        {text("lifecycle.system")}
+                      </Badge>
                     ) : pack.lifecycle === "builtin" ? (
                       <Badge variant="secondary">{text("lifecycle.builtin")}</Badge>
                     ) : (
@@ -109,6 +126,21 @@ export function CapabilityCenterList({
                         {text("incompatiblePlatform")}
                       </Badge>
                     )}
+                    {pack.enabled && unassignedSkillCount > 0 ? (
+                      <Link
+                        to={{
+                          pathname: `/settings/capability-packs/${encodeURIComponent(
+                            pack.packId
+                          )}`,
+                          search: assignSkillsSearch,
+                        }}
+                        className="pointer-events-auto relative z-10 inline-flex rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Badge variant="warning">
+                          {text("unassignedSkills", { count: unassignedSkillCount })}
+                        </Badge>
+                      </Link>
+                    ) : null}
                     {pack.updateAvailable ? (
                       <Badge variant="warning">{text("updatable")}</Badge>
                     ) : pack.installedVersion && !pack.enabled ? (
@@ -117,8 +149,10 @@ export function CapabilityCenterList({
                     {queued && (
                       <Badge variant="info">
                         {text(
-                          installRunning
-                            ? "queue.installing"
+                          queuedItem?.status === "running"
+                            ? installQueued
+                              ? "queue.installing"
+                              : "queue.running"
                             : "queue.queued"
                         )}
                       </Badge>
@@ -171,72 +205,74 @@ export function CapabilityCenterList({
                   </p>
                 )}
               </div>
-              <div className="pointer-events-none relative mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-outline-variant)] pt-3">
-                {pack.stars != null ? (
-                  <span
-                    className="inline-flex items-center gap-1 text-xs tabular-nums text-[var(--color-on-surface-variant)]"
-                    aria-label={t("capabilityCenter.starsCount", {
-                      value: formatNumber(pack.stars),
-                    })}
-                  >
-                    <Star size={13} aria-hidden="true" />
-                    {formatNumber(pack.stars)}
-                  </span>
-                ) : (
-                  <span />
-                )}
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {pack.installedVersion && (
-                    <>
-                      {pack.canUninstall && (
-                        <Button
-                          className="pointer-events-auto border-[var(--color-error)]/40 text-[var(--color-error)]"
-                          variant="outline"
-                          size="sm"
-                          disabled={busy || queued}
-                          onClick={() => onRemove(pack)}
-                        >
-                          {text("uninstall")}
-                        </Button>
-                      )}
-                      {pack.canDisable && (
+              {showFooter ? (
+                <div className="pointer-events-none relative mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-outline-variant)] pt-3">
+                  {pack.stars != null ? (
+                    <span
+                      className="inline-flex items-center gap-1 text-xs tabular-nums text-[var(--color-on-surface-variant)]"
+                      aria-label={t("capabilityCenter.starsCount", {
+                        value: formatNumber(pack.stars),
+                      })}
+                    >
+                      <Star size={13} aria-hidden="true" />
+                      {formatNumber(pack.stars)}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {pack.installedVersion && (
+                      <>
+                        {pack.canUninstall && (
+                          <Button
+                            className="pointer-events-auto border-[var(--color-error)]/40 text-[var(--color-error)]"
+                            variant="outline"
+                            size="sm"
+                            disabled={busy || queued}
+                            onClick={() => onRemove(pack)}
+                          >
+                            {text("uninstall")}
+                          </Button>
+                        )}
+                        {pack.canDisable && (
+                          <Button
+                            className="pointer-events-auto"
+                            variant="outline"
+                            size="sm"
+                            disabled={busy || queued}
+                            onClick={() => onToggle(pack)}
+                          >
+                            {text(
+                              pack.enabled
+                                ? "disable"
+                                : pack.lastError
+                                ? "retryEnable"
+                                : "enable"
+                            )}
+                          </Button>
+                        )}
+                      </>
+                    )}
+                    {pack.releaseId &&
+                      (!pack.installedVersion || pack.updateAvailable) && (
                         <Button
                           className="pointer-events-auto"
-                          variant="outline"
                           size="sm"
                           disabled={busy || queued}
-                          onClick={() => onToggle(pack)}
+                          onClick={() => onDetail(pack)}
                         >
-                          {text(
-                            pack.enabled
-                              ? "disable"
-                              : pack.lastError
-                              ? "retryEnable"
-                              : "enable"
-                          )}
+                          {installQueued
+                            ? text(
+                                installRunning
+                                  ? "queue.installing"
+                                  : "queue.queued"
+                              )
+                            : text(pack.updateAvailable ? "update" : "install")}
                         </Button>
                       )}
-                    </>
-                  )}
-                  {pack.releaseId &&
-                    (!pack.installedVersion || pack.updateAvailable) && (
-                      <Button
-                        className="pointer-events-auto"
-                        size="sm"
-                        disabled={busy || queued}
-                        onClick={() => onDetail(pack)}
-                      >
-                        {installQueued
-                          ? text(
-                              installRunning
-                                ? "queue.installing"
-                                : "queue.queued"
-                            )
-                          : text(pack.updateAvailable ? "update" : "install")}
-                      </Button>
-                    )}
+                  </div>
                 </div>
-              </div>
+              ) : null}
             </Card>
           </li>
         );

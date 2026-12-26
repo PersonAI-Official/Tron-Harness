@@ -50,13 +50,6 @@ impl SystemConfigService {
         })
     }
 
-    pub fn variable_crypto_key_base64(&self) -> Result<Option<String>, SystemConfigError> {
-        let (_stored, value) = self.read_sanitized()?;
-        Ok(value_at_path(&value, "variableCrypto.keyBase64")
-            .and_then(serde_yaml::Value::as_str)
-            .map(str::to_owned))
-    }
-
     pub fn update(
         &self,
         expected_revision: &str,

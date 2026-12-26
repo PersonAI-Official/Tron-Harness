@@ -255,6 +255,8 @@ pub async fn list_tools(
                     == crate::domain::agent::ToolAvailabilityState::Available;
                 let assistant_assignable =
                     !crate::application::agent::assistant_workspace_tool(&tool);
+                let platform_builtin =
+                    crate::application::agent::BusinessToolCatalog::is_platform_tool(&tool);
                 let assistant_replacement_tool_code =
                     crate::application::agent::assistant_tool_replacement(&tool.tool_code)
                         .map(str::to_owned);
@@ -274,6 +276,7 @@ pub async fn list_tools(
                     provider_pack_id: owner.as_ref().map(|o| o.pack_id.clone()),
                     assignable,
                     assistant_assignable,
+                    platform_builtin,
                     assistant_replacement_tool_code,
                     disabled_reason,
                     tool_code: tool.tool_code,
@@ -729,9 +732,10 @@ fn parse_tool_assignment_mode(
     raw: &str,
 ) -> Result<ToolAssignmentMode, (&'static str, &'static str)> {
     match normalize_mode_token(raw).as_str() {
-        "all_platform_tools" => Ok(ToolAssignmentMode::AllPlatformTools),
+        "all_tools" | "alltools" => Ok(ToolAssignmentMode::AllTools),
+        "all_platform_tools" | "allplatformtools" => Ok(ToolAssignmentMode::AllPlatformTools),
         "selected_categories" | "selectedcategories" => Ok(ToolAssignmentMode::SelectedCategories),
-        "selected_tools" => Ok(ToolAssignmentMode::SelectedTools),
+        "selected_tools" | "selectedtools" => Ok(ToolAssignmentMode::SelectedTools),
         "all_read_only_tools" | "allreadonlytools" => Ok(ToolAssignmentMode::AllReadOnlyTools),
         _ => Err((
             "AGENT_TOOL_ASSIGNMENT_MODE_INVALID",
@@ -856,6 +860,8 @@ struct ToolAssignmentVo {
     provider_pack_id: Option<String>,
     assignable: bool,
     assistant_assignable: bool,
+    /// Whether `all_platform_tools` includes this tool.
+    platform_builtin: bool,
     assistant_replacement_tool_code: Option<String>,
     disabled_reason: Option<String>,
 }

@@ -151,6 +151,27 @@ impl ChatService {
             .reorder_sessions(&workspace_code, &session_codes)
     }
 
+    pub fn list_sessions_in_workspace(
+        &self,
+        workspace_code: &str,
+        source_type: Option<ChatSessionSourceType>,
+    ) -> Result<Vec<ChatSession>, ChatError> {
+        let workspace_code =
+            normalized_required(Some(workspace_code.to_string())).ok_or(ChatError::WorkspaceRequired)?;
+        let mut sessions = self
+            .repository()
+            .list_sessions_scoped(Some(&workspace_code), source_type)?;
+        sessions.retain(|session| {
+            session.workspace_code == workspace_code
+                && !session
+                    .source_code
+                    .as_deref()
+                    .is_some_and(|s| s.starts_with("__assistant:") || s.starts_with("__knowledge:"))
+                && session.source_type != ChatSessionSourceType::Terminal
+        });
+        Ok(sessions)
+    }
+
     pub fn list_session_groups(
         &self,
         query: ChatSessionQuery,

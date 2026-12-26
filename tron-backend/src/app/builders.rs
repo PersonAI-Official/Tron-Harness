@@ -38,11 +38,10 @@ fn build_automation_service(
 fn build_variable_service(
     database_url: &str,
     workspaces: WorkspaceService,
-    config: &AppConfig,
 ) -> VariableService {
     let repository = SqliteVariableRepository::connect(database_url)
         .expect("variable SQLite repository should initialize");
-    let cipher = VariableCipherProvider::from_config(config.variable_crypto.clone());
+    let cipher = VariableCipherProvider::from_master_key_store(database_url);
     VariableService::new(repository, workspaces, cipher)
 }
 
@@ -167,4 +166,35 @@ fn build_agent_management_service(
     let repository = SqliteAgentManagementRepository::connect(database_url)
         .expect("agent management SQLite repository should initialize");
     AgentManagementService::new(repository, workspaces, system_agents)
+}
+
+/// Delivers MCP background notices (OAuth/pack auto-detection) through the
+/// PersonAI notice center so users see them with the other platform notices.
+struct AssistantMcpNotificationSink {
+    assistants: crate::application::assistant::AssistantService,
+}
+
+impl crate::application::mcp::McpNotificationSink for AssistantMcpNotificationSink {
+    fn notify(
+        &self,
+        notification: crate::application::mcp::McpNotification,
+    ) -> Result<(), String> {
+        self.assistants
+            .notify(crate::application::assistant::NotificationInput {
+                dedup_key: notification.dedup_key,
+                assistant_code: None,
+                title: notification.title,
+                body: notification.body,
+                category: notification.category,
+                target: notification.target,
+            })
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+
+    fn resolve_by_prefix(&self, prefix: &str) -> Result<(), String> {
+        self.assistants
+            .resolve_notifications_by_dedup_prefix(prefix)
+            .map_err(|error| error.to_string())
+    }
 }

@@ -104,11 +104,11 @@ agent.toolCatalog.domains.media.description:
 agent.toolCatalog.domains.media.name:
   en: "Images and documents"
 
-agent.toolCatalog.domains.connectors.description:
-  en: "Access configured external platform integrations such as GitHub, GitLab, and Gitee."
+agent.toolCatalog.domains.code_repo.description:
+  en: "Access configured code repository integrations such as GitHub, GitLab, and Gitee."
 
-agent.toolCatalog.domains.connectors.name:
-  en: "Connectors"
+agent.toolCatalog.domains.code_repo.name:
+  en: "Code repository"
 
 agent.toolCatalog.domains.native.description:
   en: "Built-in host runtime tools exposed directly to the model."
@@ -193,6 +193,24 @@ agent.toolCatalog.domains.word.description:
 
 agent.toolCatalog.domains.word.name:
   en: "Word tools"
+
+agent.toolCatalog.domains.project.description:
+  en: "List, inspect, create, update, and reorder projects in the current workspace."
+
+agent.toolCatalog.domains.project.name:
+  en: "Project Tools"
+
+agent.toolCatalog.domains.topic.description:
+  en: "Read, create, and update work topics, notes, and linked references."
+
+agent.toolCatalog.domains.topic.name:
+  en: "Topic Tools"
+
+agent.toolCatalog.domains.session.description:
+  en: "List, inspect, create, update, move, archive, restore, and delete sessions across chat, projects, and work topics."
+
+agent.toolCatalog.domains.session.name:
+  en: "Session Tools"
 
 agent.toolCatalog.domains.workspace.description:
   en: "Inspect workspace hierarchy and metadata."
@@ -1073,6 +1091,240 @@ agent.toolCatalog.tools.variable.update.name:
 agent.toolCatalog.tools.variable.update.sampleResultSummary:
   en: "Returns the updated variable."
 
+agent.toolCatalog.tools.project.common.params.name:
+  en: "Project name."
+
+agent.toolCatalog.tools.project.common.params.projectCode:
+  en: "Project code to operate on."
+
+agent.toolCatalog.tools.project.page.description:
+  en: "List and search active projects in the current workspace."
+
+agent.toolCatalog.tools.project.page.name:
+  en: "Page projects"
+
+agent.toolCatalog.tools.project.page.params.search:
+  en: "Optional search text matched against project code and name."
+
+agent.toolCatalog.tools.project.page.sampleResultSummary:
+  en: "Returns a paged list of active projects."
+
+agent.toolCatalog.tools.project.get.description:
+  en: "Read project metadata by project code."
+
+agent.toolCatalog.tools.project.get.name:
+  en: "Get project"
+
+agent.toolCatalog.tools.project.get.sampleResultSummary:
+  en: "Returns one project detail record."
+
+agent.toolCatalog.tools.project.create.description:
+  en: "Create a new project in the current workspace."
+
+agent.toolCatalog.tools.project.create.name:
+  en: "Create project"
+
+agent.toolCatalog.tools.project.create.sampleResultSummary:
+  en: "Returns the created project."
+
+agent.toolCatalog.tools.project.update.description:
+  en: "Rename an existing project in the current workspace."
+
+agent.toolCatalog.tools.project.update.name:
+  en: "Update project"
+
+agent.toolCatalog.tools.project.update.sampleResultSummary:
+  en: "Returns the updated project."
+
+agent.toolCatalog.tools.project.reorder.description:
+  en: "Reorder projects in the current workspace."
+
+agent.toolCatalog.tools.project.reorder.name:
+  en: "Reorder projects"
+
+agent.toolCatalog.tools.project.reorder.params.projectCodes:
+  en: "Ordered list of project codes."
+
+agent.toolCatalog.tools.project.reorder.sampleResultSummary:
+  en: "Returns the reordered project codes."
+
+agent.toolCatalog.tools.topic.common.params.connectionCode:
+  en: "Optional integration connection code required for repository references."
+
+agent.toolCatalog.tools.topic.common.params.kind:
+  en: "Reference kind: directory, repository, or resource."
+
+agent.toolCatalog.tools.topic.common.params.label:
+  en: "Display label for the reference."
+
+agent.toolCatalog.tools.topic.common.params.name:
+  en: "Work topic name."
+
+agent.toolCatalog.tools.topic.common.params.notes:
+  en: "Markdown notes stored on the work topic."
+
+agent.toolCatalog.tools.topic.common.params.projectCode:
+  en: "Project or work topic code."
+
+agent.toolCatalog.tools.topic.common.params.referenceCode:
+  en: "Reference code to remove."
+
+agent.toolCatalog.tools.topic.common.params.revision:
+  en: "Current topic revision for optimistic concurrency."
+
+agent.toolCatalog.tools.topic.common.params.targetCode:
+  en: "Target directory, repository, or resource code."
+
+agent.toolCatalog.tools.topic.common.params.url:
+  en: "Optional HTTP or HTTPS URL for the reference."
+
+agent.toolCatalog.tools.topic.create.description:
+  en: "Create a new work topic with optional initial notes."
+
+agent.toolCatalog.tools.topic.create.name:
+  en: "Create topic"
+
+agent.toolCatalog.tools.topic.create.sampleResultSummary:
+  en: "Returns the created project and topic memo."
+
+agent.toolCatalog.tools.topic.save_notes.description:
+  en: "Save notes on an existing work topic."
+
+agent.toolCatalog.tools.topic.save_notes.name:
+  en: "Save topic notes"
+
+agent.toolCatalog.tools.topic.save_notes.sampleResultSummary:
+  en: "Returns the updated topic memo."
+
+agent.toolCatalog.tools.topic.add_reference.description:
+  en: "Attach a directory, repository, or resource reference to a work topic."
+
+agent.toolCatalog.tools.topic.add_reference.name:
+  en: "Add topic reference"
+
+agent.toolCatalog.tools.topic.add_reference.sampleResultSummary:
+  en: "Returns the updated topic memo."
+
+agent.toolCatalog.tools.topic.remove_reference.description:
+  en: "Remove a reference from a work topic."
+
+agent.toolCatalog.tools.topic.remove_reference.name:
+  en: "Remove topic reference"
+
+agent.toolCatalog.tools.topic.remove_reference.sampleResultSummary:
+  en: "Returns the updated topic memo."
+
+agent.toolCatalog.tools.session.common.params.agentCode:
+  en: "Optional agent code to assign to the session."
+
+agent.toolCatalog.tools.session.common.params.directoryCode:
+  en: "Optional chat directory code."
+
+agent.toolCatalog.tools.session.common.params.projectCode:
+  en: "Optional project or work topic code."
+
+agent.toolCatalog.tools.session.common.params.sessionCode:
+  en: "Session code to operate on."
+
+agent.toolCatalog.tools.session.common.params.sourceType:
+  en: "Optional session source type: manual, task, or automation."
+
+agent.toolCatalog.tools.session.common.params.status:
+  en: "Optional session status filter: active or archived."
+
+agent.toolCatalog.tools.session.common.params.taskCode:
+  en: "Optional task code linked to the session."
+
+agent.toolCatalog.tools.session.common.params.title:
+  en: "Session title."
+
+agent.toolCatalog.tools.session.common.params.workingDirectoryCode:
+  en: "Optional working directory code for the session."
+
+agent.toolCatalog.tools.session.page.description:
+  en: "List and filter sessions across chat, projects, and work topics in the current workspace."
+
+agent.toolCatalog.tools.session.page.name:
+  en: "Page sessions"
+
+agent.toolCatalog.tools.session.page.params.search:
+  en: "Optional search text matched against session code, title, project, directory, or task."
+
+agent.toolCatalog.tools.session.page.sampleResultSummary:
+  en: "Returns a paged list of workspace sessions."
+
+agent.toolCatalog.tools.session.get.description:
+  en: "Read session metadata by session code."
+
+agent.toolCatalog.tools.session.get.name:
+  en: "Get session"
+
+agent.toolCatalog.tools.session.get.sampleResultSummary:
+  en: "Returns one session detail record."
+
+agent.toolCatalog.tools.session.messages.description:
+  en: "Read messages in a session by session code."
+
+agent.toolCatalog.tools.session.messages.name:
+  en: "List session messages"
+
+agent.toolCatalog.tools.session.messages.sampleResultSummary:
+  en: "Returns a paged list of messages for the session."
+
+agent.toolCatalog.tools.session.create.description:
+  en: "Create a new session in chat, a project, or a work topic."
+
+agent.toolCatalog.tools.session.create.name:
+  en: "Create session"
+
+agent.toolCatalog.tools.session.create.sampleResultSummary:
+  en: "Returns the created session."
+
+agent.toolCatalog.tools.session.update.description:
+  en: "Update an active session's title."
+
+agent.toolCatalog.tools.session.update.name:
+  en: "Update session"
+
+agent.toolCatalog.tools.session.update.sampleResultSummary:
+  en: "Returns the updated session."
+
+agent.toolCatalog.tools.session.move.description:
+  en: "Move a session between chat, projects, work topics, or directories."
+
+agent.toolCatalog.tools.session.move.name:
+  en: "Move session"
+
+agent.toolCatalog.tools.session.move.sampleResultSummary:
+  en: "Returns the moved session."
+
+agent.toolCatalog.tools.session.archive.description:
+  en: "Archive a session by session code."
+
+agent.toolCatalog.tools.session.archive.name:
+  en: "Archive session"
+
+agent.toolCatalog.tools.session.archive.sampleResultSummary:
+  en: "Returns the archived session."
+
+agent.toolCatalog.tools.session.restore.description:
+  en: "Restore an archived session by session code."
+
+agent.toolCatalog.tools.session.restore.name:
+  en: "Restore session"
+
+agent.toolCatalog.tools.session.restore.sampleResultSummary:
+  en: "Returns the restored session."
+
+agent.toolCatalog.tools.session.delete.description:
+  en: "Delete a session by session code."
+
+agent.toolCatalog.tools.session.delete.name:
+  en: "Delete session"
+
+agent.toolCatalog.tools.session.delete.sampleResultSummary:
+  en: "Returns the deleted session."
+
 agent.toolCatalog.tools.workspace.get.description:
   en: "Read workspace metadata by workspace code."
 
@@ -1143,7 +1395,7 @@ agent.toolCatalog.categories.execution:
   en: "Execution tools"
 
 agent.toolCatalog.categories.connector_platform:
-  en: "External platforms"
+  en: "Code repository tools"
 
 agent.toolCatalog.tools.assistant.soul_update.example.name:
   en: "Xiaochuan"

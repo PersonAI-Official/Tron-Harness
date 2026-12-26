@@ -7,7 +7,6 @@ mod paths;
 mod percentage;
 mod remote_access;
 mod resource;
-mod variable_crypto;
 
 use std::net::SocketAddr;
 
@@ -37,7 +36,6 @@ pub use self::resource::{
 pub use model_invocation::{
     EmbeddingInvocationConfig, ModelInvocationConfig, ModelInvocationTimeouts,
 };
-pub use variable_crypto::VariableCryptoConfig;
 
 const DEFAULT_BIND_ADDRESS: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 8080;
@@ -63,7 +61,6 @@ pub struct AppConfig {
     pub skills_registry_root: String,
     pub resource: ResourceConfig,
     pub system_agents: SystemAgentConfig,
-    pub variable_crypto: VariableCryptoConfig,
     pub http_clients: HttpClientProfilesConfig,
     pub model_invocation: ModelInvocationConfig,
     pub short_term_memory: ShortTermMemoryConfig,
@@ -156,7 +153,6 @@ impl AppConfig {
                 opencode_command: DEFAULT_SYSTEM_AGENT_OPENCODE_COMMAND.into(),
                 dsh_command: "dsh".into(),
             },
-            variable_crypto: VariableCryptoConfig::default(),
             http_clients: HttpClientProfilesConfig::default_profiles(),
             model_invocation: ModelInvocationConfig::default(),
             short_term_memory: ShortTermMemoryConfig::default(),

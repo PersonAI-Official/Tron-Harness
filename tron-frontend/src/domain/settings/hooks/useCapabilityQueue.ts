@@ -8,11 +8,15 @@ import type { CenterPack } from "../api/capabilityCenterApi";
 import {
   enqueueCapabilityOperation,
   getCapabilityQueue,
+  type CapabilityOperationLog,
   type CapabilityQueueOperation,
 } from "../api/capabilityQueueApi";
 
 const QUEUE_KEY = ["capability-queue"] as const;
 const CENTER_KEY = ["capability-center"] as const;
+
+/** Backend `uninstall_pack` code for a package still pinned by unfinished runs or dependents. */
+export const DURABLE_PACK_IN_USE = "101031002";
 
 interface EnqueueInput {
   packId: string;
@@ -21,11 +25,21 @@ interface EnqueueInput {
   force: boolean;
 }
 
-export function useCapabilityQueue() {
+interface UseCapabilityQueueOptions {
+  onForceUninstallRequired?: (entry: CapabilityOperationLog) => void;
+}
+
+export function useCapabilityQueue(options?: UseCapabilityQueueOptions) {
   const { t } = useTranslation("pages");
   const toast = useToast();
   const client = useQueryClient();
   const active = useTabVisibility();
+  const onForceUninstallRequiredRef = useRef(options?.onForceUninstallRequired);
+  onForceUninstallRequiredRef.current = options?.onForceUninstallRequired;
+  const localImportIdsRef = useRef<Set<string>>(new Set());
+  const markLocalImport = useCallback((itemId: string) => {
+    if (itemId) localImportIdsRef.current.add(itemId);
+  }, []);
   const query = useQuery({
     queryKey: QUEUE_KEY,
     queryFn: ({ signal }) => getCapabilityQueue(signal),
@@ -48,8 +62,39 @@ export function useCapabilityQueue() {
     if (finished.length === 0) return;
     for (const entry of finished) {
       if (entry.operation === "install") {
+        const isLocalImport = localImportIdsRef.current.delete(entry.id);
         if (entry.succeeded) {
-          toast.success(t("capabilityCenter.installedNotice"));
+          toast.success(
+            t(
+              isLocalImport
+                ? "capabilityCenter.importedNotice"
+                : "capabilityCenter.installedNotice"
+            )
+          );
+        } else {
+          toast.error(entry.error ?? t("capabilityCenter.queue.failed"), {
+            title: t("capabilityCenter.operationFailed"),
+          });
+        }
+      } else if (entry.operation === "uninstall") {
+        if (entry.succeeded) {
+          toast.success(t("capabilityCenter.uninstalledNotice"));
+        } else if (entry.errorCode === DURABLE_PACK_IN_USE) {
+          onForceUninstallRequiredRef.current?.(entry);
+        } else {
+          toast.error(entry.error ?? t("capabilityCenter.queue.failed"), {
+            title: t("capabilityCenter.operationFailed"),
+          });
+        }
+      } else if (entry.operation === "enable" || entry.operation === "disable") {
+        if (entry.succeeded) {
+          toast.success(
+            t(
+              `capabilityCenter.${
+                entry.operation === "enable" ? "enabledNotice" : "disabledNotice"
+              }`
+            )
+          );
         } else {
           toast.error(entry.error ?? t("capabilityCenter.queue.failed"), {
             title: t("capabilityCenter.operationFailed"),
@@ -77,6 +122,12 @@ export function useCapabilityQueue() {
         notifyCapabilityResourcesChanged();
         window.dispatchEvent(new Event("tron:navigation-updated"));
       } else if (result.status === "failed") {
+        if (
+          input.operation === "uninstall" &&
+          result.code === DURABLE_PACK_IN_USE
+        ) {
+          return;
+        }
         toast.error(result.error ?? t("capabilityCenter.queue.failed"), {
           title: t("capabilityCenter.operationFailed"),
         });
@@ -136,6 +187,7 @@ export function useCapabilityQueue() {
     query,
     toggle,
     uninstall,
+    markLocalImport,
     pending: mutation.isPending,
     pendingPackIds,
     pendingItemsByPack,

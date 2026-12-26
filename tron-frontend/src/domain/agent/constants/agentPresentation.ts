@@ -8,11 +8,13 @@ import type {
 const internalAgentCatalogKeyByCode: Record<string, string> = {
   "main-agent": "mainAgent",
   "explore-agent": "explore",
+  "tron-agent": "tronAgent",
 };
 
-const defaultInternalAgentNameByCode: Record<string, string> = {
-  "main-agent": "Main Agent",
-  "explore-agent": "探索智能体",
+const defaultInternalAgentNamesByCode: Record<string, string[]> = {
+  "main-agent": ["Main Agent"],
+  "explore-agent": ["探索智能体", "Explore Agent"],
+  "tron-agent": ["平台智能体", "Platform Agent"],
 };
 
 const internalAgentGroupCatalogKeyByName: Record<string, string> = {
@@ -20,6 +22,8 @@ const internalAgentGroupCatalogKeyByName: Record<string, string> = {
   "探索": "explore",
   "开发": "development",
   "设计": "design",
+  "平台": "platform",
+  "Platform": "platform",
 };
 
 const systemAgentCatalogKeyByCode: Record<string, string> = {
@@ -29,7 +33,7 @@ const systemAgentCatalogKeyByCode: Record<string, string> = {
 };
 
 export function translateInternalAgentName(t: TFunction, agent: WorkspaceInternalAgentRecord) {
-  const key = agent.name === defaultInternalAgentNameByCode[agent.agentCode] || agent.name === "Main Agent"
+  const key = defaultInternalAgentNamesByCode[agent.agentCode]?.includes(agent.name)
     ? internalAgentCatalogKeyByCode[agent.agentCode]
     : undefined;
   return key
@@ -48,6 +52,7 @@ export function translateInternalAgentDescription(t: TFunction, agent: Workspace
   const defaults: Record<string, string[]> = {
     "main-agent": ["Primary workspace internal agent with access to platform business tools.", "Primary platform internal agent used for workspace chat runtime policy."],
     "explore-agent": ["只读探索任务使用的内置智能体。"],
+    "tron-agent": ["专注 Tron 平台资源、配置与数据增删改查的内置平台智能体。"],
   };
   const key = defaults[agent.agentCode]?.includes(agent.description) ? internalAgentCatalogKeyByCode[agent.agentCode] : undefined;
   return key

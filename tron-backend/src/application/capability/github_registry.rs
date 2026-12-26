@@ -32,8 +32,10 @@ const MAX_MANIFEST_IN_ZIP_BYTES: u64 = 1024 * 1024;
 const MAX_SIGNATURE_IN_ZIP_BYTES: u64 = 64 * 1024;
 const MAX_ZIP_ENTRIES: usize = 10_000;
 const MAX_README_CACHE_ENTRIES: usize = 128;
+const MAX_GITHUB_RELEASE_CACHE_ENTRIES: usize = 32;
 const MAX_CONCURRENT_DOWNLOADS: usize = 2;
 const README_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
+const GITHUB_RELEASE_CACHE_TTL: Duration = Duration::from_secs(10 * 60);
 const GITHUB_USER_AGENT: &str = concat!("Tron-Capability-Center/", env!("CARGO_PKG_VERSION"));
 const OFFICIAL_GITHUB_OWNERS: [&str; 1] = ["PersonAI-Official"];
 const ALLOWED_GITHUB_HOSTS: [&str; 6] = [
@@ -303,6 +305,11 @@ struct CachedReadme {
     content: Option<String>,
 }
 
+struct CachedGithubRelease {
+    fetched_at: Instant,
+    detail: ResolvedReleaseDetail,
+}
+
 struct RefreshInFlightGuard<'a>(&'a AtomicBool);
 
 impl Drop for RefreshInFlightGuard<'_> {
@@ -325,6 +332,7 @@ struct RegistryInner {
     index_refresh_in_flight: AtomicBool,
     index_refresh_failed: AtomicBool,
     readme_cache: Mutex<HashMap<String, CachedReadme>>,
+    github_release_cache: Mutex<HashMap<(String, String), CachedGithubRelease>>,
     download_semaphore: Semaphore,
 }
 
@@ -359,6 +367,7 @@ impl GitHubCapabilityRegistry {
                 index_refresh_in_flight: AtomicBool::new(false),
                 index_refresh_failed: AtomicBool::new(false),
                 readme_cache: Mutex::new(HashMap::new()),
+                github_release_cache: Mutex::new(HashMap::new()),
                 download_semaphore: Semaphore::new(MAX_CONCURRENT_DOWNLOADS),
             }),
         }
@@ -374,6 +383,7 @@ impl GitHubCapabilityRegistry {
             .index_refresh_failed
             .store(false, Ordering::Release);
         self.inner.readme_cache.lock().await.clear();
+        self.inner.github_release_cache.lock().await.clear();
         let path = self.index_cache_path();
         let _ = tokio::task::spawn_blocking(move || std::fs::remove_file(path)).await;
     }
@@ -765,9 +775,30 @@ impl GitHubCapabilityRegistry {
         locale: &str,
         expected_sha256: Option<&str>,
     ) -> Result<ResolvedReleaseDetail, CapabilityCenterError> {
+        self.resolve_release_inner(release_id, locale, expected_sha256, true)
+            .await
+    }
+
+    pub async fn resolve_release_for_install(
+        &self,
+        release_id: &str,
+        locale: &str,
+        expected_sha256: &str,
+    ) -> Result<ResolvedReleaseDetail, CapabilityCenterError> {
+        self.resolve_release_inner(release_id, locale, Some(expected_sha256), false)
+            .await
+    }
+
+    async fn resolve_release_inner(
+        &self,
+        release_id: &str,
+        locale: &str,
+        expected_sha256: Option<&str>,
+        include_readme: bool,
+    ) -> Result<ResolvedReleaseDetail, CapabilityCenterError> {
         if let Some(encoded) = release_id.strip_prefix("gh:") {
             return self
-                .resolve_github_release(encoded, locale, expected_sha256)
+                .resolve_github_release(encoded, locale, expected_sha256, include_readme)
                 .await;
         }
         let Some((pack_id, version)) = parse_registry_release_id(release_id) else {
@@ -794,9 +825,13 @@ impl GitHubCapabilityRegistry {
             None => serde_json::from_value::<CapabilityPackManifest>(release.manifest_value.clone())
                 .map_err(|_| CapabilityCenterError::ReleaseUnavailable)?,
         };
-        let readme = match &pack.readme_url {
-            Some(url) => self.fetch_readme(url).await,
-            None => None,
+        let readme = if include_readme {
+            match &pack.readme_url {
+                Some(url) => self.fetch_readme(url).await,
+                None => None,
+            }
+        } else {
+            None
         };
         let compatible =
             is_compatible_with_host(release.platform_scope, &release.platforms, Some(&manifest));
@@ -954,11 +989,30 @@ impl GitHubCapabilityRegistry {
         encoded: &str,
         locale: &str,
         pinned_sha256: Option<&str>,
+        include_readme: bool,
     ) -> Result<ResolvedReleaseDetail, CapabilityCenterError> {
+        if !include_readme
+            && let Some(pinned) = pinned_sha256
+            && is_hex_sha256(pinned)
+        {
+            let key = (encoded.to_owned(), pinned.to_ascii_lowercase());
+            let cache = self.inner.github_release_cache.lock().await;
+            if let Some(cached) = cache.get(&key)
+                && cached.fetched_at.elapsed() < GITHUB_RELEASE_CACHE_TTL
+            {
+                let mut detail = cached.detail.clone();
+                detail.readme = None;
+                return Ok(detail);
+            }
+        }
         let (repo, tag, asset_name) =
             decode_github_release_id(encoded).ok_or(CapabilityCenterError::ReleaseUnavailable)?;
         let cfg = self.inner.runtime_config.snapshot().capability_center;
-        let repo_meta = self.fetch_github_repo_meta(&repo).await;
+        let repo_meta = if include_readme {
+            self.fetch_github_repo_meta(&repo).await
+        } else {
+            None
+        };
         let release = self
             .fetch_github_release_by_tag(&repo, &tag, &cfg.mirror_base_url)
             .await?
@@ -1060,32 +1114,36 @@ impl GitHubCapabilityRegistry {
             .as_ref()
             .and_then(|m| m.description.clone())
             .unwrap_or_else(|| format!("GitHub: {repo}"));
-        let readme = match extracted.readme {
-            Some(text) => Some(text),
-            None => {
-                let candidates = if prefer_zh {
-                    [
-                        format!("https://raw.githubusercontent.com/{repo}/{tag}/README.zh-CN.md"),
-                        format!("https://raw.githubusercontent.com/{repo}/{tag}/README.md"),
-                    ]
-                } else {
-                    [
-                        format!("https://raw.githubusercontent.com/{repo}/{tag}/README.md"),
-                        format!("https://raw.githubusercontent.com/{repo}/{tag}/README.zh-CN.md"),
-                    ]
-                };
-                let mut fetched = None;
-                for raw_url in candidates {
-                    if let Some(text) = self.fetch_readme(&raw_url).await {
-                        fetched = Some(text);
-                        break;
+        let readme = if include_readme {
+            match extracted.readme {
+                Some(text) => Some(text),
+                None => {
+                    let candidates = if prefer_zh {
+                        [
+                            format!("https://raw.githubusercontent.com/{repo}/{tag}/README.zh-CN.md"),
+                            format!("https://raw.githubusercontent.com/{repo}/{tag}/README.md"),
+                        ]
+                    } else {
+                        [
+                            format!("https://raw.githubusercontent.com/{repo}/{tag}/README.md"),
+                            format!("https://raw.githubusercontent.com/{repo}/{tag}/README.zh-CN.md"),
+                        ]
+                    };
+                    let mut fetched = None;
+                    for raw_url in candidates {
+                        if let Some(text) = self.fetch_readme(&raw_url).await {
+                            fetched = Some(text);
+                            break;
+                        }
                     }
+                    fetched
                 }
-                fetched
             }
+        } else {
+            None
         };
 
-        Ok(ResolvedReleaseDetail {
+        let detail = ResolvedReleaseDetail {
             pack_id: extracted.manifest.id.clone(),
             release_id: format!("gh:{encoded}"),
             name: extracted.manifest.name.clone(),
@@ -1108,7 +1166,31 @@ impl GitHubCapabilityRegistry {
             signing_key_id: extracted.signing_key_id,
             asset_url: asset.download_url,
             expected_sha256,
-        })
+        };
+        if let Some(sha) = detail.expected_sha256.as_deref()
+            && is_hex_sha256(sha)
+        {
+            let mut cache = self.inner.github_release_cache.lock().await;
+            cache.retain(|_, entry| entry.fetched_at.elapsed() < GITHUB_RELEASE_CACHE_TTL);
+            if cache.len() >= MAX_GITHUB_RELEASE_CACHE_ENTRIES
+                && let Some(oldest) = cache
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.fetched_at)
+                    .map(|(k, _)| k.clone())
+            {
+                cache.remove(&oldest);
+            }
+            let mut cached_detail = detail.clone();
+            cached_detail.readme = None;
+            cache.insert(
+                (encoded.to_owned(), sha.to_ascii_lowercase()),
+                CachedGithubRelease {
+                    fetched_at: Instant::now(),
+                    detail: cached_detail,
+                },
+            );
+        }
+        Ok(detail)
     }
 
     async fn download_zip_with_fallback(

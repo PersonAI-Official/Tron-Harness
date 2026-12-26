@@ -158,6 +158,20 @@ pub fn session_encryption_aad(session_id: &str) -> String {
     format!("ext-acct-session:{session_id}")
 }
 
+/// Binds host-managed OAuth2 client secrets to their provider ID.
+pub fn provider_client_encryption_aad(provider_id: &str) -> String {
+    format!("ext-acct-provider-client:{provider_id}")
+}
+
+/// Persisted host-managed OAuth2 client credentials for one pack-declared provider.
+#[derive(Debug, Clone)]
+pub struct ExternalAccountProviderCredentialsRecord {
+    pub provider_id: String,
+    pub client_id: String,
+    pub client_secret_encrypted: Option<String>,
+    pub updated_at: i64,
+}
+
 /// One browser authorization round trip. Only the SHA-256 of the OAuth2
 /// `state` is stored; the clear value travels with the browser.
 #[derive(Debug, Clone)]
@@ -233,6 +247,10 @@ pub enum ExternalAccountServiceError {
     ProviderNotFound,
     /// No pack contributes an OAuth2 engine implementation.
     EngineNotInstalled,
+    /// Host-managed OAuth2 client credentials are missing for a pack-declared provider.
+    ClientCredentialsRequired {
+        provider_id: String,
+    },
     /// The Framework runtime could not be assembled to inspect engines.
     EngineUnavailable(String),
     /// The caller owns no identity or does not own the record.
@@ -272,6 +290,7 @@ impl ExternalAccountServiceError {
         match self {
             Self::ProviderNotFound => "providerNotFound",
             Self::EngineNotInstalled => "engineNotInstalled",
+            Self::ClientCredentialsRequired { .. } => "clientCredentialsRequired",
             Self::EngineUnavailable(_) => "engineUnavailable",
             Self::Forbidden => "forbidden",
             Self::AccountNotFound => "accountNotFound",
@@ -298,6 +317,12 @@ impl std::fmt::Display for ExternalAccountServiceError {
                 formatter.write_str("the provider is not declared by any enabled pack")
             }
             Self::EngineNotInstalled => formatter.write_str("no OAuth2 engine is installed"),
+            Self::ClientCredentialsRequired { provider_id } => {
+                write!(
+                    formatter,
+                    "OAuth2 client credentials are not configured for provider `{provider_id}`"
+                )
+            }
             Self::EngineUnavailable(detail) => {
                 formatter.write_str("the capability runtime is unavailable: ")?;
                 formatter.write_str(detail)
@@ -488,4 +513,23 @@ pub trait ExternalAccountStore: Send + Sync {
         last_error: Option<&str>,
         now: i64,
     ) -> Result<(), ExternalAccountServiceError>;
+    /// Lists all host-managed OAuth2 provider client credentials.
+    fn list_provider_credentials(
+        &self,
+    ) -> Result<Vec<ExternalAccountProviderCredentialsRecord>, ExternalAccountServiceError>;
+    /// Finds host-managed OAuth2 client credentials for one provider.
+    fn find_provider_credentials(
+        &self,
+        provider_id: &str,
+    ) -> Result<Option<ExternalAccountProviderCredentialsRecord>, ExternalAccountServiceError>;
+    /// Inserts or updates host-managed OAuth2 client credentials for one provider.
+    fn upsert_provider_credentials(
+        &self,
+        record: &ExternalAccountProviderCredentialsRecord,
+    ) -> Result<(), ExternalAccountServiceError>;
+    /// Deletes host-managed OAuth2 client credentials for one provider.
+    fn delete_provider_credentials(
+        &self,
+        provider_id: &str,
+    ) -> Result<bool, ExternalAccountServiceError>;
 }

@@ -1,14 +1,12 @@
 use axum::{
     Json,
     extract::State,
-    http::{HeaderMap, StatusCode},
+    http::HeaderMap,
     response::{IntoResponse, Response},
 };
 
 use crate::{
-    app::AppState,
-    application::system_config::SystemConfigService,
-    response::{ApiResponse, EmptyData},
+    app::AppState, application::system_config::SystemConfigService, response::ApiResponse,
 };
 
 use super::{error_mapper::system_config_error_response, request::UpdateSystemConfigRequest};
@@ -43,30 +41,7 @@ pub async fn update_system_config(
         request.changes,
         request.confirm_migration,
     ) {
-        Ok(result) => {
-            if result
-                .changed_paths
-                .iter()
-                .any(|path| path == "variableCrypto.keyBase64")
-            {
-                let key_base64 = match state.system_config.variable_crypto_key_base64() {
-                    Ok(Some(key)) => key,
-                    Ok(None) => String::new(),
-                    Err(error) => return system_config_error_response(error, &locale),
-                };
-                if state.variables.configure_cipher(&key_base64).is_err() {
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(ApiResponse::<EmptyData>::error(
-                            "SYSTEM_CONFIG_CRYPTO_RELOAD_FAILED",
-                            tron_i18n::t!("system_config.crypto_reload_failed", locale = &locale),
-                        )),
-                    )
-                        .into_response();
-                }
-            }
-            Json(ApiResponse::success(result)).into_response()
-        }
+        Ok(result) => Json(ApiResponse::success(result)).into_response(),
         Err(error) => system_config_error_response(error, &locale),
     }
 }

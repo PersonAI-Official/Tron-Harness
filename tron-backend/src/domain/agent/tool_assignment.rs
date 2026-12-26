@@ -6,6 +6,7 @@ pub trait ToolAssignmentStrategy: Send + Sync {
 }
 
 struct AllTools;
+struct PlatformTools;
 struct SelectedTools;
 struct ReadOnlyTools;
 struct Categories;
@@ -26,6 +27,11 @@ impl ToolAssignmentStrategy for AllTools {
         true
     }
 }
+impl ToolAssignmentStrategy for PlatformTools {
+    fn includes(&self, tool: &ToolCatalogRecord, _: &[String]) -> bool {
+        crate::application::agent::BusinessToolCatalog::is_platform_tool(tool)
+    }
+}
 impl ToolAssignmentStrategy for SelectedTools {
     fn includes(&self, tool: &ToolCatalogRecord, selected_codes: &[String]) -> bool {
         selected_codes
@@ -42,8 +48,9 @@ impl ToolAssignmentStrategy for ReadOnlyTools {
 impl ToolAssignmentMode {
     pub fn strategy(self) -> &'static dyn ToolAssignmentStrategy {
         match self {
+            Self::AllTools => &AllTools,
             Self::SelectedCategories => &Categories,
-            Self::AllPlatformTools => &AllTools,
+            Self::AllPlatformTools => &PlatformTools,
             Self::SelectedTools => &SelectedTools,
             Self::AllReadOnlyTools => &ReadOnlyTools,
         }

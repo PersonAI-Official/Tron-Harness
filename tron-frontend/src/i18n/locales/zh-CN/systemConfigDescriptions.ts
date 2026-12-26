@@ -37,7 +37,6 @@ export const systemConfigDescriptions = {
   "systemAgents_codexCommand": "启动 Codex 外部智能体的命令或可执行文件路径，默认为 codex。需在后端运行环境中可用；留空停止扫描。",
   "systemAgents_opencodeCommand": "启动 OpenCode 外部智能体的命令或可执行文件路径，默认为 opencode。需在后端运行环境中可用；留空停止扫描。",
   "systemAgents_dshCommand": "启动 DeepSeek Harness 外部智能体的命令或可执行文件路径，默认为 dsh。macOS 上默认命令不在 PATH 时会查找桌面安装包；留空停止扫描。登录凭据由 dsh 自身管理。",
-  "variableCrypto_keyBase64": "公共变量敏感值的加密密钥，使用 Base64 编码。更换密钥前需迁移已有密文，否则旧值无法解密。",
   "resource_storage_defaultProfile": "新建文件资源默认使用的存储配置名称，必须对应 profiles 中已配置的项。",
   "shortTermMemory_context_defaultContextWindowTokens": "模型没有提供上下文窗口大小时使用的备用值，单位 token。已知模型窗口时优先使用模型值；这不会扩大模型本身的窗口。",
   "shortTermMemory_compaction_autoEnabled": "启用会话历史自动压缩：达到预算阈值时生成摘要，保留最近必要的对话和工具交互。关闭后不自动压缩历史。",

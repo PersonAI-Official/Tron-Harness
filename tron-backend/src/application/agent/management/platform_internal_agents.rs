@@ -68,6 +68,7 @@ impl AgentManagementService {
         }
         .into();
         config.group_name = None;
+        apply_personai_policy_defaults(&mut config, code);
         restrict_desktop_assignment(&mut config);
         if let Some(prompt) = role_prompt {
             config.role_prompt = prompt
@@ -162,13 +163,25 @@ impl AgentManagementService {
         config.avatar_id = internal_definitions::validate_avatar_id(command.avatar_id.as_deref())?;
         config.candidate_model_codes =
             internal_definitions::normalize_candidate_model_codes(command.candidate_model_codes)?;
+        // This builder is shared with `AssistantService::create`; seed the
+        // PersonAI category policy here. `create_platform_internal_agent`
+        // overrides it with the AllTools default for platform internal Agents.
+        let agent_code = config.agent_code.clone();
+        apply_personai_policy_defaults(&mut config, &agent_code);
         Ok(config)
     }
     pub fn create_platform_internal_agent(
         &self,
         command: CreateWorkspaceInternalAgentCommand,
     ) -> Result<InternalAgentToolPolicy, AgentManagementError> {
-        let config = self.prepare_platform_internal_agent(command)?;
+        let mut config = self.prepare_platform_internal_agent(command)?;
+        // New platform internal Agents inherit the generic main-agent defaults:
+        // every available tool, every enabled MCP server, no category filter.
+        config.tool_assignment_mode = ToolAssignmentMode::AllTools;
+        config.selected_category_codes.clear();
+        config.selected_tool_codes.clear();
+        config.selected_server_codes.clear();
+        config.mcp_access_mode = McpAccessMode::AllEnabledServers;
         self.repository()
             .insert_platform_internal_agent_config(&config)?;
         let assistant = self.is_assistant_definition(&config.agent_code)?;
@@ -462,6 +475,38 @@ fn restrict_desktop_assignment(config: &mut PlatformInternalAgentConfig) {
         config
             .selected_server_codes
             .retain(|code| code != "tron.computer-use.cua-driver");
+    }
+}
+
+const PERSONAI_DEFAULT_CATEGORY_CODES: [&str; 6] = [
+    "tron.assistant",
+    "tron.platform",
+    "agent.collaboration",
+    "interaction",
+    "network",
+    "system.command",
+];
+const MEMORY_ASSISTANT_DEFAULT_CATEGORY_CODES: [&str; 2] = ["tron.assistant", "tron.platform"];
+
+/// PersonAI authority is category-based by default so `system.command` tools
+/// stay available. `memory-assistant` narrows to the assistant/platform packs
+/// and never receives MCP servers; every other PersonAI keeps all enabled MCP.
+fn apply_personai_policy_defaults(config: &mut PlatformInternalAgentConfig, code: &str) {
+    config.tool_assignment_mode = ToolAssignmentMode::SelectedCategories;
+    config.selected_tool_codes.clear();
+    config.selected_server_codes.clear();
+    if code == "memory-assistant" {
+        config.selected_category_codes = MEMORY_ASSISTANT_DEFAULT_CATEGORY_CODES
+            .iter()
+            .map(|code| (*code).to_owned())
+            .collect();
+        config.mcp_access_mode = McpAccessMode::Disabled;
+    } else {
+        config.selected_category_codes = PERSONAI_DEFAULT_CATEGORY_CODES
+            .iter()
+            .map(|code| (*code).to_owned())
+            .collect();
+        config.mcp_access_mode = McpAccessMode::AllEnabledServers;
     }
 }
 

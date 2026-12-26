@@ -1,15 +1,19 @@
 use super::auth_provider::BrokerMcpAuthProvider;
 use super::oauth::{MCP_OAUTH_ACCOUNT_KIND, mcp_oauth_provider_id};
-use super::McpService;
+use super::{McpNotification, McpService};
 use crate::application::agent::invocation::agui_warning::{
     McpRuntimeEventContext, publish_mcp_runtime_event,
 };
 use crate::application::agent::tool_framework::FrameworkToolRegistryExt;
+use crate::application::external_account::{
+    ExternalAccountReadiness, ExternalAccountReadinessStatus,
+};
 use crate::domain::{
     agent::{EffectiveTool, McpAccessMode, ToolRegistry},
     mcp::{
-        McpElicitationMode as ServerElicitationMode, McpError, McpHealthStatus, McpServerAuthKind,
-        McpServerTransportKind, PlatformMcpServerRecord,
+        McpAuthReadiness, McpAuthReadinessStatus, McpElicitationMode as ServerElicitationMode,
+        McpError, McpHealthStatus, McpServerAuthKind, McpServerTransportKind,
+        PlatformMcpServerRecord,
     },
 };
 use eliteforge_agent_core as fw;
@@ -101,6 +105,38 @@ fn payload_scopes(server: &PlatformMcpServerRecord) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Pick the account the run should use when a readiness check reported Ready.
+///
+/// Readiness accepts any connected account that covers the required scopes;
+/// the runtime credential broker must select that same account (preferring
+/// the default), otherwise a partial default account could shadow another
+/// fully-authorized account and make an apparently Ready server fail at run
+/// time. Returns `None` only for a transient/racing state, in which case the
+/// legacy broker selection still applies.
+fn ready_account_code(
+    accounts: &[crate::application::external_account::ExternalAccountView],
+    account_kind: &str,
+    provider_id: Option<&str>,
+    required_scopes: &[String],
+) -> Option<String> {
+    accounts
+        .iter()
+        .filter(|account| {
+            account.status
+                == crate::domain::external_account::ExternalAccountStatus::Connected
+                && account.account_kind == account_kind
+                && provider_id.is_none_or(|id| account.provider_id == id)
+                && required_scopes.iter().all(|scope| {
+                    account
+                        .granted_scopes
+                        .iter()
+                        .any(|granted| granted == scope)
+                })
+        })
+        .min_by_key(|account| (!account.is_default, account.created_at))
+        .map(|account| account.account_code.clone())
+}
+
 fn payload_account_kind(server: &PlatformMcpServerRecord) -> Option<String> {
     server
         .auth_payload
@@ -110,6 +146,449 @@ fn payload_account_kind(server: &PlatformMcpServerRecord) -> Option<String> {
         .map(str::trim)
         .filter(|kind| !kind.is_empty())
         .map(str::to_owned)
+}
+
+fn payload_string(server: &PlatformMcpServerRecord, key: &str) -> Option<String> {
+    server
+        .auth_payload
+        .as_ref()
+        .and_then(|payload| payload.get(key))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+/// Normalizes an absent/unsupported locale to the documented zh-CN default
+/// before building user-visible messages in background flows.
+fn normalized_locale(locale: &str) -> String {
+    let trimmed = locale.trim();
+    if trimmed.is_empty() {
+        tron_i18n::DEFAULT_LOCALE.as_str().to_owned()
+    } else {
+        tron_i18n::Locale::from_raw(trimmed).as_str().to_owned()
+    }
+}
+
+fn readiness_provider_label(
+    provider_name: Option<&str>,
+    provider_id: Option<&str>,
+    account_kind: Option<&str>,
+) -> String {
+    provider_name
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| provider_id.map(str::trim).filter(|value| !value.is_empty()))
+        .or_else(|| account_kind.map(str::trim).filter(|value| !value.is_empty()))
+        .unwrap_or("MCP")
+        .to_owned()
+}
+
+fn readiness_message(
+    status: McpAuthReadinessStatus,
+    provider_label: &str,
+    missing_scopes: &[String],
+    detail: &str,
+    mcp_oauth: bool,
+    locale: &str,
+) -> String {
+    match status {
+        McpAuthReadinessStatus::Ready => String::new(),
+        McpAuthReadinessStatus::OAuthClientRequired if mcp_oauth => tron_i18n::t!(
+            "tron.mcp.readiness.mcp_oauth.oauth_client_required",
+            locale = locale,
+            provider = provider_label
+        ),
+        McpAuthReadinessStatus::OAuthClientRequired => tron_i18n::t!(
+            "tron.mcp.readiness.oauth_client_required",
+            locale = locale,
+            provider = provider_label
+        ),
+        McpAuthReadinessStatus::AccountNotConnected if mcp_oauth => tron_i18n::t!(
+            "tron.mcp.readiness.mcp_oauth.account_not_connected",
+            locale = locale,
+            provider = provider_label
+        ),
+        McpAuthReadinessStatus::AccountNotConnected => tron_i18n::t!(
+            "tron.mcp.readiness.account_not_connected",
+            locale = locale,
+            provider = provider_label
+        ),
+        McpAuthReadinessStatus::MissingScopes if mcp_oauth => tron_i18n::t!(
+            "tron.mcp.readiness.mcp_oauth.missing_scopes",
+            locale = locale,
+            provider = provider_label,
+            scopes = missing_scopes.join(", ").as_str()
+        ),
+        McpAuthReadinessStatus::MissingScopes => tron_i18n::t!(
+            "tron.mcp.readiness.missing_scopes",
+            locale = locale,
+            provider = provider_label,
+            scopes = missing_scopes.join(", ").as_str()
+        ),
+        McpAuthReadinessStatus::ReauthRequired if mcp_oauth => tron_i18n::t!(
+            "tron.mcp.readiness.mcp_oauth.reauth_required",
+            locale = locale,
+            provider = provider_label
+        ),
+        McpAuthReadinessStatus::ReauthRequired => tron_i18n::t!(
+            "tron.mcp.readiness.reauth_required",
+            locale = locale,
+            provider = provider_label
+        ),
+        McpAuthReadinessStatus::CredentialsMissing => tron_i18n::t!(
+            "tron.mcp.readiness.credentials_missing",
+            locale = locale,
+            detail = detail
+        ),
+    }
+}
+
+fn readiness_ready(
+    account_kind: Option<String>,
+    provider_id: Option<String>,
+    provider_name: Option<String>,
+) -> McpAuthReadiness {
+    McpAuthReadiness {
+        status: McpAuthReadinessStatus::Ready,
+        ready: true,
+        message: None,
+        account_kind,
+        provider_id,
+        provider_name,
+        missing_scopes: Vec::new(),
+        action_href: None,
+    }
+}
+
+/// Deep link for one not-ready server, chosen by status and auth kind:
+/// missing credential variables → Variables page, MCP OAuth → this server's
+/// detail page, other account-backed servers → External Accounts.
+fn readiness_action_href(
+    server: &PlatformMcpServerRecord,
+    status: McpAuthReadinessStatus,
+) -> Option<String> {
+    if status == McpAuthReadinessStatus::Ready {
+        return None;
+    }
+    if status == McpAuthReadinessStatus::CredentialsMissing {
+        return Some(McpAuthReadiness::VARIABLES_HREF.to_owned());
+    }
+    if server.auth_kind == McpServerAuthKind::McpOAuth {
+        return Some(format!(
+            "{}{}",
+            McpAuthReadiness::MCP_SERVER_DETAIL_HREF_PREFIX,
+            encode_query_component(server.server_code.trim())
+        ));
+    }
+    Some(McpAuthReadiness::EXTERNAL_ACCOUNTS_HREF.to_owned())
+}
+
+/// Percent-encodes a query parameter value (unreserved RFC 3986 characters are
+/// kept verbatim, everything else becomes uppercase `%XX`).
+fn encode_query_component(value: &str) -> String {
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                encoded.push(byte as char);
+            }
+            _ => {
+                let _ = write!(encoded, "%{byte:02X}");
+            }
+        }
+    }
+    encoded
+}
+
+fn readiness_not_ready(
+    server: &PlatformMcpServerRecord,
+    status: McpAuthReadinessStatus,
+    account_kind: Option<String>,
+    provider_id: Option<String>,
+    provider_name: Option<String>,
+    missing_scopes: Vec<String>,
+    detail: Option<&str>,
+    locale: &str,
+) -> McpAuthReadiness {
+    let label = readiness_provider_label(
+        provider_name.as_deref(),
+        provider_id.as_deref(),
+        account_kind.as_deref(),
+    );
+    let message = readiness_message(
+        status,
+        &label,
+        &missing_scopes,
+        detail.unwrap_or(""),
+        server.auth_kind == McpServerAuthKind::McpOAuth,
+        locale,
+    );
+    McpAuthReadiness::not_ready(
+        status,
+        message,
+        account_kind,
+        provider_id,
+        provider_name,
+        missing_scopes,
+        readiness_action_href(server, status),
+    )
+}
+
+fn readiness_from_account(
+    server: &PlatformMcpServerRecord,
+    readiness: ExternalAccountReadiness,
+    fallback_provider_id: Option<String>,
+    fallback_provider_name: Option<String>,
+    locale: &str,
+) -> McpAuthReadiness {
+    let account_kind = Some(readiness.account_kind.clone()).filter(|kind| !kind.is_empty());
+    let provider_id = readiness.provider_id.clone().or(fallback_provider_id);
+    let provider_name = readiness.provider_name.clone().or(fallback_provider_name);
+    match readiness.status {
+        ExternalAccountReadinessStatus::Ready => {
+            readiness_ready(account_kind, provider_id, provider_name)
+        }
+        ExternalAccountReadinessStatus::OAuthClientRequired => readiness_not_ready(
+            server,
+            McpAuthReadinessStatus::OAuthClientRequired,
+            account_kind,
+            provider_id,
+            provider_name,
+            Vec::new(),
+            None,
+            locale,
+        ),
+        ExternalAccountReadinessStatus::AccountNotConnected => readiness_not_ready(
+            server,
+            McpAuthReadinessStatus::AccountNotConnected,
+            account_kind,
+            provider_id,
+            provider_name,
+            Vec::new(),
+            None,
+            locale,
+        ),
+        ExternalAccountReadinessStatus::MissingScopes => readiness_not_ready(
+            server,
+            McpAuthReadinessStatus::MissingScopes,
+            account_kind,
+            provider_id,
+            provider_name,
+            readiness.missing_scopes.clone(),
+            None,
+            locale,
+        ),
+        ExternalAccountReadinessStatus::ReauthRequired => readiness_not_ready(
+            server,
+            McpAuthReadinessStatus::ReauthRequired,
+            account_kind,
+            provider_id,
+            provider_name,
+            Vec::new(),
+            None,
+            locale,
+        ),
+    }
+}
+
+impl McpService {
+    fn readiness_variable_values(
+        &self,
+        workspace_code: Option<&str>,
+    ) -> HashMap<String, String> {
+        let workspace = workspace_code
+            .map(str::trim)
+            .filter(|code| {
+                !code.is_empty()
+                    && *code != crate::domain::external_account::PLATFORM_WORKSPACE_CODE
+            });
+        let variables = match workspace {
+            Some(code) => self.variables.runtime_variables(code),
+            None => self.variables.platform_runtime_variables(),
+        };
+        variables
+            .unwrap_or_default()
+            .into_iter()
+            .map(|variable| (variable.key, variable.value))
+            .collect()
+    }
+
+    /// Names of credential variables the server references that have no value
+    /// in the current scope. `None` when every reference resolves.
+    fn missing_credential_detail(
+        &self,
+        server: &PlatformMcpServerRecord,
+        workspace_code: Option<&str>,
+    ) -> Option<String> {
+        let values = self.readiness_variable_values(workspace_code);
+        let has_value = |reference: &str| {
+            values
+                .get(reference)
+                .is_some_and(|value| !value.trim().is_empty())
+        };
+        let mut missing: Vec<String> = Vec::new();
+        let mut push = |reference: &str| {
+            if !missing.iter().any(|item| item == reference) {
+                missing.push(reference.to_owned());
+            }
+        };
+        if server.auth_kind == McpServerAuthKind::BearerStatic {
+            match payload_string(server, "tokenRef") {
+                Some(token_ref) => {
+                    if !has_value(&token_ref) {
+                        push(&token_ref);
+                    }
+                }
+                None => push("tokenRef"),
+            }
+        }
+        if server.auth_kind == McpServerAuthKind::McpOAuth
+            && let Some(reference) = payload_string(server, "preconfiguredClientSecretRef")
+            && !has_value(&reference)
+        {
+            push(&reference);
+        }
+        for reference in server.headers_variable_refs.values() {
+            if !has_value(reference) {
+                push(reference);
+            }
+        }
+        for reference in server.env_variable_refs.values() {
+            if !has_value(reference) {
+                push(reference);
+            }
+        }
+        (!missing.is_empty()).then(|| missing.join(", "))
+    }
+
+    /// Pure local authentication readiness of one MCP server.
+    ///
+    /// Covers every [`McpServerAuthKind`] and never opens a connection,
+    /// refreshes a token, or writes health state. `workspace_code` only selects
+    /// the account/variable lookup scope (`None` → platform scope).
+    pub async fn evaluate_auth_readiness(
+        &self,
+        server: &PlatformMcpServerRecord,
+        user_code: Option<&str>,
+        workspace_code: Option<&str>,
+        locale: &str,
+    ) -> McpAuthReadiness {
+        let normalized = normalized_locale(locale);
+        let locale = normalized.as_str();
+        let account_kind = payload_account_kind(server);
+        // A referenced credential variable with no value blocks every auth
+        // kind; surface it before any account/provider lookup.
+        if let Some(detail) = self.missing_credential_detail(server, workspace_code) {
+            let provider_id = (server.auth_kind == McpServerAuthKind::McpOAuth)
+                .then(|| mcp_oauth_provider_id(&server.server_code));
+            let provider_name =
+                (server.auth_kind == McpServerAuthKind::McpOAuth).then(|| server.name.clone());
+            return readiness_not_ready(
+                server,
+                McpAuthReadinessStatus::CredentialsMissing,
+                account_kind,
+                provider_id,
+                provider_name,
+                Vec::new(),
+                Some(detail.as_str()),
+                locale,
+            );
+        }
+        match server.auth_kind {
+            McpServerAuthKind::None | McpServerAuthKind::BearerStatic => McpAuthReadiness::ready(),
+            McpServerAuthKind::ExternalAccount => {
+                let Some(account_kind) = account_kind else {
+                    return readiness_not_ready(
+                        server,
+                        McpAuthReadinessStatus::CredentialsMissing,
+                        None,
+                        None,
+                        None,
+                        Vec::new(),
+                        Some("accountKind"),
+                        locale,
+                    );
+                };
+                let Ok(service) = self.external_accounts() else {
+                    return readiness_not_ready(
+                        server,
+                        McpAuthReadinessStatus::AccountNotConnected,
+                        Some(account_kind),
+                        None,
+                        None,
+                        Vec::new(),
+                        None,
+                        locale,
+                    );
+                };
+                let scopes = payload_scopes(server);
+                let readiness = service
+                    .evaluate_account_readiness(
+                        user_code.unwrap_or_default(),
+                        workspace_code.unwrap_or_default(),
+                        &account_kind,
+                        None,
+                        &scopes,
+                    )
+                    .await;
+                readiness_from_account(server, readiness, None, None, locale)
+            }
+            McpServerAuthKind::McpOAuth => {
+                let provider_id = mcp_oauth_provider_id(&server.server_code);
+                let account_kind_value = MCP_OAUTH_ACCOUNT_KIND.to_owned();
+                // Without persisted discovery output there is no OAuth client
+                // contract or connected account yet: the user still has to
+                // authorize this server.
+                let discovered = server
+                    .auth_payload
+                    .as_ref()
+                    .is_some_and(|payload| payload.get("oauth").is_some());
+                if !discovered {
+                    return readiness_not_ready(
+                        server,
+                        McpAuthReadinessStatus::AccountNotConnected,
+                        Some(account_kind_value),
+                        Some(provider_id),
+                        Some(server.name.clone()),
+                        Vec::new(),
+                        None,
+                        locale,
+                    );
+                }
+                let Ok(service) = self.external_accounts() else {
+                    return readiness_not_ready(
+                        server,
+                        McpAuthReadinessStatus::AccountNotConnected,
+                        Some(account_kind_value),
+                        Some(provider_id),
+                        Some(server.name.clone()),
+                        Vec::new(),
+                        None,
+                        locale,
+                    );
+                };
+                let scopes = payload_scopes(server);
+                let readiness = service
+                    .evaluate_account_readiness(
+                        user_code.unwrap_or_default(),
+                        workspace_code.unwrap_or_default(),
+                        MCP_OAUTH_ACCOUNT_KIND,
+                        Some(&provider_id),
+                        &scopes,
+                    )
+                    .await;
+                readiness_from_account(
+                    server,
+                    readiness,
+                    Some(provider_id),
+                    Some(server.name.clone()),
+                    locale,
+                )
+            }
+        }
+    }
 }
 
 fn skills_preview(server_code: &str, skills: &[McpSkill]) -> Value {
@@ -172,27 +651,33 @@ impl McpService {
         server: &PlatformMcpServerRecord,
         runtime: &McpRuntimeEventIdentity,
     ) -> Result<Option<Arc<dyn McpHttpAuthProvider>>, McpError> {
-        let Some(user_code) = runtime
-            .user_code
-            .as_deref()
-            .map(str::trim)
-            .filter(|code| !code.is_empty())
-        else {
+        // Background/automation runs carry no request user; fall back to the
+        // application-bound profile owner so their connected accounts still
+        // load. Explicit runtime owners always win.
+        let Some(user_code) = self.resolve_owner(runtime.user_code.as_deref()) else {
             return Ok(None);
         };
+        let user_code = user_code.as_str();
         match server.auth_kind {
             McpServerAuthKind::None | McpServerAuthKind::BearerStatic => Ok(None),
             McpServerAuthKind::ExternalAccount => {
                 let account_kind =
                     payload_account_kind(server).ok_or(McpError::InvalidServerDefinition)?;
                 let service = self.external_accounts()?;
+                let scopes = payload_scopes(server);
+                let accounts = service
+                    .list_accounts(user_code, &runtime.workspace_code)
+                    .await
+                    .unwrap_or_default();
+                let account_code =
+                    ready_account_code(&accounts, &account_kind, None, &scopes);
                 Ok(Some(Arc::new(BrokerMcpAuthProvider::new(
                     service,
                     Some(user_code.to_owned()),
                     runtime.workspace_code.clone(),
                     account_kind,
-                    None,
-                    payload_scopes(server),
+                    account_code,
+                    scopes,
                     None,
                 ))))
             }
@@ -200,28 +685,20 @@ impl McpService {
                 let service = self.external_accounts()?;
                 // Accounts are keyed by provider id; select this server's
                 // connected account explicitly so another MCP OAuth connection
-                // is never used by mistake.
+                // is never used by mistake. Use the satisfied-scope account
+                // rather than blindly the default one, matching readiness.
                 let provider_id = mcp_oauth_provider_id(&server.server_code);
+                let scopes = payload_scopes(server);
                 let accounts = service
-                    .list_accounts(user_code, crate::domain::external_account::PLATFORM_WORKSPACE_CODE)
+                    .list_accounts(user_code, &runtime.workspace_code)
                     .await
                     .unwrap_or_default();
-                let account = accounts
-                    .iter()
-                    .find(|view| {
-                        view.provider_id == provider_id
-                            && view.status
-                                == crate::domain::external_account::ExternalAccountStatus::Connected
-                            && view.is_default
-                    })
-                    .or_else(|| {
-                        accounts.iter().find(|view| {
-                            view.provider_id == provider_id
-                                && view.status
-                                    == crate::domain::external_account::ExternalAccountStatus::Connected
-                        })
-                    });
-                let Some(account) = account else {
+                let Some(account_code) = ready_account_code(
+                    &accounts,
+                    MCP_OAUTH_ACCOUNT_KIND,
+                    Some(&provider_id),
+                    &scopes,
+                ) else {
                     // No connected account yet: let the server issue its
                     // 401/403 challenge so the run can surface step-up auth.
                     return Ok(None);
@@ -231,8 +708,8 @@ impl McpService {
                     Some(user_code.to_owned()),
                     runtime.workspace_code.clone(),
                     MCP_OAUTH_ACCOUNT_KIND.to_owned(),
-                    Some(account.account_code.clone()),
-                    payload_scopes(server),
+                    Some(account_code),
+                    scopes,
                     Some(server.url.clone()),
                 ))))
             }
@@ -348,11 +825,45 @@ impl McpService {
         let mut warnings = Vec::new();
         let mut skill_providers = fw::RunSkillProviders::new();
         let mut dynamic_skill_names = Vec::new();
+        let runtime_locale = normalized_locale(&runtime.locale);
+        let runtime_locale = runtime_locale.as_str();
+        // Background/automation runs have no request user; fall back to the
+        // bound profile owner so connected-account MCP servers still gate and
+        // materialize exactly like interactive runs.
+        let runtime_owner = self.resolve_owner(runtime.user_code.as_deref());
         for server in self.resolve_runtime_servers(
             &runtime.workspace_code,
             access_mode,
             selected_server_codes,
         )? {
+            // Local, side-effect-free readiness gate BEFORE `connection_config`:
+            // an unconnected/missing-scope server must never be contacted, must
+            // not register tools or skills, and must not be marked UNHEALTHY —
+            // an unconfigured account is not an unhealthy server.
+            let readiness = self
+                .evaluate_auth_readiness(
+                    &server,
+                    runtime_owner.as_deref(),
+                    Some(&runtime.workspace_code),
+                    runtime_locale,
+                )
+                .await;
+            if !readiness.ready {
+                let detail = readiness.message.clone().unwrap_or_default();
+                tracing::info!(
+                    server_code = %server.server_code,
+                    readiness = readiness.status.as_str(),
+                    "MCP server skipped: authentication is not ready"
+                );
+                if runtime.interactive {
+                    warnings.push(runtime_readiness_warning(
+                        &server,
+                        &detail,
+                        runtime_locale,
+                    ));
+                }
+                continue;
+            }
             let discovered = async {
                 let config = self
                     .connection_config(&server, variable_values, runtime)
@@ -525,13 +1036,41 @@ impl McpService {
         user_code: Option<&str>,
         locale: &str,
     ) -> Result<VerifiedMcpDiscovery, String> {
+        let normalized = normalized_locale(locale);
+        let locale = normalized.as_str();
+        // Local, side-effect-free readiness gate first: never dial the provider
+        // (or refresh a token) just to discover that the account/scopes are not
+        // ready. `verify_server_definition` already avoids marking such a state
+        // UNHEALTHY; this covers any direct caller as well.
+        let readiness = self
+            .evaluate_auth_readiness(server, user_code, workspace_code, locale)
+            .await;
+        if !readiness.ready {
+            return Err(readiness.message.unwrap_or_else(|| {
+                tron_i18n::t!("tron.mcp.readiness.not_ready", locale = locale).into_owned()
+            }));
+        }
         let resolved_variables = if crate::application::mcp::service::validation::needs_variable_resolution(server) {
-            let workspace_code = workspace_code
-                .ok_or_else(|| McpError::VerifyContextRequired.to_string())?;
-            Some(
-                self.resolve_workspace_variable_values(workspace_code)
+            // A verification without a workspace (platform list, pack-enable
+            // auto probe) resolves platform variables; a workspace run resolves
+            // that workspace's variables (with the platform variables merged by
+            // the variable service).
+            let workspace = workspace_code.map(str::trim).filter(|code| {
+                !code.is_empty()
+                    && *code != crate::domain::external_account::PLATFORM_WORKSPACE_CODE
+            });
+            Some(match workspace {
+                Some(code) => self
+                    .resolve_workspace_variable_values(code)
                     .map_err(|error| error.to_string())?,
-            )
+                None => self
+                    .variables
+                    .platform_runtime_variables()
+                    .map_err(|error| error.to_string())?
+                    .into_iter()
+                    .map(|variable| (variable.key, variable.value))
+                    .collect(),
+            })
         } else {
             None
         };
@@ -604,6 +1143,320 @@ impl McpService {
                 .await
                 .unwrap_or(error)),
         }
+    }
+}
+
+fn notice_digest(value: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(&Sha256::digest(value.as_bytes())[..6])
+}
+
+fn readiness_notice_prefix(server_code: &str) -> String {
+    format!("mcp-readiness:{server_code}:")
+}
+
+fn health_notice_prefix(server_code: &str) -> String {
+    format!("mcp-health:{server_code}:")
+}
+
+fn bounded_notice_text(value: &str) -> String {
+    value.chars().take(1500).collect()
+}
+
+impl McpService {
+    /// Explicit user first, then the profile owner bound by the application
+    /// shell (single-profile local mode).
+    fn resolve_owner(&self, user_code: Option<&str>) -> Option<String> {
+        user_code
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
+            .map(str::to_owned)
+            .or_else(|| self.default_owner.get().cloned())
+    }
+
+    fn push_notification(&self, notification: McpNotification) {
+        let Some(sink) = self.notifications.get() else {
+            tracing::warn!(
+                dedup_key = %notification.dedup_key,
+                "MCP notification sink is not bound; dropping notice"
+            );
+            return;
+        };
+        if let Err(error) = sink.notify(notification) {
+            tracing::warn!(%error, "MCP notification delivery failed");
+        }
+    }
+
+    fn resolve_notifications(&self, prefix: &str) {
+        if let Some(sink) = self.notifications.get()
+            && let Err(error) = sink.resolve_by_prefix(prefix)
+        {
+            tracing::warn!(%error, prefix, "MCP notification resolution failed");
+        }
+    }
+
+    /// Retires the stale readiness guide and health-failure notices of one
+    /// server once it has been verified healthy (manual Verify/refresh or the
+    /// automatic probe). Manual verify calls this from `service.rs`.
+    pub(super) fn clear_health_notifications(&self, server_code: &str) {
+        self.resolve_notifications(&readiness_notice_prefix(server_code));
+        self.resolve_notifications(&health_notice_prefix(server_code));
+    }
+
+    /// Guide notice for an enabled server whose local auth is not ready: keeps
+    /// exactly one open notice per server and points at the accounts page.
+    fn notify_readiness(
+        &self,
+        server: &PlatformMcpServerRecord,
+        readiness: &McpAuthReadiness,
+        locale: &str,
+    ) {
+        let reason = readiness.message.clone().unwrap_or_else(|| {
+            tron_i18n::t!("tron.mcp.readiness.not_ready", locale = locale).into_owned()
+        });
+        let title = tron_i18n::t!(
+            "tron.mcp.notice.readiness.title",
+            locale = locale,
+            server = server.name.as_str()
+        );
+        let body = tron_i18n::t!(
+            "tron.mcp.notice.readiness.body",
+            locale = locale,
+            reason = bounded_notice_text(&reason).as_str()
+        );
+        // Follow the same target as the readiness snapshot itself: Variables
+        // for missing credential variables, the MCP server detail page for
+        // MCP OAuth, and External Accounts for provider accounts.
+        let action_href = readiness
+            .action_href
+            .clone()
+            .filter(|href| !href.trim().is_empty())
+            .unwrap_or_else(|| McpAuthReadiness::EXTERNAL_ACCOUNTS_HREF.to_owned());
+        let prefix = readiness_notice_prefix(&server.server_code);
+        self.resolve_notifications(&prefix);
+        self.push_notification(McpNotification {
+            dedup_key: format!(
+                "{prefix}{}:{}",
+                readiness.status.as_str(),
+                notice_digest(&reason)
+            ),
+            title,
+            body,
+            category: "Mcp".into(),
+            target: json!({
+                "href": action_href,
+                "serverCode": server.server_code,
+                "serverName": server.name,
+                "status": readiness.status.as_str(),
+                "providerId": readiness.provider_id,
+            }),
+        });
+    }
+
+    /// Diagnostic notice for a ready server whose background health probe
+    /// failed (Google API disabled, OAuth client not enabled, missing scopes...).
+    fn notify_health_failure(
+        &self,
+        server: &PlatformMcpServerRecord,
+        detail: &str,
+        locale: &str,
+    ) {
+        let detail = if detail.trim().is_empty() {
+            tron_i18n::t!("tron.mcp.notice.health_failed.unknown_detail", locale = locale)
+                .into_owned()
+        } else {
+            detail.to_owned()
+        };
+        let title = tron_i18n::t!(
+            "tron.mcp.notice.health_failed.title",
+            locale = locale,
+            server = server.name.as_str()
+        );
+        let body = tron_i18n::t!(
+            "tron.mcp.notice.health_failed.body",
+            locale = locale,
+            detail = bounded_notice_text(&detail).as_str()
+        );
+        let prefix = health_notice_prefix(&server.server_code);
+        self.resolve_notifications(&prefix);
+        self.push_notification(McpNotification {
+            dedup_key: format!("{prefix}{}", notice_digest(&detail)),
+            title,
+            body,
+            category: "Mcp".into(),
+            target: json!({
+                "href": format!(
+                    "/settings/mcp-servers/detail?serverCode={}",
+                    server.server_code
+                ),
+                "serverCode": server.server_code,
+                "serverName": server.name,
+            }),
+        });
+    }
+
+    /// Shared auto-detection routine for both trigger paths.
+    ///
+    /// Ready servers are probed in the background and their persisted health
+    /// (`HEALTHY` + protocol version + discovered skills preview) is refreshed.
+    /// Not-ready servers get a guide notice to `/settings/external-accounts`
+    /// and are never probed. Failed probes produce a diagnostic notice.
+    async fn evaluate_and_probe_servers(
+        &self,
+        servers: Vec<PlatformMcpServerRecord>,
+        user_code: Option<&str>,
+        workspace_code: Option<&str>,
+        locale: &str,
+    ) {
+        let normalized = normalized_locale(locale);
+        let locale = normalized.as_str();
+        let owner = self.resolve_owner(user_code);
+        let probe_workspace = workspace_code.map(str::trim).filter(|code| {
+            !code.is_empty()
+                && *code != crate::domain::external_account::PLATFORM_WORKSPACE_CODE
+        });
+        for server in servers {
+            let readiness = self
+                .evaluate_auth_readiness(&server, owner.as_deref(), workspace_code, locale)
+                .await;
+            if !readiness.ready {
+                self.notify_readiness(&server, &readiness, locale);
+                continue;
+            }
+            let outcome = self
+                .verify_platform_server(
+                    &server.server_code,
+                    crate::domain::mcp::VerifyPlatformMcpServerCommand {
+                        workspace_code: probe_workspace.map(str::to_owned),
+                        definition: None,
+                    },
+                    owner.as_deref(),
+                    locale,
+                )
+                .await;
+            match outcome {
+                Ok(_) => {
+                    // The server is healthy and ready: retire stale guide and
+                    // failure notices for it.
+                    self.clear_health_notifications(&server.server_code);
+                }
+                Err(error) => {
+                    let detail = match error {
+                        McpError::VerificationFailed(detail) => detail,
+                        other => {
+                            tracing::warn!(
+                                server_code = %server.server_code,
+                                error = %other,
+                                "MCP background health check failed unexpectedly"
+                            );
+                            String::new()
+                        }
+                    };
+                    self.notify_health_failure(&server, &detail, locale);
+                }
+            }
+        }
+    }
+
+    /// OAuth-callback hook: after an account of `account_kind` is authorized,
+    /// automatically re-check the enabled MCP servers bound to it.
+    ///
+    /// `provider_id` narrows MCP OAuth servers to `mcp:<server_code>`; for
+    /// provider-declared accounts the match is by `account_kind` because MCP
+    /// servers only record the account kind.
+    pub async fn auto_verify_ready_servers_for_account_kind(
+        &self,
+        account_kind: &str,
+        provider_id: Option<&str>,
+        user_code: Option<&str>,
+        workspace_code: Option<&str>,
+        locale: &str,
+    ) {
+        let account_kind = account_kind.trim();
+        if account_kind.is_empty() {
+            return;
+        }
+        let servers = match self
+            .repository
+            .lock()
+            .expect("MCP repository mutex poisoned")
+            .list_platform_servers()
+        {
+            Ok(servers) => servers,
+            Err(error) => {
+                tracing::warn!(%error, "MCP auto verify could not list servers");
+                return;
+            }
+        };
+        let provider_id = provider_id.map(str::trim).filter(|id| !id.is_empty());
+        let matched: Vec<PlatformMcpServerRecord> = servers
+            .into_iter()
+            .filter(|server| {
+                server.enabled && self.capability_available(&server.server_code)
+            })
+            .filter(|server| {
+                if account_kind == MCP_OAUTH_ACCOUNT_KIND {
+                    match provider_id {
+                        Some(id) => mcp_oauth_provider_id(&server.server_code) == id,
+                        None => server.auth_kind == McpServerAuthKind::McpOAuth,
+                    }
+                } else {
+                    server.auth_kind == McpServerAuthKind::ExternalAccount
+                        && payload_account_kind(server).as_deref() == Some(account_kind)
+                }
+            })
+            .collect();
+        if matched.is_empty() {
+            return;
+        }
+        self.evaluate_and_probe_servers(matched, user_code, workspace_code, locale)
+            .await;
+    }
+
+    /// Capability-pack enable hook: automatically evaluate and (when ready)
+    /// background-probe every enabled MCP server owned by `pack_id`.
+    ///
+    /// `user_code = None` / `workspace_code = None` are supported: the profile
+    /// owner bound from `app.rs` and the platform account scope are used. Safe
+    /// to call from a spawned task; every error is logged and swallowed.
+    pub async fn evaluate_and_probe_pack_servers(
+        &self,
+        pack_id: &str,
+        user_code: Option<&str>,
+        workspace_code: Option<&str>,
+        locale: &str,
+    ) {
+        let pack_id = pack_id.trim();
+        if pack_id.is_empty() {
+            return;
+        }
+        let servers = match self
+            .repository
+            .lock()
+            .expect("MCP repository mutex poisoned")
+            .list_platform_servers()
+        {
+            Ok(servers) => servers,
+            Err(error) => {
+                tracing::warn!(%error, pack_id, "MCP pack auto verify could not list servers");
+                return;
+            }
+        };
+        let matched: Vec<PlatformMcpServerRecord> = servers
+            .into_iter()
+            .filter(|server| {
+                server.enabled && self.capability_available(&server.server_code)
+            })
+            .filter(|server| {
+                self.capability_resource(&server.server_code)
+                    .is_some_and(|resource| resource.pack_id == pack_id)
+            })
+            .collect();
+        if matched.is_empty() {
+            return;
+        }
+        self.evaluate_and_probe_servers(matched, user_code, workspace_code, locale)
+            .await;
     }
 }
 
@@ -820,6 +1673,26 @@ fn runtime_warning(server: &PlatformMcpServerRecord, detail: &str) -> RuntimeMcp
             "MCP server `{}` is unavailable; continuing without its tools. {detail}",
             server.name
         ),
+    }
+}
+
+/// Gentle, localized warning for an interactive run that skipped a server only
+/// because its account/scopes are not ready yet (not a connection failure).
+fn runtime_readiness_warning(
+    server: &PlatformMcpServerRecord,
+    detail: &str,
+    locale: &str,
+) -> RuntimeMcpWarning {
+    let message = tron_i18n::t!(
+        "tron.mcp.readiness.runtime_warning",
+        locale = locale,
+        server = server.name.as_str(),
+        detail = detail
+    );
+    RuntimeMcpWarning {
+        server_code: server.server_code.clone(),
+        server_name: server.name.clone(),
+        message,
     }
 }
 

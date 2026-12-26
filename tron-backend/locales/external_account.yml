@@ -51,6 +51,10 @@ external_account.error.engine_not_installed:
   en: "No OAuth2 engine is installed; install or enable an engine capability pack first"
   zh-CN: "未安装 OAuth2 引擎，请先安装或启用引擎能力包"
 
+external_account.error.client_credentials_required:
+  en: "Configure OAuth2 Client ID and Client Secret for %{provider} first"
+  zh-CN: "请先为 %{provider} 配置 OAuth2 Client ID 与 Client Secret"
+
 external_account.error.runtime_unavailable:
   en: "The capability runtime is unavailable right now; try again later"
   zh-CN: "能力运行时暂不可用，请稍后重试"

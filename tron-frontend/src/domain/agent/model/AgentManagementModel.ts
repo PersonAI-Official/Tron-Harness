@@ -2,7 +2,22 @@ import type { ReasoningEffort } from "@/domain/model/model/ModelRegistryModel";
 export type AgentStatus = "Enabled" | "Disabled" | "Unavailable";
 export type SystemAgentModelCacheState = "READY" | "STALE" | "MISSING";
 
-export type ToolAssignmentMode = "all_platform_tools" | "selected_tools" | "all_read_only_tools" | "selected_categories";
+export type ToolAssignmentMode =
+  | "all_tools"
+  | "all_platform_tools"
+  | "all_read_only_tools"
+  | "selected_categories"
+  | "selected_tools";
+
+/** PersonAI (assistant) default tool categories; also used for custom PersonAI drafts. */
+export const DEFAULT_ASSISTANT_TOOL_CATEGORY_CODES = [
+  "tron.assistant",
+  "tron.platform",
+  "agent.collaboration",
+  "interaction",
+  "network",
+  "system.command",
+] as const;
 export type WorkspaceInternalAgentPolicySource =
   | "platform_default"
   | "workspace_override";
@@ -95,6 +110,8 @@ export interface PlatformToolRecord {
   category?: { code: string; names: Record<string, string> } | null;
   source?: { providerId: string | null; pluginId: string | null; packId: string | null; adapterId: string | null } | null;
   providerPackId?: string | null;
+  /** API-provided platform built-in predicate for `all_platform_tools`. */
+  platformBuiltin?: boolean;
   assignable?: boolean;
   assistantAssignable?: boolean;
   assistantReplacementToolCode?: string | null;

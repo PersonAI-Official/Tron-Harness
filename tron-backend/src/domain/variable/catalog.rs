@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::shared::id::SnowflakeId;
 
-pub const VARIABLE_CRYPTO_ALGORITHM: &str = "SM4_GCM";
+pub const VARIABLE_CRYPTO_ALGORITHM: &str = "AES_256_GCM";
 pub const VARIABLE_MASK: &str = "********";
 
 #[derive(Debug, Clone, PartialEq, Eq)]

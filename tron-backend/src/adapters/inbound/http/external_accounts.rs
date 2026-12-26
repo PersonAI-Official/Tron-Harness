@@ -21,8 +21,8 @@ use crate::{
     app::AppState,
     application::external_account::{
         ExternalAccountAuthorizationSessionView, ExternalAccountAuthorizationStateView,
-        ExternalAccountDisconnectView, ExternalAccountProviderView, ExternalAccountView,
-        OAuthCallbackOutcome,
+        ExternalAccountCredentialSource, ExternalAccountDisconnectView,
+        ExternalAccountProviderView, ExternalAccountView, OAuthCallbackOutcome,
     },
     domain::external_account::{
         ExternalAccountServiceError, ExternalAccountSessionStatus, ExternalAccountStatus,
@@ -37,6 +37,10 @@ use eliteforge_agent_external_account::ExternalScopeDescriptor;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/external-accounts/providers", get(providers))
+        .route(
+            "/api/v1/external-accounts/providers/{provider_id}/credentials",
+            axum::routing::put(save_provider_credentials).delete(clear_provider_credentials),
+        )
         .route("/api/v1/external-accounts", get(list_accounts))
         .route(
             "/api/v1/external-accounts/authorizations",
@@ -111,6 +115,26 @@ struct ProvidersResponse {
     providers: Vec<ProviderResponse>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SaveProviderCredentialsRequest {
+    client_id: String,
+    #[serde(default)]
+    client_secret: Option<String>,
+}
+
+impl std::fmt::Debug for SaveProviderCredentialsRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SaveProviderCredentialsRequest")
+            .field("client_id", &self.client_id)
+            .field(
+                "client_secret",
+                &self.client_secret.as_ref().map(|_| "[REDACTED]"),
+            )
+            .finish()
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ProviderResponse {
@@ -123,6 +147,12 @@ struct ProviderResponse {
     orphan: bool,
     scopes: Vec<ExternalScopeDescriptor>,
     required_by_packs: Vec<RequiredPackResponse>,
+    client_credentials_configured: bool,
+    client_id: Option<String>,
+    has_client_secret: bool,
+    client_secret_required: bool,
+    client_credentials_source: ExternalAccountCredentialSource,
+    redirect_uri: String,
 }
 
 impl From<ExternalAccountProviderView> for ProviderResponse {
@@ -146,6 +176,12 @@ impl From<ExternalAccountProviderView> for ProviderResponse {
                     required: pack.required,
                 })
                 .collect(),
+            client_credentials_configured: value.client_credentials_configured,
+            client_id: value.client_id,
+            has_client_secret: value.has_client_secret,
+            client_secret_required: value.client_secret_required,
+            client_credentials_source: value.client_credentials_source,
+            redirect_uri: value.redirect_uri,
         }
     }
 }
@@ -309,6 +345,44 @@ async fn providers(
     }
 }
 
+async fn save_provider_credentials(
+    State(state): State<AppState>,
+    auth: RequestAuthContext,
+    Path(provider_id): Path<String>,
+    Json(request): Json<SaveProviderCredentialsRequest>,
+) -> Response {
+    let locale = SupportedLocale::from_raw(&auth.locale);
+    match state
+        .external_accounts
+        .save_provider_credentials(
+            &auth.user().user_code,
+            &provider_id,
+            &request.client_id,
+            request.client_secret,
+        )
+        .await
+    {
+        Ok(provider) => Json(ApiResponse::success(ProviderResponse::from(provider))).into_response(),
+        Err(error) => error_response(&error, locale),
+    }
+}
+
+async fn clear_provider_credentials(
+    State(state): State<AppState>,
+    auth: RequestAuthContext,
+    Path(provider_id): Path<String>,
+) -> Response {
+    let locale = SupportedLocale::from_raw(&auth.locale);
+    match state
+        .external_accounts
+        .clear_provider_credentials(&auth.user().user_code, &provider_id)
+        .await
+    {
+        Ok(provider) => Json(ApiResponse::success(ProviderResponse::from(provider))).into_response(),
+        Err(error) => error_response(&error, locale),
+    }
+}
+
 async fn list_accounts(
     State(state): State<AppState>,
     auth: RequestAuthContext,
@@ -428,11 +502,12 @@ async fn oauth_callback(
     );
     let outcome = state
         .external_accounts
-        .handle_oauth_callback(
+        .handle_oauth_callback_with_locale(
             query.state.as_deref(),
             query.code.as_deref(),
             query.error.as_deref(),
             query.error_description.as_deref(),
+            locale.as_str(),
         )
         .await;
     let (status, title, body) = match outcome {
@@ -582,6 +657,15 @@ fn error_parts(
                 locale = locale
             )
             .into_owned(),
+        ),
+        Error::ClientCredentialsRequired { provider_id } => (
+            StatusCode::CONFLICT,
+            "EXTERNAL_ACCOUNT_CLIENT_CREDENTIALS_REQUIRED",
+            t!(
+                "external_account.error.client_credentials_required",
+                locale = locale,
+                provider = provider_id
+            ),
         ),
         Error::EngineUnavailable(_) => (
             StatusCode::SERVICE_UNAVAILABLE,

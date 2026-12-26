@@ -6,7 +6,9 @@ use super::super::{
 use super::{AgentInvocationError, AgentRunContextBuilder, McpWarningPublishContext};
 use crate::{
     application::agent::tool_record_to_effective_tool,
-    domain::agent::{EffectiveTool, InternalAgentToolPolicy, ToolAvailabilityState},
+    domain::agent::{
+        EffectiveTool, InternalAgentToolPolicy, ToolAssignmentMode, ToolAvailabilityState,
+    },
 };
 use std::collections::{HashMap, HashSet};
 
@@ -152,13 +154,21 @@ impl AgentRunContextBuilder {
             // add MCP authority. A same-name request projection creates no tool.
             let mut permitted = HashSet::new();
             let mut records = HashMap::new();
-            let discovered = self
+            let mut discovered = self
                 .management
                 .register_labeled_tool_descriptors(
                     &materialization.descriptors,
                     &materialization.tools,
                 )
                 .map_err(AgentInvocationError::RuntimeFailed)?;
+            // Runtime MCP tools are platform-category tools. Older cached
+            // records may not carry the classification, so normalize the
+            // in-memory copy before category-based filtering below.
+            for record in &mut discovered {
+                record.category = Some(crate::application::agent::builtin_category(
+                    "tron.platform",
+                ));
+            }
             for (descriptor, record) in materialization.descriptors.iter().zip(discovered) {
                 if self
                     .management
@@ -169,20 +179,34 @@ impl AgentRunContextBuilder {
                 }
                 records.insert(descriptor.call_name.clone(), record);
             }
-            // SelectedTools keeps the existing MCP server assignment semantics;
-            // the selected enabled servers above already grant these tool codes.
+            // `mcpAccessMode` already decided which servers are materialized.
+            // Only read-only and category modes add a second filter on top:
+            // AllTools / AllPlatformTools / SelectedTools keep every selected
+            // MCP tool, while SelectedCategories matches the platform category
+            // (and the synthetic `readonly` category).
             let server_tool_codes = records
                 .values()
                 .map(|record| record.tool_code.clone())
                 .collect::<Vec<_>>();
             materialization.tools.retain(|tool| {
-                records.get(&tool.tool_name).is_some_and(|record| {
-                    policy.tool_assignment_mode.selects_policy(
-                        record,
-                        &server_tool_codes,
-                        &policy.selected_category_codes,
-                    )
-                }) && permitted.contains(&tool.tool_name)
+                let Some(record) = records.get(&tool.tool_name) else {
+                    return false;
+                };
+                let selected_by_mode = match policy.tool_assignment_mode {
+                    ToolAssignmentMode::AllTools
+                    | ToolAssignmentMode::AllPlatformTools
+                    | ToolAssignmentMode::SelectedTools => true,
+                    ToolAssignmentMode::AllReadOnlyTools
+                    | ToolAssignmentMode::SelectedCategories => policy
+                        .tool_assignment_mode
+                        .selects_policy(
+                            record,
+                            &server_tool_codes,
+                            &policy.selected_category_codes,
+                        ),
+                };
+                selected_by_mode
+                    && permitted.contains(&tool.tool_name)
                     && (access.requested_tool_names.is_empty()
                         || access.requested_tool_names.contains(&tool.tool_name))
             });

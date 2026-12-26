@@ -3158,12 +3158,18 @@ export function ChatManagementPage() {
       /* optional preference */
     }
   }, []);
+  const [planTabOpenSessions, setPlanTabOpenSessions] = useState<Record<string, boolean>>({});
+  const pendingPlanTabSessionRef = useRef<string | null>(null);
   const openPlanDetail = useCallback(() => {
+    if (!activeSession?.sessionCode) return;
+    const sessionCode = activeSession.sessionCode;
+    pendingPlanTabSessionRef.current = sessionCode;
+    setPlanTabOpenSessions((current) => (current[sessionCode] ? current : { ...current, [sessionCode]: true }));
     const targetPanelId = panelTabId(scopeTabId, useTabStore.getState().workspaceCode);
     useFileTabsStore.getState().setActiveFileTab(null, targetPanelId);
     tabPanelRegistry.setRightPanelActiveKey(targetPanelId, "plan");
     openRightSidebar();
-  }, [openRightSidebar, scopeTabId, tabPanelRegistry]);
+  }, [activeSession?.sessionCode, openRightSidebar, scopeTabId, tabPanelRegistry]);
   const handleRuntimeProcessError = useStableCallback((message: string) => {
     toast.error(message);
   });
@@ -3265,24 +3271,26 @@ export function ChatManagementPage() {
     if (selectedAgent?.kind !== "system") {
       tabs.push({ key: "context", label: t("chat.shortTermMemory.shortTermMemoryTab"), closable: false, children: <ChatSessionContextPanel snapshot={snapshot} onCreateCompaction={handleCreateCompactionForRightPanel} /> });
     }
-    tabs.push({
-      key: "plan",
-      label: t("chat.management.planArtifacts.planTab"),
-      closable: false,
-      children: (
-        <ChatSessionPlanPanel
-          key={snapshot.session.sessionCode}
-          plan={sessionPlan}
-          planLoading={sessionPlanLoading}
-          planError={sessionPlanError}
-          planMode={planMode}
-          approving={planApproving}
-          approveDisabled={!selectedModel?.enabled || creatingSession}
-          onApprovePlan={approvePlanReview}
-          onReloadPlan={reloadSessionPlan}
-        />
-      ),
-    });
+    if (planTabOpenSessions[snapshot.session.sessionCode]) {
+      tabs.push({
+        key: "plan",
+        label: t("chat.management.planArtifacts.planTab"),
+        closable: true,
+        children: (
+          <ChatSessionPlanPanel
+            key={snapshot.session.sessionCode}
+            plan={sessionPlan}
+            planLoading={sessionPlanLoading}
+            planError={sessionPlanError}
+            planMode={planMode}
+            approving={planApproving}
+            approveDisabled={!selectedModel?.enabled || creatingSession}
+            onApprovePlan={approvePlanReview}
+            onReloadPlan={reloadSessionPlan}
+          />
+        ),
+      });
+    }
     if (snapshot.session.workspaceCode && subagents.items.length > 0) {
       tabs.push({ key: "subagents", label: t("chat.subagents.title"), closable: false, children: <ChatSubagentsPanel key={snapshot.session.sessionCode} sessionCode={snapshot.session.sessionCode} workspaceCode={snapshot.session.workspaceCode} data={subagents} selectionRequest={subagentSelection} workRailLabels={workRailLabels} historyLabels={historyLabels} /> });
     }
@@ -3292,7 +3300,7 @@ export function ChatManagementPage() {
       tabs.push({ key: "commands", label: t("chat.overview.backgroundTasks"), closable: true, children: <BackgroundCommandLog sessionCode={snapshot.session.sessionCode} taskId={command.source !== "terminal" ? command.taskId : ""} terminalId={command.source === "terminal" ? command.taskId : ""} commandText={matchedCommand?.command} visible={commandLogVisible} /> });
     }
     return tabs;
-  }, [activeSession?.sessionCode, approvePlanReview, creatingSession, handleCreateCompactionForRightPanel, planApproving, planMode, reloadSessionPlan, rightPanelSnapshots, selectedAgent?.kind, selectedModel?.enabled, sessionPlan, sessionPlanError, sessionPlanLoading, subagents, subagentSelection, workRailLabels, historyLabels, selectedBackgroundCommands, runtimeProcesses.commands, commandLogVisible, t]);
+  }, [activeSession?.sessionCode, approvePlanReview, creatingSession, handleCreateCompactionForRightPanel, planApproving, planMode, planTabOpenSessions, reloadSessionPlan, rightPanelSnapshots, selectedAgent?.kind, selectedModel?.enabled, sessionPlan, sessionPlanError, sessionPlanLoading, subagents, subagentSelection, workRailLabels, historyLabels, selectedBackgroundCommands, runtimeProcesses.commands, commandLogVisible, t]);
   const downloadPendingAttachment = useCallback(
     (attachment: ChatMessageAttachment) => {
       const file = draftResources.file(attachment);
@@ -3420,7 +3428,17 @@ export function ChatManagementPage() {
   }, [activeSession, overviewOpen, runtimeProcesses.totalRunningCount, t, toggleOverviewPanel, workspaceGoalRunning]);
 
   const handleRightPanelTabClose = useStableCallback((key: string) => {
-    if (key !== "commands" || !activeSession) return;
+    if (!activeSession) return;
+    if (key === "plan") {
+      setPlanTabOpenSessions((current) => {
+        if (!current[activeSession.sessionCode]) return current;
+        const next = { ...current };
+        delete next[activeSession.sessionCode];
+        return next;
+      });
+      return;
+    }
+    if (key !== "commands") return;
     setSelectedBackgroundCommands((current) => {
       const next = { ...current };
       delete next[activeSession.sessionCode];
@@ -3445,6 +3463,14 @@ export function ChatManagementPage() {
     const targetPanelId = panelTabId(scopeTabId, useTabStore.getState().workspaceCode);
     tabPanelRegistry.setRightPanelActiveKey(targetPanelId, "commands");
   }, [activeSession?.sessionCode, rightPanelTabs, scopeTabId, selectedBackgroundCommands, tabPanelRegistry]);
+
+  useEffect(() => {
+    if (!pendingPlanTabSessionRef.current || pendingPlanTabSessionRef.current !== activeSession?.sessionCode) return;
+    if (!rightPanelTabs.some((tab) => tab.key === "plan")) return;
+    pendingPlanTabSessionRef.current = null;
+    const targetPanelId = panelTabId(scopeTabId, useTabStore.getState().workspaceCode);
+    tabPanelRegistry.setRightPanelActiveKey(targetPanelId, "plan");
+  }, [activeSession?.sessionCode, rightPanelTabs, scopeTabId, tabPanelRegistry]);
 
   const ensureSystemAgentModels = useCallback(async (agentCode: string, force: boolean) => {
     if (!activeWorkspaceCode) return;

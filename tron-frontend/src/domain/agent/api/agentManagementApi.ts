@@ -50,7 +50,11 @@ type ToolOperationKindApi =
 type ToolAssignmentModeApi =
   | WorkspaceInternalAgentRecord["toolAssignmentMode"]
   | Uppercase<WorkspaceInternalAgentRecord["toolAssignmentMode"]>
-  | "AllReadOnlyTools" | "SelectedCategories";
+  | "AllTools"
+  | "AllPlatformTools"
+  | "AllReadOnlyTools"
+  | "SelectedCategories"
+  | "SelectedTools";
 type WorkspaceInternalAgentSourceApi =
   | WorkspaceInternalAgentRecord["source"]
   | "PLATFORM_DEFAULT"
@@ -95,6 +99,7 @@ interface ToolRecordApi {
   category?: { code: string; names: Record<string, string> } | null;
   source?: { providerId: string | null; pluginId: string | null; packId: string | null; adapterId: string | null } | null;
   providerPackId?: string | null;
+  platformBuiltin?: boolean;
   assignable?: boolean;
   assistantAssignable?: boolean;
   assistantReplacementToolCode?: string | null;
@@ -181,14 +186,15 @@ function normalizeToolOperationKind(
   }
 }
 
-function normalizeToolAssignmentMode(
-  mode: ToolAssignmentModeApi
+export function normalizeToolAssignmentMode(
+  mode: ToolAssignmentModeApi | string | null | undefined
 ): WorkspaceInternalAgentRecord["toolAssignmentMode"] {
   switch (mode) {
-    case "SelectedCategories":
-    case "SELECTED_CATEGORIES":
-    case "selected_categories":
-      return "selected_categories";
+    case "AllTools":
+    case "ALL_TOOLS":
+    case "all_tools":
+      return "all_tools";
+    case "AllPlatformTools":
     case "ALL_PLATFORM_TOOLS":
     case "all_platform_tools":
       return "all_platform_tools";
@@ -196,12 +202,24 @@ function normalizeToolAssignmentMode(
     case "ALL_READ_ONLY_TOOLS":
     case "all_read_only_tools":
       return "all_read_only_tools";
+    case "SelectedCategories":
+    case "SELECTED_CATEGORIES":
+    case "selected_categories":
+      return "selected_categories";
+    case "SelectedTools":
     case "SELECTED_TOOLS":
     case "selected_tools":
       return "selected_tools";
     default:
-      return "all_platform_tools";
+      return "all_tools";
   }
+}
+
+/** Normalize any accepted spelling to the canonical API wire value. */
+export function serializeToolAssignmentMode(
+  mode: ToolAssignmentModeApi | string
+): WorkspaceInternalAgentRecord["toolAssignmentMode"] {
+  return normalizeToolAssignmentMode(mode);
 }
 
 
@@ -254,6 +272,7 @@ function normalizeToolRecord(record: ToolRecordApi): PlatformToolRecord {
     category: record.category,
     source: record.source,
     providerPackId: record.providerPackId,
+    platformBuiltin: record.platformBuiltin,
     assignable: record.assignable,
     assistantAssignable: record.assistantAssignable,
     assistantReplacementToolCode: record.assistantReplacementToolCode,
@@ -682,7 +701,9 @@ export function patchWorkspaceInternalAgentPolicy(
     ),
     {
       pathParams: { workspaceCode, agentCode },
-      body: payload,
+      body: payload.toolAssignmentMode
+        ? { ...payload, toolAssignmentMode: serializeToolAssignmentMode(payload.toolAssignmentMode) }
+        : payload,
     }
   ).then(normalizeWorkspaceInternalAgentRecord);
 }

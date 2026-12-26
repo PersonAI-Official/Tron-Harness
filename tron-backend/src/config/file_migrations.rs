@@ -9,7 +9,7 @@ use serde_yaml::{Mapping, Value};
 
 use super::restrict_config_permissions;
 
-pub(super) const CURRENT_CONFIG_VERSION: u32 = 1;
+pub(super) const CURRENT_CONFIG_VERSION: u32 = 2;
 
 const LEGACY_DEFAULT_OUTPUT_TOKENS: u64 = 16_384;
 const CURRENT_DEFAULT_OUTPUT_TOKENS: u64 = 65_536;
@@ -32,7 +32,7 @@ const REMOVED_MINERU_KEYS: &[&str] = &[
 
 type MigrationFn = fn(&mut Mapping) -> bool;
 
-const MIGRATIONS: &[(u32, MigrationFn)] = &[(1, migrate_v0_to_v1)];
+const MIGRATIONS: &[(u32, MigrationFn)] = &[(1, migrate_v0_to_v1), (2, migrate_v1_to_v2)];
 
 /// Inspect raw YAML content and run any pending schema migrations up to
 /// `CURRENT_CONFIG_VERSION`. Returns `Some(migrated_yaml)` when the document
@@ -213,6 +213,13 @@ fn migrate_v0_to_v1(root: &mut Mapping) -> bool {
     }
 
     changed
+}
+
+/// v1 -> v2:
+/// - Remove deprecated plaintext `variableCrypto` section (master key now lives
+///   in the OS keychain or `TRON_MASTER_KEY`).
+fn migrate_v1_to_v2(root: &mut Mapping) -> bool {
+    root.remove(Value::String("variableCrypto".into())).is_some()
 }
 
 fn is_legacy_ninety_percent(value: &Value) -> bool {

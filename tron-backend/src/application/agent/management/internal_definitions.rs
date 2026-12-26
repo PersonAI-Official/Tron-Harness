@@ -53,7 +53,7 @@ pub(super) fn internal_agents() -> Vec<InternalAgentDefinition> {
         avatar_id: "red-blue-pills".into(),
         candidate_model_codes: Vec::new(),
         group_name: Some("主智能体".into()),
-        tool_assignment_mode: ToolAssignmentMode::AllPlatformTools,
+        tool_assignment_mode: ToolAssignmentMode::AllTools,
         selected_category_codes: vec![],
         mcp_access_mode: McpAccessMode::AllEnabledServers,
         max_steps: 0,
@@ -64,13 +64,34 @@ pub(super) fn internal_agents() -> Vec<InternalAgentDefinition> {
         platform_defined: true,
         built_in: true,
     }];
-    for (agent_code, name, description, group_name, avatar_id) in [(
-        "explore-agent",
-        "探索智能体",
-        "只读探索任务使用的内置智能体。",
-        "探索",
-        "fox",
-    )] {
+    for (
+        agent_code,
+        name,
+        description,
+        group_name,
+        avatar_id,
+        tool_assignment_mode,
+        mcp_access_mode,
+    ) in [
+        (
+            "explore-agent",
+            "探索智能体",
+            "只读探索任务使用的内置智能体。",
+            "探索",
+            "fox",
+            ToolAssignmentMode::AllReadOnlyTools,
+            McpAccessMode::AllEnabledServers,
+        ),
+        (
+            "tron-agent",
+            "平台智能体",
+            "专注 Tron 平台资源、配置与数据增删改查的内置平台智能体。",
+            "平台",
+            "tibo",
+            ToolAssignmentMode::AllPlatformTools,
+            McpAccessMode::Disabled,
+        ),
+    ] {
         definitions.push(InternalAgentDefinition {
             enabled: true,
             agent_code: agent_code.to_owned(),
@@ -81,12 +102,8 @@ pub(super) fn internal_agents() -> Vec<InternalAgentDefinition> {
             candidate_model_codes: Vec::new(),
             group_name: Some(group_name.to_owned()),
             selected_category_codes: vec![],
-            tool_assignment_mode: if agent_code == "explore-agent" {
-                ToolAssignmentMode::AllReadOnlyTools
-            } else {
-                ToolAssignmentMode::AllPlatformTools
-            },
-            mcp_access_mode: McpAccessMode::AllEnabledServers,
+            tool_assignment_mode,
+            mcp_access_mode,
             max_steps: 0,
             max_tool_calls: 0,
             max_parallel_tool_calls: 10,

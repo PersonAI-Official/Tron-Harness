@@ -11,8 +11,10 @@ use super::{
 };
 use crate::application::agent::{ActiveRunControl, ModelStreamSink, runtime::ReactAgent};
 use crate::application::external_account::{
+    ExternalAccountCatalogProvider, ExternalAccountCatalogSnapshot,
     ExternalAccountRuntimeSnapshot, ExternalAccountRuntimeSource, ExternalAccountService,
     HostExternalAccountBroker, PackAccountRequirement, RegisteredEngine, RegisteredProvider,
+    compute_engine_availability,
 };
 use crate::domain::agent::{AgentError, AgentRunContext, AgentRunResult};
 use command_capture::CommandCapture;
@@ -37,7 +39,10 @@ use host_cell::RuntimeCell;
 mod capability_queue;
 #[path = "host_capability_state.rs"]
 mod capability_state;
-pub use capability_queue::{CapabilityQueueEnqueueError, CapabilityQueueSnapshot};
+pub use capability_queue::{
+    CapabilityQueueEnqueueError, CapabilityQueueSnapshot, LocalImportEnqueueError,
+    LocalImportEnqueued,
+};
 #[path = "host_collaboration.rs"]
 pub(super) mod collaboration;
 #[path = "host_subagents.rs"]
@@ -220,6 +225,28 @@ impl ExternalAccountRuntimeSource for ExternalAccountRuntimeHandle {
             .upgrade()
             .map(|host| host.capability_packs())
             .unwrap_or_default()
+    }
+
+    fn runtime_initialized(&self) -> bool {
+        self.host
+            .upgrade()
+            .is_some_and(|host| host.0.framework.get().is_some())
+    }
+
+    async fn catalog(
+        &self,
+    ) -> Result<
+        ExternalAccountCatalogSnapshot,
+        crate::domain::external_account::ExternalAccountServiceError,
+    > {
+        match self.host.upgrade() {
+            Some(host) => host.external_account_catalog().await,
+            None => Err(
+                crate::domain::external_account::ExternalAccountServiceError::EngineUnavailable(
+                    "framework host is closed".into(),
+                ),
+            ),
+        }
     }
 
     async fn snapshot(
@@ -744,9 +771,162 @@ impl FrameworkHost {
         Arc::new(ExternalAccountRuntimeHandle { host: self.weak() })
     }
 
+    /// Acquires a read lease on an already-initialized Framework without
+    /// waiting on `config_lock`. Falls back to [`Self::runtime_framework`] only
+    /// when the Framework has not been booted yet.
+    async fn framework_for_read(
+        &self,
+    ) -> Result<host_storage::RuntimeFrameworkLease, fw::AgentError> {
+        {
+            let lease = self.0.runtime_access.clone().read_owned().await;
+            self.ensure_open()
+                .map_err(fw::AgentError::InvalidConfiguration)?;
+            if let Some(framework) = self.0.framework.get() {
+                return Ok(host_storage::RuntimeFrameworkLease::new(framework, lease));
+            }
+        }
+        self.runtime_framework().await
+    }
+
+    /// Inert catalog of external-account providers, requirements and engine
+    /// availability. Never blocks on `config_lock`, never initializes the
+    /// `Framework`, and never decrypts MCP OAuth client secrets.
+    pub(crate) async fn external_account_catalog(
+        &self,
+    ) -> Result<
+        ExternalAccountCatalogSnapshot,
+        crate::domain::external_account::ExternalAccountServiceError,
+    > {
+        use crate::domain::external_account::ExternalAccountServiceError;
+        self.ensure_open()
+            .map_err(|error| ExternalAccountServiceError::EngineUnavailable(error))?;
+        let generation = self.runtime_generation();
+        let packs = self.capability_packs();
+        let selected_engine = self
+            .selected_implementation_state()
+            .get(OAUTH2_ENGINE_EXTENSION)
+            .cloned();
+        let pack_root = self.0.pack_root.clone();
+        let manifests = tokio::task::spawn_blocking(move || latest_installed_manifests(&pack_root))
+            .await
+            .map_err(|error| ExternalAccountServiceError::EngineUnavailable(error.to_string()))?
+            .map_err(ExternalAccountServiceError::EngineUnavailable)?;
+        let (runtime_initialized, engine_pack_ids, has_fallback_engine) = {
+            let guard = self.0.runtime_access.read().await;
+            let result = if let Some(framework) = self.0.framework.get() {
+                let registry = framework.services().map_err(|error| {
+                    ExternalAccountServiceError::EngineUnavailable(error.to_string())
+                })?;
+                let installed = self.0.installed_packs.read().unwrap().clone();
+                let plugin_pack = installed
+                    .iter()
+                    .flat_map(|(pack, plugins)| {
+                        plugins
+                            .iter()
+                            .map(move |plugin| (plugin.clone(), pack.clone()))
+                    })
+                    .collect::<BTreeMap<String, String>>();
+                let engine_refs: Vec<(&str, Option<&str>)> = registry
+                    .extension_providers::<dyn OAuth2Engine>()
+                    .into_iter()
+                    .map(|implementation_id| {
+                        (
+                            implementation_id,
+                            plugin_pack.get(implementation_id).map(String::as_str),
+                        )
+                    })
+                    .collect();
+                let (pack_ids, has_fallback) =
+                    compute_engine_availability(engine_refs, selected_engine.as_deref());
+                (true, pack_ids, has_fallback)
+            } else {
+                let mut candidates: Vec<(String, Option<String>)> = Vec::new();
+                for pack in host_pack_registry::host_pack_registry().all() {
+                    let meta = pack.meta();
+                    if meta.lifecycle != PackLifecycle::System && !self.is_pack_active(meta.id) {
+                        continue;
+                    }
+                    for ext in pack.extensions() {
+                        if ext.raw_extension_point == OAUTH2_ENGINE_EXTENSION {
+                            candidates.push((
+                                ext.implementation_id.to_owned(),
+                                Some(meta.id.to_owned()),
+                            ));
+                        }
+                    }
+                }
+                for (_, _, manifest) in &manifests {
+                    if !self.is_pack_active(&manifest.id) {
+                        continue;
+                    }
+                    for implementation in &manifest.implementations {
+                        if implementation.extension == OAUTH2_ENGINE_EXTENSION
+                            && self.is_implementation_enabled(&implementation.id)
+                        {
+                            candidates
+                                .push((implementation.id.clone(), Some(manifest.id.clone())));
+                        }
+                    }
+                }
+                let (pack_ids, has_fallback) = compute_engine_availability(
+                    candidates
+                        .iter()
+                        .map(|(id, pack)| (id.as_str(), pack.as_deref())),
+                    selected_engine.as_deref(),
+                );
+                (false, pack_ids, has_fallback)
+            };
+            drop(guard);
+            result
+        };
+        let mut providers = Vec::new();
+        let mut requirements = Vec::new();
+        for (_, _, manifest) in manifests {
+            if !self.is_pack_active(&manifest.id) {
+                continue;
+            }
+            providers.extend(manifest.oauth2_providers.iter().cloned().map(|spec| {
+                let has_managed_client_secret = spec
+                    .client_secret
+                    .as_ref()
+                    .is_some_and(|secret| !secret.is_empty());
+                ExternalAccountCatalogProvider {
+                    pack_id: manifest.id.clone(),
+                    pack_name: manifest.name.clone(),
+                    spec,
+                    resource: None,
+                    has_managed_client_secret,
+                }
+            }));
+            requirements.extend(
+                manifest
+                    .external_accounts
+                    .iter()
+                    .cloned()
+                    .map(|requirement| PackAccountRequirement {
+                        pack_id: manifest.id.clone(),
+                        pack_name: manifest.name.clone(),
+                        requirement,
+                    }),
+            );
+        }
+        if let Some(mcp) = self.0.mcp.get() {
+            providers.extend(mcp.oauth_catalog_providers());
+        }
+        Ok(ExternalAccountCatalogSnapshot {
+            generation,
+            packs,
+            runtime_initialized,
+            providers,
+            requirements,
+            engine_pack_ids,
+            has_fallback_engine,
+        })
+    }
+
     /// Providers, account requirements and engines of the enabled packs, read
-    /// under the runtime admission lock so a concurrent pack change cannot
-    /// interleave.
+    /// under a `runtime_access` read lease without waiting on `config_lock`
+    /// once the Framework is warm.
     pub(crate) async fn external_account_snapshot(
         &self,
     ) -> Result<
@@ -755,7 +935,7 @@ impl FrameworkHost {
     > {
         use crate::domain::external_account::ExternalAccountServiceError;
         let lease = self
-            .runtime_framework()
+            .framework_for_read()
             .await
             .map_err(|error| ExternalAccountServiceError::EngineUnavailable(error.to_string()))?;
         let registry = lease
@@ -786,8 +966,11 @@ impl FrameworkHost {
             .selected_implementation_state()
             .get(OAUTH2_ENGINE_EXTENSION)
             .cloned();
-        let manifests = latest_installed_manifests(&self.0.pack_root)
-            .map_err(|error| ExternalAccountServiceError::EngineUnavailable(error))?;
+        let pack_root = self.0.pack_root.clone();
+        let manifests = tokio::task::spawn_blocking(move || latest_installed_manifests(&pack_root))
+            .await
+            .map_err(|error| ExternalAccountServiceError::EngineUnavailable(error.to_string()))?
+            .map_err(ExternalAccountServiceError::EngineUnavailable)?;
         let mut providers = Vec::new();
         let mut requirements = Vec::new();
         for (_, _, manifest) in manifests {
@@ -858,6 +1041,20 @@ impl FrameworkHost {
             }
         }
         packs
+    }
+
+    /// Enabled, available pack skills that currently have no enabled agent
+    /// grant, keyed by pack id. The skill layer knows availability; the host
+    /// knows which packs are actually enabled.
+    pub fn unassigned_pack_skills(&self) -> Result<BTreeMap<String, Vec<String>>, String> {
+        let Some(skills) = self.0.skill_registry.get() else {
+            return Ok(BTreeMap::new());
+        };
+        let mut groups = skills
+            .unassigned_pack_skills()
+            .map_err(|error| error.to_string())?;
+        groups.retain(|pack, _| self.is_pack_active(pack));
+        Ok(groups)
     }
 
     pub fn implementation_state(&self) -> BTreeMap<String, bool> {
@@ -1003,13 +1200,77 @@ impl FrameworkHost {
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         Ok(())
     }
-    pub async fn import_pack(
+    pub(super) fn inspect_import_archive(
         &self,
-        bytes: Vec<u8>,
-        locale: &str,
-    ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
-        self.import_pack_checked(bytes, None, None, false, locale.to_owned())
-            .await
+        bytes: &[u8],
+        expected: Option<&(serde_json::Value, Option<String>)>,
+        expected_signing_key_id: Option<&str>,
+    ) -> Result<(String, String, String, serde_json::Value), String> {
+        use std::io::Read;
+        let mut archive =
+            zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+        let mut data = String::new();
+        archive
+            .by_name("manifest.json")
+            .map_err(|e| e.to_string())?
+            .take(1024 * 1024)
+            .read_to_string(&mut data)
+            .map_err(|e| e.to_string())?;
+        let manifest: serde_json::Value =
+            serde_json::from_str(&data).map_err(|e| e.to_string())?;
+        if let Some((reviewed, installed_version)) = expected {
+            self.validate_center_import(&manifest, reviewed, installed_version.as_deref())?;
+        }
+        // Direct ZIP imports bypass the center-release review path, so they
+        // must run the same catalog-level dependency preflight before any
+        // file is installed or any failure record is written.
+        let parsed =
+            serde_json::from_value::<eliteforge_agent_capability_runtime::CapabilityPackManifest>(
+                manifest.clone(),
+            )
+            .map_err(|e| e.to_string())?;
+        parsed.validate().map_err(|e| e.to_string())?;
+        self.validate_import_dependencies(&parsed)?;
+        if let Some(expected_key_id) = expected_signing_key_id
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+        {
+            let mut sig_raw = String::new();
+            archive
+                .by_name("signature.json")
+                .map_err(|_| {
+                    format!("Archive is missing signature.json required for signing key `{expected_key_id}`")
+                })?
+                .take(64 * 1024)
+                .read_to_string(&mut sig_raw)
+                .map_err(|e| e.to_string())?;
+            let sig_json: serde_json::Value =
+                serde_json::from_str(&sig_raw).map_err(|e| e.to_string())?;
+            let actual_key_id = sig_json
+                .get("key_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            if actual_key_id != expected_key_id {
+                return Err(format!(
+                    "Archive signing key `{actual_key_id}` does not match reviewed signing key `{expected_key_id}`"
+                ));
+            }
+        }
+        let package_id = manifest
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or("missing capability package id")?
+            .to_owned();
+        if Self::builtin_pack(&package_id) {
+            return Err("bundled capability package ids cannot be imported".into());
+        }
+        let package_name = if parsed.name.trim().is_empty() {
+            package_id.clone()
+        } else {
+            parsed.name
+        };
+        let version = parsed.version.to_string();
+        Ok((package_id, package_name, version, manifest))
     }
     pub async fn import_center_pack(
         &self,
@@ -1028,7 +1289,7 @@ impl FrameworkHost {
         )
         .await
     }
-    async fn import_pack_checked(
+    pub(super) async fn import_pack_checked(
         &self,
         bytes: Vec<u8>,
         expected: Option<(serde_json::Value, Option<String>)>,
@@ -1038,67 +1299,11 @@ impl FrameworkHost {
     ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
         let _guard = self.0.config_lock.lock().await;
         self.ensure_external_idle()?;
-        let package_id = {
-            use std::io::Read;
-            let mut archive =
-                zip::ZipArchive::new(std::io::Cursor::new(&bytes)).map_err(|e| e.to_string())?;
-            let mut data = String::new();
-            archive
-                .by_name("manifest.json")
-                .map_err(|e| e.to_string())?
-                .take(1024 * 1024)
-                .read_to_string(&mut data)
-                .map_err(|e| e.to_string())?;
-            let manifest: serde_json::Value =
-                serde_json::from_str(&data).map_err(|e| e.to_string())?;
-            if let Some((reviewed, installed_version)) = &expected {
-                self.validate_center_import(&manifest, reviewed, installed_version.as_deref())?;
-            }
-            // Direct ZIP imports bypass the center-release review path, so they
-            // must run the same catalog-level dependency preflight before any
-            // file is installed or any failure record is written.
-            let parsed =
-                serde_json::from_value::<eliteforge_agent_capability_runtime::CapabilityPackManifest>(
-                    manifest.clone(),
-                )
-                .map_err(|e| e.to_string())?;
-            parsed.validate().map_err(|e| e.to_string())?;
-            self.validate_import_dependencies(&parsed)?;
-            if let Some(expected_key_id) = expected_signing_key_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|k| !k.is_empty())
-            {
-                let mut sig_raw = String::new();
-                archive
-                    .by_name("signature.json")
-                    .map_err(|_| {
-                        format!("Archive is missing signature.json required for signing key `{expected_key_id}`")
-                    })?
-                    .take(64 * 1024)
-                    .read_to_string(&mut sig_raw)
-                    .map_err(|e| e.to_string())?;
-                let sig_json: serde_json::Value =
-                    serde_json::from_str(&sig_raw).map_err(|e| e.to_string())?;
-                let actual_key_id = sig_json
-                    .get("key_id")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default();
-                if actual_key_id != expected_key_id {
-                    return Err(format!(
-                        "Archive signing key `{actual_key_id}` does not match reviewed signing key `{expected_key_id}`"
-                    ));
-                }
-            }
-            manifest
-                .get("id")
-                .and_then(|v| v.as_str())
-                .ok_or("missing capability package id")?
-                .to_owned()
-        };
-        if Self::builtin_pack(&package_id) {
-            return Err("bundled capability package ids cannot be imported".into());
-        }
+        let (package_id, _, _, _) = self.inspect_import_archive(
+            &bytes,
+            expected.as_ref(),
+            expected_signing_key_id.as_deref(),
+        )?;
         let policy = if expected_signing_key_id
             .as_deref()
             .is_some_and(|k| !k.trim().is_empty())
@@ -1110,7 +1315,9 @@ impl FrameworkHost {
         let result = self
             .commit_pack_import(&package_id, bytes, policy, enable_by_default, locale)
             .await;
-        if let Err(error) = &result {
+        if let Err(error) = &result
+            && !capability_queue::is_busy_message(error)
+        {
             self.record_pack_failure(&package_id, error.clone(), false);
         }
         result
@@ -1160,8 +1367,9 @@ impl FrameworkHost {
         }
         self.invalidate_tool_metadata();
         let root = self.0.pack_root.clone();
+        let install_locale = locale.clone();
         let mut pack = tokio::task::spawn_blocking(move || {
-            crate::application::agent::install_capability_pack(&root, &bytes, policy, &locale)
+            crate::application::agent::install_capability_pack(&root, &bytes, policy, &install_locale)
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -1192,7 +1400,7 @@ impl FrameworkHost {
             return Err(self.pack_errors().remove(&pack.id).unwrap_or_default());
         }
         if enable_after_install {
-            self.set_pack_enabled_locked(&pack.id, true).await?;
+            self.set_pack_enabled_locked(&pack.id, true, &locale).await?;
             pack.effective = true;
         }
         Ok(pack)
@@ -1215,12 +1423,17 @@ impl FrameworkHost {
         }
         Ok(())
     }
-    pub async fn set_pack_enabled(&self, id: &str, enabled: bool) -> Result<(), String> {
+    pub async fn set_pack_enabled(&self, id: &str, enabled: bool, locale: &str) -> Result<(), String> {
         let _guard = self.0.config_lock.lock().await;
-        self.set_pack_enabled_locked(id, enabled).await
+        self.set_pack_enabled_locked(id, enabled, locale).await
     }
 
-    async fn set_pack_enabled_locked(&self, id: &str, enabled: bool) -> Result<(), String> {
+    async fn set_pack_enabled_locked(
+        &self,
+        id: &str,
+        enabled: bool,
+        locale: &str,
+    ) -> Result<(), String> {
         self.ensure_external_idle()?;
         if !self.is_pack_installed(id) {
             return Err("capability pack is not installed".into());
@@ -1285,6 +1498,19 @@ impl FrameworkHost {
             let _ = self.reconcile_capability_resources();
             let _ = self.framework().await;
             return Err(error);
+        }
+        if enabled {
+            // Probe the pack's MCP servers after a successful enable without
+            // holding up the enable response. Errors are logged by the MCP
+            // service; this task only owns the scheduling.
+            if let Some(mcp) = self.0.mcp.get().cloned() {
+                let pack_id = id.to_owned();
+                let locale = locale.to_owned();
+                tokio::spawn(async move {
+                    mcp.evaluate_and_probe_pack_servers(&pack_id, None, None, &locale)
+                        .await;
+                });
+            }
         }
         Ok(())
     }

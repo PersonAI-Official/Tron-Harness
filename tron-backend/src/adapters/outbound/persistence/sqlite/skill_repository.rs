@@ -4,7 +4,8 @@ use rusqlite::{Connection, params};
 
 use crate::{
     adapters::outbound::persistence::sqlite::in_lists::InList,
-    application::skill::SkillRegistryRepository,
+    application::agent::framework_runtime::is_builtin_capability_pack,
+    application::skill::{PackSkillAssignmentSummary, SkillRegistryRepository},
     domain::skill::{
         AgentSkillAssignment, RegistrySkill, SkillError, SkillManagedBy, SkillSourceType,
         SkillUpdateStatus,
@@ -100,6 +101,31 @@ impl SqliteSkillRegistryRepositorySql<'_> {
                 agent_code: r.get(0)?,
                 skill_name: r.get(1)?,
                 enabled: r.get(2)?,
+            })
+        })
+        .map_err(storage_error)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(storage_error)
+    }
+    fn list_pack_skill_assignment_summary(
+        &mut self,
+    ) -> Result<Vec<PackSkillAssignmentSummary>, SkillError> {
+        let mut q = self
+            .connection
+            .prepare(
+                "SELECT s.provider_pack_id, s.skill_name,
+                        (SELECT COUNT(*) FROM agent_skill_assignments a
+                         WHERE a.skill_name = s.skill_name AND a.enabled = 1)
+                 FROM registry_skills s
+                 WHERE s.provider_pack_id IS NOT NULL AND s.available = 1
+                 ORDER BY s.provider_pack_id ASC, s.skill_name ASC",
+            )
+            .map_err(storage_error)?;
+        q.query_map([], |r| {
+            Ok(PackSkillAssignmentSummary {
+                pack_id: r.get(0)?,
+                skill_name: r.get(1)?,
+                assigned_agent_count: r.get::<_, i64>(2)?.max(0) as usize,
             })
         })
         .map_err(storage_error)?
@@ -369,6 +395,16 @@ impl SkillRegistryRepository for SqliteSkillRegistryRepository {
             || SkillError::StorageFailure,
         )
     }
+    fn list_pack_skill_assignment_summary(
+        &mut self,
+    ) -> Result<Vec<PackSkillAssignmentSummary>, SkillError> {
+        self.connection.call(
+            move |connection| {
+                SqliteSkillRegistryRepositorySql { connection }.list_pack_skill_assignment_summary()
+            },
+            || SkillError::StorageFailure,
+        )
+    }
     fn replace_agent_skills(&mut self, agent: &str, names: &[String]) -> Result<(), SkillError> {
         let agent = agent.to_owned();
         let names = names.to_owned();
@@ -443,6 +479,22 @@ fn initialize_pack_skill_assignments(
         .collect::<Result<Vec<_>, _>>()
         .map_err(storage_error)?
     };
+    // Only compiled-in packs seed default grants for every agent. A platform
+    // desktop (computer-use) package is the one exception: its skill defaults
+    // are still granted to the primary controllers only, preserving the
+    // computer-use isolation rule. Other externally installed packs stay
+    // unassigned until a user explicitly grants them; existing rows are left
+    // intact because the insert below is ON CONFLICT DO NOTHING.
+    let pack_skills = pack_skills
+        .into_iter()
+        .filter(|(skill_name, provider_pack_id, _)| {
+            provider_pack_id
+                .as_deref()
+                .is_some_and(|pack| {
+                    is_builtin_capability_pack(pack) || is_skill(skill_name, Some(pack))
+                })
+        })
+        .collect::<Vec<_>>();
     let mut insert = tx
         .prepare("INSERT INTO agent_skill_assignments(agent_code,skill_name,enabled) VALUES(?1,?2,?3) ON CONFLICT(agent_code,skill_name) DO NOTHING")
         .map_err(storage_error)?;

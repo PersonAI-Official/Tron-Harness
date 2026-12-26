@@ -432,24 +432,12 @@ fn api_key_summary(key: &str) -> String {
     )
 }
 
-fn validate_provider(
-    provider_id: &str,
-    command: &ConfiguredProviderCommand,
+pub fn validate_provider_connection(
+    base_url: &str,
+    request_headers: &BTreeMap<String, String>,
+    api_key: Option<&str>,
 ) -> Result<(), ConfiguredProviderError> {
-    if provider_id.is_empty()
-        || provider_id.len() > 80
-        || !provider_id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
-        || ["configured", "presets", "personai"].contains(&provider_id)
-    {
-        return Err(ConfiguredProviderError::InvalidId);
-    }
-    if command.display_name.trim().is_empty() || command.display_name.len() > 200 {
-        return Err(ConfiguredProviderError::InvalidName);
-    }
-    let url =
-        Url::parse(command.base_url.trim()).map_err(|_| ConfiguredProviderError::InvalidUrl)?;
+    let url = Url::parse(base_url.trim()).map_err(|_| ConfiguredProviderError::InvalidUrl)?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url.username().is_empty()
@@ -460,8 +448,8 @@ fn validate_provider(
         return Err(ConfiguredProviderError::InvalidUrl);
     }
     let mut header_names = HashSet::new();
-    if command.request_headers.len() > 32
-        || command.request_headers.iter().any(|(name, value)| {
+    if request_headers.len() > 32
+        || request_headers.iter().any(|(name, value)| {
             let normalized = name.to_ascii_lowercase();
             !header_names.insert(normalized.clone())
                 || name.is_empty()
@@ -486,13 +474,33 @@ fn validate_provider(
     {
         return Err(ConfiguredProviderError::InvalidHeaders);
     }
-    if command
-        .api_key
-        .as_ref()
-        .is_some_and(|key| key.len() > 16384 || key.contains(['\r', '\n']))
-    {
+    if api_key.is_some_and(|key| key.len() > 16384 || key.contains(['\r', '\n'])) {
         return Err(ConfiguredProviderError::InvalidHeaders);
     }
+    Ok(())
+}
+
+fn validate_provider(
+    provider_id: &str,
+    command: &ConfiguredProviderCommand,
+) -> Result<(), ConfiguredProviderError> {
+    if provider_id.is_empty()
+        || provider_id.len() > 80
+        || !provider_id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+        || ["configured", "presets", "personai"].contains(&provider_id)
+    {
+        return Err(ConfiguredProviderError::InvalidId);
+    }
+    if command.display_name.trim().is_empty() || command.display_name.len() > 200 {
+        return Err(ConfiguredProviderError::InvalidName);
+    }
+    validate_provider_connection(
+        &command.base_url,
+        &command.request_headers,
+        command.api_key.as_deref(),
+    )?;
     if command.models.is_empty() || command.models.len() > 500 {
         return Err(ConfiguredProviderError::InvalidModels);
     }

@@ -31,6 +31,364 @@ fn workspace_get_definition() -> ToolCatalogDefinition {
     )
 }
 
+fn session_page_definition() -> ToolCatalogDefinition {
+    definition(
+        "session.page",
+        "harness_session",
+        ToolOperationKind::Query,
+        schema(
+            "agent.toolCatalog.tools.session.page.description",
+            json!([{ "current": 1, "size": 20, "search": "release", "projectCode": "TPC-1", "includeArchived": false }]),
+            workspace_scoped_page_schema(json!({
+                "search": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.page.params.search" },
+                "projectCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.projectCode" },
+                "directoryCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.directoryCode" },
+                "sourceType": { "type": "string", "enum": ["manual", "task", "automation"], "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.sourceType" },
+                "status": { "type": "string", "enum": ["active", "archived"], "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.status" },
+                "includeArchived": { "type": "boolean", "default": false, "x-i18n-description-key": "agent.toolCatalog.common.params.includeArchived" }
+            })),
+        ),
+    )
+}
+
+fn session_get_definition() -> ToolCatalogDefinition {
+    session_code_definition("session.get", ToolOperationKind::Query)
+}
+
+fn session_messages_definition() -> ToolCatalogDefinition {
+    definition(
+        "session.messages",
+        "harness_session",
+        ToolOperationKind::Query,
+        schema(
+            "agent.toolCatalog.tools.session.messages.description",
+            json!([{ "sessionCode": "SES-1", "current": 1, "size": 50 }]),
+            json!({
+                "type": "object",
+                "required": ["sessionCode"],
+                "properties": page_properties(json!({
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "sessionCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.sessionCode" }
+                })),
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn session_create_definition() -> ToolCatalogDefinition {
+    definition(
+        "session.create",
+        "harness_session",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.session.create.description",
+            json!([{ "title": "Release checklist", "projectCode": "TPC-1" }]),
+            json!({
+                "type": "object",
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "title": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.title" },
+                    "projectCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.projectCode" },
+                    "directoryCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.directoryCode" },
+                    "workingDirectoryCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.workingDirectoryCode" },
+                    "taskCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.taskCode" },
+                    "agentCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.agentCode" },
+                    "sourceType": { "type": "string", "enum": ["manual", "task", "automation"], "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.sourceType" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn session_update_definition() -> ToolCatalogDefinition {
+    definition(
+        "session.update",
+        "harness_session",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.session.update.description",
+            json!([{ "sessionCode": "SES-1", "title": "Updated session title" }]),
+            json!({
+                "type": "object",
+                "required": ["sessionCode"],
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "sessionCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.sessionCode" },
+                    "title": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.title" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn session_move_definition() -> ToolCatalogDefinition {
+    definition(
+        "session.move",
+        "harness_session",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.session.move.description",
+            json!([{ "sessionCode": "SES-1", "projectCode": "TPC-2" }]),
+            json!({
+                "type": "object",
+                "required": ["sessionCode"],
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "sessionCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.sessionCode" },
+                    "projectCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.projectCode" },
+                    "directoryCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.directoryCode" },
+                    "workingDirectoryCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.workingDirectoryCode" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn session_archive_definition() -> ToolCatalogDefinition {
+    session_code_definition("session.archive", ToolOperationKind::Command)
+}
+
+fn session_restore_definition() -> ToolCatalogDefinition {
+    session_code_definition("session.restore", ToolOperationKind::Command)
+}
+
+fn session_delete_definition() -> ToolCatalogDefinition {
+    session_code_definition("session.delete", ToolOperationKind::Command)
+}
+
+fn project_page_definition() -> ToolCatalogDefinition {
+    definition(
+        "project.page",
+        "harness_project",
+        ToolOperationKind::Query,
+        schema(
+            "agent.toolCatalog.tools.project.page.description",
+            json!([{ "current": 1, "size": 20, "search": "release" }]),
+            workspace_scoped_page_schema(json!({
+                "search": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.project.page.params.search" }
+            })),
+        ),
+    )
+}
+
+fn project_get_definition() -> ToolCatalogDefinition {
+    definition(
+        "project.get",
+        "harness_project",
+        ToolOperationKind::Query,
+        schema(
+            "agent.toolCatalog.tools.project.get.description",
+            json!([{ "projectCode": "PROJECT-1" }]),
+            json!({
+                "type": "object",
+                "required": ["projectCode"],
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "projectCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.project.common.params.projectCode" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn project_create_definition() -> ToolCatalogDefinition {
+    definition(
+        "project.create",
+        "harness_project",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.project.create.description",
+            json!([{ "name": "Q1 Release" }]),
+            json!({
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "name": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.project.common.params.name" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn project_update_definition() -> ToolCatalogDefinition {
+    definition(
+        "project.update",
+        "harness_project",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.project.update.description",
+            json!([{ "projectCode": "PROJECT-1", "name": "Q1 Release v2" }]),
+            json!({
+                "type": "object",
+                "required": ["projectCode", "name"],
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "projectCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.project.common.params.projectCode" },
+                    "name": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.project.common.params.name" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn project_reorder_definition() -> ToolCatalogDefinition {
+    definition(
+        "project.reorder",
+        "harness_project",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.project.reorder.description",
+            json!([{ "projectCodes": ["PROJECT-2", "PROJECT-1"] }]),
+            json!({
+                "type": "object",
+                "required": ["projectCodes"],
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "projectCodes": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "x-i18n-description-key": "agent.toolCatalog.tools.project.reorder.params.projectCodes"
+                    }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn topic_create_definition() -> ToolCatalogDefinition {
+    definition(
+        "topic.create",
+        "harness_topic",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.topic.create.description",
+            json!([{ "name": "API Migration", "notes": "Track endpoints and rollout." }]),
+            json!({
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "name": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.name" },
+                    "notes": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.notes" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn topic_save_notes_definition() -> ToolCatalogDefinition {
+    definition(
+        "topic.save_notes",
+        "harness_topic",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.topic.save_notes.description",
+            json!([{ "projectCode": "PROJECT-1", "revision": 1, "notes": "Updated notes." }]),
+            json!({
+                "type": "object",
+                "required": ["projectCode", "revision", "notes"],
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "projectCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.projectCode" },
+                    "revision": { "type": "integer", "minimum": 0, "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.revision" },
+                    "notes": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.notes" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn topic_add_reference_definition() -> ToolCatalogDefinition {
+    definition(
+        "topic.add_reference",
+        "harness_topic",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.topic.add_reference.description",
+            json!([{ "projectCode": "PROJECT-1", "revision": 1, "kind": "directory", "targetCode": "DIR-1", "label": "Backend" }]),
+            json!({
+                "type": "object",
+                "required": ["projectCode", "revision", "kind", "targetCode", "label"],
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "projectCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.projectCode" },
+                    "revision": { "type": "integer", "minimum": 0, "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.revision" },
+                    "kind": { "type": "string", "enum": ["directory", "repository", "resource"], "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.kind" },
+                    "targetCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.targetCode" },
+                    "label": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.label" },
+                    "connectionCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.connectionCode" },
+                    "url": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.url" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn topic_remove_reference_definition() -> ToolCatalogDefinition {
+    definition(
+        "topic.remove_reference",
+        "harness_topic",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.topic.remove_reference.description",
+            json!([{ "projectCode": "PROJECT-1", "revision": 1, "referenceCode": "REF-1" }]),
+            json!({
+                "type": "object",
+                "required": ["projectCode", "revision", "referenceCode"],
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "projectCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.projectCode" },
+                    "revision": { "type": "integer", "minimum": 0, "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.revision" },
+                    "referenceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.topic.common.params.referenceCode" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn session_code_definition(
+    tool_code: &'static str,
+    operation_kind: ToolOperationKind,
+) -> ToolCatalogDefinition {
+    definition(
+        tool_code,
+        "harness_session",
+        operation_kind,
+        schema(
+            match tool_code {
+                "session.get" => "agent.toolCatalog.tools.session.get.description",
+                "session.archive" => "agent.toolCatalog.tools.session.archive.description",
+                "session.restore" => "agent.toolCatalog.tools.session.restore.description",
+                "session.delete" => "agent.toolCatalog.tools.session.delete.description",
+                _ => "agent.toolCatalog.tools.session.get.description",
+            },
+            json!([{ "sessionCode": "SES-1" }]),
+            json!({
+                "type": "object",
+                "required": ["sessionCode"],
+                "properties": {
+                    "workspaceCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.workspaceCode" },
+                    "sessionCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.session.common.params.sessionCode" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
 fn automation_page_definition() -> ToolCatalogDefinition {
     definition(
         "automation.page",

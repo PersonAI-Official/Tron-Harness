@@ -1173,7 +1173,7 @@ CREATE TABLE IF NOT EXISTS shell_shortcut_defaults (
 );
 
 -- Connected third-party accounts. `credentials_encrypted` holds opaque
--- VariableCipher ciphertext (SM4-GCM, bound to workspace/owner/account code);
+-- VariableCipher ciphertext (AES-256-GCM, bound to workspace/owner/account code);
 -- one provider identity per owner, workspace and account kind. The first
 -- account of a kind becomes the default; the default flag is maintained by
 -- the application inside one write transaction.
@@ -1222,6 +1222,16 @@ CREATE TABLE IF NOT EXISTS external_account_auth_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_external_account_auth_sessions_owner_updated
     ON external_account_auth_sessions(owner_user_code, updated_at DESC);
+
+-- Host-managed OAuth2 client credentials for pack-declared external account
+-- providers. `client_secret_encrypted` holds opaque VariableCipher ciphertext
+-- (AES-256-GCM, AAD bound to `provider_id`). Packs never ship clientId/clientSecret.
+CREATE TABLE IF NOT EXISTS external_account_provider_credentials (
+    provider_id             TEXT PRIMARY KEY,
+    client_id               TEXT NOT NULL,
+    client_secret_encrypted TEXT,
+    updated_at              INTEGER NOT NULL
+);
 
 -- tron:seeds:start
 -- 内置种子数据：仅在 tron_schema_meta.version 低于当前种子版本时由 schema.rs 执行一次。

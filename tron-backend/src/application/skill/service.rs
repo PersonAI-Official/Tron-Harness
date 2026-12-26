@@ -41,11 +41,24 @@ pub trait SkillRegistryRepository: Send {
     fn upsert_registry_skills(&mut self, skills: &[RegistrySkill]) -> Result<(), SkillError>;
     fn delete_registry_skill(&mut self, skill_name: &str) -> Result<bool, SkillError>;
     fn list_assignments(&mut self) -> Result<Vec<AgentSkillAssignment>, SkillError>;
+    /// Available pack skills with their enabled agent-grant counts. Read-only
+    /// aggregate that avoids loading skill documents or full list items.
+    fn list_pack_skill_assignment_summary(
+        &mut self,
+    ) -> Result<Vec<PackSkillAssignmentSummary>, SkillError>;
     fn replace_agent_skills(&mut self, agent: &str, names: &[String]) -> Result<(), SkillError>;
     fn replace_skill_agents(&mut self, name: &str, agents: &[String]) -> Result<(), SkillError>;
     fn initialize_agent_skills(&mut self, agent: &str) -> Result<(), SkillError>;
     fn initialize_agents_skills(&mut self, agents: &[String]) -> Result<(), SkillError>;
     fn delete_pack_skills(&mut self, pack: &str) -> Result<Vec<String>, SkillError>;
+}
+
+/// One available pack skill and how many agents currently hold it enabled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackSkillAssignmentSummary {
+    pub pack_id: String,
+    pub skill_name: String,
+    pub assigned_agent_count: usize,
 }
 
 #[derive(Clone)]

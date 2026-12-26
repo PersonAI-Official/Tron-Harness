@@ -2,6 +2,8 @@ import { requestApi } from "@/shared/api/httpClient";
 
 import type {
   ListPlatformMcpServersQuery,
+  McpAuthReadiness,
+  McpAuthReadinessStatus,
   McpAuthPayload,
   McpAuthKind,
   McpDiscoveredSkillPreview,
@@ -79,6 +81,17 @@ interface PlatformMcpServerRecordApi {
   discoveredSkillsPreview?: unknown;
   oauthStatus?: Partial<McpOAuthStatus> | null;
   oauthAuthorized?: boolean | null;
+  /** Contract A readiness; optional for older backends. */
+  authReadiness?: {
+    status?: string | null;
+    ready?: boolean | null;
+    message?: string | null;
+    accountKind?: string | null;
+    providerId?: string | null;
+    providerName?: string | null;
+    missingScopes?: unknown;
+    actionHref?: string | null;
+  } | null;
   enabled: boolean;
   lastHealthStatus?: McpHealthStatus | Lowercase<McpHealthStatus> | null;
   lastHealthMessage?: string | null;
@@ -260,6 +273,36 @@ function normalizeOAuthStatus(value: unknown): McpOAuthStatus | null {
   };
 }
 
+const MCP_AUTH_READINESS_STATUSES: readonly McpAuthReadinessStatus[] = [
+  "ready",
+  "oauth_client_required",
+  "account_not_connected",
+  "missing_scopes",
+  "reauth_required",
+  "credentials_missing",
+];
+
+function normalizeAuthReadiness(value: unknown): McpAuthReadiness | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const status = MCP_AUTH_READINESS_STATUSES.find((entry) => entry === record.status);
+  if (!status) {
+    return null;
+  }
+  return {
+    status,
+    ready: record.ready === true,
+    message: typeof record.message === "string" ? record.message : null,
+    accountKind: typeof record.accountKind === "string" ? record.accountKind : null,
+    providerId: typeof record.providerId === "string" ? record.providerId : null,
+    providerName: typeof record.providerName === "string" ? record.providerName : null,
+    missingScopes: normalizeScopes(record.missingScopes),
+    actionHref: typeof record.actionHref === "string" ? record.actionHref : null,
+  };
+}
+
 function normalizeTransportKind(
   kind: PlatformMcpServerRecordApi["transportKind"]
 ): McpServerTransportKind {
@@ -337,6 +380,7 @@ function normalizePlatformServer(
     oauthAuthorized:
       record.oauthAuthorized === true ||
       normalizeOAuthStatus(record.oauthStatus)?.authorized === true,
+    authReadiness: normalizeAuthReadiness(record.authReadiness),
     enabled: record.enabled,
     lastHealthStatus: normalizeHealthStatus(record.lastHealthStatus),
     lastHealthMessage: record.lastHealthMessage ?? null,

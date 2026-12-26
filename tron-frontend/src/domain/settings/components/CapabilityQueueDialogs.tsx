@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { History, ListChecks, LoaderCircle } from "lucide-react";
+import { CircleHelp, History, ListChecks, LoaderCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +10,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useLocaleFormatters } from "@/shared/hooks/useLocaleFormatters";
 import type {
   CapabilityQueueOperation,
@@ -57,8 +62,26 @@ export function CapabilityExecutionQueueDialog({
           <DialogTitle className="flex items-center gap-2">
             <ListChecks size={16} aria-hidden="true" />
             {text("title")}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={text("description")}
+                    className="inline-flex items-center justify-center rounded-full text-[var(--color-on-surface-variant)] transition-colors hover:text-[var(--color-on-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                  />
+                }
+              >
+                <CircleHelp size={14} aria-hidden="true" />
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs">
+                {text("description")}
+              </TooltipContent>
+            </Tooltip>
           </DialogTitle>
-          <DialogDescription>{text("description")}</DialogDescription>
+          <DialogDescription className="sr-only">
+            {text("description")}
+          </DialogDescription>
         </DialogHeader>
         {snapshot?.agentBusy && items.length > 0 ? (
           <Badge variant="warning" className="w-fit">

@@ -33,19 +33,23 @@ pub(super) fn runtime_type_from_storage(value: &str) -> AgentRuntimeType {
 
 pub(super) fn tool_assignment_mode_to_storage(value: ToolAssignmentMode) -> &'static str {
     match value {
-        ToolAssignmentMode::SelectedCategories => "SELECTED_CATEGORIES",
+        ToolAssignmentMode::AllTools => "ALL_TOOLS",
         ToolAssignmentMode::AllPlatformTools => "ALL_PLATFORM_TOOLS",
-        ToolAssignmentMode::SelectedTools => "SELECTED_TOOLS",
         ToolAssignmentMode::AllReadOnlyTools => "ALL_READ_ONLY_TOOLS",
+        ToolAssignmentMode::SelectedCategories => "SELECTED_CATEGORIES",
+        ToolAssignmentMode::SelectedTools => "SELECTED_TOOLS",
     }
 }
 
 pub(super) fn tool_assignment_mode_from_storage(value: String) -> ToolAssignmentMode {
     match value.trim().to_ascii_uppercase().as_str() {
+        "ALL_TOOLS" => ToolAssignmentMode::AllTools,
+        "ALL_PLATFORM_TOOLS" => ToolAssignmentMode::AllPlatformTools,
+        "ALL_READ_ONLY_TOOLS" => ToolAssignmentMode::AllReadOnlyTools,
         "SELECTED_CATEGORIES" => ToolAssignmentMode::SelectedCategories,
         "SELECTED_TOOLS" => ToolAssignmentMode::SelectedTools,
-        "ALL_READ_ONLY_TOOLS" => ToolAssignmentMode::AllReadOnlyTools,
-        _ => ToolAssignmentMode::AllPlatformTools,
+        // Unknown legacy values used to fall back to the all-tools strategy.
+        _ => ToolAssignmentMode::AllTools,
     }
 }
 

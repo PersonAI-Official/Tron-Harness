@@ -58,6 +58,100 @@ fn tool_key(tool_code: &'static str, suffix: &'static str) -> &'static str {
         ("workspace.get", "sampleResultSummary") => {
             "agent.toolCatalog.tools.workspace.get.sampleResultSummary"
         }
+        ("session.page", "name") => "agent.toolCatalog.tools.session.page.name",
+        ("session.page", "description") => "agent.toolCatalog.tools.session.page.description",
+        ("session.page", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.session.page.sampleResultSummary"
+        }
+        ("session.get", "name") => "agent.toolCatalog.tools.session.get.name",
+        ("session.get", "description") => "agent.toolCatalog.tools.session.get.description",
+        ("session.get", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.session.get.sampleResultSummary"
+        }
+        ("session.messages", "name") => "agent.toolCatalog.tools.session.messages.name",
+        ("session.messages", "description") => "agent.toolCatalog.tools.session.messages.description",
+        ("session.messages", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.session.messages.sampleResultSummary"
+        }
+        ("session.create", "name") => "agent.toolCatalog.tools.session.create.name",
+        ("session.create", "description") => "agent.toolCatalog.tools.session.create.description",
+        ("session.create", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.session.create.sampleResultSummary"
+        }
+        ("session.update", "name") => "agent.toolCatalog.tools.session.update.name",
+        ("session.update", "description") => "agent.toolCatalog.tools.session.update.description",
+        ("session.update", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.session.update.sampleResultSummary"
+        }
+        ("session.move", "name") => "agent.toolCatalog.tools.session.move.name",
+        ("session.move", "description") => "agent.toolCatalog.tools.session.move.description",
+        ("session.move", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.session.move.sampleResultSummary"
+        }
+        ("session.archive", "name") => "agent.toolCatalog.tools.session.archive.name",
+        ("session.archive", "description") => "agent.toolCatalog.tools.session.archive.description",
+        ("session.archive", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.session.archive.sampleResultSummary"
+        }
+        ("session.restore", "name") => "agent.toolCatalog.tools.session.restore.name",
+        ("session.restore", "description") => "agent.toolCatalog.tools.session.restore.description",
+        ("session.restore", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.session.restore.sampleResultSummary"
+        }
+        ("session.delete", "name") => "agent.toolCatalog.tools.session.delete.name",
+        ("session.delete", "description") => "agent.toolCatalog.tools.session.delete.description",
+        ("session.delete", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.session.delete.sampleResultSummary"
+        }
+        ("project.page", "name") => "agent.toolCatalog.tools.project.page.name",
+        ("project.page", "description") => "agent.toolCatalog.tools.project.page.description",
+        ("project.page", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.project.page.sampleResultSummary"
+        }
+        ("project.get", "name") => "agent.toolCatalog.tools.project.get.name",
+        ("project.get", "description") => "agent.toolCatalog.tools.project.get.description",
+        ("project.get", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.project.get.sampleResultSummary"
+        }
+        ("project.create", "name") => "agent.toolCatalog.tools.project.create.name",
+        ("project.create", "description") => "agent.toolCatalog.tools.project.create.description",
+        ("project.create", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.project.create.sampleResultSummary"
+        }
+        ("project.update", "name") => "agent.toolCatalog.tools.project.update.name",
+        ("project.update", "description") => "agent.toolCatalog.tools.project.update.description",
+        ("project.update", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.project.update.sampleResultSummary"
+        }
+        ("project.reorder", "name") => "agent.toolCatalog.tools.project.reorder.name",
+        ("project.reorder", "description") => "agent.toolCatalog.tools.project.reorder.description",
+        ("project.reorder", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.project.reorder.sampleResultSummary"
+        }
+        ("topic.create", "name") => "agent.toolCatalog.tools.topic.create.name",
+        ("topic.create", "description") => "agent.toolCatalog.tools.topic.create.description",
+        ("topic.create", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.topic.create.sampleResultSummary"
+        }
+        ("topic.save_notes", "name") => "agent.toolCatalog.tools.topic.save_notes.name",
+        ("topic.save_notes", "description") => "agent.toolCatalog.tools.topic.save_notes.description",
+        ("topic.save_notes", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.topic.save_notes.sampleResultSummary"
+        }
+        ("topic.add_reference", "name") => "agent.toolCatalog.tools.topic.add_reference.name",
+        ("topic.add_reference", "description") => {
+            "agent.toolCatalog.tools.topic.add_reference.description"
+        }
+        ("topic.add_reference", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.topic.add_reference.sampleResultSummary"
+        }
+        ("topic.remove_reference", "name") => "agent.toolCatalog.tools.topic.remove_reference.name",
+        ("topic.remove_reference", "description") => {
+            "agent.toolCatalog.tools.topic.remove_reference.description"
+        }
+        ("topic.remove_reference", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.topic.remove_reference.sampleResultSummary"
+        }
         ("automation.page", "name") => "agent.toolCatalog.tools.automation.page.name",
         ("automation.page", "description") => "agent.toolCatalog.tools.automation.page.description",
         ("automation.page", "sampleResultSummary") => {

@@ -107,10 +107,6 @@ system_config.write_failed:
   en: "Configuration file could not be updated atomically."
   zh-CN: "配置文件的原子更新失败。"
 
-system_config.crypto_reload_failed:
-  en: "The encryption key could not be reloaded; restart the backend and retry."
-  zh-CN: "加密密钥重新加载失败，请重启后端后重试。"
-
 # --- Platform prompt administration (PromptError descriptors) ---
 prompts.not_found:
   en: "Prompt was not found."

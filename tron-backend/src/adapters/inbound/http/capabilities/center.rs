@@ -569,7 +569,7 @@ async fn install(
     }
     let detail = match state
         .capability_registry
-        .resolve_release_with_expected_sha256(&id, &auth.locale, Some(&expected_sha256))
+        .resolve_release_for_install(&id, &auth.locale, &expected_sha256)
         .await
     {
         Ok(detail) => detail,

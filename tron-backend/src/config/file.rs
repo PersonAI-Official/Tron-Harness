@@ -1,5 +1,3 @@
-use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
-use rand::RngCore;
 use serde::Deserialize;
 use std::{
     env, fs,
@@ -12,7 +10,7 @@ use super::{
     HttpClientProfilesConfig, RemoteAccessConfig, SystemAgentConfig,
     capability_center::CapabilityCenterFileConfig,
     paths::default_application_config_path_from_home, paths::normalize_storage_path,
-    resource::ResourceFileConfig, variable_crypto,
+    resource::ResourceFileConfig,
 };
 
 #[path = "file_event_bus.rs"]
@@ -59,21 +57,7 @@ impl AppConfig {
             config_error(std::io::Error::other("configuration path has no parent"))
         })?;
         fs::create_dir_all(parent).map_err(&config_error)?;
-        let mut key = [0_u8; 16];
-        rand::rng().fill_bytes(&mut key);
-        let content = include_str!("../../application.yaml")
-            .lines()
-            .map(|line| {
-                if line.trim_start().starts_with("keyBase64:") {
-                    let indent = &line[..line.len() - line.trim_start().len()];
-                    format!("{indent}keyBase64: {}", BASE64.encode(key))
-                } else {
-                    line.to_owned()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-            + "\n";
+        let content = include_str!("../../application.yaml");
         let mut file = tempfile::NamedTempFile::new_in(parent).map_err(&config_error)?;
         file.write_all(content.as_bytes()).map_err(&config_error)?;
         match file.persist_noclobber(path) {
@@ -104,7 +88,6 @@ impl AppConfig {
         config.application_config_path = path.display().to_string();
         config.apply_file_overrides(file_config)?;
         config.apply_env_overrides()?;
-        config.ensure_profile_crypto_key(path)?;
         if needs_order_migration {
             config.migrate_context_order(path);
         }
@@ -180,9 +163,6 @@ impl AppConfig {
         if let Some(value) = overrides.remote_access {
             self.remote_access = value;
         }
-        if let Some(value) = overrides.variable_crypto {
-            self.variable_crypto.apply_overrides(value);
-        }
         if let Some(value) = overrides.http_clients {
             self.http_clients.apply_overrides(value);
         }
@@ -229,51 +209,6 @@ impl AppConfig {
                 value: "must be greater than zero".into(),
             });
         }
-        Ok(())
-    }
-
-    /// Profile credentials are encrypted with a key owned by the backend.
-    /// The desktop bootstrap deliberately starts a new profile with an empty
-    /// key; provision it here and persist it next to that profile's database.
-    /// No client-supplied key is accepted by the authorization API.
-    fn ensure_profile_crypto_key(&mut self, path: &Path) -> Result<(), ConfigError> {
-        if !self.variable_crypto.key_base64.trim().is_empty() {
-            return Ok(());
-        }
-
-        let mut key = [0_u8; 16];
-        rand::rng().fill_bytes(&mut key);
-        let key_base64 = BASE64.encode(key);
-        let content =
-            fs::read_to_string(path).map_err(|source| ConfigError::ConfigFileReadFailed {
-                path: path.display().to_string(),
-                source,
-            })?;
-        let next_content = if content
-            .lines()
-            .any(|line| line.trim_start().starts_with("keyBase64:"))
-        {
-            content
-                .lines()
-                .map(|line| {
-                    if line.trim_start().starts_with("keyBase64:") {
-                        let indent = &line[..line.len() - line.trim_start().len()];
-                        format!("{indent}keyBase64: {key_base64}")
-                    } else {
-                        line.to_owned()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-                + "\n"
-        } else {
-            format!("{content}\nvariableCrypto:\n  keyBase64: {key_base64}\n")
-        };
-        fs::write(path, next_content).map_err(|source| ConfigError::ConfigFileReadFailed {
-            path: path.display().to_string(),
-            source,
-        })?;
-        self.variable_crypto.key_base64 = key_base64;
         Ok(())
     }
 
@@ -425,7 +360,6 @@ struct AppConfigFile {
     resource: Option<ResourceFileConfig>,
     system_agents: Option<SystemAgentFileConfig>,
     remote_access: Option<RemoteAccessConfig>,
-    variable_crypto: Option<variable_crypto::VariableCryptoFileConfig>,
     http_clients: Option<HttpClientProfilesFileConfig>,
     model_invocation: Option<super::model_invocation::ModelInvocationFileConfig>,
     short_term_memory: Option<ShortTermMemoryFileConfig>,

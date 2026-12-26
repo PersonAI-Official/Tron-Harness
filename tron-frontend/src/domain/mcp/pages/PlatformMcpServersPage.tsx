@@ -48,6 +48,13 @@ import {
   platformMcpServerEnabledTone,
   platformMcpServerStateTone,
 } from "./mcpServerPageHelpers";
+import {
+  hasPendingMcpAuthReadiness,
+  mcpAuthReadinessActionLabel,
+  mcpAuthReadinessLabel,
+  mcpAuthReadinessTone,
+  readinessAction,
+} from "./mcpAuthReadiness";
 import { SelectItem } from "@/components/ui/select";
 
 type StatusFilter = "all" | "enabled" | "disabled" | "healthy" | "unhealthy" | "never_checked";
@@ -381,13 +388,40 @@ export function PlatformMcpServersPage() {
               id: "health",
               header: pageT("table.columns.health", "Health"),
               width: "16%",
-              render: (row) => (
-                <div>
-                  <Badge variant={platformMcpServerStateTone(row.lastHealthStatus)}>
-                    {healthLabel(row.lastHealthStatus)}
-                  </Badge>
-                </div>
-              ),
+              render: (row) => {
+                const readiness = row.authReadiness;
+                if (hasPendingMcpAuthReadiness(readiness)) {
+                  const action = readinessAction(readiness);
+                  return (
+                    <div className="flex flex-col items-start gap-1.5">
+                      <Badge
+                        variant={mcpAuthReadinessTone(readiness.status)}
+                        title={readiness.message ?? undefined}
+                        className="h-auto max-w-full whitespace-normal text-left"
+                      >
+                        {mcpAuthReadinessLabel(readiness.status, t)}
+                      </Badge>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          navigate(action.href);
+                        }}
+                      >
+                        {mcpAuthReadinessActionLabel(readiness, t)}
+                      </Button>
+                    </div>
+                  );
+                }
+                return (
+                  <div>
+                    <Badge variant={platformMcpServerStateTone(row.lastHealthStatus)}>
+                      {healthLabel(row.lastHealthStatus)}
+                    </Badge>
+                  </div>
+                );
+              },
             },
             {
               id: "state",

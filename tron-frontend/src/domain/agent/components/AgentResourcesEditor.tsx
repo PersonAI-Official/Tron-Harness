@@ -28,8 +28,8 @@ export const AgentResourcesEditor = forwardRef<AgentResourcesEditorHandle, {
 }>(function AgentResourcesEditor({ agentCode, agentName, workspaceCode = "$platform", disabled = false, loadRecord, audience = "agent" }, ref) {
   const { t } = useTranslation("pages");
   const client = useQueryClient();
-  const [baseline, setBaseline] = useState<AgentPolicyDraft | null>(() => agentCode ? null : newAgentPolicyDraft());
-  const [draft, setDraft] = useState<AgentPolicyDraft | null>(() => agentCode ? null : newAgentPolicyDraft());
+  const [baseline, setBaseline] = useState<AgentPolicyDraft | null>(() => agentCode ? null : newAgentPolicyDraft(audience));
+  const [draft, setDraft] = useState<AgentPolicyDraft | null>(() => agentCode ? null : newAgentPolicyDraft(audience));
   const [tools, setTools] = useState<PlatformToolRecord[]>([]);
   const [domains, setDomains] = useState<ToolCatalogDomainRecord[]>([]);
   const [servers, setServers] = useState<WorkspaceMcpServerRecord[]>([]);

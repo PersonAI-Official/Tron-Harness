@@ -13,17 +13,19 @@ use std::{
 use eliteforge_agent_external_account::{
     ExternalAccountGrant, ExternalAccountSummary, ExternalCredentialLease,
     ExternalCredentialRequest, ExternalScopeDescriptor, OAuth2BeginRequest, OAuth2ExchangeRequest,
-    OAuth2McpDiscovery, OAuth2McpDiscoveryRequest, OAuth2RefreshRequest, OAuth2RevokeRequest,
-    SecretValue,
+    OAuth2McpDiscovery, OAuth2McpDiscoveryRequest, OAuth2ProviderSpec, OAuth2RefreshRequest,
+    OAuth2RevokeRequest, SecretValue,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use crate::{
     application::{
         external_account::{
-            ExternalAccountRegistry, ExternalAccountRuntimeSnapshot, ExternalAccountRuntimeSource,
-            RegisteredProvider, SqliteExternalAccountStore,
+            ExternalAccountCatalogProvider, ExternalAccountCatalogSnapshot,
+            ExternalAccountRegistry, ExternalAccountRuntimeSource, RegisteredProvider,
+            SqliteExternalAccountStore,
         },
         variable::VariableCipher,
     },
@@ -32,8 +34,9 @@ use crate::{
             AUTHORIZATION_SESSION_TTL_MILLIS, CredentialsEncrypt, EXTERNAL_ACCOUNT_CODE_PREFIX,
             EXTERNAL_ACCOUNT_SESSION_CODE_PREFIX, ExternalAccount, ExternalAccountAuthSession,
             ExternalAccountCredentials, ExternalAccountDraft, ExternalAccountIdentity,
-            ExternalAccountServiceError, ExternalAccountSessionStatus, ExternalAccountStatus,
-            ExternalAccountStore, PLATFORM_WORKSPACE_CODE, session_encryption_aad,
+            ExternalAccountProviderCredentialsRecord, ExternalAccountServiceError,
+            ExternalAccountSessionStatus, ExternalAccountStatus, ExternalAccountStore,
+            PLATFORM_WORKSPACE_CODE, provider_client_encryption_aad, session_encryption_aad,
         },
         variable::EncryptedVariableValue,
     },
@@ -99,6 +102,16 @@ pub struct ExternalAccountRequiredPackView {
     pub required: bool,
 }
 
+/// Where a provider's OAuth2 client credentials currently come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExternalAccountCredentialSource {
+    HostVault,
+    Environment,
+    Managed,
+    Unconfigured,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalAccountProviderView {
@@ -113,6 +126,12 @@ pub struct ExternalAccountProviderView {
     pub orphan: bool,
     pub scopes: Vec<ExternalScopeDescriptor>,
     pub required_by_packs: Vec<ExternalAccountRequiredPackView>,
+    pub client_credentials_configured: bool,
+    pub client_id: Option<String>,
+    pub has_client_secret: bool,
+    pub client_secret_required: bool,
+    pub client_credentials_source: ExternalAccountCredentialSource,
+    pub redirect_uri: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -164,6 +183,47 @@ pub struct ExternalAccountDisconnectView {
     pub disconnected: bool,
 }
 
+/// Read-only result of evaluating whether an owner can use an external account
+/// for one account kind/provider without touching the network or refreshing
+/// any token. Mirrors the MCP readiness states so callers can map it directly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalAccountReadinessStatus {
+    Ready,
+    /// The provider's OAuth client is not configured (or the provider is not declared).
+    OAuthClientRequired,
+    AccountNotConnected,
+    MissingScopes,
+    ReauthRequired,
+}
+
+/// A read-only readiness snapshot of the owner's account for one provider.
+#[derive(Debug, Clone)]
+pub struct ExternalAccountReadiness {
+    pub status: ExternalAccountReadinessStatus,
+    pub account_kind: String,
+    pub provider_id: Option<String>,
+    pub provider_name: Option<String>,
+    pub missing_scopes: Vec<String>,
+}
+
+/// Event emitted asynchronously after a browser OAuth callback stored an
+/// account. Consumers (for example the MCP auto health check) must not block
+/// the callback response.
+#[derive(Debug, Clone)]
+pub struct AccountAuthorizedEvent {
+    pub account_code: String,
+    pub owner_user_code: String,
+    pub workspace_code: String,
+    pub account_kind: String,
+    pub provider_id: String,
+    pub is_default: bool,
+    /// Locale of the browser callback request, so follow-up notices are
+    /// localized consistently.
+    pub locale: String,
+}
+
+type AccountAuthorizedCallback = Arc<dyn Fn(AccountAuthorizedEvent) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct ExternalAccountService {
     store: Arc<dyn ExternalAccountStore>,
@@ -174,6 +234,8 @@ pub struct ExternalAccountService {
     /// One refresh lock per account code; concurrent callers of the same
     /// account wait for one token rotation.
     refresh_locks: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    /// Callbacks invoked asynchronously after a successful OAuth callback.
+    authorized_callbacks: Arc<Mutex<Vec<AccountAuthorizedCallback>>>,
 }
 
 impl ExternalAccountService {
@@ -192,7 +254,41 @@ impl ExternalAccountService {
             registry: ExternalAccountRegistry::new(runtime),
             redirect,
             refresh_locks: Arc::new(Mutex::new(HashMap::new())),
+            authorized_callbacks: Arc::new(Mutex::new(Vec::new())),
         })
+    }
+
+    /// Registers a listener that runs after a browser OAuth callback saved an
+    /// account. Callbacks run on a separate task so the callback page never
+    /// waits on follow-up work (auto health checks, notices).
+    pub fn on_account_authorized(
+        &self,
+        callback: Arc<dyn Fn(AccountAuthorizedEvent) + Send + Sync>,
+    ) {
+        if let Ok(mut callbacks) = self.authorized_callbacks.lock() {
+            callbacks.push(callback);
+        }
+    }
+
+    fn dispatch_account_authorized(&self, event: AccountAuthorizedEvent) {
+        let callbacks = match self.authorized_callbacks.lock() {
+            Ok(callbacks) => callbacks.clone(),
+            Err(_) => return,
+        };
+        if callbacks.is_empty() {
+            return;
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                for callback in callbacks {
+                    callback(event.clone());
+                }
+            });
+        } else {
+            for callback in callbacks {
+                callback(event.clone());
+            }
+        }
     }
 
     /// Path of the public OAuth2 callback relative to the HTTP origin.
@@ -240,23 +336,24 @@ impl ExternalAccountService {
         workspace_code: &str,
     ) -> Result<Vec<ExternalAccountProviderView>, ExternalAccountServiceError> {
         require_owner(user_code)?;
-        let snapshot = self.registry.current().await?;
-        let mut providers: Vec<ExternalAccountProviderView> = snapshot
+        let catalog = self.registry.catalog().await?;
+        let stored_credentials: HashMap<String, ExternalAccountProviderCredentialsRecord> = self
+            .store
+            .list_provider_credentials()?
+            .into_iter()
+            .map(|record| (record.provider_id.clone(), record))
+            .collect();
+        let redirect_uri = self.redirect.redirect_uri();
+        let mut providers: Vec<ExternalAccountProviderView> = catalog
             .providers
             .iter()
-            .map(|provider| ExternalAccountProviderView {
-                provider_id: provider.spec.id.clone(),
-                account_kind: provider.spec.account_kind.clone(),
-                display_name: provider.spec.display_name.clone(),
-                pack_id: provider.pack_id.clone(),
-                pack_name: provider.pack_name.clone(),
-                engine_ready: snapshot.engine_for(&provider.pack_id).is_some(),
-                orphan: false,
-                scopes: provider.spec.scopes.clone(),
-                required_by_packs: required_pack_views(
-                    Some(snapshot.as_ref()),
-                    &provider.spec.account_kind,
-                ),
+            .map(|provider| {
+                provider_view(
+                    catalog.as_ref(),
+                    provider,
+                    stored_credentials.get(&provider.spec.id),
+                    &redirect_uri,
+                )
             })
             .collect();
         let accounts = self
@@ -266,24 +363,123 @@ impl ExternalAccountService {
         for account in &accounts {
             // Provider ids are the registry key; an active provider with the
             // same id always wins so the list never repeats a provider.
-            if snapshot.provider(&account.provider_id).is_none() {
+            if catalog.provider(&account.provider_id).is_none() {
                 orphans.insert((account.account_kind.clone(), account.provider_id.clone()));
             }
         }
         providers.extend(orphans.into_iter().map(|(account_kind, provider_id)| {
-            ExternalAccountProviderView {
-                pack_id: provider_id.clone(),
-                pack_name: provider_id.clone(),
-                provider_id,
-                display_name: account_kind.clone(),
-                account_kind,
-                engine_ready: false,
-                orphan: true,
-                scopes: Vec::new(),
-                required_by_packs: Vec::new(),
-            }
+            orphan_provider_view(provider_id, account_kind, &redirect_uri)
         }));
         Ok(providers)
+    }
+
+    /// Saves host-managed OAuth2 client credentials for a pack-declared provider.
+    /// Secrets are encrypted via `VariableCipher` (AES-256-GCM, AAD bound to
+    /// `provider_id`) and never returned in responses.
+    pub async fn save_provider_credentials(
+        &self,
+        user_code: &str,
+        provider_id: &str,
+        client_id: &str,
+        client_secret: Option<String>,
+    ) -> Result<ExternalAccountProviderView, ExternalAccountServiceError> {
+        require_owner(user_code)?;
+        let provider_id = provider_id.trim();
+        let catalog = self.registry.catalog().await?;
+        let provider = catalog
+            .provider(provider_id)
+            .ok_or(ExternalAccountServiceError::ProviderNotFound)?
+            .clone();
+        if !provider.spec.client_id.trim().is_empty() {
+            return Err(ExternalAccountServiceError::InvalidRequest(
+                "credentials for this provider are managed automatically".into(),
+            ));
+        }
+        let client_id = client_id.trim();
+        if client_id.is_empty() {
+            return Err(ExternalAccountServiceError::InvalidRequest(
+                "clientId is required".into(),
+            ));
+        }
+        if client_id.len() > 512 || client_id.chars().any(char::is_whitespace) {
+            return Err(ExternalAccountServiceError::InvalidRequest(
+                "clientId is invalid".into(),
+            ));
+        }
+        let existing = self.store.find_provider_credentials(provider_id)?;
+        let incoming_secret = client_secret
+            .map(Zeroizing::new)
+            .filter(|value| !value.trim().is_empty());
+        let client_secret_encrypted = match incoming_secret {
+            Some(secret) => {
+                let trimmed = secret.trim();
+                if trimmed.len() > 4096 {
+                    return Err(ExternalAccountServiceError::InvalidRequest(
+                        "clientSecret exceeds maximum length".into(),
+                    ));
+                }
+                Some(self.encrypt(
+                    trimmed,
+                    provider_client_encryption_aad(provider_id).as_bytes(),
+                )?)
+            }
+            None => existing
+                .as_ref()
+                .and_then(|record| record.client_secret_encrypted.clone()),
+        };
+        if provider.spec.client_secret_required && client_secret_encrypted.is_none() {
+            return Err(ExternalAccountServiceError::InvalidRequest(
+                "clientSecret is required for this provider".into(),
+            ));
+        }
+        let record = ExternalAccountProviderCredentialsRecord {
+            provider_id: provider_id.to_owned(),
+            client_id: client_id.to_owned(),
+            client_secret_encrypted,
+            updated_at: now_millis(),
+        };
+        self.store.upsert_provider_credentials(&record)?;
+        Ok(provider_view(
+            catalog.as_ref(),
+            &provider,
+            Some(&record),
+            &self.redirect.redirect_uri(),
+        ))
+    }
+
+    /// Removes host-managed OAuth2 client credentials stored for a provider.
+    pub async fn clear_provider_credentials(
+        &self,
+        user_code: &str,
+        provider_id: &str,
+    ) -> Result<ExternalAccountProviderView, ExternalAccountServiceError> {
+        require_owner(user_code)?;
+        let provider_id = provider_id.trim();
+        let catalog = self.registry.catalog().await?;
+        let provider = catalog.provider(provider_id).cloned();
+        if let Some(provider_ref) = provider.as_ref()
+            && !provider_ref.spec.client_id.trim().is_empty()
+        {
+            return Err(ExternalAccountServiceError::InvalidRequest(
+                "credentials for this provider are managed automatically".into(),
+            ));
+        }
+        let deleted = self.store.delete_provider_credentials(provider_id)?;
+        let redirect_uri = self.redirect.redirect_uri();
+        match provider {
+            Some(provider) => Ok(provider_view(
+                catalog.as_ref(),
+                &provider,
+                None,
+                &redirect_uri,
+            )),
+            None if deleted => Ok(orphan_provider_view(
+                provider_id.to_owned(),
+                provider_id.to_owned(),
+                &redirect_uri,
+            )),
+            None => Err(ExternalAccountServiceError::ProviderNotFound),
+        }
     }
 
     /// Redacted accounts of one owner inside a workspace.
@@ -298,10 +494,10 @@ impl ExternalAccountService {
             .list_accounts(user_code, &lookup_scopes(workspace_code))?;
         // Pack names are cosmetic here; an unavailable runtime lists accounts
         // without consumers instead of failing the page.
-        let snapshot = self.registry.current().await.ok();
+        let catalog = self.registry.catalog().await.ok();
         Ok(accounts
             .into_iter()
-            .map(|account| account_view(snapshot.as_deref(), &account))
+            .map(|account| account_view(catalog.as_deref(), &account))
             .collect())
     }
 
@@ -313,7 +509,7 @@ impl ExternalAccountService {
         account_kind: &str,
     ) -> Result<Vec<ExternalAccountSummary>, ExternalAccountServiceError> {
         require_owner(user_code)?;
-        let snapshot = self.registry.current().await.ok();
+        let catalog = self.registry.catalog().await.ok();
         Ok(self
             .store
             .list_accounts(user_code, &lookup_scopes(workspace_code))?
@@ -322,7 +518,7 @@ impl ExternalAccountService {
             .map(|account| ExternalAccountSummary {
                 account_code: account.account_code.clone(),
                 account_kind: account.account_kind.clone(),
-                display_name: provider_display_name(snapshot.as_deref(), &account.provider_id),
+                display_name: provider_display_name(catalog.as_deref(), &account.provider_id),
                 display_label: account.display_label.clone(),
                 is_default: account.is_default,
                 status: account.status.storage_value().to_ascii_lowercase(),
@@ -334,12 +530,145 @@ impl ExternalAccountService {
     /// MCP OAuth discovery contributes one. Used to address authorization and
     /// step-up prompts at the provider level.
     pub async fn provider_id_for_account_kind(&self, account_kind: &str) -> Option<String> {
-        let snapshot = self.registry.current().await.ok()?;
-        snapshot
+        let catalog = self.registry.catalog().await.ok()?;
+        catalog
             .providers
             .iter()
             .find(|provider| provider.spec.account_kind == account_kind)
             .map(|provider| provider.spec.id.clone())
+    }
+
+    /// Read-only readiness of the owner's account for one account kind (and an
+    /// optional provider id). Never connects to the provider, refreshes a token
+    /// or writes credentials: it only inspects the current catalog and stored
+    /// account rows, so MCP callers may use it as a pure local gate.
+    pub async fn evaluate_account_readiness(
+        &self,
+        user_code: &str,
+        workspace_code: &str,
+        account_kind: &str,
+        provider_id: Option<&str>,
+        required_scopes: &[String],
+    ) -> ExternalAccountReadiness {
+        let account_kind = account_kind.trim().to_owned();
+        let mut readiness = ExternalAccountReadiness {
+            status: ExternalAccountReadinessStatus::AccountNotConnected,
+            account_kind: account_kind.clone(),
+            provider_id: provider_id
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned),
+            provider_name: None,
+            missing_scopes: Vec::new(),
+        };
+        let owner = user_code.trim();
+        if owner.is_empty() || account_kind.is_empty() {
+            return readiness;
+        }
+        let requested_provider = readiness.provider_id.clone();
+        let providers = match self.list_providers(owner, workspace_code).await {
+            Ok(providers) => providers,
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    account_kind = %account_kind,
+                    "external account readiness provider lookup failed"
+                );
+                return readiness;
+            }
+        };
+        let provider = match requested_provider.as_deref() {
+            Some(id) => providers.iter().find(|provider| provider.provider_id == id),
+            None => providers
+                .iter()
+                .find(|provider| provider.account_kind == account_kind),
+        };
+        let Some(provider) = provider else {
+            // No enabled pack (or MCP OAuth discovery) declares this provider
+            // yet: its OAuth client has to be configured/registered first.
+            readiness.status = ExternalAccountReadinessStatus::OAuthClientRequired;
+            return readiness;
+        };
+        readiness.provider_id = Some(provider.provider_id.clone());
+        readiness.provider_name = Some(provider.display_name.clone());
+        if !provider.engine_ready {
+            // A residual account/provider may survive while the OAuth2 engine
+            // capability pack is disabled; never report Ready without a usable
+            // engine to refresh its credentials.
+            readiness.status = ExternalAccountReadinessStatus::OAuthClientRequired;
+            return readiness;
+        }
+        if !provider.client_credentials_configured {
+            readiness.status = ExternalAccountReadinessStatus::OAuthClientRequired;
+            return readiness;
+        }
+        let accounts = match self.list_accounts(owner, workspace_code).await {
+            Ok(accounts) => accounts,
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    account_kind = %account_kind,
+                    "external account readiness account lookup failed"
+                );
+                return readiness;
+            }
+        };
+        let matching: Vec<&ExternalAccountView> = accounts
+            .iter()
+            .filter(|account| {
+                account.account_kind == account_kind
+                    && requested_provider
+                        .as_deref()
+                        .is_none_or(|id| account.provider_id == id)
+            })
+            .collect();
+        let required: Vec<&str> = required_scopes
+            .iter()
+            .map(|scope| scope.trim())
+            .filter(|scope| !scope.is_empty())
+            .collect();
+        let missing_scopes = |account: &ExternalAccountView| -> Vec<String> {
+            required
+                .iter()
+                .filter(|scope| {
+                    !account
+                        .granted_scopes
+                        .iter()
+                        .any(|granted| granted == *scope)
+                })
+                .map(|scope| (*scope).to_owned())
+                .collect()
+        };
+        let connected: Vec<&ExternalAccountView> = matching
+            .iter()
+            .copied()
+            .filter(|account| account.status == ExternalAccountStatus::Connected)
+            .collect();
+        // Any connected account covering every required scope makes the server
+        // usable; prefer the default one when several qualify.
+        if connected
+            .iter()
+            .copied()
+            .any(|account| missing_scopes(account).is_empty())
+        {
+            readiness.status = ExternalAccountReadinessStatus::Ready;
+            return readiness;
+        }
+        if let Some(account) = connected
+            .iter()
+            .copied()
+            .min_by_key(|account| (missing_scopes(account).len(), !account.is_default))
+        {
+            readiness.missing_scopes = missing_scopes(account);
+            readiness.status = ExternalAccountReadinessStatus::MissingScopes;
+            return readiness;
+        }
+        if !matching.is_empty() {
+            readiness.status = ExternalAccountReadinessStatus::ReauthRequired;
+            return readiness;
+        }
+        readiness.status = ExternalAccountReadinessStatus::AccountNotConnected;
+        readiness
     }
 
     /// Starts a browser authorization: merges the scopes every enabled
@@ -356,6 +685,7 @@ impl ExternalAccountService {
         require_owner(user_code)?;
         let workspace_code = normalize_workspace(workspace_code);
         let (provider, engine) = self.registry.provider_with_engine(provider_id).await?;
+        let resolved_spec = self.resolve_provider_spec(&provider)?;
         let scopes = self
             .requested_scopes(
                 user_code,
@@ -369,7 +699,7 @@ impl ExternalAccountService {
         let redirect_uri = self.redirect.redirect_uri();
         let begin = engine
             .begin_authorize(&OAuth2BeginRequest {
-                provider: provider.spec.clone(),
+                provider: resolved_spec,
                 redirect_uri: redirect_uri.clone(),
                 scopes: scopes.clone(),
                 state: None,
@@ -434,22 +764,46 @@ impl ExternalAccountService {
             }
             _ => None,
         };
-        let snapshot = self.registry.current().await.ok();
+        let catalog = self.registry.catalog().await.ok();
         Ok(ExternalAccountAuthorizationStateView {
             session_id: session.session_id,
             status,
-            account: account.map(|account| account_view(snapshot.as_deref(), &account)),
+            account: account.map(|account| account_view(catalog.as_deref(), &account)),
             error_message: session.error_message,
         })
     }
 
     /// Consumes the one-time state, exchanges the code and stores the grant.
+    ///
+    /// Kept for callers without a request locale; delegates to the localized
+    /// variant with the documented zh-CN default.
     pub async fn handle_oauth_callback(
         &self,
         state: Option<&str>,
         code: Option<&str>,
         error: Option<&str>,
         error_description: Option<&str>,
+    ) -> OAuthCallbackOutcome {
+        self.handle_oauth_callback_with_locale(
+            state,
+            code,
+            error,
+            error_description,
+            tron_i18n::DEFAULT_LOCALE.as_str(),
+        )
+        .await
+    }
+
+    /// Localized callback entry point. `locale` travels with the
+    /// `on_account_authorized` event so follow-up health checks and notices use
+    /// the same language as the browser request that completed authorization.
+    pub async fn handle_oauth_callback_with_locale(
+        &self,
+        state: Option<&str>,
+        code: Option<&str>,
+        error: Option<&str>,
+        error_description: Option<&str>,
+        locale: &str,
     ) -> OAuthCallbackOutcome {
         let Some(state) = state.filter(|state| !state.trim().is_empty()) else {
             return OAuthCallbackOutcome::Rejected;
@@ -473,6 +827,7 @@ impl ExternalAccountService {
                 .registry
                 .provider_with_engine(&session.provider_id)
                 .await?;
+            let resolved_spec = self.resolve_provider_spec(&provider)?;
             let verifier = self.decrypt(
                 session
                     .ephemeral_encrypted
@@ -490,7 +845,7 @@ impl ExternalAccountService {
                 .to_owned();
             let grant = engine
                 .exchange_code(&OAuth2ExchangeRequest {
-                    provider: provider.spec.clone(),
+                    provider: resolved_spec,
                     code,
                     pkce_verifier: SecretValue::new(verifier),
                     redirect_uri: session.redirect_uri.clone(),
@@ -524,8 +879,20 @@ impl ExternalAccountService {
         );
         match account {
             Ok(account) => {
-                let snapshot = self.registry.current().await.ok();
-                OAuthCallbackOutcome::Completed(account_view(snapshot.as_deref(), &account))
+                let catalog = self.registry.catalog().await.ok();
+                let view = account_view(catalog.as_deref(), &account);
+                // Follow-up work (auto health checks, notices) is dispatched on
+                // a separate task: the callback page must not wait on it.
+                self.dispatch_account_authorized(AccountAuthorizedEvent {
+                    account_code: account.account_code.clone(),
+                    owner_user_code: account.owner_user_code.clone(),
+                    workspace_code: account.workspace_code.clone(),
+                    account_kind: account.account_kind.clone(),
+                    provider_id: account.provider_id.clone(),
+                    is_default: account.is_default,
+                    locale: locale.to_owned(),
+                });
+                OAuthCallbackOutcome::Completed(view)
             }
             Err(error) => {
                 let _ = self
@@ -547,8 +914,8 @@ impl ExternalAccountService {
         let account =
             self.store
                 .set_default(user_code, &workspace_code, account_code, now_millis())?;
-        let snapshot = self.registry.current().await.ok();
-        Ok(account_view(snapshot.as_deref(), &account))
+        let catalog = self.registry.catalog().await.ok();
+        Ok(account_view(catalog.as_deref(), &account))
     }
 
     /// Revokes the grant at the provider when possible, then deletes the
@@ -688,10 +1055,11 @@ impl ExternalAccountService {
             .registry
             .provider_with_engine(&account.provider_id)
             .await?;
+        let resolved_spec = self.resolve_provider_spec(&provider)?;
         let expected = account.credentials_encrypted.clone();
         match engine
             .refresh_token(&OAuth2RefreshRequest {
-                provider: provider.spec.clone(),
+                provider: resolved_spec,
                 refresh_token: SecretValue::new(refresh_token.to_owned()),
                 scopes: None,
                 resource: request
@@ -776,6 +1144,10 @@ impl ExternalAccountService {
         let Some(engine) = snapshot.engine_for(&provider.pack_id) else {
             return None;
         };
+        let resolved_spec = match self.resolve_provider_spec(provider) {
+            Ok(spec) => spec,
+            Err(error) => return Some(error),
+        };
         let credentials = match self.decrypt_account(account) {
             Ok(credentials) => credentials,
             Err(error) => return Some(error),
@@ -786,7 +1158,7 @@ impl ExternalAccountService {
             .unwrap_or(credentials.access_token);
         engine
             .revoke_token(&OAuth2RevokeRequest {
-                provider: provider.spec.clone(),
+                provider: resolved_spec,
                 token: SecretValue::new(token),
             })
             .await
@@ -806,9 +1178,10 @@ impl ExternalAccountService {
         OAuthCallbackOutcome::Failed(message.to_owned())
     }
 
-    /// Scope set of an authorization: provider defaults, everything enabled
-    /// consumer packs need, the scopes an incremental target already had and
-    /// the caller's explicit request.
+    /// Scope set of an authorization: provider defaults, the FULL declared
+    /// `scopes[]` catalogue (one consent covers the whole provider family),
+    /// everything enabled consumer packs need, the scopes an incremental target
+    /// already had and the caller's explicit request.
     async fn requested_scopes(
         &self,
         user_code: &str,
@@ -843,6 +1216,10 @@ impl ExternalAccountService {
             }
         }
         let mut scopes: BTreeSet<String> = provider.spec.default_scopes.iter().cloned().collect();
+        // Merge the provider's complete declared scope catalogue so a single
+        // authorization covers every product the provider exposes instead of
+        // only the scopes some currently enabled consumer happens to require.
+        scopes.extend(provider.spec.scopes.iter().map(|scope| scope.id.clone()));
         scopes.extend(snapshot.required_scopes(&provider.spec.account_kind));
         // Resolve the incremental target: an explicit account code, otherwise
         // the provider's existing default account. Merging its granted scopes
@@ -938,6 +1315,45 @@ impl ExternalAccountService {
             );
             Ok((encoded, expires_at))
         })
+    }
+
+    /// Injects host-managed OAuth2 client credentials in memory immediately
+    /// before calling the OAuth2 engine. Dynamic MCP OAuth 2.1 providers
+    /// already carry managed credentials and pass through unchanged.
+    fn resolve_provider_spec(
+        &self,
+        provider: &RegisteredProvider,
+    ) -> Result<OAuth2ProviderSpec, ExternalAccountServiceError> {
+        let mut spec = provider.spec.clone();
+        if !spec.client_id.trim().is_empty() {
+            return Ok(spec);
+        }
+        if let Some(record) = self.store.find_provider_credentials(&spec.id)? {
+            spec.client_id = record.client_id;
+            if let Some(encoded) = record.client_secret_encrypted.as_deref() {
+                let decrypted = Zeroizing::new(self.decrypt(
+                    encoded,
+                    provider_client_encryption_aad(&spec.id).as_bytes(),
+                )?);
+                if !decrypted.is_empty() {
+                    spec.client_secret = Some(SecretValue::new(decrypted.as_str().to_owned()));
+                }
+            }
+        } else if let Some((client_id, client_secret)) = read_env_provider_credentials(&spec.id) {
+            spec.client_id = client_id;
+            spec.client_secret = client_secret.map(|secret| SecretValue::new(secret.as_str().to_owned()));
+        }
+        let has_client_id = !spec.client_id.trim().is_empty();
+        let has_secret = spec
+            .client_secret
+            .as_ref()
+            .is_some_and(|secret| !secret.is_empty());
+        if !has_client_id || (spec.client_secret_required && !has_secret) {
+            return Err(ExternalAccountServiceError::ClientCredentialsRequired {
+                provider_id: spec.id,
+            });
+        }
+        Ok(spec)
     }
 
     fn encrypt(&self, plaintext: &str, aad: &[u8]) -> Result<String, ExternalAccountServiceError> {
@@ -1232,21 +1648,21 @@ fn require_owner(user_code: &str) -> Result<(), ExternalAccountServiceError> {
 }
 
 fn provider_display_name(
-    snapshot: Option<&ExternalAccountRuntimeSnapshot>,
+    catalog: Option<&ExternalAccountCatalogSnapshot>,
     provider_id: &str,
 ) -> String {
-    snapshot
-        .and_then(|snapshot| snapshot.provider(provider_id))
+    catalog
+        .and_then(|catalog| catalog.provider(provider_id))
         .map(|provider| provider.spec.display_name.clone())
         .unwrap_or_else(|| provider_id.to_owned())
 }
 
 fn required_pack_views(
-    snapshot: Option<&ExternalAccountRuntimeSnapshot>,
+    catalog: Option<&ExternalAccountCatalogSnapshot>,
     account_kind: &str,
 ) -> Vec<ExternalAccountRequiredPackView> {
-    snapshot
-        .map(|snapshot| snapshot.requirements_for(account_kind))
+    catalog
+        .map(|catalog| catalog.requirements_for(account_kind))
         .unwrap_or_default()
         .into_iter()
         .map(|entry| ExternalAccountRequiredPackView {
@@ -1258,15 +1674,130 @@ fn required_pack_views(
         .collect()
 }
 
+fn provider_env_suffix(provider_id: &str) -> String {
+    provider_id
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() {
+                ch.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn read_env_provider_credentials(
+    provider_id: &str,
+) -> Option<(String, Option<Zeroizing<String>>)> {
+    let suffix = provider_env_suffix(provider_id);
+    let client_id = std::env::var(format!("TRON_OAUTH_CLIENT_ID_{suffix}"))
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())?;
+    let client_secret = std::env::var(format!("TRON_OAUTH_CLIENT_SECRET_{suffix}"))
+        .ok()
+        .map(Zeroizing::new)
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| Zeroizing::new(value.trim().to_owned()));
+    Some((client_id, client_secret))
+}
+
+fn provider_view(
+    catalog: &ExternalAccountCatalogSnapshot,
+    provider: &ExternalAccountCatalogProvider,
+    stored: Option<&ExternalAccountProviderCredentialsRecord>,
+    redirect_uri: &str,
+) -> ExternalAccountProviderView {
+    let (configured, client_id, has_secret, source) = if !provider.spec.client_id.trim().is_empty()
+    {
+        (
+            true,
+            None,
+            provider.has_managed_client_secret,
+            ExternalAccountCredentialSource::Managed,
+        )
+    } else if let Some(record) = stored {
+        let has_id = !record.client_id.trim().is_empty();
+        let has_secret = record
+            .client_secret_encrypted
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty());
+        (
+            has_id && (!provider.spec.client_secret_required || has_secret),
+            has_id.then(|| record.client_id.clone()),
+            has_secret,
+            ExternalAccountCredentialSource::HostVault,
+        )
+    } else if let Some((env_client_id, env_secret)) = read_env_provider_credentials(&provider.spec.id)
+    {
+        let has_secret = env_secret.is_some();
+        (
+            !provider.spec.client_secret_required || has_secret,
+            Some(env_client_id),
+            has_secret,
+            ExternalAccountCredentialSource::Environment,
+        )
+    } else {
+        (
+            false,
+            None,
+            false,
+            ExternalAccountCredentialSource::Unconfigured,
+        )
+    };
+    ExternalAccountProviderView {
+        provider_id: provider.spec.id.clone(),
+        account_kind: provider.spec.account_kind.clone(),
+        display_name: provider.spec.display_name.clone(),
+        pack_id: provider.pack_id.clone(),
+        pack_name: provider.pack_name.clone(),
+        engine_ready: catalog.is_engine_ready(&provider.pack_id),
+        orphan: false,
+        scopes: provider.spec.scopes.clone(),
+        required_by_packs: required_pack_views(Some(catalog), &provider.spec.account_kind),
+        client_credentials_configured: configured,
+        client_id,
+        has_client_secret: has_secret,
+        client_secret_required: provider.spec.client_secret_required,
+        client_credentials_source: source,
+        redirect_uri: redirect_uri.to_owned(),
+    }
+}
+
+fn orphan_provider_view(
+    provider_id: String,
+    account_kind: String,
+    redirect_uri: &str,
+) -> ExternalAccountProviderView {
+    ExternalAccountProviderView {
+        pack_id: provider_id.clone(),
+        pack_name: provider_id.clone(),
+        provider_id,
+        display_name: account_kind.clone(),
+        account_kind,
+        engine_ready: false,
+        orphan: true,
+        scopes: Vec::new(),
+        required_by_packs: Vec::new(),
+        client_credentials_configured: false,
+        client_id: None,
+        has_client_secret: false,
+        client_secret_required: false,
+        client_credentials_source: ExternalAccountCredentialSource::Unconfigured,
+        redirect_uri: redirect_uri.to_owned(),
+    }
+}
+
 fn account_view(
-    snapshot: Option<&ExternalAccountRuntimeSnapshot>,
+    catalog: Option<&ExternalAccountCatalogSnapshot>,
     account: &ExternalAccount,
 ) -> ExternalAccountView {
     ExternalAccountView {
         account_code: account.account_code.clone(),
         account_kind: account.account_kind.clone(),
         provider_id: account.provider_id.clone(),
-        display_name: provider_display_name(snapshot, &account.provider_id),
+        display_name: provider_display_name(catalog, &account.provider_id),
         display_label: account.display_label.clone(),
         is_default: account.is_default,
         status: account.status,
@@ -1274,8 +1805,8 @@ fn account_view(
         last_error: account.last_error.clone(),
         created_at: account.created_at,
         updated_at: account.updated_at,
-        used_by_packs: snapshot
-            .map(|snapshot| snapshot.requirements_for(&account.account_kind))
+        used_by_packs: catalog
+            .map(|catalog| catalog.requirements_for(&account.account_kind))
             .unwrap_or_default()
             .into_iter()
             .map(|entry| ExternalAccountUsedByPackView {

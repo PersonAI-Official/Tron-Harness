@@ -53,6 +53,114 @@ pub enum McpHealthStatus {
     Unhealthy,
 }
 
+/// Local, side-effect-free authentication readiness of one MCP server.
+///
+/// Values are frozen by the cross-layer contract: the HTTP wire form uses the
+/// snake_case names below and `McpAuthReadiness` serializes camelCase fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpAuthReadinessStatus {
+    #[serde(rename = "ready")]
+    Ready,
+    /// The OAuth client (client credentials / MCP OAuth discovery) is not set up yet.
+    #[serde(rename = "oauth_client_required")]
+    OAuthClientRequired,
+    /// No connected account of the required kind/provider exists for this owner.
+    #[serde(rename = "account_not_connected")]
+    AccountNotConnected,
+    /// The connected account has not granted every scope the server requires.
+    #[serde(rename = "missing_scopes")]
+    MissingScopes,
+    /// The connected account was revoked or must be reauthorized.
+    #[serde(rename = "reauth_required")]
+    ReauthRequired,
+    /// A static token or a referenced credential variable is missing.
+    #[serde(rename = "credentials_missing")]
+    CredentialsMissing,
+}
+
+impl McpAuthReadinessStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::OAuthClientRequired => "oauth_client_required",
+            Self::AccountNotConnected => "account_not_connected",
+            Self::MissingScopes => "missing_scopes",
+            Self::ReauthRequired => "reauth_required",
+            Self::CredentialsMissing => "credentials_missing",
+        }
+    }
+}
+
+/// Pure local readiness snapshot of one MCP server.
+///
+/// This never performs network I/O, token refresh or credential writes; it is
+/// safe to evaluate before every connection attempt and in listing requests.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpAuthReadiness {
+    pub status: McpAuthReadinessStatus,
+    pub ready: bool,
+    /// Optional localized human-readable reason; `None` when ready.
+    pub message: Option<String>,
+    pub account_kind: Option<String>,
+    pub provider_id: Option<String>,
+    pub provider_name: Option<String>,
+    pub missing_scopes: Vec<String>,
+    pub action_href: Option<String>,
+}
+
+impl McpAuthReadiness {
+    /// Deep link for account-backed servers (ExternalAccount etc.).
+    pub const EXTERNAL_ACCOUNTS_HREF: &'static str = "/settings/external-accounts";
+    /// Deep link for missing credential variables (`credentials_missing`).
+    pub const VARIABLES_HREF: &'static str = "/settings/variables";
+    /// Prefix of the MCP OAuth server detail deep link.
+    pub const MCP_SERVER_DETAIL_HREF_PREFIX: &'static str =
+        "/settings/mcp-servers/detail?serverCode=";
+
+    pub fn ready() -> Self {
+        Self {
+            status: McpAuthReadinessStatus::Ready,
+            ready: true,
+            message: None,
+            account_kind: None,
+            provider_id: None,
+            provider_name: None,
+            missing_scopes: Vec::new(),
+            action_href: None,
+        }
+    }
+
+    /// A not-ready snapshot with a caller-chosen action deep link.
+    ///
+    /// The link depends on auth kind and status: missing credential variables
+    /// go to `/settings/variables`, MCP OAuth servers to their detail page and
+    /// other account-backed servers to `/settings/external-accounts`. `ready`
+    /// snapshots never carry an action link.
+    pub fn not_ready(
+        status: McpAuthReadinessStatus,
+        message: String,
+        account_kind: Option<String>,
+        provider_id: Option<String>,
+        provider_name: Option<String>,
+        missing_scopes: Vec<String>,
+        action_href: Option<String>,
+    ) -> Self {
+        let ready = status == McpAuthReadinessStatus::Ready;
+        Self {
+            status,
+            ready,
+            message: if ready { None } else { Some(message) },
+            account_kind,
+            provider_id,
+            provider_name,
+            missing_scopes,
+            action_href: if ready { None } else { action_href },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlatformMcpServerStatusFilter {

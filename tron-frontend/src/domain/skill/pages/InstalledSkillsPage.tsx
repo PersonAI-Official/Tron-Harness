@@ -20,6 +20,7 @@ import {
 import { TablePagination } from "@/components/table-pagination";
 import { useTablePagination } from "@/shared/hooks/useTablePagination";
 import { SurfaceCard } from "@/shared";
+import { cn } from "@/shared/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import {
   fetchRegistrySkills,
@@ -85,6 +86,7 @@ function InstalledSkillList() {
   const [skills, setSkills] = useState<RegistrySkillRecord[]>([]);
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
+  const [assignmentFilter, setAssignmentFilter] = useState<"all" | "unassigned">("all");
   const [grant, setGrant] = useState<RegistrySkillRecord | null>(null);
   const [uninstall, setUninstall] = useState<RegistrySkillRecord | null>(null);
   const [busy, setBusy] = useState(false);
@@ -114,7 +116,9 @@ function InstalledSkillList() {
       const matchesSearch = `${s.skillName} ${s.description ?? ""} ${s.sourceRef} ${s.providerPackName ?? ""}`
         .toLowerCase()
         .includes(search.toLowerCase());
-      return matchesSource && matchesSearch;
+      const matchesAssignment =
+        assignmentFilter === "all" || s.assignedAgentCount === 0;
+      return matchesSource && matchesSearch && matchesAssignment;
     })
   );
   const text = (key: string) => t(`agentSkills.${key}`);
@@ -206,6 +210,34 @@ function InstalledSkillList() {
                 ))}
               </SelectPopup>
             </Select>
+            <div
+              role="group"
+              aria-label={t("installedSkills.filters.assignment")}
+              className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-1"
+            >
+              {(["all", "unassigned"] as const).map((value) => {
+                const active = assignmentFilter === value;
+                return (
+                  <Button
+                    key={value}
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={active}
+                    onClick={() => setAssignmentFilter(value)}
+                    className={cn(
+                      "rounded-md border border-transparent",
+                      active
+                        ? "bg-[var(--color-primary-container)] font-semibold text-[var(--color-on-primary-container)] hover:bg-[var(--color-primary-container)] hover:text-[var(--color-on-primary-container)]"
+                        : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] hover:text-[var(--color-on-surface)]"
+                    )}
+                  >
+                    {value === "all"
+                      ? t("installedSkills.filters.allAssignments")
+                      : t("installedSkills.unassigned")}
+                  </Button>
+                );
+              })}
+            </div>
             <div className="flex items-center gap-3">
               <Button variant="outline" disabled={busy} onClick={() => void sync()}>
                 {t("installedSkills.actions.update")}
@@ -226,7 +258,7 @@ function InstalledSkillList() {
             rows={pagination.visibleItems}
             rowKey={(s) => s.skillName}
             onRowClick={(s) => navigate(`/settings/skills/${encodeURIComponent(s.skillName)}`)}
-            emptyState={<p>{loading ? text("loading") : text("empty")}</p>}
+            emptyState={<p>{loading ? text("loading") : assignmentFilter === "unassigned" ? t("installedSkills.emptyUnassigned") : text("empty")}</p>}
             columns={[
               {
                 id: "name",
@@ -252,7 +284,16 @@ function InstalledSkillList() {
               {
                 id: "agents",
                 header: text("assignedAgents"),
-                render: (s) => s.assignedAgentCount,
+                render: (s) => (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="tabular-nums">{s.assignedAgentCount}</span>
+                    {s.assignedAgentCount === 0 ? (
+                      <Badge variant="warning">
+                        {t("installedSkills.unassigned")}
+                      </Badge>
+                    ) : null}
+                  </div>
+                ),
               },
               {
                 id: "actions",

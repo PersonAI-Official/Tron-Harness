@@ -1012,6 +1012,30 @@ capabilities.queue.installed_disabled_body:
   en: "Updated %{name} from the capability center (kept disabled)."
   zh-CN: "已从能力中心升级 %{name}（保持停用）。"
 
+capabilities.queue.imported_title:
+  en: "Capability pack imported"
+  zh-CN: "能力包已导入"
+
+capabilities.queue.imported_body:
+  en: "Imported %{name} from a local archive (kept disabled)."
+  zh-CN: "已从本地归档导入 %{name}（保持停用）。"
+
+capabilities.queue.unassigned_skills_title:
+  en: "Skills need assignment"
+  zh-CN: "有待分配的技能"
+
+capabilities.queue.unassigned_skills_body:
+  en: "Capability pack %{name} is enabled, but these skills have not been assigned to any PersonAI or Agent yet: %{skills}. Open the pack to assign them."
+  zh-CN: "能力包 %{name} 已启用，但以下技能尚未分配给任何 PersonAI 或智能体：%{skills}。请打开能力包立即分配。"
+
+capabilities.queue.install_already_queued:
+  en: "Another installation for %{name} is already queued. Wait for it to finish and try again."
+  zh-CN: "%{name} 已有其他安装任务在队列中，请等待其完成后重试。"
+
+capabilities.center.local_import_missing:
+  en: "The staged local archive is missing or failed integrity verification. Please import the ZIP again."
+  zh-CN: "暂存的本地归档文件不存在或完整性校验失败，请重新导入 ZIP。"
+
 capabilities.queue.install_failed_title:
   en: "Capability pack installation failed"
   zh-CN: "能力包安装失败"

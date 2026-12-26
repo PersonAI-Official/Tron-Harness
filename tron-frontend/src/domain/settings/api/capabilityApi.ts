@@ -17,6 +17,13 @@ export interface CapabilityPackRecord {
   kind: "capability" | "plugin";
   configurable: boolean;
   contents: CapabilityContentRecord[];
+  /**
+   * OAuth services declared by the pack. Always present on current backends
+   * (empty when the pack declares none); optional so older backends still work.
+   */
+  oauth2Providers?: CapabilityOAuthProviderRecord[] | null;
+  /** Number of enabled skills in this pack that no Agent is assigned to. */
+  unassignedSkillCount?: number | null;
 }
 
 export interface CapabilityContentRecord {
@@ -25,6 +32,76 @@ export interface CapabilityContentRecord {
   name: string;
   description: string;
   provides?: string[];
+}
+
+export interface CapabilityOAuthScopeRecord {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface CapabilityOAuthProviderRecord {
+  id: string;
+  accountKind: string;
+  displayName: string;
+  clientSecretRequired: boolean;
+  defaultScopes: string[];
+  scopes: CapabilityOAuthScopeRecord[];
+}
+
+/**
+ * Normalize `oauth2Providers` from a pack record. The wire shape is fixed by
+ * Contract C, but reading defensively keeps older/partial responses harmless.
+ */
+export function readOAuth2Providers(record: unknown): CapabilityOAuthProviderRecord[] {
+  const raw = (record as { oauth2Providers?: unknown } | null | undefined)?.oauth2Providers;
+  if (!Array.isArray(raw)) return [];
+  const providers: CapabilityOAuthProviderRecord[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const value = entry as Record<string, unknown>;
+    const id = typeof value.id === "string" ? value.id : "";
+    const accountKind = typeof value.accountKind === "string" ? value.accountKind : "";
+    if (!id && !accountKind) continue;
+    const scopes: CapabilityOAuthScopeRecord[] = [];
+    if (Array.isArray(value.scopes)) {
+      for (const rawScope of value.scopes) {
+        if (!rawScope || typeof rawScope !== "object") continue;
+        const scope = rawScope as Record<string, unknown>;
+        const scopeId = typeof scope.id === "string" ? scope.id : "";
+        if (!scopeId) continue;
+        scopes.push({
+          id: scopeId,
+          name: (typeof scope.name === "string" ? scope.name.trim() : "") || scopeId,
+          description: typeof scope.description === "string" ? scope.description : "",
+        });
+      }
+    }
+    providers.push({
+      id: id || accountKind,
+      accountKind,
+      displayName:
+        (typeof value.displayName === "string" ? value.displayName.trim() : "") ||
+        accountKind ||
+        id,
+      clientSecretRequired: value.clientSecretRequired === true,
+      defaultScopes: Array.isArray(value.defaultScopes)
+        ? value.defaultScopes.filter(
+            (scope): scope is string => typeof scope === "string" && scope.length > 0
+          )
+        : [],
+      scopes,
+    });
+  }
+  return providers;
+}
+
+/** Read the non-negative unassigned skill count, treating absent values as zero. */
+export function readUnassignedSkillCount(value: unknown): number {
+  const count = (value as { unassignedSkillCount?: unknown } | null | undefined)?.unassignedSkillCount;
+  return typeof count === "number" && Number.isFinite(count) && count > 0
+    ? Math.floor(count)
+    : 0;
 }
 
 export type ExtensionSelectionMode = "MultipleOptional" | "SingleRequired";
@@ -129,13 +206,24 @@ export function resetCapabilityPackConfiguration(packId: string) {
   );
 }
 
+export interface ImportCapabilityPackResult {
+  packId: string;
+  version: string;
+  enabled: boolean;
+  itemId: string;
+  status: "pending" | "succeeded" | "failed";
+  error: string | null;
+}
+
 export async function importCapabilityPack(file: File) {
   const body = new FormData();
   body.append("file", file);
-  const result = await requestApi<CapabilityPackRecord>(
+  const result = await requestApi<ImportCapabilityPackResult>(
     "POST /api/v1/capabilities/packs/import",
     { body }
   );
-  window.dispatchEvent(new Event("tron:navigation-updated"));
+  if (result.status !== "pending") {
+    window.dispatchEvent(new Event("tron:navigation-updated"));
+  }
   return result;
 }

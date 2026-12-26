@@ -55,7 +55,12 @@ export function InternalAgentSkillField({
   const client = useQueryClient();
   const query = useQuery({
     queryKey: ["agent-skills", agentCode],
-    queryFn: () => agentCode ? fetchAgentSkills(agentCode) : fetchRegistrySkills().then((items) => items.map((item) => ({ ...item, assigned: item.available && !!item.providerPackId }))),
+    // A new Agent / PersonAI starts with no skill grants. Only an existing
+    // Agent reads its saved assignments; the previous "all pack skills"
+    // shortcut silently granted every capability pack skill on creation.
+    queryFn: () => agentCode
+      ? fetchAgentSkills(agentCode)
+      : fetchRegistrySkills().then((items) => items.map((item) => ({ ...item, assigned: false }))),
   });
   useEffect(() => {
     const changed = () => {

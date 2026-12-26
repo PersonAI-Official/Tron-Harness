@@ -48,6 +48,8 @@ pub struct CenterPack {
     pub category: Option<String>,
     pub installed_version: Option<String>,
     pub enabled: bool,
+    /// Enabled pack skills that currently have no enabled agent grant.
+    pub unassigned_skill_count: usize,
     pub last_error: Option<String>,
     pub builtin: bool,
     pub lifecycle: crate::application::agent::PackLifecycle,
@@ -100,6 +102,7 @@ impl CenterPack {
             category: pack.category.clone(),
             installed_version: local.map(|p| p.version.clone()),
             enabled: local.is_some_and(|p| p.effective),
+            unassigned_skill_count: local.map_or(0, |p| p.unassigned_skill_count),
             last_error: last_error.or_else(|| local.and_then(|p| p.last_error.clone())),
             builtin: local.is_some_and(|p| p.builtin),
             lifecycle: local
@@ -140,6 +143,7 @@ impl CenterPack {
             category: detail.category.clone(),
             installed_version: local.map(|p| p.version.clone()),
             enabled: local.is_some_and(|p| p.effective),
+            unassigned_skill_count: local.map_or(0, |p| p.unassigned_skill_count),
             last_error: local.and_then(|p| p.last_error.clone()),
             builtin: local.is_some_and(|p| p.builtin),
             lifecycle: local
@@ -182,6 +186,7 @@ impl CenterPack {
             category: pack.category,
             installed_version: Some(pack.version),
             enabled: pack.effective,
+            unassigned_skill_count: pack.unassigned_skill_count,
             last_error: pack.last_error,
             builtin,
             lifecycle: pack.lifecycle,
@@ -226,9 +231,21 @@ pub async fn installed(
     .map_err(|_| CapabilityCenterError::StorageFailed)?
     .map_err(|_| CapabilityCenterError::StorageFailed)?;
     records.retain(|p| p.kind == "capability");
+    let unassigned = match host.unassigned_pack_skills() {
+        Ok(groups) => groups,
+        Err(error) => {
+            tracing::warn!(%error, "failed to aggregate unassigned pack skills");
+            BTreeMap::new()
+        }
+    };
     for pack in &mut records {
         pack.effective = host.is_pack_active(&pack.id);
         pack.last_error = errors.get(&pack.id).cloned();
+        pack.unassigned_skill_count = if pack.effective {
+            unassigned.get(&pack.id).map_or(0, Vec::len)
+        } else {
+            0
+        };
     }
     // `dependents[].enabled` is derived from the effective state fixed above.
     CapabilityPackInfo::sync_dependent_enabled(&mut records);

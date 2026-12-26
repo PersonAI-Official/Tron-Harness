@@ -335,13 +335,31 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
             validated_record,
         ) {
             if state.context.is_owning_assistant()
-                && selection.mode != crate::domain::agent::ToolAssignmentMode::AllPlatformTools
                 && crate::application::agent::tool_catalog::assistant_workspace_tool(&record)
             {
                 state.product_tool_authority.remove(name);
                 return Ok(fw::ToolBindingAdmission::Exclude);
             }
-            let selected = selection.selects(&record)
+            // MCP tools are admitted independently by `mcpAccessMode` in
+            // `materialize_mcp_tools`, not by the assignment mode. The
+            // `AllPlatformTools` boundary deliberately excludes MCP, so keep
+            // materialized MCP bindings for the three modes that do not overlay
+            // mode filtering. Read-only and category modes still filter them
+            // through `selection.selects`.
+            let mcp_independently_admitted =
+                crate::application::agent::BusinessToolCatalog::is_mcp_tool(&record)
+                    && matches!(
+                        selection.mode,
+                        crate::domain::agent::ToolAssignmentMode::AllTools
+                            | crate::domain::agent::ToolAssignmentMode::AllPlatformTools
+                            | crate::domain::agent::ToolAssignmentMode::SelectedTools
+                    )
+                    && (selection.requested_tool_names.is_empty()
+                        || selection
+                            .requested_tool_names
+                            .contains(&record.tool_name));
+            let selected = mcp_independently_admitted
+                || selection.selects(&record)
                 || (state.context.is_owning_assistant()
                     && record
                         .category
@@ -352,6 +370,7 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
             let restrict_selection = matches!(
                 selection.mode,
                 crate::domain::agent::ToolAssignmentMode::AllReadOnlyTools
+                    | crate::domain::agent::ToolAssignmentMode::AllPlatformTools
                     | crate::domain::agent::ToolAssignmentMode::SelectedCategories
             );
             if restrict_selection && !selected {
@@ -463,6 +482,7 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
             matches!(
                 s.mode,
                 crate::domain::agent::ToolAssignmentMode::AllReadOnlyTools
+                    | crate::domain::agent::ToolAssignmentMode::AllPlatformTools
                     | crate::domain::agent::ToolAssignmentMode::SelectedCategories
             )
         }) {

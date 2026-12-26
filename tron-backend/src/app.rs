@@ -327,7 +327,7 @@ impl AppState {
             config.terminal_working_directory.clone(),
         )
         .with_runtime_config(runtime_config.clone());
-        let variables = build_variable_service(&config.database_url, workspaces.clone(), &config);
+        let variables = build_variable_service(&config.database_url, workspaces.clone());
         let integrations = IntegrationService::new(
             SqliteConnectionRepository::connect(&config.database_url)
                 .expect("connector SQLite repository should initialize"),
@@ -362,6 +362,9 @@ impl AppState {
             variables.clone(),
             runtime_http_client.clone(),
         );
+        // Background MCP flows (OAuth callback, pack enable) have no request
+        // user context; default to the active profile owner.
+        mcp.bind_default_user_code(profile.profile_id.clone());
         let skills =
             build_skill_registry_service(&config.database_url, &config.skills_registry_root);
         let agent_management = build_agent_management_service(
@@ -425,6 +428,31 @@ impl AppState {
             .bind_external_accounts(external_accounts.clone())
             .expect("external account service binding");
         mcp.bind_external_accounts(external_accounts.clone());
+        // Real wiring for the OAuth-callback hook: after an account is saved,
+        // re-check the enabled MCP servers bound to it off the callback path.
+        {
+            let mcp = mcp.clone();
+            external_accounts.on_account_authorized(Arc::new(move |event| {
+                let mcp = mcp.clone();
+                if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                    handle.spawn(async move {
+                        mcp.auto_verify_ready_servers_for_account_kind(
+                            &event.account_kind,
+                            Some(&event.provider_id),
+                            Some(&event.owner_user_code),
+                            Some(&event.workspace_code),
+                            &event.locale,
+                        )
+                        .await;
+                    });
+                } else {
+                    tracing::warn!(
+                        account_kind = %event.account_kind,
+                        "MCP auto verify skipped: no async runtime for the OAuth callback"
+                    );
+                }
+            }));
+        }
         agent_framework
             .bind_navigation(navigation.clone())
             .expect("capability navigation catalog");
@@ -538,20 +566,6 @@ impl AppState {
                 agent_framework.pty(),
             ),
         );
-        register_default_agent_tools(
-            agent_tool_registry.as_ref(),
-            workspaces.clone(),
-            automations.clone(),
-            tasks.clone(),
-            skills.clone(),
-            variables.clone(),
-            resources.clone(),
-            prompts.clone(),
-            mcp.clone(),
-            short_term_memory.clone(),
-        )
-        .expect("default agent tools should register");
-
         let terminal = terminal.with_framework_host(agent_framework.clone());
 
         let agent_runs = AgentRunHistoryService::new(
@@ -575,6 +589,22 @@ impl AppState {
         .with_prompt_service(prompts.clone())
         .with_llm_router(llm_router.clone())
         .with_event_bus(event_bus.clone());
+        register_default_agent_tools(
+            agent_tool_registry.as_ref(),
+            workspaces.clone(),
+            automations.clone(),
+            tasks.clone(),
+            skills.clone(),
+            variables.clone(),
+            resources.clone(),
+            prompts.clone(),
+            mcp.clone(),
+            short_term_memory.clone(),
+            chats.clone(),
+            projects.clone(),
+            topics.clone(),
+        )
+        .expect("default agent tools should register");
         workspaces.bind_session_purger(Arc::new(chats.clone()));
         workspaces.bind_resource_purger(Arc::new(resources.clone()));
         automations.set_execution_runner(Arc::new(MainAgentAutomationRunner::new(
@@ -619,6 +649,11 @@ impl AppState {
         assistants.bootstrap().expect("PersonAI defaults");
         agent_framework.bind_assistants(assistants.clone());
         chats.bind_assistants(assistants.clone());
+        // Real wiring for MCP background notices: the MCP service has no
+        // AssistantService; the application shell binds a notice sink here.
+        mcp.bind_notifications(Arc::new(AssistantMcpNotificationSink {
+            assistants: assistants.clone(),
+        }));
         crate::application::assistant::register_assistant_tools(
             agent_tool_registry.as_ref(),
             assistants.clone(),

@@ -359,3 +359,71 @@ tron.mcp.diagnostic.google_oauth_client_not_ai_agent:
 tron.mcp.oauth_scope_invalid:
   en: "The requested MCP OAuth scopes are invalid: %{detail}"
   zh-CN: "请求的 MCP OAuth scope 不合法：%{detail}"
+
+tron.mcp.readiness.not_ready:
+  en: "The MCP server is not ready. Check its account and permissions before retrying."
+  zh-CN: "该 MCP 服务尚未就绪，请检查账号与授权范围后重试。"
+
+tron.mcp.readiness.oauth_client_required:
+  en: "OAuth client credentials for %{provider} are not configured. Open External Accounts to configure them."
+  zh-CN: "尚未配置 %{provider} 的 OAuth 客户端凭据，请前往外部账号页完成配置。"
+
+tron.mcp.readiness.account_not_connected:
+  en: "No %{provider} account is connected. Open External Accounts to connect one."
+  zh-CN: "尚未连接 %{provider} 账号，请前往外部账号页连接。"
+
+tron.mcp.readiness.missing_scopes:
+  en: "The connected %{provider} account is missing required permissions: %{scopes}. Reconnect the account to grant them."
+  zh-CN: "已连接的 %{provider} 账号缺少所需权限：%{scopes}。请重新连接账号完成授权。"
+
+tron.mcp.readiness.reauth_required:
+  en: "The connected %{provider} account must be reauthorized. Open External Accounts to reconnect it."
+  zh-CN: "已连接的 %{provider} 账号需要重新授权，请前往外部账号页重新连接。"
+
+tron.mcp.readiness.mcp_oauth.oauth_client_required:
+  en: "OAuth client configuration for %{provider} is incomplete. Open the server details to complete discovery and authorization."
+  zh-CN: "%{provider} 的 OAuth 客户端配置尚未完成，请打开服务详情完成发现与授权。"
+
+tron.mcp.readiness.mcp_oauth.account_not_connected:
+  en: "No %{provider} account is connected. Open the server details to authorize it."
+  zh-CN: "尚未连接 %{provider} 账号，请打开服务详情完成授权。"
+
+tron.mcp.readiness.mcp_oauth.missing_scopes:
+  en: "The connected %{provider} account is missing required permissions: %{scopes}. Open the server details to reauthorize it and grant them."
+  zh-CN: "已连接的 %{provider} 账号缺少所需权限：%{scopes}。请打开服务详情重新授权并同意这些权限。"
+
+tron.mcp.readiness.mcp_oauth.reauth_required:
+  en: "The connected %{provider} account must be reauthorized. Open the server details to authorize it again."
+  zh-CN: "已连接的 %{provider} 账号需要重新授权，请打开服务详情重新授权。"
+
+tron.mcp.readiness.credentials_missing:
+  en: "Required credentials for this MCP server are missing: %{detail}. Configure them and retry."
+  zh-CN: "该 MCP 服务缺少必需凭据：%{detail}。请先完成配置后重试。"
+
+tron.mcp.readiness.runtime_warning:
+  en: "MCP server %{server} is not ready and was skipped for this run. %{detail}"
+  zh-CN: "MCP 服务 %{server} 尚未就绪，本次运行已跳过。%{detail}"
+
+tron.mcp.diagnostic.google_insufficient_scopes:
+  en: "The connected Google account has not granted all permissions required by this MCP server. Reconnect the Google account on the External Accounts page and approve every requested scope, then retry."
+  zh-CN: "已连接的 Google 账号未授予该 MCP 服务所需的全部权限。请前往外部账号页重新连接 Google 账号并同意全部请求的权限，然后重试。"
+
+tron.mcp.notice.readiness.title:
+  en: "MCP server %{server} needs authorization"
+  zh-CN: "MCP 服务 %{server} 待授权"
+
+tron.mcp.notice.readiness.body:
+  en: "%{reason}"
+  zh-CN: "%{reason}"
+
+tron.mcp.notice.health_failed.title:
+  en: "MCP server %{server} health check failed"
+  zh-CN: "MCP 服务 %{server} 健康检测失败"
+
+tron.mcp.notice.health_failed.body:
+  en: "%{detail}"
+  zh-CN: "%{detail}"
+
+tron.mcp.notice.health_failed.unknown_detail:
+  en: "The health check could not be completed. Open the server details and retry."
+  zh-CN: "健康检测未能完成，请打开服务详情后重试。"

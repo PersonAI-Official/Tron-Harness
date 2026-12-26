@@ -13,6 +13,12 @@ export interface ExternalAccountRequiredPack {
   required: boolean;
 }
 
+export type ExternalAccountCredentialSource =
+  | "hostVault"
+  | "environment"
+  | "managed"
+  | "unconfigured";
+
 export interface ExternalAccountProviderView {
   providerId: string;
   accountKind: string;
@@ -24,6 +30,17 @@ export interface ExternalAccountProviderView {
   orphan: boolean;
   scopes: ExternalAccountScope[];
   requiredByPacks: ExternalAccountRequiredPack[];
+  clientCredentialsConfigured: boolean;
+  clientId: string | null;
+  hasClientSecret: boolean;
+  clientSecretRequired: boolean;
+  clientCredentialsSource: ExternalAccountCredentialSource;
+  redirectUri: string;
+}
+
+export interface SaveProviderCredentialsInput {
+  clientId: string;
+  clientSecret?: string;
 }
 
 export type ExternalAccountStatus = "CONNECTED" | "AUTH_REQUIRED" | "REVOKED";
@@ -105,7 +122,17 @@ function asArray<T>(value: T[] | null | undefined): T[] {
 }
 
 /** Providers may come from a newer backend with optional fields; keep the arrays usable. */
+function providerCredentialsEndpoint(providerId: string) {
+  return `/api/v1/external-accounts/providers/${encodeURIComponent(providerId)}/credentials`;
+}
+
 function normalizeProvider(raw: ExternalAccountProviderView): ExternalAccountProviderView {
+  const source: ExternalAccountCredentialSource =
+    raw.clientCredentialsSource === "hostVault"
+    || raw.clientCredentialsSource === "environment"
+    || raw.clientCredentialsSource === "managed"
+      ? raw.clientCredentialsSource
+      : "unconfigured";
   return {
     ...raw,
     engineReady: raw.engineReady === true,
@@ -116,6 +143,12 @@ function normalizeProvider(raw: ExternalAccountProviderView): ExternalAccountPro
       scopes: asArray(pack.scopes),
       required: pack.required === true,
     })),
+    clientCredentialsConfigured: raw.clientCredentialsConfigured === true,
+    clientId: typeof raw.clientId === "string" && raw.clientId ? raw.clientId : null,
+    hasClientSecret: raw.hasClientSecret === true,
+    clientSecretRequired: raw.clientSecretRequired === true,
+    clientCredentialsSource: source,
+    redirectUri: typeof raw.redirectUri === "string" ? raw.redirectUri : "",
   };
 }
 
@@ -197,4 +230,28 @@ export function disconnect(accountCode: string, options: { force?: boolean; sign
     queryParams: { force: options.force ?? false },
     signal: options.signal,
   });
+}
+
+export async function saveProviderCredentials(
+  providerId: string,
+  input: SaveProviderCredentialsInput,
+) {
+  const body: { clientId: string; clientSecret?: string } = {
+    clientId: input.clientId,
+  };
+  if (input.clientSecret && input.clientSecret.trim()) {
+    body.clientSecret = input.clientSecret;
+  }
+  const data = await requestApi<ExternalAccountProviderView>(
+    `PUT ${providerCredentialsEndpoint(providerId)}`,
+    { body },
+  );
+  return normalizeProvider(data);
+}
+
+export async function clearProviderCredentials(providerId: string) {
+  const data = await requestApi<ExternalAccountProviderView>(
+    `DELETE ${providerCredentialsEndpoint(providerId)}`,
+  );
+  return normalizeProvider(data);
 }

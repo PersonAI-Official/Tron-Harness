@@ -43,16 +43,15 @@ pub(crate) fn assistant_workspace_tool(tool: &ToolCatalogRecord) -> bool {
                 | "harness_variable"
                 | "harness_automation"
                 | "harness_workspace"
+                | "harness_project"
+                | "harness_topic"
+                | "harness_session"
                 | "harness_prompt"
                 | "harness_mcp"
                 | "harness_worktree"
                 | "chat_attachment"
                 | "word"
                 | "excel"
-                | "fs"
-                | "search"
-                | "terminal"
-                | "command"
         )
 }
 
@@ -99,6 +98,26 @@ pub(crate) fn builtin_category(code: &str) -> eliteforge_agent_core::ToolCategor
 }
 
 impl BusinessToolCatalog {
+    /// Runtime MCP tools are identified by their `mcp.<server>` domain; they keep
+    /// the `tron.platform` category for presentation and category-based filters.
+    pub fn is_mcp_tool(tool: &ToolCatalogRecord) -> bool {
+        tool.domain_code.starts_with("mcp.")
+    }
+
+    /// Boundary of `AllPlatformTools`: only Tron platform tools, excluding MCP.
+    ///
+    /// Only `tron.platform` business tools qualify. Coding, terminal, filesystem,
+    /// Word/Excel, web, connector and PersonAI tools belong to other categories
+    /// and are deliberately excluded. MCP tools are excluded from the boundary
+    /// even though their runtime record carries `tron.platform`: their runtime
+    /// authority is admitted independently by `mcpAccessMode`.
+    pub fn is_platform_tool(tool: &ToolCatalogRecord) -> bool {
+        tool.category
+            .as_ref()
+            .is_some_and(|category| category.code == "tron.platform")
+            && !Self::is_mcp_tool(tool)
+    }
+
     pub fn domains(locale: &str) -> Vec<ToolDomainRecord> {
         Self::domains_for_records(&Self::list_tools(None, None, locale), locale)
     }
@@ -287,8 +306,8 @@ fn official_remote_records() -> Vec<ToolCatalogRecord> {
             let resolved = tool.resolve_display();
             let domain = if tool.call_name == "topic_read" {
                 "harness_topic"
-            } else if tool.call_name.starts_with("connector_") {
-                "connectors"
+            } else if tool.call_name.starts_with("code_repo_") {
+                "code_repo"
             } else if tool.call_name == "web_read" {
                 "web_search"
             } else {

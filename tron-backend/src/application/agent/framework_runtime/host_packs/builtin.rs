@@ -713,7 +713,7 @@ impl HostCapabilityPack for AutoRoutingPack {
             provider: "EliteForge",
             version: env!("TRON_FRAMEWORK_VERSION"),
             updated_at: Some("2026-12-21"),
-            category: "platform services",
+            category: "model routing",
             lifecycle: PackLifecycle::Builtin,
         }
     }

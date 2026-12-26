@@ -1,12 +1,13 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Square, SquareCheck } from "lucide-react";
+import { AlertCircle, CheckCircle2, Square, SquareCheck } from "lucide-react";
 import { Field, SelectInput, TextInput, ToggleSwitch } from "@/components/forms";
 import { Combobox, ComboboxInput, ComboboxPopup, ComboboxList, ComboboxItem } from "@/components/ui/combobox";
 import { SelectItem } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { InfoTooltip } from "@/components/info-tooltip";
-import type { ConfiguredProviderModelType, ConfiguredProviderProtocol, ProviderInputCapability } from "@/domain/model/api/configuredProviderApi";
+import { Spinner } from "@/components/ui/spinner";
+import type { ConfiguredModelTestResult, ConfiguredProviderModelType, ConfiguredProviderProtocol, ProviderInputCapability } from "@/domain/model/api/configuredProviderApi";
 import { normalizeReasoningEfforts, reasoningEffortOptions } from "@/domain/model/constants/modelPageOptions";
 import type { ReasoningEffort } from "@/domain/model/model";
 import { configuredProviderModelTypes, emptyProviderModel, isMediaModel, isMultimodalModel, supportsModelType, type ProviderModelDraft } from "./configuredProviderForm";
@@ -92,7 +93,13 @@ function ModelInputCapabilities({ model, number, disabled, onChange }: {
   </fieldset>;
 }
 
-export function ConfiguredProviderModels({ presetId, models, protocol, disabled, defaultReasoningEfforts, onDefaultReasoningEffortsChange, onChange }: {
+export interface ModelTestState {
+  status: "testing" | "passed" | "failed";
+  result?: ConfiguredModelTestResult;
+  error?: string;
+}
+
+export function ConfiguredProviderModels({ presetId, models, protocol, disabled, defaultReasoningEfforts, onDefaultReasoningEffortsChange, onChange, testStates, onTestModel }: {
   presetId?: string | null;
   models: ProviderModelDraft[];
   protocol: ConfiguredProviderProtocol;
@@ -100,6 +107,8 @@ export function ConfiguredProviderModels({ presetId, models, protocol, disabled,
   defaultReasoningEfforts: ReasoningEffort[];
   onDefaultReasoningEffortsChange: (efforts: ReasoningEffort[]) => void;
   onChange: (models: ProviderModelDraft[]) => void;
+  testStates?: Record<string, ModelTestState>;
+  onTestModel?: (model: ProviderModelDraft) => void;
 }) {
   const { t } = useTranslation("pages");
   const editorPrefix = useId();
@@ -125,11 +134,23 @@ export function ConfiguredProviderModels({ presetId, models, protocol, disabled,
         </SelectInput>
       </Field>
       <ProviderModelPicker key={presetId ?? "manual"} presetId={presetId} models={models} protocol={protocol} disabled={disabled} onChange={onChange} />
-      {models.map((model, index) => (
+      {models.map((model, index) => {
+        const testState = testStates?.[model.rowId];
+        const isTesting = testState?.status === "testing";
+        const canTest = Boolean(onTestModel) && Boolean(model.modelId.trim()) && !isMediaModel(model.modelType);
+        return (
         <div key={model.rowId} className="min-w-0 border-b border-[var(--color-outline-variant)] py-2 last:border-b-0">
           <div className="flex items-center justify-between gap-3">
             <span className="min-w-0 truncate font-mono text-sm" title={model.modelId}>{model.modelId || text("models.new")}</span>
             <div className="flex shrink-0 items-center gap-1">
+              {onTestModel && (
+                <Button type="button" variant="ghost" size="sm" disabled={disabled || isTesting || !canTest}
+                  title={isMediaModel(model.modelType) ? text("models.testUnsupported") : undefined}
+                  aria-label={t("configuredProviders.models.testNumber", { number: index + 1 })}
+                  onClick={() => onTestModel(model)}>
+                  {isTesting ? <><Spinner size={12} />{text("actions.testing")}</> : text("actions.test")}
+                </Button>
+              )}
               <Button type="button" variant="ghost" size="sm" disabled={disabled}
                 aria-label={t("configuredProviders.models.editNumber", { number: index + 1 })}
                 aria-expanded={editingRowId === model.rowId} aria-controls={`${editorPrefix}-${model.rowId}`}
@@ -141,6 +162,19 @@ export function ConfiguredProviderModels({ presetId, models, protocol, disabled,
                 onClick={() => onChange(models.filter((entry) => entry.rowId !== model.rowId))}>{text("actions.remove")}</Button>
             </div>
           </div>
+          {testState && testState.status !== "testing" && (
+            <div role={testState.status === "failed" ? "alert" : "status"}
+              className={`mt-1.5 flex items-start gap-1.5 text-xs ${testState.status === "passed" ? "text-[var(--color-success,#16a34a)]" : "text-[var(--color-error)]"}`}>
+              {testState.status === "passed"
+                ? <CheckCircle2 aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                : <AlertCircle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />}
+              <span className="min-w-0 break-words">
+                {testState.result?.message ?? testState.error}
+                {testState.result ? ` (${testState.result.latencyMs} ms)` : ""}
+                {testState.result?.outputPreview ? `: ${testState.result.outputPreview}` : ""}
+              </span>
+            </div>
+          )}
           {editingRowId === model.rowId && <fieldset id={`${editorPrefix}-${model.rowId}`} disabled={disabled}
             aria-label={t("configuredProviders.models.number", { number: index + 1 })} className="min-w-0 space-y-4 pt-4 pb-3">
           <div className="grid gap-4 md:grid-cols-2">
@@ -226,7 +260,8 @@ export function ConfiguredProviderModels({ presetId, models, protocol, disabled,
             onChange={(inputCapabilities) => update(model.rowId, { inputCapabilities })} />
           </fieldset>}
         </div>
-      ))}
+        );
+      })}
     </section>
   );
 }

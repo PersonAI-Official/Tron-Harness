@@ -12,12 +12,15 @@ use crate::domain::agent::{EffectiveTool, Tool, ToolError, ToolRegistry};
 use crate::{
     application::{
         automation::AutomationService,
+        chat::ChatService,
         mcp::McpService,
+        project::ProjectService,
         prompt::PromptService,
         resource::ResourceService,
         short_term_memory::ShortTermMemoryService,
         skill::SkillRegistryService,
         task::TaskService,
+        topic::TopicService,
         variable::VariableService,
         workspace::WorkspaceService,
     },
@@ -48,6 +51,9 @@ pub fn register_default_agent_tools(
     prompts: PromptService,
     mcp: McpService,
     short_term_memory: ShortTermMemoryService,
+    chats: ChatService,
+    projects: ProjectService,
+    topics: TopicService,
 ) -> Result<(), ToolError> {
     let mut tools: Vec<std::sync::Arc<dyn Tool>> = platform_tools::platform_business_tools(
         workspaces,
@@ -58,6 +64,9 @@ pub fn register_default_agent_tools(
         resources.clone(),
         prompts,
         mcp,
+        chats,
+        projects,
+        topics,
     );
     tools.extend(coding_tools::coding_domain_tools(resources.clone()));
     tools.extend(productivity_tools::tools(resources.clone()));

@@ -190,12 +190,6 @@ function resolveBackendConfigPath(appDataDir, resourcesDir, options = {}) {
         config = `skillsRegistryRoot: ${JSON.stringify(path.join(appDataDir, "skills-registry"))}\n${config}`;
       }
     }
-    if (options.profileConfig) {
-      config = config.replace(
-        /^([ \t]*keyBase64:)[ \t]*.*$/m,
-        "$1 \"\"",
-      );
-    }
     fs.writeFileSync(userConfigPath, config, { encoding: "utf8", flag: "wx" });
     if (process.platform !== "win32") {
       fs.chmodSync(userConfigPath, 0o600);

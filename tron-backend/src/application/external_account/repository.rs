@@ -14,8 +14,9 @@ use crate::{
     },
     domain::external_account::{
         CredentialsEncrypt, ExternalAccount, ExternalAccountAuthSession, ExternalAccountDraft,
-        ExternalAccountIdentity, ExternalAccountServiceError, ExternalAccountSessionStatus,
-        ExternalAccountStatus, ExternalAccountStore,
+        ExternalAccountIdentity, ExternalAccountProviderCredentialsRecord,
+        ExternalAccountServiceError, ExternalAccountSessionStatus, ExternalAccountStatus,
+        ExternalAccountStore,
     },
 };
 
@@ -724,6 +725,100 @@ impl ExternalAccountStore for SqliteExternalAccountStore {
                     [before],
                 )
                 .map_err(storage)
+        })
+    }
+
+    fn list_provider_credentials(
+        &self,
+    ) -> Result<Vec<ExternalAccountProviderCredentialsRecord>, ExternalAccountServiceError> {
+        self.call(move |connection| {
+            let mut statement = connection
+                .prepare(
+                    "SELECT provider_id, client_id, client_secret_encrypted, updated_at
+                     FROM external_account_provider_credentials
+                     ORDER BY provider_id ASC",
+                )
+                .map_err(storage)?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok(ExternalAccountProviderCredentialsRecord {
+                        provider_id: row.get(0)?,
+                        client_id: row.get(1)?,
+                        client_secret_encrypted: row.get(2)?,
+                        updated_at: row.get(3)?,
+                    })
+                })
+                .map_err(storage)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(storage)
+        })
+    }
+
+    fn find_provider_credentials(
+        &self,
+        provider_id: &str,
+    ) -> Result<Option<ExternalAccountProviderCredentialsRecord>, ExternalAccountServiceError> {
+        let provider_id = provider_id.to_owned();
+        self.call(move |connection| {
+            connection
+                .query_row(
+                    "SELECT provider_id, client_id, client_secret_encrypted, updated_at
+                     FROM external_account_provider_credentials
+                     WHERE provider_id = ?1",
+                    [provider_id],
+                    |row| {
+                        Ok(ExternalAccountProviderCredentialsRecord {
+                            provider_id: row.get(0)?,
+                            client_id: row.get(1)?,
+                            client_secret_encrypted: row.get(2)?,
+                            updated_at: row.get(3)?,
+                        })
+                    },
+                )
+                .optional()
+                .map_err(storage)
+        })
+    }
+
+    fn upsert_provider_credentials(
+        &self,
+        record: &ExternalAccountProviderCredentialsRecord,
+    ) -> Result<(), ExternalAccountServiceError> {
+        let record = record.clone();
+        self.call(move |connection| {
+            connection
+                .execute(
+                    "INSERT INTO external_account_provider_credentials
+                     (provider_id, client_id, client_secret_encrypted, updated_at)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(provider_id) DO UPDATE SET
+                         client_id = excluded.client_id,
+                         client_secret_encrypted = excluded.client_secret_encrypted,
+                         updated_at = excluded.updated_at",
+                    params![
+                        record.provider_id,
+                        record.client_id,
+                        record.client_secret_encrypted,
+                        record.updated_at,
+                    ],
+                )
+                .map_err(storage)?;
+            Ok(())
+        })
+    }
+
+    fn delete_provider_credentials(
+        &self,
+        provider_id: &str,
+    ) -> Result<bool, ExternalAccountServiceError> {
+        let provider_id = provider_id.to_owned();
+        self.call(move |connection| {
+            let deleted = connection
+                .execute(
+                    "DELETE FROM external_account_provider_credentials WHERE provider_id = ?1",
+                    [provider_id],
+                )
+                .map_err(storage)?;
+            Ok(deleted > 0)
         })
     }
 }

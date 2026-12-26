@@ -271,9 +271,7 @@ def serve(version, port, nonce, startup_timeout_seconds):
     config = root / "application.yaml"
     if not config.exists():
         with config.open("x") as output:
-            # The backend fills this key in place on first launch. A flow-style
-            # empty map followed by its appended block would break the next run.
-            output.write('variableCrypto:\n  keyBase64: ""\n')
+            output.write("{}\n")
         config.chmod(0o600)
     config = linux_path(config)
     marker = release / "frontend" / ("tron-runtime-" + nonce + ".txt")

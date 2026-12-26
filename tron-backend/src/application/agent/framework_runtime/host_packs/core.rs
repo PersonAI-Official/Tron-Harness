@@ -116,7 +116,7 @@ const CORE_EXTENSIONS: &[HostExtensionMeta] = &[
     HostExtensionMeta {
         implementation_id: "framework.oauth2.default",
         raw_extension_point: "framework.oauth2-engine",
-        extension_name: "OAuth 2.1",
+        extension_name: "OAuth",
         implementation: "Framework OAuth2 default engine",
         description: "Built-in OAuth 2.0 / 2.1 + MCP discovery engine",
         description_key: Some("capabilities.extension.oauth2.default.description"),
@@ -139,7 +139,7 @@ impl HostCapabilityPack for CoreRuntimePack {
             provider: "EliteForge",
             version: env!("TRON_FRAMEWORK_VERSION"),
             updated_at: Some("2026-12-25"),
-            category: "platform services",
+            category: "runtime engine",
             lifecycle: PackLifecycle::System,
         }
     }

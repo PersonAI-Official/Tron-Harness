@@ -196,6 +196,8 @@ type WorkspaceInternalAgentSeed = {
   avatarId?: string;
   candidateModelCodes?: string[];
   groupName?: string | null;
+  nativeToolSchemeCode?: string | null;
+  selectedCategoryCodes?: string[];
 
   rolePrompt: string;
   agentCode: string;
@@ -225,7 +227,7 @@ const workspaceInternalAgentSeed: WorkspaceInternalAgentSeed[] = [
     name: "Main Agent",
     selectedServerCodes: [],
     selectedToolCodes: [],
-    toolAssignmentMode: "all_platform_tools",
+    toolAssignmentMode: "all_tools",
   },
   ...[
     { agentCode: "explore-agent", name: "探索智能体", rolePrompt: "只读探索项目和资料，提供准确、相关、可追溯的上下文。", groupName: "探索", avatarId: "fox" },
@@ -243,8 +245,23 @@ const workspaceInternalAgentSeed: WorkspaceInternalAgentSeed[] = [
     mcpAccessMode: "all_enabled_servers" as const,
     selectedServerCodes: [],
     selectedToolCodes: [],
-    toolAssignmentMode: agentCode === "explore-agent" ? "all_read_only_tools" as const : "all_platform_tools" as const,
+    toolAssignmentMode: agentCode === "explore-agent" ? "all_read_only_tools" as const : "all_tools" as const,
   })),
+  {
+    rolePrompt: "专注 Tron 平台资源、配置与数据的查询、创建、更新与删除，按照用户目标完成平台管理任务。",
+    agentCode: "tron-agent",
+    avatarId: "tibo",
+    description: "专注 Tron 平台资源、配置与数据增删改查的内置平台智能体。",
+    groupName: "平台",
+    maxSteps: 0,
+    maxToolCalls: 0,
+    maxParallelToolCalls: 10,
+    mcpAccessMode: "disabled",
+    name: "平台智能体",
+    selectedServerCodes: [],
+    selectedToolCodes: [],
+    toolAssignmentMode: "all_platform_tools",
+  },
 ];
 
 type InternalAgentOverride = Pick<WorkspaceInternalAgentSeed, "agentCode"> & Partial<WorkspaceInternalAgentSeed>;
@@ -361,6 +378,8 @@ function getToolDomains() {
 function getTools(): PlatformToolRecord[] {
   return toolSeed.map((tool) => ({
     ...tool,
+    category: { code: "tron.platform", names: { "en-US": "Platform", "zh-CN": "平台" } },
+    platformBuiltin: true,
     toolName: tool.toolName ?? tool.toolCode.replaceAll(".", "_"),
   }));
 }
@@ -405,11 +424,19 @@ function buildWorkspaceInternalAgentRecord(workspaceCode: string, agentCode: str
     ? listPlatformMcpServersMock().filter((server) => server.enabled).map((server) => server.serverCode)
     : listEffectiveEnabledWorkspaceMcpServerCodesMock(workspaceCode));
 
+  const selectedCategoryCodes = effective.selectedCategoryCodes ?? [];
+  // Every seeded tool is a built-in platform tool (category "tron.platform").
+  // Like the API, expose the effective assignment list for the active mode.
   const selectedToolCodes = effective.toolAssignmentMode === "selected_tools"
     ? normalizeWorkspaceInternalAgentSelectedTools(effective.selectedToolCodes)
-    : effective.toolAssignmentMode === "all_read_only_tools"
-      ? toolSeed.filter((tool) => tool.operationKind === "query").map((tool) => tool.toolCode)
-      : [];
+    : toolSeed
+      .filter((tool) => {
+        if (effective.toolAssignmentMode === "all_tools" || effective.toolAssignmentMode === "all_platform_tools") return true;
+        if (effective.toolAssignmentMode === "all_read_only_tools") return tool.operationKind === "query";
+        return selectedCategoryCodes.includes("tron.platform")
+          || (selectedCategoryCodes.includes("readonly") && tool.operationKind === "query");
+      })
+      .map((tool) => tool.toolCode);
   const selectedServerCodes = effective.mcpAccessMode === "selected_servers"
     ? [...new Set(effective.selectedServerCodes)].filter((serverCode) => effectiveEnabledServerCodeSet.has(serverCode))
     : [];
@@ -430,6 +457,8 @@ function buildWorkspaceInternalAgentRecord(workspaceCode: string, agentCode: str
     maxParallelToolCalls: effective.maxParallelToolCalls,
     mcpAccessMode: effective.mcpAccessMode,
     name: effective.name,
+    nativeToolSchemeCode: effective.nativeToolSchemeCode ?? null,
+    selectedCategoryCodes,
     selectedServerCodes,
     selectedToolCodes,
     source,
@@ -450,6 +479,8 @@ function validateInternalAgentPatch(payload: WorkspaceInternalAgentPolicyPayload
       "maxToolCalls",
       "maxParallelToolCalls",
       "mcpAccessMode",
+      "nativeToolSchemeCode",
+      "selectedCategoryCodes",
     ].includes(key)) {
       return false;
     }
@@ -786,7 +817,7 @@ export function setWorkspaceSystemAgentEnabledMock(
 
 
 const internalAgentGroups: Record<string, string[]> = {
-  [PLATFORM_INTERNAL_AGENT_SCOPE]: ["探索", "开发", "设计"],
+  [PLATFORM_INTERNAL_AGENT_SCOPE]: ["探索", "开发", "设计", "平台"],
 };
 export function listInternalAgentGroupsMock(workspaceCode: string) {
   return [...new Set([...(internalAgentGroups[workspaceCode] ?? []), ...listWorkspaceInternalAgentRecords(workspaceCode).flatMap((agent) => agent.groupName ? [agent.groupName] : [])])].sort();

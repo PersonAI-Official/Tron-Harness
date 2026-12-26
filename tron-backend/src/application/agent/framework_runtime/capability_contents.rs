@@ -53,6 +53,23 @@ pub(super) fn manifest_contents(
             .map(|page| content("Page", &page.id, &page.title)),
     );
     items.extend(manifest.mcp.iter().map(|mcp| content("Mcp", &mcp.id, "")));
+    items.extend(manifest.oauth2_providers.iter().map(|provider| {
+        let scopes = provider
+            .scopes
+            .iter()
+            .map(|scope| format!("{} ({})", scope.name, scope.id))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let description = if scopes.is_empty() {
+            provider.account_kind.clone()
+        } else {
+            format!("{} · {}", provider.account_kind, scopes)
+        };
+        let mut item = content("OAuthProvider", &provider.id, description);
+        item.display_name = provider.display_name.clone();
+        item.provides = provider.scopes.iter().map(|scope| scope.id.clone()).collect();
+        item
+    }));
     items.extend(
         manifest
             .extension_points

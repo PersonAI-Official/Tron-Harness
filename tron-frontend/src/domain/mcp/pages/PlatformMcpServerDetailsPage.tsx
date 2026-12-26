@@ -1,8 +1,10 @@
 import {
   useEffect,
+  useRef,
   useState,
 } from "react";
 import type { ReactNode } from "react";
+import { Info } from "lucide-react";
 import {
   Navigate,
   useNavigate,
@@ -12,9 +14,11 @@ import { useTranslation } from "react-i18next";
 
 import {
   fetchPlatformMcpServer,
+  verifyPlatformMcpServer,
 } from "@/domain/mcp/api";
 import {
   getPlatformMcpServerMock,
+  verifyPlatformMcpServerMock,
 } from "@/domain/mcp/mock";
 import type {
   McpAuthKind,
@@ -40,6 +44,14 @@ import {
   platformMcpServerEnabledTone,
   platformMcpServerStateTone,
 } from "./mcpServerPageHelpers";
+import {
+  hasPendingMcpAuthReadiness,
+  mcpAuthReadinessActionLabel,
+  mcpAuthReadinessLabel,
+  mcpAuthReadinessTone,
+  readinessAction,
+  readinessActionTargetsCurrentServer,
+} from "./mcpAuthReadiness";
 
 function healthLabel(status: PlatformMcpServerRecord["lastHealthStatus"]) {
   return status.replaceAll("_", " ");
@@ -118,6 +130,9 @@ export function PlatformMcpServerDetailsPage() {
   const serverCode = searchParams.get("serverCode") ?? "";
   const [record, setRecord] = useState<PlatformMcpServerRecord | null>(null);
   const [loading, setLoading] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
+  const previousOAuthAuthorizedRef = useRef<{ serverCode: string; authorized: boolean } | null>(null);
   const oauthFlow = useMcpOAuthFlow({
     serverCode: record?.serverCode ?? null,
     authKind: record?.authKind ?? null,
@@ -157,7 +172,27 @@ export function PlatformMcpServerDetailsPage() {
     return () => {
       active = false;
     };
-  }, [dataSource, serverCode, toast]);
+  }, [dataSource, reloadToken, serverCode, toast]);
+
+  // After an MCP OAuth authorization succeeds, re-read the record so the
+  // readiness snapshot (and therefore the health display) reflects the newly
+  // connected account instead of keeping a stale "not authorized" state.
+  useEffect(() => {
+    if (!record || record.authKind !== "mcp_oauth") return;
+    const previous = previousOAuthAuthorizedRef.current;
+    previousOAuthAuthorizedRef.current = {
+      serverCode: record.serverCode,
+      authorized: record.oauthAuthorized,
+    };
+    if (
+      previous
+      && previous.serverCode === record.serverCode
+      && !previous.authorized
+      && record.oauthAuthorized
+    ) {
+      setReloadToken((value) => value + 1);
+    }
+  }, [record]);
 
   if (!serverCode) {
     return <Navigate replace to="/settings/mcp-servers" />;
@@ -185,6 +220,41 @@ export function PlatformMcpServerDetailsPage() {
         <SurfaceCard>{t("pages:mcp.notFound", "Platform MCP server not found.")}</SurfaceCard>
       </>
     );
+  }
+
+  const recordReadiness = record.authReadiness;
+  const pendingReadiness = hasPendingMcpAuthReadiness(recordReadiness) ? recordReadiness : null;
+  const readinessDescription = pendingReadiness
+    ? pendingReadiness.message?.trim()
+      || t(
+        "pages:mcp.authReadiness.hint",
+        "This MCP server is not ready yet. Complete the required setup, then verify the server again.",
+      )
+    : "";
+  const pendingAction = pendingReadiness ? readinessAction(pendingReadiness) : null;
+  // An MCP OAuth server points at its own detail page: the jump would be a
+  // no-op, so keep only the status/description there.
+  const showPendingAction = pendingReadiness !== null
+    && !readinessActionTargetsCurrentServer(pendingReadiness, record.serverCode);
+
+  async function handleVerify() {
+    if (!record || verifying) return;
+    setVerifying(true);
+    try {
+      const verified = dataSource === "api"
+        ? await verifyPlatformMcpServer(record.serverCode)
+        : verifyPlatformMcpServerMock(record.serverCode);
+      setRecord(verified);
+      toast.success(t("pages:mcp.messages.verified", "{{name}} verified", { name: verified.name }));
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t("pages:mcp.errors.verify", "Verify failed"),
+      );
+    } finally {
+      setVerifying(false);
+    }
   }
 
   const detailHeader = record.transportKind === "streamable_http"
@@ -217,6 +287,16 @@ export function PlatformMcpServerDetailsPage() {
         title={record.name}
         actions={(
           <>
+            <Button
+              variant="outline"
+              disabled={verifying}
+              aria-busy={verifying}
+              onClick={() => void handleVerify()}
+            >
+              {verifying
+                ? t("pages:mcp.actions.verifying", "Verifying...")
+                : t("pages:mcp.actions.verify", "Verify")}
+            </Button>
             <Button variant="secondary" onClick={() => navigate(`/settings/mcp-servers/edit?serverCode=${encodeURIComponent(record.serverCode)}`)}>
 
               {t("pages:mcp.actions.edit", "Edit")}
@@ -226,6 +306,42 @@ export function PlatformMcpServerDetailsPage() {
       />
 
       <div className="max-w-5xl space-y-6">
+        {pendingReadiness ? (
+          <div
+            role="status"
+            data-theme-part="mcp-auth-readiness-notice"
+            className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] px-4 py-3"
+          >
+            <div className="flex min-w-0 items-start gap-2">
+              <Info size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--color-on-surface-variant)]" />
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={mcpAuthReadinessTone(pendingReadiness.status)}>
+                    {mcpAuthReadinessLabel(pendingReadiness.status, t)}
+                  </Badge>
+                  {pendingReadiness.providerName ? (
+                    <span className="text-sm text-[var(--color-on-surface-variant)]">
+                      {pendingReadiness.providerName}
+                    </span>
+                  ) : null}
+                </div>
+                <p className="break-words text-sm text-[var(--color-on-surface-variant)]">
+                  {readinessDescription}
+                </p>
+              </div>
+            </div>
+            {pendingAction && showPendingAction ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => navigate(pendingAction.href)}
+              >
+                {mcpAuthReadinessActionLabel(pendingReadiness, t)}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <SurfaceCard className="space-y-6">
           <div className="grid gap-4 md:grid-cols-3">
             <Field label={t("pages:mcp.form.serverCode", "Server Code")}>
@@ -245,9 +361,18 @@ export function PlatformMcpServerDetailsPage() {
               </Badge>
             </Field>
             <Field label={t("pages:mcp.detail.health", "Health")}>
-              <Badge variant={platformMcpServerStateTone(record.lastHealthStatus)}>
-                {healthLabel(record.lastHealthStatus)}
-              </Badge>
+              {pendingReadiness ? (
+                <Badge
+                  variant={mcpAuthReadinessTone(pendingReadiness.status)}
+                  title={pendingReadiness.message ?? undefined}
+                >
+                  {mcpAuthReadinessLabel(pendingReadiness.status, t)}
+                </Badge>
+              ) : (
+                <Badge variant={platformMcpServerStateTone(record.lastHealthStatus)}>
+                  {healthLabel(record.lastHealthStatus)}
+                </Badge>
+              )}
             </Field>
             <Field label={t("pages:mcp.detail.created", "Created")}>
               <ReadValue>
@@ -352,21 +477,34 @@ export function PlatformMcpServerDetailsPage() {
         <SurfaceCard className="space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold">Verification result</h2>
+              <h2 className="text-lg font-semibold">
+                {t("pages:mcp.verification.title", "Verification result")}
+              </h2>
               <p className="mt-1 text-sm text-[var(--color-on-surface-variant)]">
-                Current configuration verified against the platform MCP runtime.
+                {t(
+                  "pages:mcp.verification.description",
+                  "Current configuration verified against the platform MCP runtime.",
+                )}
               </p>
             </div>
-            <Badge variant={platformMcpServerStateTone(record.lastHealthStatus)}>
-              {healthLabel(record.lastHealthStatus)}
-            </Badge>
+            {pendingReadiness ? (
+              <Badge variant={mcpAuthReadinessTone(pendingReadiness.status)}>
+                {mcpAuthReadinessLabel(pendingReadiness.status, t)}
+              </Badge>
+            ) : (
+              <Badge variant={platformMcpServerStateTone(record.lastHealthStatus)}>
+                {healthLabel(record.lastHealthStatus)}
+              </Badge>
+            )}
           </div>
           <p className="text-sm text-[var(--color-on-surface)]">
-            {record.lastHealthMessage ?? "No issues reported."}
+            {pendingReadiness
+              ? readinessDescription
+              : record.lastHealthMessage ?? t("pages:mcp.verification.noIssues", "No issues reported.")}
           </p>
           {record.lastHealthCheckedAt ? (
             <p className="text-xs text-[var(--color-on-surface-variant)]">
-              Checked {formatDateTime(record.lastHealthCheckedAt, {
+              {t("pages:mcp.verification.checked", "Checked")} {formatDateTime(record.lastHealthCheckedAt, {
                 dateStyle: "medium",
                 timeStyle: "short",
               })}
