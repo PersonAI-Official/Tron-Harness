@@ -40,6 +40,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/capabilities/center/releases/{id}", get(detail))
         .route(
+            "/api/v1/capabilities/center/releases/{id}/readme",
+            get(release_readme),
+        )
+        .route(
             "/api/v1/capabilities/center/releases/{id}/install",
             post(install),
         )
@@ -430,6 +434,7 @@ struct DetailResponse {
     pack: CenterPack,
     manifest: serde_json::Value,
     readme: Option<String>,
+    readme_url: Option<String>,
     release_notes: Option<String>,
     signing_key_id: Option<String>,
     sha256: String,
@@ -471,6 +476,7 @@ async fn detail(
         pack: CenterPack::from_resolved_detail(&detail, pack),
         manifest: detail.manifest_value,
         readme: detail.readme,
+        readme_url: detail.readme_url,
         release_notes: detail.release_notes,
         signing_key_id: detail.signing_key_id,
         sha256: detail.expected_sha256.unwrap_or_default(),
@@ -478,6 +484,47 @@ async fn detail(
         install_block_reason,
         resolved_dependencies: resolved_dependencies.into_iter().map(Into::into).collect(),
     })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReleaseReadmeQuery {
+    file: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReleaseReadmeResponse {
+    file: String,
+    readme_url: String,
+    content: String,
+}
+
+async fn release_readme(
+    auth: RequestAuthContext,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    axum::extract::Query(query): axum::extract::Query<ReleaseReadmeQuery>,
+) -> Result<Json<ApiResponse<ReleaseReadmeResponse>>, CapabilityCenterApiError> {
+    let file_name = query.file.trim().to_owned();
+    let result = state
+        .capability_registry
+        .fetch_release_readme_file(&id, &file_name)
+        .await
+        .map_err(|e| CapabilityCenterApiError(e, auth.locale.clone()))?;
+    match result {
+        Some((readme_url, content)) => Ok(Json(ApiResponse::protocol_success(
+            ReleaseReadmeResponse {
+                file: file_name,
+                readme_url,
+                content,
+            },
+        ))),
+        None => Err(CapabilityCenterApiError(
+            CapabilityCenterError::ReleaseUnavailable,
+            auth.locale,
+        )),
+    }
 }
 
 #[derive(Deserialize)]

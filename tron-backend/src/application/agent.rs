@@ -23,7 +23,7 @@ pub use framework_runtime::{
     capability_pack_catalog_with_state, capability_pack_installed,
     extension_implementation_catalog, extension_implementation_catalog_with_state,
     install_capability_pack, installed_capability_packs, installed_extension_implementations,
-    query_installed_capability_packs,
+    query_installed_capability_packs, read_installed_pack_readme,
 };
 pub(crate) use framework_runtime::{
     ImplementationToggleError, PackConfigurationError, PackConfigurationSnapshot,

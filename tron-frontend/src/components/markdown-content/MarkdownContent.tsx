@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useTranslation } from "react-i18next";
@@ -13,16 +14,105 @@ const ALLOWED_EXTERNAL_IMAGE_HOSTS = new Set([
   "github.com",
 ]);
 
-function safeExternalLinkHref(href?: string): string | null {
+/**
+ * Extract a single-segment sibling `README*.md` filename from a relative href,
+ * rejecting path traversal, subdirectories, and absolute URLs.
+ */
+export function extractSiblingReadmeFile(href?: string): string | null {
   if (!href) return null;
+  const cleaned = href.trim().split(/[?#]/, 1)[0];
+  if (
+    !cleaned ||
+    cleaned.startsWith(".") ||
+    cleaned.includes("/") ||
+    cleaned.includes("\\") ||
+    cleaned.includes("..")
+  ) {
+    return null;
+  }
+  const lower = cleaned.toLowerCase();
+  if (!lower.startsWith("readme") || !lower.endsWith(".md")) {
+    return null;
+  }
+  return cleaned;
+}
+
+/**
+ * Convert a `raw.githubusercontent.com` or `github.com` base URL into a
+ * GitHub `blob` base URL suitable for opening relative repo files in a browser.
+ */
+function normalizeGithubBlobBase(baseUrl?: string | null): URL | null {
+  if (!baseUrl) return null;
   try {
-    const parsed = new URL(href);
+    const parsed = new URL(baseUrl);
+    if (parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    if (host === "raw.githubusercontent.com" && parts.length >= 3) {
+      const [owner, repo, ref, ...rest] = parts;
+      const dir = rest.length > 1 ? `${rest.slice(0, -1).join("/")}/` : "";
+      return new URL(
+        `https://github.com/${owner}/${repo}/blob/${ref}/${dir}`
+      );
+    }
+    if (host === "github.com" && parts.length >= 2) {
+      const [owner, repo, kind, ref, ...rest] = parts;
+      if ((kind === "blob" || kind === "tree") && ref) {
+        const dir =
+          kind === "blob" && rest.length > 0
+            ? rest.length > 1
+              ? `${rest.slice(0, -1).join("/")}/`
+              : ""
+            : rest.length > 0
+              ? `${rest.join("/")}/`
+              : "";
+        return new URL(
+          `https://github.com/${owner}/${repo}/blob/${ref}/${dir}`
+        );
+      }
+      return new URL(`https://github.com/${owner}/${repo}/blob/HEAD/`);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveSafeExternalLinkHref(
+  href?: string,
+  baseUrl?: string | null
+): string | null {
+  if (!href) return null;
+  const trimmed = href.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("#")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
     if (parsed.protocol === "https:" || parsed.protocol === "mailto:") {
       return parsed.toString();
     }
     return null;
   } catch {
-    return null;
+    // Reject protocol-relative URLs and explicit non-https schemes.
+    if (trimmed.startsWith("//") || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+      return null;
+    }
+    const base = normalizeGithubBlobBase(baseUrl);
+    if (!base) return null;
+    const baseRoot = `/${base.pathname.split("/").filter(Boolean).slice(0, 4).join("/")}/`;
+    try {
+      const resolved = new URL(trimmed, base);
+      if (
+        resolved.protocol !== "https:" ||
+        resolved.hostname.toLowerCase() !== "github.com" ||
+        !resolved.pathname.startsWith(baseRoot)
+      ) {
+        return null;
+      }
+      return resolved.toString();
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -42,38 +132,60 @@ function safeExternalImageSrc(src?: string): string | null {
   }
 }
 
-const UNTRUSTED_EXTERNAL_COMPONENTS: Components = {
-  a: ({ href, children }) => {
-    const safeHref = safeExternalLinkHref(href);
-    if (!safeHref) {
-      return <span>{children}</span>;
-    }
-    return (
-      <a href={safeHref} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    );
-  },
-  img: ({ src, alt }) => {
-    const safeSrc = safeExternalImageSrc(src);
-    if (!safeSrc) {
-      return alt ? (
-        <span className="text-xs text-[var(--color-on-surface-variant)]">
-          [{alt}]
-        </span>
-      ) : null;
-    }
-    return (
-      <img
-        src={safeSrc}
-        alt={alt ?? ""}
-        loading="lazy"
-        referrerPolicy="no-referrer"
-        className="my-2 max-w-full rounded"
-      />
-    );
-  },
-};
+function createUntrustedExternalComponents(
+  baseUrl?: string | null,
+  onRelativeReadmeClick?: (fileName: string) => void | Promise<void>
+): Components {
+  return {
+    a: ({ href, children }) => {
+      const readmeFile = onRelativeReadmeClick
+        ? extractSiblingReadmeFile(href)
+        : null;
+      if (readmeFile && onRelativeReadmeClick) {
+        return (
+          <button
+            type="button"
+            onClick={() => void onRelativeReadmeClick(readmeFile)}
+            className="cursor-pointer bg-transparent p-0 font-inherit text-[var(--color-primary)] underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {children}
+          </button>
+        );
+      }
+      const safeHref = resolveSafeExternalLinkHref(href, baseUrl);
+      if (!safeHref) {
+        return <span>{children}</span>;
+      }
+      if (safeHref.startsWith("#")) {
+        return <a href={safeHref}>{children}</a>;
+      }
+      return (
+        <a href={safeHref} target="_blank" rel="noopener noreferrer">
+          {children}
+        </a>
+      );
+    },
+    img: ({ src, alt }) => {
+      const safeSrc = safeExternalImageSrc(src);
+      if (!safeSrc) {
+        return alt ? (
+          <span className="text-xs text-[var(--color-on-surface-variant)]">
+            [{alt}]
+          </span>
+        ) : null;
+      }
+      return (
+        <img
+          src={safeSrc}
+          alt={alt ?? ""}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="my-2 max-w-full rounded"
+        />
+      );
+    },
+  };
+}
 
 interface MarkdownContentProps {
   ariaLabel?: string;
@@ -82,6 +194,10 @@ interface MarkdownContentProps {
   emptyMessage?: string;
   /** Restrict links and images when rendering untrusted external Markdown (e.g. GitHub READMEs). */
   untrustedExternal?: boolean;
+  /** Source URL used to safely resolve relative links in external READMEs to GitHub blob URLs. */
+  baseUrl?: string | null;
+  /** Handle single-segment sibling `README*.md` links in-place instead of opening externally. */
+  onRelativeReadmeClick?: (fileName: string) => void | Promise<void>;
 }
 
 export function MarkdownContent({
@@ -90,9 +206,18 @@ export function MarkdownContent({
   content,
   emptyMessage,
   untrustedExternal = false,
+  baseUrl,
+  onRelativeReadmeClick,
 }: MarkdownContentProps) {
   const { t } = useTranslation("common");
   const value = content?.trim();
+  const components = useMemo(
+    () =>
+      untrustedExternal
+        ? createUntrustedExternalComponents(baseUrl, onRelativeReadmeClick)
+        : undefined,
+    [untrustedExternal, baseUrl, onRelativeReadmeClick]
+  );
 
   if (!value) {
     return (
@@ -136,12 +261,7 @@ export function MarkdownContent({
         className,
       )}
     >
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={
-          untrustedExternal ? UNTRUSTED_EXTERNAL_COMPONENTS : undefined
-        }
-      >
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {value}
       </ReactMarkdown>
     </div>

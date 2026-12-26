@@ -110,20 +110,26 @@ export function SkillAgentGrants({
         name: assistant.name,
       }));
       const assistantCodes = new Set(assistantRows.map((item) => item.agentCode));
+      const internalAgentRows = internalAgents
+        .map((agent) => ({ agentCode: agent.agentCode, name: agent.name }))
+        .filter((item) => !assistantCodes.has(item.agentCode));
       setAssistants(assistantRows);
-      setAgents(
-        internalAgents
-          .map((agent) => ({ agentCode: agent.agentCode, name: agent.name }))
-          .filter((item) => !assistantCodes.has(item.agentCode))
-      );
+      setAgents(internalAgentRows);
       const grantSets = grantLists.map((grants) => new Set(grants.agentCodes));
       // Single skill keeps its exact grants. For a batch, only Agents already
       // assigned to every selected skill are pre-checked (the shared baseline).
-      setSelected(
+      const baseline =
         grantSets.length > 0
           ? [...grantSets[0]].filter((code) => grantSets.every((set) => set.has(code)))
-          : []
+          : [];
+      const availableCodes = new Set([
+        ...assistantRows.map((item) => item.agentCode),
+        ...internalAgentRows.map((item) => item.agentCode),
+      ]);
+      const defaultCodes = [MAIN_ASSISTANT_CODE, MAIN_AGENT_CODE].filter((code) =>
+        availableCodes.has(code)
       );
+      setSelected(baseline.length > 0 ? baseline : defaultCodes);
       setError("");
     } catch (e) {
       if (current === generation.current) {
@@ -190,14 +196,6 @@ export function SkillAgentGrants({
     );
   };
 
-  const quickCodes = useMemo(() => {
-    const codes = new Set([
-      ...assistants.map((item) => item.agentCode),
-      ...agents.map((item) => item.agentCode),
-    ]);
-    return [MAIN_ASSISTANT_CODE, MAIN_AGENT_CODE].filter((code) => codes.has(code));
-  }, [assistants, agents]);
-
   const normalizedSearch = search.trim().toLowerCase();
   const matchesSearch = (agent: GrantAgent) =>
     `${agent.name} ${agent.agentCode}`.toLowerCase().includes(normalizedSearch);
@@ -252,16 +250,6 @@ export function SkillAgentGrants({
           onChange={setSearch}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy || loading || quickCodes.length === 0}
-            onClick={() =>
-              setSelected((current) => [...new Set([...current, ...quickCodes])])
-            }
-          >
-            {text("selectMainAgents")}
-          </Button>
           <Button
             size="sm"
             variant="outline"

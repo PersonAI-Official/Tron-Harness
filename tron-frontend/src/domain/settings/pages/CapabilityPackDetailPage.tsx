@@ -11,6 +11,7 @@ import { capabilityDescription, capabilityPackDetails } from "../model/capabilit
 import { PageHeader, SurfaceCard } from "@/shared";
 import {
   getCapabilityPack,
+  getCapabilityPackReadme,
   readOAuth2Providers,
   type CapabilityPackRecord,
 } from "../api/capabilityApi";
@@ -71,6 +72,7 @@ export function CapabilityPackDetailPage() {
     : "/settings/capability-packs";
   const { t, i18n } = useTranslation(["shell", "pages"]);
   const [record, setRecord] = useState<CapabilityPackRecord>();
+  const [readmeOverride, setReadmeOverride] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [skills, setSkills] = useState<RegistrySkillRecord[]>([]);
@@ -89,6 +91,7 @@ export function CapabilityPackDetailPage() {
     setLoading(true);
     setError(undefined);
     setRecord(undefined);
+    setReadmeOverride(null);
     setSkills([]);
     setSkillsError(undefined);
     setAssignTargets(null);
@@ -214,7 +217,21 @@ export function CapabilityPackDetailPage() {
   ];
   const contentGroups = kinds.map((kind) => ({ kind, items: groups.get(kind) ?? [] })).filter(({ items }) => items.length > 0);
   const defaultKind = contentGroups.find(({ items }) => items.length > 0)?.kind ?? CONTENT_KIND_ORDER[0];
-  const readme = record?.readme?.trim();
+  const readme = (readmeOverride ?? record?.readme)?.trim();
+  const handleRelativeReadmeClick = useCallback(
+    async (fileName: string) => {
+      if (!packId) return;
+      try {
+        const next = await getCapabilityPackReadme(packId, fileName);
+        if (activePackId.current === packId) {
+          setReadmeOverride(next.content);
+        }
+      } catch {
+        // Keep the current README if the sibling file is not bundled in the pack.
+      }
+    },
+    [packId]
+  );
   const configurable = record?.configurable === true;
   // Relation fields are optional on the wire; absent lists read as empty.
   const { dependencies, dependents, externalAccounts } = readPackRelations(record);
@@ -239,7 +256,7 @@ export function CapabilityPackDetailPage() {
 
   const reloadSkills = () => setSkillsReloadToken((value) => value + 1);
 
-  return <div data-theme-part="capability-pack-detail-page" className="space-y-4">
+  return <div data-theme-part="capability-pack-detail-page" className="flex flex-col gap-4">
     <PageHeader className="mb-0" title={record?.name ?? pageT("details")} breadcrumbs={[
       { label: t("shell:settings.items.capabilityPacks"), href: backHref },
       { label: record?.name ?? pageT("details") },
@@ -322,7 +339,12 @@ export function CapabilityPackDetailPage() {
         </TabsList>
         {readme && <TabsContent value="readme">
           <SurfaceCard className="min-w-0 p-4 sm:p-6">
-            <MarkdownContent ariaLabel="README" content={readme} untrustedExternal />
+            <MarkdownContent
+              ariaLabel="README"
+              content={readme}
+              untrustedExternal
+              onRelativeReadmeClick={handleRelativeReadmeClick}
+            />
           </SurfaceCard>
         </TabsContent>}
         {configurable && <TabsContent value="settings">

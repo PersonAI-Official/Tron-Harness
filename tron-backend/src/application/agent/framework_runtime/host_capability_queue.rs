@@ -790,7 +790,7 @@ impl FrameworkHost {
                 return Ok(None);
             }
             let pack = self
-                .import_pack_checked(bytes, None, None, false, item.locale.clone())
+                .import_pack_checked(bytes, None, None, item.locale.clone())
                 .await?;
             return Ok(Some(pack.effective));
         }

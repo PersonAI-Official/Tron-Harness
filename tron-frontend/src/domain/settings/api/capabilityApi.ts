@@ -168,6 +168,26 @@ export async function getCapabilityPack(id: string, signal?: AbortSignal) {
   return records.find(record => record.id === id);
 }
 
+export interface InstalledPackReadme {
+  file: string;
+  content: string;
+}
+
+export function getCapabilityPackReadme(
+  packId: string,
+  file: string,
+  signal?: AbortSignal
+) {
+  return requestApi<InstalledPackReadme>(
+    "GET /api/v1/capabilities/packs/{id}/readme",
+    {
+      pathParams: { id: packId },
+      queryParams: { file },
+      signal,
+    }
+  );
+}
+
 export function listExtensionImplementations(signal?: AbortSignal) {
   return requestApi<ExtensionImplementationRecord[]>(
     "GET /api/v1/capabilities/extensions",

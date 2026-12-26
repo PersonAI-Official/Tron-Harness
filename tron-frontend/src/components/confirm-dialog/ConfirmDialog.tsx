@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { CircleAlert, LoaderCircle } from "lucide-react";
 
@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 export interface ConfirmDialogProps {
   ariaLabel?: string;
   cancelText?: string;
+  children?: ReactNode;
+  confirmDisabled?: boolean;
   confirmText?: string;
   description?: string;
   onCancel: () => void;
@@ -22,6 +24,8 @@ export interface ConfirmDialogProps {
 export function ConfirmDialog({
   ariaLabel,
   cancelText = "Cancel",
+  children,
+  confirmDisabled = false,
   confirmText = "Confirm",
   description,
   onCancel,
@@ -53,13 +57,14 @@ export function ConfirmDialog({
             {description ? (
               <DialogDescription className="mt-1 text-sm text-[var(--color-on-surface-variant)]">{description}</DialogDescription>
             ) : null}
+            {children}
           </div>
         </div>
         <div className="flex justify-end gap-[12px] px-5 py-4">
           <Button
             type="button"
             variant="ghost"
-            disabled={pending}
+            disabled={pending || confirmDisabled}
             onClick={onCancel}
           >
             {cancelText}
@@ -69,7 +74,7 @@ export function ConfirmDialog({
             className={cn(
               tone === "danger" && "bg-[var(--color-error)] text-[var(--color-on-error)] hover:brightness-95",
             )}
-            disabled={pending}
+            disabled={pending || confirmDisabled}
             aria-busy={pending}
             data-dialog-primary
             onClick={onConfirm}

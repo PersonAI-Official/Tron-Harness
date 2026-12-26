@@ -1284,7 +1284,6 @@ impl FrameworkHost {
             bytes,
             Some((manifest, expected_version)),
             expected_signing_key_id,
-            true,
             locale.to_owned(),
         )
         .await
@@ -1294,7 +1293,6 @@ impl FrameworkHost {
         bytes: Vec<u8>,
         expected: Option<(serde_json::Value, Option<String>)>,
         expected_signing_key_id: Option<String>,
-        enable_by_default: bool,
         locale: String,
     ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
         let _guard = self.0.config_lock.lock().await;
@@ -1313,7 +1311,7 @@ impl FrameworkHost {
             eliteforge_agent_capability_runtime::InstallPolicy::Development
         };
         let result = self
-            .commit_pack_import(&package_id, bytes, policy, enable_by_default, locale)
+            .commit_pack_import(&package_id, bytes, policy, locale)
             .await;
         if let Err(error) = &result
             && !capability_queue::is_busy_message(error)
@@ -1328,7 +1326,6 @@ impl FrameworkHost {
         package_id: &str,
         bytes: Vec<u8>,
         policy: eliteforge_agent_capability_runtime::InstallPolicy,
-        enable_by_default: bool,
         locale: String,
     ) -> Result<crate::application::agent::CapabilityPackInfo, String> {
         let manager =
@@ -1340,16 +1337,15 @@ impl FrameworkHost {
             .into_iter()
             .filter(|v| v.manifest.id == package_id)
             .collect::<Vec<_>>();
-        let enable_after_install = enable_by_default
-            && (previous.is_empty()
-                || self
-                    .0
-                    .capability_state
-                    .read()
-                    .unwrap()
-                    .get(package_id)
-                    .copied()
-                    .unwrap_or(true));
+        let enable_after_install = previous.is_empty()
+            || self
+                .0
+                .capability_state
+                .read()
+                .unwrap()
+                .get(package_id)
+                .copied()
+                .unwrap_or(true);
         let bytes = self
             .validate_pack_import(bytes, policy, enable_after_install)
             .await?;

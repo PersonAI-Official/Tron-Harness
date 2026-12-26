@@ -1,9 +1,15 @@
-import { Package, Star } from "lucide-react";
+import { BadgeCheck, Folder, Globe, Star } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { cn } from "@/shared/lib/utils";
 import { useLocaleFormatters } from "@/shared/hooks/useLocaleFormatters";
 import { capabilityDescription } from "../model/capabilityDescription";
 import { formatCapabilityTierLabel } from "../model/platformLabels";
@@ -18,6 +24,55 @@ interface Props {
   onDetail: (pack: CenterPack) => void;
   onToggle: (pack: CenterPack) => void;
   onRemove: (pack: CenterPack) => void;
+}
+
+const SOURCE_CARD_STYLE: Record<
+  CenterPack["source"],
+  {
+    stripe: string;
+    metaIcon: string;
+  }
+> = {
+  official: {
+    stripe: "border-l-[3px] border-l-[#4F46E5]",
+    metaIcon: "text-[#4F46E5]",
+  },
+  local: {
+    stripe: "border-l-[3px] border-l-[#0D9488]",
+    metaIcon: "text-[#0D9488]",
+  },
+  third_party: {
+    stripe: "border-l-[3px] border-l-[#D97706]",
+    metaIcon: "text-[#D97706]",
+  },
+};
+
+function renderSourceMetaIcon(source: CenterPack["source"], className: string) {
+  if (source === "local") {
+    return (
+      <Folder
+        size={13}
+        aria-hidden="true"
+        className={cn("shrink-0", className)}
+      />
+    );
+  }
+  if (source === "third_party") {
+    return (
+      <Globe
+        size={13}
+        aria-hidden="true"
+        className={cn("shrink-0", className)}
+      />
+    );
+  }
+  return (
+    <BadgeCheck
+      size={13}
+      aria-hidden="true"
+      className={cn("shrink-0", className)}
+    />
+  );
 }
 export function CapabilityCenterList({
   records,
@@ -60,13 +115,29 @@ export function CapabilityCenterList({
             (pack.releaseId && (!pack.installedVersion || pack.updateAvailable))
         );
         const showFooter = pack.stars != null || hasActions;
+        const sourceStyle =
+          SOURCE_CARD_STYLE[pack.source] ?? SOURCE_CARD_STYLE.official;
+        const descriptionText = pack.builtin
+          ? capabilityDescription(t, "Pack", pack.packId, pack.description)
+          : pack.releaseId
+            ? pack.description
+            : pack.description.trim() || text("localDescription");
         return (
           <li key={pack.packId} className="min-w-0">
-            <Card
-              data-settings-card
-              data-theme-part="capability-center-card"
-              className="relative isolate h-full min-w-0 gap-3 p-4"
-            >
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Card
+                    data-settings-card
+                    data-theme-part="capability-center-card"
+                    data-source={pack.source}
+                    className={cn(
+                      "relative isolate h-full min-w-0 gap-3 p-4",
+                      sourceStyle.stripe
+                    )}
+                  />
+                }
+              >
               {/* A stretched native link/button is a sibling of the actions, never their parent. */}
               {pack.installedVersion ? (
                 <Button
@@ -96,11 +167,6 @@ export function CapabilityCenterList({
                 />
               ) : null}
               <div className="pointer-events-none relative flex min-w-0 items-start gap-3">
-                <Package
-                  size={21}
-                  aria-hidden="true"
-                  className="mt-0.5 shrink-0 text-[var(--color-on-surface-variant)]"
-                />
                 <div className="min-w-0 flex-1 space-y-2">
                   <h2 className="line-clamp-2 break-words text-sm font-semibold leading-5">
                     {pack.name}
@@ -115,11 +181,7 @@ export function CapabilityCenterList({
                       </Badge>
                     ) : pack.lifecycle === "builtin" ? (
                       <Badge variant="secondary">{text("lifecycle.builtin")}</Badge>
-                    ) : (
-                      <Badge variant="outline">
-                        {text(`sources.${pack.source}`)}
-                      </Badge>
-                    )}
+                    ) : null}
                     <Badge variant="outline">{archBadge}</Badge>
                     {!pack.compatibleWithCurrentPlatform && (
                       <Badge variant="warning">
@@ -169,16 +231,7 @@ export function CapabilityCenterList({
               </div>
               <div className="pointer-events-none relative min-w-0 flex-1 space-y-3">
                 <p className="line-clamp-2 min-h-12 break-words text-sm leading-6 text-[var(--color-on-surface-variant)]">
-                  {pack.builtin
-                    ? capabilityDescription(
-                        t,
-                        "Pack",
-                        pack.packId,
-                        pack.description
-                      )
-                    : pack.releaseId
-                    ? pack.description
-                    : pack.description.trim() || text("localDescription")}
+                  {descriptionText}
                 </p>
                 <p className="truncate font-mono text-xs text-[var(--color-on-surface-variant)]">
                   {pack.packId}
@@ -192,7 +245,10 @@ export function CapabilityCenterList({
                   </p>
                 )}
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--color-on-surface-variant)]">
-                  <span className="min-w-0 break-words">{pack.author}</span>
+                  <span className="inline-flex min-w-0 items-center gap-1 break-words">
+                    {renderSourceMetaIcon(pack.source, sourceStyle.metaIcon)}
+                    <span className="truncate">{pack.author}</span>
+                  </span>
                   <span className="break-all font-mono tabular-nums">
                     {pack.updateAvailable
                       ? `${pack.installedVersion} → ${pack.version}`
@@ -273,7 +329,13 @@ export function CapabilityCenterList({
                   </div>
                 </div>
               ) : null}
-            </Card>
+              </TooltipTrigger>
+              {descriptionText ? (
+                <TooltipContent side="top" sideOffset={8} className="max-w-sm">
+                  {descriptionText}
+                </TooltipContent>
+              ) : null}
+            </Tooltip>
           </li>
         );
       })}

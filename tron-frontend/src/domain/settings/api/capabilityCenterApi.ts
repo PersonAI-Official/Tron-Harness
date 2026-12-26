@@ -101,6 +101,8 @@ export interface CenterDetail {
   /** Absent on older backends; read through `readResolvedDependencies`. */
   resolvedDependencies?: ResolvedDependency[];
   readme: string | null;
+  /** Raw source URL of the loaded README; optional on older backends. */
+  readmeUrl?: string | null;
   releaseNotes: string | null;
   signingKeyId: string | null;
   sha256: string;
@@ -313,6 +315,27 @@ export function getCenterDetail(id: string, signal?: AbortSignal) {
   return requestApi<CenterDetail>(
     "GET /api/v1/capabilities/center/releases/{id}",
     { pathParams: { id }, signal }
+  );
+}
+
+export interface CenterReleaseReadme {
+  file: string;
+  readmeUrl: string;
+  content: string;
+}
+
+export function getCenterReleaseReadme(
+  releaseId: string,
+  file: string,
+  signal?: AbortSignal
+) {
+  return requestApi<CenterReleaseReadme>(
+    "GET /api/v1/capabilities/center/releases/{id}/readme",
+    {
+      pathParams: { id: releaseId },
+      queryParams: { file },
+      signal,
+    }
   );
 }
 

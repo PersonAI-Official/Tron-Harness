@@ -86,6 +86,8 @@ function startupPageHtml({ message, dataDir, logPath, logs = [], logOffset = 0, 
   const copyLabel = zh ? "复制日志" : "Copy";
   const copiedLabel = zh ? "已复制" : "Copied";
   const emptyLogLabel = zh ? "正在等待启动日志输出…" : "Waiting for startup logs…";
+  const keychainTitle = zh ? "需要授权系统密钥管理" : "System Keychain Authorization Required";
+  const keychainDesc = zh ? "请在系统弹窗中允许访问，以安全加载你的凭据。" : "Please allow access in the system prompt to securely load your credentials.";
   return `<!doctype html>
 <html lang="${zh ? "zh-CN" : "en"}">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TRON Harness</title>
@@ -98,6 +100,11 @@ html,body { min-height:100%; margin:0; user-select:none; -webkit-user-select:non
 body::before { content:""; position:fixed; inset:0 0 auto; height:40px; z-index:2; -webkit-app-region:drag; }
 .intro { position:relative; width:fit-content; max-width:100%; }
 .tron-entry-progress[data-failed="true"] { animation:none; opacity:.45; background:#d9534f; }
+.keychain-notice { display:flex; align-items:center; gap:14px; max-width:440px; margin-top:28px; padding:14px 18px 14px 16px; border-radius:10px; border:1px solid color-mix(in srgb,var(--primary) 24%,var(--outline) 60%); border-left:3px solid var(--primary); background:color-mix(in srgb,var(--background) 62%,var(--primary) 4%); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); box-shadow:0 8px 30px color-mix(in srgb,var(--foreground) 6%,transparent); animation:appear 700ms 320ms both; }
+.keychain-notice svg { width:18px; height:18px; color:var(--primary); flex-shrink:0; opacity:.9; }
+.keychain-notice-body { display:grid; gap:3px; min-width:0; }
+.keychain-notice-title { margin:0; color:var(--foreground); font-size:13px; font-weight:500; line-height:1.35; }
+.keychain-notice-desc { margin:0; color:var(--muted); font-size:11.5px; line-height:1.45; }
 .message { color:var(--foreground); font-size:12px; line-height:1.7; max-height:120px; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap; user-select:text; -webkit-user-select:text; }
 .footer { margin-top:auto; padding-top:90px; animation:appear 900ms 550ms both; }
 details { position:relative; width:fit-content; color:var(--muted); font-size:11px; }
@@ -125,6 +132,7 @@ code { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:11p
 <section class="intro">
 <h1 class="tron-entry-brand" aria-label="TRON Harness"><span aria-hidden="true">TRON</span><span aria-hidden="true">Harness</span></h1>
 <div class="tron-entry-progress"${failed ? ' data-failed="true"' : ""} role="status" aria-label="${zh ? (failed ? "启动失败" : "正在加载") : (failed ? "Startup failed" : "Loading")}"></div>
+${failed ? "" : `<aside class="keychain-notice" role="note" aria-label="${keychainTitle}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg><div class="keychain-notice-body"><p class="keychain-notice-title">${keychainTitle}</p><p class="keychain-notice-desc">${keychainDesc}</p></div></aside>`}
 </section>
 <div class="footer">
 <details${failed ? " open" : ""}><summary aria-label="${zh ? "启动日志" : "Startup logs"}" title="${zh ? "查看启动日志" : "View startup logs"}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.2v.2"/></svg><span>${zh ? "启动日志" : "Startup logs"}</span></summary><div class="meta" role="region" aria-label="${zh ? "启动详情" : "Startup details"}">

@@ -47,6 +47,62 @@ pub(super) fn installed_readme(path: &Path, locale: &str) -> Result<Option<Strin
     Ok((!content.trim().is_empty()).then(|| content.to_owned()))
 }
 
+/// Validate a single-segment README filename such as `README.md` or `README.zh-CN.md`.
+pub(super) fn is_safe_readme_file(name: &str) -> bool {
+    let name = name.trim();
+    if name.is_empty()
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains("..")
+        || name.starts_with('.')
+    {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("readme") && lower.ends_with(".md")
+}
+
+/// Read a specific sibling README file from an installed pack directory.
+///
+/// The package directory and target file are canonicalized so a symlinked file
+/// cannot escape the installed version.
+pub(super) fn installed_readme_file(path: &Path, file_name: &str) -> Result<Option<String>, String> {
+    if !is_safe_readme_file(file_name) {
+        return Err("invalid README filename".into());
+    }
+    let package = crate::shared::path::canonicalize(path).map_err(|error| error.to_string())?;
+    let mut matched = None;
+    for entry in std::fs::read_dir(&package).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if entry
+            .file_type()
+            .map_err(|error| error.to_string())?
+            .is_file()
+            && name.eq_ignore_ascii_case(file_name.trim())
+        {
+            matched = Some(name.to_owned());
+            break;
+        }
+    }
+    let Some(name) = matched else {
+        return Ok(None);
+    };
+    let file =
+        crate::shared::path::canonicalize(package.join(&name)).map_err(|error| error.to_string())?;
+    if !file.starts_with(&package) {
+        return Err("capability README escapes its package".into());
+    }
+    let bytes = std::fs::read(&file).map_err(|error| error.to_string())?;
+    let content =
+        String::from_utf8(bytes).map_err(|error| format!("Invalid UTF-8 in {name}: {error}"))?;
+    let content = content.trim_start_matches('\u{feff}');
+    Ok((!content.trim().is_empty()).then(|| content.to_owned()))
+}
+
 fn readme_candidate_names(locale: &str) -> Vec<String> {
     let locale = locale.trim().to_ascii_lowercase();
     let mut candidates = Vec::new();

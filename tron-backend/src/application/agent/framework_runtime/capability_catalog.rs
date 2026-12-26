@@ -407,6 +407,21 @@ pub fn capability_pack_installed(root: &std::path::Path, id: &str) -> bool {
     })
 }
 
+pub fn read_installed_pack_readme(
+    root: &std::path::Path,
+    pack_id: &str,
+    file_name: &str,
+) -> Result<Option<String>, String> {
+    let manifests = latest_installed_manifests(root)?;
+    let Some((_, path, _)) = manifests
+        .into_iter()
+        .find(|(_, _, manifest)| manifest.id == pack_id)
+    else {
+        return Ok(None);
+    };
+    readme::installed_readme_file(&path, file_name)
+}
+
 pub fn query_installed_capability_packs(
     root: &std::path::Path,
     locale: &str,

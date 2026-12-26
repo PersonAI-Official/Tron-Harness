@@ -4,6 +4,7 @@ use crate::{
         agent::{
             CapabilityPackInfo, PackConfigurationError, PackConfigurationSnapshot,
             installed_extension_implementations, query_installed_capability_packs,
+            read_installed_pack_readme,
         },
         capability::{CAPABILITY_UNINSTALL_REFERENCED, CapabilityQueueOutcome},
     },
@@ -26,6 +27,10 @@ pub fn routes() -> Router<AppState> {
         .merge(center::routes())
         .merge(queue::routes())
         .route("/api/v1/capabilities/packs", get(list_capability_packs))
+        .route(
+            "/api/v1/capabilities/packs/{id}/readme",
+            get(get_pack_readme),
+        )
         .route(
             "/api/v1/capabilities/packs/{id}/pages/{page}",
             get(get_page),
@@ -201,6 +206,61 @@ struct PackListQuery {
 fn include_contents_by_default() -> bool {
     true
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PackReadmeQuery {
+    file: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PackReadmeVo {
+    file: String,
+    content: String,
+}
+
+async fn get_pack_readme(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<PackReadmeQuery>,
+) -> Response {
+    let file_name = query.file.trim().to_owned();
+    let root = state.agent_framework.pack_root().to_path_buf();
+    let lookup_file = file_name.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        read_installed_pack_readme(&root, &id, &lookup_file)
+    })
+    .await;
+    match result {
+        Ok(Ok(Some(content))) => Json(ApiResponse::protocol_success(PackReadmeVo {
+            file: file_name,
+            content,
+        }))
+        .into_response(),
+        Ok(Ok(None)) => (
+            StatusCode::NOT_FOUND,
+            Json(ApiResponse::protocol_error(
+                "NOT_FOUND",
+                "README file not found in installed pack",
+            )),
+        )
+            .into_response(),
+        Ok(Err(error)) => (
+            StatusCode::BAD_REQUEST,
+            Json(ApiResponse::protocol_error("INVALID_REQUEST", error)),
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiResponse::protocol_error(
+                "INTERNAL_ERROR",
+                "Failed to read installed pack README",
+            )),
+        )
+            .into_response(),
+    }
+}
+
 async fn list_capability_packs(
     State(state): State<AppState>,
     headers: HeaderMap,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -25,6 +25,7 @@ import { useTabVisibility } from "@/components/editable-tabs";
 import { cn } from "@/shared/lib/utils";
 import {
   getCenterDetail,
+  getCenterReleaseReadme,
   getCenterVersions,
   isCenterReleaseUnavailable,
   readEnqueuedPacks,
@@ -141,6 +142,11 @@ export function CapabilityReleaseDialog({
   const [releaseId, setReleaseId] = useState(pack.releaseId!);
   const [releaseVersion, setReleaseVersion] = useState(pack.version);
   const [versionPage, setVersionPage] = useState(1);
+  const [readmeOverride, setReadmeOverride] = useState<{
+    releaseId: string;
+    content: string;
+    readmeUrl: string;
+  } | null>(null);
   const [progress, setProgress] = useState<CenterEnqueuedPack[] | null>(null);
   // Client time when the enqueued packs were returned; queue snapshots older
   // than this predate the install and cannot settle any enqueued item.
@@ -203,6 +209,29 @@ export function CapabilityReleaseDialog({
     enabled: !isDirectGithub && Boolean(pack.packId),
   });
   const data = detail.data;
+  const activeReadme =
+    readmeOverride && readmeOverride.releaseId === releaseId
+      ? readmeOverride.content
+      : data?.readme ?? null;
+  const activeReadmeBaseUrl =
+    readmeOverride && readmeOverride.releaseId === releaseId
+      ? readmeOverride.readmeUrl
+      : data?.readmeUrl ?? data?.pack.repoUrl ?? null;
+  const handleRelativeReadmeClick = useCallback(
+    async (fileName: string) => {
+      try {
+        const next = await getCenterReleaseReadme(releaseId, fileName);
+        setReadmeOverride({
+          releaseId,
+          content: next.content,
+          readmeUrl: next.readmeUrl,
+        });
+      } catch {
+        // Keep the currently displayed README if the sibling file cannot be loaded.
+      }
+    },
+    [releaseId]
+  );
   const displayPack = data?.pack ?? pack;
   const queued = Boolean(queuedPackIds?.has(displayPack.packId));
   const sizeLabel = formatByteSize(displayPack.fileSize, i18n.language);
@@ -710,12 +739,17 @@ export function CapabilityReleaseDialog({
                       />
                     </section>
                   )}
-                  {data.readme && (
+                  {activeReadme && (
                     <details className="min-w-0">
                       <summary className="cursor-pointer py-2 text-sm font-medium">
                         {text("readme")}
                       </summary>
-                      <MarkdownContent content={data.readme} untrustedExternal />
+                      <MarkdownContent
+                        content={activeReadme}
+                        untrustedExternal
+                        baseUrl={activeReadmeBaseUrl}
+                        onRelativeReadmeClick={handleRelativeReadmeClick}
+                      />
                     </details>
                   )}
                   {data.installBlockReason && (

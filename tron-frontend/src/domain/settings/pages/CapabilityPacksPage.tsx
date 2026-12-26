@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LoaderCircle, PackageSearch } from "lucide-react";
+import { AlertTriangle, LoaderCircle, PackageSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SelectInput } from "@/components/forms";
 import { SelectItem } from "@/components/ui/select";
@@ -451,9 +451,8 @@ export function CapabilityPacksPage() {
         open={!!pendingImport}
         title={text("import")}
         tone="default"
-        description={`${pendingImport?.name ?? ""} — ${text("importNotice")}${
-          mutation.error ? `\n${mutation.error.message}` : ""
-        }`}
+        description={`${pendingImport?.name ?? ""} — ${text("importNotice")}`}
+        confirmDisabled={Boolean(mutation.error)}
         pending={busy}
         cancelText={text("cancel")}
         confirmText={text("confirmImport")}
@@ -461,12 +460,22 @@ export function CapabilityPacksPage() {
         onCancel={() => setPendingImport(null)}
         onConfirm={() => {
           const file = pendingImport;
-          if (!file) return;
+          if (!file || mutation.error) return;
           void execute({ kind: "import", file }).then(({ ok }) => {
             if (ok) setPendingImport(null);
           });
         }}
-      />
+      >
+        {mutation.error ? (
+          <div
+            role="alert"
+            className="mt-3 flex items-start gap-2 rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-3 py-2 text-sm text-[var(--color-warning)]"
+          >
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{mutation.error.message}</span>
+          </div>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }

@@ -248,6 +248,7 @@ pub struct ResolvedReleaseDetail {
     pub manifest_value: serde_json::Value,
     pub manifest: CapabilityPackManifest,
     pub readme: Option<String>,
+    pub readme_url: Option<String>,
     pub release_notes: Option<String>,
     pub signing_key_id: Option<String>,
     pub asset_url: String,
@@ -290,6 +291,14 @@ struct DiskIndexCache {
     registry_url: String,
     etag: Option<String>,
     fetched_at_ms: i64,
+    raw_index_json: String,
+}
+
+struct LoadedDiskIndexCache {
+    registry_url: String,
+    etag: Option<String>,
+    fetched_at_ms: i64,
+    raw_index_json: String,
     index: RegistryIndex,
 }
 
@@ -297,6 +306,7 @@ struct MemoryIndexCache {
     registry_url: String,
     etag: Option<String>,
     fetched_at: Instant,
+    raw_index_json: String,
     index: Arc<RegistryIndex>,
 }
 
@@ -508,7 +518,7 @@ impl GitHubCapabilityRegistry {
             .or_else(|| disk_cache.as_ref().and_then(|d| d.etag.clone()));
 
         match self.fetch_remote_index(&cfg, etag.as_deref()).await {
-            Ok(Some((index, new_etag))) => {
+            Ok(Some((index, raw_index_json, new_etag))) => {
                 self.inner
                     .index_refresh_failed
                     .store(false, Ordering::Release);
@@ -518,13 +528,14 @@ impl GitHubCapabilityRegistry {
                     registry_url: cfg.registry_url.clone(),
                     etag: new_etag.clone(),
                     fetched_at_ms: now_ms,
-                    index: (*index).clone(),
+                    raw_index_json: raw_index_json.clone(),
                 })
                 .await;
                 *self.inner.index_cache.lock().await = Some(MemoryIndexCache {
                     registry_url: cfg.registry_url.clone(),
                     etag: new_etag,
                     fetched_at: Instant::now(),
+                    raw_index_json,
                     index: index.clone(),
                 });
                 Ok(IndexFetchOutcome {
@@ -551,7 +562,7 @@ impl GitHubCapabilityRegistry {
                         registry_url: cfg.registry_url.clone(),
                         etag: existing.etag.clone(),
                         fetched_at_ms: chrono::Utc::now().timestamp_millis(),
-                        index: (*index).clone(),
+                        raw_index_json: existing.raw_index_json.clone(),
                     };
                     self.write_disk_index_cache(&refreshed_disk).await;
                     return Ok(IndexFetchOutcome {
@@ -559,14 +570,21 @@ impl GitHubCapabilityRegistry {
                         stale: false,
                     });
                 }
-                if let Some(mut disk) = disk_cache {
-                    disk.fetched_at_ms = chrono::Utc::now().timestamp_millis();
-                    self.write_disk_index_cache(&disk).await;
+                if let Some(disk) = disk_cache {
+                    let now_ms = chrono::Utc::now().timestamp_millis();
+                    let refreshed_disk = DiskIndexCache {
+                        registry_url: disk.registry_url,
+                        etag: disk.etag.clone(),
+                        fetched_at_ms: now_ms,
+                        raw_index_json: disk.raw_index_json.clone(),
+                    };
+                    self.write_disk_index_cache(&refreshed_disk).await;
                     let index = Arc::new(disk.index);
                     *self.inner.index_cache.lock().await = Some(MemoryIndexCache {
                         registry_url: cfg.registry_url.clone(),
                         etag: disk.etag,
                         fetched_at: Instant::now(),
+                        raw_index_json: disk.raw_index_json,
                         index: index.clone(),
                     });
                     return Ok(IndexFetchOutcome {
@@ -638,7 +656,7 @@ impl GitHubCapabilityRegistry {
         &self,
         cfg: &crate::config::CapabilityCenterConfig,
         etag: Option<&str>,
-    ) -> Result<Option<(RegistryIndex, Option<String>)>, CapabilityCenterError> {
+    ) -> Result<Option<(RegistryIndex, String, Option<String>)>, CapabilityCenterError> {
         let mut last_error: Option<CapabilityCenterError> = None;
         for candidate in candidate_urls(&cfg.registry_url, &cfg.mirror_base_url) {
             let mut request = self
@@ -687,7 +705,14 @@ impl GitHubCapabilityRegistry {
                 }
             };
             match parse_and_validate_index(&bytes) {
-                Ok(index) => return Ok(Some((index, next_etag))),
+                Ok(index) => {
+                    let raw_index_json = String::from_utf8(bytes).map_err(|error| {
+                        CapabilityCenterError::RemoteFailed(format!(
+                            "registry index is not valid UTF-8: {error}"
+                        ))
+                    })?;
+                    return Ok(Some((index, raw_index_json, next_etag)));
+                }
                 Err(error) => {
                     tracing::warn!(url = %candidate, %error, "invalid registry index payload");
                     last_error = Some(error);
@@ -825,13 +850,30 @@ impl GitHubCapabilityRegistry {
             None => serde_json::from_value::<CapabilityPackManifest>(release.manifest_value.clone())
                 .map_err(|_| CapabilityCenterError::ReleaseUnavailable)?,
         };
-        let readme = if include_readme {
+        let (readme, readme_url) = if include_readme {
             match &pack.readme_url {
-                Some(url) => self.fetch_readme(url).await,
-                None => None,
+                Some(url) => {
+                    let prefer_zh = locale.to_ascii_lowercase().starts_with("zh");
+                    let mut fetched = None;
+                    if prefer_zh
+                        && let Some(zh_url) = sibling_readme_url(url, "README.zh-CN.md")
+                        && zh_url != *url
+                        && let Some(text) = self.fetch_readme(&zh_url).await
+                    {
+                        fetched = Some((text, zh_url));
+                    }
+                    match fetched {
+                        Some((text, zh_url)) => (Some(text), Some(zh_url)),
+                        None => (
+                            self.fetch_readme(url).await,
+                            Some(url.clone()),
+                        ),
+                    }
+                }
+                None => (None, None),
             }
         } else {
-            None
+            (None, pack.readme_url.clone())
         };
         let compatible =
             is_compatible_with_host(release.platform_scope, &release.platforms, Some(&manifest));
@@ -854,11 +896,49 @@ impl GitHubCapabilityRegistry {
             manifest_value: release.manifest_value.clone(),
             manifest,
             readme,
+            readme_url,
             release_notes: release.release_notes.clone(),
             signing_key_id: release.signing_key_id.clone(),
             asset_url: release.asset_url.clone(),
             expected_sha256: Some(release.sha256.clone()),
         })
+    }
+
+    /// Fetch a sibling `README*.md` file for a market or direct GitHub release.
+    pub async fn fetch_release_readme_file(
+        &self,
+        release_id: &str,
+        file_name: &str,
+    ) -> Result<Option<(String, String)>, CapabilityCenterError> {
+        let file_name = file_name.trim();
+        if !is_safe_readme_filename(file_name) {
+            return Err(CapabilityCenterError::IntegrityMismatch(
+                "invalid README filename".into(),
+            ));
+        }
+        let target_url = if let Some(encoded) = release_id.strip_prefix("gh:") {
+            let (repo, tag, _asset_name) = decode_github_release_id(encoded)
+                .ok_or(CapabilityCenterError::ReleaseUnavailable)?;
+            format!("https://raw.githubusercontent.com/{repo}/{tag}/{file_name}")
+        } else {
+            let Some((pack_id, version)) = parse_registry_release_id(release_id) else {
+                return Err(CapabilityCenterError::ReleaseUnavailable);
+            };
+            let outcome = self.get_index(false).await?;
+            let (pack, _) = find_registry_release(&outcome.index, pack_id, version)
+                .ok_or(CapabilityCenterError::ReleaseUnavailable)?;
+            let Some(base_url) = pack.readme_url.as_deref() else {
+                return Ok(None);
+            };
+            let Some(url) = sibling_readme_url(base_url, file_name) else {
+                return Ok(None);
+            };
+            url
+        };
+        Ok(self
+            .fetch_readme(&target_url)
+            .await
+            .map(|content| (target_url, content)))
     }
 
     pub async fn download_release(
@@ -1114,9 +1194,17 @@ impl GitHubCapabilityRegistry {
             .as_ref()
             .and_then(|m| m.description.clone())
             .unwrap_or_else(|| format!("GitHub: {repo}"));
-        let readme = if include_readme {
+        let default_gh_readme_url = format!(
+            "https://raw.githubusercontent.com/{repo}/{tag}/{}",
+            if prefer_zh {
+                "README.zh-CN.md"
+            } else {
+                "README.md"
+            }
+        );
+        let (readme, readme_url) = if include_readme {
             match extracted.readme {
-                Some(text) => Some(text),
+                Some(text) => (Some(text), Some(default_gh_readme_url)),
                 None => {
                     let candidates = if prefer_zh {
                         [
@@ -1132,15 +1220,18 @@ impl GitHubCapabilityRegistry {
                     let mut fetched = None;
                     for raw_url in candidates {
                         if let Some(text) = self.fetch_readme(&raw_url).await {
-                            fetched = Some(text);
+                            fetched = Some((text, raw_url));
                             break;
                         }
                     }
-                    fetched
+                    match fetched {
+                        Some((text, raw_url)) => (Some(text), Some(raw_url)),
+                        None => (None, Some(default_gh_readme_url)),
+                    }
                 }
             }
         } else {
-            None
+            (None, Some(default_gh_readme_url))
         };
 
         let detail = ResolvedReleaseDetail {
@@ -1162,6 +1253,7 @@ impl GitHubCapabilityRegistry {
             manifest_value: extracted.manifest_value,
             manifest: extracted.manifest,
             readme,
+            readme_url,
             release_notes: release.body,
             signing_key_id: extracted.signing_key_id,
             asset_url: asset.download_url,
@@ -1284,13 +1376,23 @@ impl GitHubCapabilityRegistry {
         }))
     }
 
-    async fn read_disk_index_cache(&self, registry_url: &str) -> Option<DiskIndexCache> {
+    async fn read_disk_index_cache(&self, registry_url: &str) -> Option<LoadedDiskIndexCache> {
         let path = self.index_cache_path();
         let expected = registry_url.to_owned();
         tokio::task::spawn_blocking(move || {
             let bytes = std::fs::read(path).ok()?;
             let cache: DiskIndexCache = serde_json::from_slice(&bytes).ok()?;
-            (cache.registry_url == expected && cache.index.schema_version == 1).then_some(cache)
+            if cache.registry_url != expected {
+                return None;
+            }
+            let index = parse_and_validate_index(cache.raw_index_json.as_bytes()).ok()?;
+            (index.schema_version == 1).then_some(LoadedDiskIndexCache {
+                registry_url: cache.registry_url,
+                etag: cache.etag,
+                fetched_at_ms: cache.fetched_at_ms,
+                raw_index_json: cache.raw_index_json,
+                index,
+            })
         })
         .await
         .ok()
@@ -2046,6 +2148,32 @@ fn find_registry_release<'a>(
     Some((pack, release))
 }
 
+fn is_safe_readme_filename(name: &str) -> bool {
+    let name = name.trim();
+    if name.is_empty()
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains("..")
+        || name.starts_with('.')
+    {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("readme") && lower.ends_with(".md")
+}
+
+fn sibling_readme_url(base_url: &str, file_name: &str) -> Option<String> {
+    if !is_safe_readme_filename(file_name) {
+        return None;
+    }
+    let trimmed = base_url.split(['?', '#']).next()?;
+    let (dir, _) = trimmed.rsplit_once('/')?;
+    if !dir.starts_with("https://raw.githubusercontent.com/") {
+        return None;
+    }
+    Some(format!("{dir}/{file_name}"))
+}
+
 fn parse_registry_release_id(id: &str) -> Option<(&str, &str)> {
     let rest = id.strip_prefix("reg:")?;
     let (pack_id, version) = rest.rsplit_once('@')?;
@@ -2319,7 +2447,7 @@ fn disk_cache_fresh(fetched_at_ms: i64, ttl_seconds: u64) -> bool {
 
 /// Rebuild the in-memory cache entry while keeping the original fetch age, so
 /// the TTL expires when the on-disk cache does instead of restarting.
-fn memory_cache_from_disk(disk: &DiskIndexCache) -> MemoryIndexCache {
+fn memory_cache_from_disk(disk: &LoadedDiskIndexCache) -> MemoryIndexCache {
     let now_ms = chrono::Utc::now().timestamp_millis();
     let age_ms = now_ms.saturating_sub(disk.fetched_at_ms).max(0) as u64;
     MemoryIndexCache {
@@ -2328,6 +2456,7 @@ fn memory_cache_from_disk(disk: &DiskIndexCache) -> MemoryIndexCache {
         fetched_at: Instant::now()
             .checked_sub(Duration::from_millis(age_ms))
             .unwrap_or_else(Instant::now),
+        raw_index_json: disk.raw_index_json.clone(),
         index: Arc::new(disk.index.clone()),
     }
 }

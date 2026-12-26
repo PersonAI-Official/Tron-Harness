@@ -47,7 +47,7 @@ pub use capability_catalog::{
     ExtensionSelectionMode, builtin_pack_categories, capability_pack_catalog, capability_pack_catalog_with_state, capability_pack_installed,
     extension_implementation_catalog, extension_implementation_catalog_with_state,
     install_capability_pack, installed_capability_packs, installed_extension_implementations,
-    is_builtin_capability_pack, query_installed_capability_packs,
+    is_builtin_capability_pack, query_installed_capability_packs, read_installed_pack_readme,
 };
 pub use host::{
     AssistantThreadCatalogItem, CapabilityQueueEnqueueError, CapabilityQueueSnapshot,
