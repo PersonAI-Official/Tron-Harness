@@ -307,7 +307,10 @@ async fn start_chat_run(
     let a2ui_host = state.agent_framework.clone();
     let assistants = state.assistants.clone();
     let (admitted, admission) = tokio::sync::oneshot::channel();
-    let run_task = AuthHolder::spawn(async move {
+    // The MCP materialization path is stack-heavy in debug builds. Keep the
+    // spawned task's large future on the heap instead of moving it by value
+    // through every AuthHolder/telemetry wrapper.
+    let run_task = AuthHolder::spawn(Box::pin(async move {
         let result = if background {
             chats
                 .send_background_goal_message(
@@ -401,7 +404,7 @@ async fn start_chat_run(
             }
         }
         let _ = completion_sender.send(done_payload).await;
-    });
+    }));
 
     if background && admission.await.is_err() {
         let completion = completion_receiver.recv().await;
