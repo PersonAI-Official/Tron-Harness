@@ -157,7 +157,19 @@ impl FrameworkHost {
         )
         .await;
         let command_tasks = self.command_tasks();
-        poll_owner("command tasks", spawn_close(async move { command_tasks.shutdown().await.map_err(|e| format!("command tasks: {e}"))?; Ok(ShutdownReport::default()) }), &mut report, &mut pending).await;
+        poll_owner(
+            "command tasks",
+            spawn_close(async move {
+                command_tasks
+                    .shutdown()
+                    .await
+                    .map_err(|e| format!("command tasks: {e}"))?;
+                Ok(ShutdownReport::default())
+            }),
+            &mut report,
+            &mut pending,
+        )
+        .await;
         if pending.is_empty() && drained && !admission_stalled {
             let host = self.clone();
             poll_owner(
@@ -231,6 +243,9 @@ impl FrameworkHost {
     async fn close_dependent_stores(&self) -> ShutdownReport {
         let _exclusive = self.0.runtime_access.write().await;
         let _storage_initializers = self.0.storage_access.write().await;
+        // Release persistent Tier 3 sidecar page leases before the capability
+        // runtime is shut down.
+        self.close_surface_sidecar_sessions().await;
         // Branch leases must finish before the backing SQLite connections close.
         let mut report = self.0.native_bindings.close().await;
         if let Err(error) = self.close_personai_tools().await {

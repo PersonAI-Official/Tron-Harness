@@ -1,5 +1,6 @@
 import type {
   ChatMessageAttachmentKind,
+  ChatPageContext,
   ChatUserInputAnswer,
   ChatUserInputAnswerInput,
   ChatUserInputRequest,
@@ -29,7 +30,7 @@ export interface ChatSession {
   workingDirectoryCode?: string | null;
   userCode?: string | null;
   taskCode?: string | null;
-  sourceType?: "Manual" | "Task" | "Automation" | string;
+  sourceType?: "Manual" | "Task" | "Automation" | "PACK_PAGE" | string;
   sourceCode?: string | null;
   agentCode?: string | null;
   systemAgentSessionId?: string | null;
@@ -45,7 +46,7 @@ export interface ChatSession {
 export interface ChatSessionGroup {
   taskCode?: string | null;
   taskTitle: string;
-  sourceType?: "Manual" | "Task" | "Automation" | string;
+  sourceType?: "Manual" | "Task" | "Automation" | "PACK_PAGE" | string;
   sourceCode?: string | null;
   sessions: ChatSession[];
   pendingUserInputCount?: number;
@@ -61,6 +62,9 @@ export interface CreateChatSessionInput {
   workingDirectoryCode?: string | null;
   title?: string | null;
   taskCode?: string | null;
+  sourceType?: "MANUAL" | "TASK" | "AUTOMATION" | "TERMINAL" | "PACK_PAGE" | null;
+  sourceCode?: string | null;
+  pageContext?: ChatPageContext | null;
   agentCode?: string | null;
 }
 
@@ -191,6 +195,7 @@ export interface ChatMessageAttachment {
 export interface SendChatMessageInput {
   content: string;
   workspaceCode: string | null;
+  pageContext?: ChatPageContext | null;
   runCode?: string | null;
   taskExecution?: boolean;
   taskCode?: string | null;

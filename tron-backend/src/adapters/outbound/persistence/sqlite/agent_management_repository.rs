@@ -34,19 +34,18 @@ pub struct SqliteAgentManagementRepository {
     connection: crate::adapters::outbound::persistence::sqlite::framework_storage::SharedDatabase,
 }
 
-// A PersonAI shares its Agent configuration and grants. Both owners must remove
-// these records inside their existing transaction, before deleting its soul.
+// A PersonAI and a capability-pack agent share these records. Every owner must
+// remove them inside its existing transaction: PersonAI before deleting its
+// soul, capability packs on uninstall. Dependent rows are always cleared, even
+// when the platform config row was already missing.
 pub(super) fn delete_platform_internal_agent_records(
-    transaction: &super::framework_storage::BusinessTransaction<'_>,
+    connection: &Connection,
     agent_code: &str,
 ) -> rusqlite::Result<bool> {
-    let removed = transaction.execute(
+    let removed = connection.execute(
         "DELETE FROM platform_internal_agent_configs WHERE agent_code = ?1",
         [agent_code],
     )?;
-    if removed == 0 {
-        return Ok(false);
-    }
     for sql in [
         "DELETE FROM agent_skill_assignments WHERE agent_code=?1",
         "DELETE FROM workspace_internal_agent_mcp_server_assignments WHERE agent_code=?1",
@@ -56,9 +55,9 @@ pub(super) fn delete_platform_internal_agent_records(
         "DELETE FROM agent_workspace_grants WHERE agent_code=?1",
         "DELETE FROM agent_workspace_grant_policies WHERE agent_code=?1",
     ] {
-        transaction.execute(sql, [agent_code])?;
+        connection.execute(sql, [agent_code])?;
     }
-    Ok(true)
+    Ok(removed > 0)
 }
 
 fn ensure_internal_agent_code_available(

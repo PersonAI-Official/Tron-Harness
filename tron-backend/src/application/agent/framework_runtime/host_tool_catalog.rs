@@ -1,5 +1,6 @@
 //! Tool settings consume inert metadata, independently of execution runtimes.
 use super::*;
+use crate::application::capability::CapabilityResourceKind;
 use crate::domain::agent::ToolCatalogIssue;
 use std::collections::BTreeSet;
 
@@ -54,13 +55,11 @@ impl ImportedToolCatalog {
             pack_id: Some(manifest.id.clone()),
             adapter_id: None,
         };
-        self.entries.extend(
-            manifest
-                .tools
-                .iter()
-                .cloned()
-                .map(|entry| (entry, source.clone())),
-        );
+        self.entries
+            .extend(manifest.tools.iter().cloned().map(|mut entry| {
+                apply_pack_tool_defaults(&mut entry, &manifest.id, &manifest.name);
+                (entry, source.clone())
+            }));
         // Tier 1 declarative HTTP tools are materialized from `http_tools`, not
         // from the static `tools` catalog. Project them into the same inert
         // catalog so settings/authority see one entry per tool without waiting
@@ -81,7 +80,7 @@ impl ImportedToolCatalog {
                     fw::ToolOperationKind::Command
                 }
             };
-            let entry = fw::ToolCatalogEntry {
+            let mut entry = fw::ToolCatalogEntry {
                 descriptor: fw::ToolDescriptor::new(
                     declaration.id.clone(),
                     call_name,
@@ -92,6 +91,7 @@ impl ImportedToolCatalog {
                 domain_code: None,
                 category: None,
             };
+            apply_pack_tool_defaults(&mut entry, &manifest.id, &manifest.name);
             if let Some((existing, _)) = self.entries.iter().find(|(other, _)| {
                 other.descriptor.id == entry.descriptor.id
                     || other.descriptor.call_name == entry.descriptor.call_name
@@ -114,9 +114,42 @@ impl ImportedToolCatalog {
     }
 }
 
+/// Category identity for tools a capability pack contributes without declaring
+/// their own category or domain. Both locales use the manifest display name.
+pub(super) fn pack_default_category(pack_id: &str, pack_name: &str) -> fw::ToolCategory {
+    let mut names = std::collections::BTreeMap::new();
+    names.insert("zh-CN".to_owned(), pack_name.to_owned());
+    names.insert("en-US".to_owned(), pack_name.to_owned());
+    fw::ToolCategory::new(format!("pack.{pack_id}"), names)
+}
+
+pub(super) fn pack_default_domain(pack_id: &str) -> String {
+    format!("pack.{pack_id}")
+}
+
+/// Default the category/domain of a pack tool independently. Providers such as
+/// WASM already set a `domain_code` namespace but no category, so the two
+/// defaults cannot be gated on both being absent. Explicit provider categories
+/// (and their namespaces) keep working.
+pub(super) fn apply_pack_tool_defaults(
+    entry: &mut fw::ToolCatalogEntry,
+    pack_id: &str,
+    pack_name: &str,
+) {
+    if entry.category.is_none() {
+        entry.category = Some(pack_default_category(pack_id, pack_name));
+    }
+    // A runtime provider (WASM/native) receives the pack id as its host
+    // namespace; normalise that provenance to the pack.<id> domain the host
+    // assigns to every pack-owned tool. Explicit provider domains are kept.
+    if entry.domain_code.is_none() || entry.domain_code.as_deref() == Some(pack_id) {
+        entry.domain_code = Some(pack_default_domain(pack_id));
+    }
+}
+
 /// Mirror of the Tier 1 HTTP factory's call-name derivation so the catalog
 /// entry and the materialized model function name stay identical.
-fn http_declaration_call_name(
+pub(super) fn http_declaration_call_name(
     declaration: &eliteforge_agent_capability_runtime::DeclarativeHttpToolDeclaration,
 ) -> String {
     let raw = declaration
@@ -286,7 +319,7 @@ impl FrameworkHost {
                     let available = self.is_pack_active(&pack_id);
                     Some(crate::application::capability::CapabilityResource {
                         pack_id,
-                        kind: "tool".into(),
+                        kind: CapabilityResourceKind::Tool,
                         code: record.tool_code,
                         available,
                     })

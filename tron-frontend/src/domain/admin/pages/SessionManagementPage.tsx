@@ -46,13 +46,14 @@ import { SessionImportWizardDialog } from "@/domain/session-import/components/Se
 const PAGE_SIZE = 25;
 
 type StatusFilter = "ALL" | "ACTIVE" | "ARCHIVED";
-type SourceFilter = "ALL" | "MANUAL" | "TOPIC" | "WORKSPACE" | "TASK" | "AUTOMATION" | "TERMINAL";
+type SourceFilter = "ALL" | "MANUAL" | "TOPIC" | "WORKSPACE" | "TASK" | "AUTOMATION" | "TERMINAL" | "PACK_PAGE";
 
 function resolveSessionSourceKind(session: {
   sourceType: string;
   projectCode?: string | null;
   directoryCode?: string | null;
 }): Exclude<SourceFilter, "ALL"> {
+  if (session.sourceType === "PACK_PAGE") return "PACK_PAGE";
   if (session.sourceType === "TERMINAL") return "TERMINAL";
   if (session.sourceType === "TASK") return "TASK";
   if (session.sourceType === "AUTOMATION") return "AUTOMATION";
@@ -368,6 +369,7 @@ export function SessionManagementPage() {
                     || value === "TASK"
                     || value === "AUTOMATION"
                     || value === "TERMINAL"
+                    || value === "PACK_PAGE"
                   ) {
                     setSourceFilter(value);
                   }
@@ -380,6 +382,7 @@ export function SessionManagementPage() {
                 <SelectItem value="TASK">{t("sessionManagement.sourceTask")}</SelectItem>
                 <SelectItem value="AUTOMATION">{t("sessionManagement.sourceAutomation")}</SelectItem>
                 <SelectItem value="TERMINAL">{t("sessionManagement.sourceTerminal")}</SelectItem>
+                <SelectItem value="PACK_PAGE">{t("capability:source.packPage")}</SelectItem>
               </SelectInput>
               <SearchField
                 className="w-full sm:w-56"
@@ -455,7 +458,9 @@ export function SessionManagementPage() {
               id: "source", header: t("sessionManagement.source"), width: "110px", render: (session) => {
                 const sourceKind = resolveSessionSourceKind(session);
                 return (
-                  <Badge variant="secondary">{t(`sessionManagement.sources.${sourceKind}`, { defaultValue: sourceKind })}</Badge>
+                  <Badge variant="secondary">{sourceKind === "PACK_PAGE"
+                    ? t("capability:source.packPage")
+                    : t(`sessionManagement.sources.${sourceKind}`, { defaultValue: sourceKind })}</Badge>
                 );
               },
             },

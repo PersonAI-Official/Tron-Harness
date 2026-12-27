@@ -53,7 +53,7 @@ export interface ManagedSessionStopResult {
 export interface ManagedSessionQuery {
   workspaceCode?: string;
   status?: "ACTIVE" | "ARCHIVED";
-  sourceType?: "MANUAL" | "TOPIC" | "WORKSPACE" | "TASK" | "AUTOMATION" | "TERMINAL";
+  sourceType?: "MANUAL" | "TOPIC" | "WORKSPACE" | "TASK" | "AUTOMATION" | "TERMINAL" | "PACK_PAGE";
   search?: string;
   current?: number;
   size?: number;

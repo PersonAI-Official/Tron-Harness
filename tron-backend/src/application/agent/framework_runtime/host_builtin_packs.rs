@@ -207,18 +207,17 @@ pub(super) fn media_capability_pack() -> fw::CapabilityPackBuilder<()> {
     let base_config = MediaToolsConfig::new(".")
         .with_image_token_estimate(crate::domain::agent::DEFAULT_IMAGE_FALLBACK_TOKENS);
     let mut pack = fw::CapabilityPackBuilder::new(MEDIA_PACK_ID, ());
-    for decoder in eliteforge_agent_official_plugin_tools_media::media_format_decoders(
-        base_config.clone(),
-    ) {
+    for decoder in
+        eliteforge_agent_official_plugin_tools_media::media_format_decoders(base_config.clone())
+    {
         pack = pack.plugin(decoder);
     }
-    pack
-        .plugin(
-            eliteforge_agent_official_plugin_tools_media::scoped_local_media_resolver(
-                base_config,
-                Arc::new(HostMediaScope),
-            ),
-        )
+    pack.plugin(
+        eliteforge_agent_official_plugin_tools_media::scoped_local_media_resolver(
+            base_config,
+            Arc::new(HostMediaScope),
+        ),
+    )
 }
 
 struct PersonAiHostToolsProvider(Weak<Host>);

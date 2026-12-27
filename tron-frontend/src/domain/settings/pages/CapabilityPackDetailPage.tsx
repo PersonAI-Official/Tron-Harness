@@ -1,18 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Package } from "lucide-react";
+import { Bot, Package, Puzzle, ShieldCheck } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MarkdownContent } from "@/components/markdown-content/MarkdownContent";
+import {
+  getCapabilityPermissionLabel,
+  isConsentGatedPermission,
+  updateCapabilityPackGrants,
+  useCapabilityCatalog,
+  useCapabilityUiReady,
+  type CapabilitySlotName,
+} from "@/domain/capability-ui";
+import { capabilityPagePath, capabilitySettingsPagePath } from "@/domain/capability-pages/paths";
+import { resolveCapabilitySurfaceRenderer } from "@/domain/capability-pages/surfaceRenderers";
+import { localizeCapabilitySurfaceTitle } from "@/domain/settings/constants/settingsNavigation";
 import { capabilityDescription, capabilityPackDetails } from "../model/capabilityDescription";
 import { PageHeader, SurfaceCard } from "@/shared";
 import {
   getCapabilityPack,
+  getCapabilityPackPermissions,
   getCapabilityPackReadme,
   readOAuth2Providers,
+  updateCapabilityPackPermissions,
+  type CapabilityPackPermissionsSnapshot,
   type CapabilityPackRecord,
 } from "../api/capabilityApi";
 import {
@@ -60,6 +75,31 @@ function packHref(packId: string) {
 const LINK_ROW_CLASS =
   "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
+interface RoutableSlotLink {
+  href: (packId: string, surfaceId: string) => string;
+  actionKey: string;
+}
+
+/**
+ * Slots that own a standalone route, with their route builder and the label of
+ * the "open" action. Non-routable slots (widgets, tabs, chat actions, ...) are
+ * simply absent, so adding a routed slot is one table entry instead of another
+ * `surface.slot === ...` branch in the surface list.
+ */
+const ROUTABLE_SLOT_LINKS: Partial<Record<CapabilitySlotName, RoutableSlotLink>> = {
+  page: { href: capabilityPagePath, actionKey: "capability:actions.openPack" },
+  "settings.page": { href: capabilitySettingsPagePath, actionKey: "capability:actions.openSettings" },
+};
+
+function localizedCapabilityText(
+  value: string | Record<string, string> | undefined,
+  locale: string | undefined,
+): string {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  return localizeCapabilitySurfaceTitle(value, locale);
+}
+
 export function CapabilityPackDetailPage() {
   const { packId } = useParams<{ packId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -80,6 +120,17 @@ export function CapabilityPackDetailPage() {
   const [skillsError, setSkillsError] = useState<string>();
   const [skillsReloadToken, setSkillsReloadToken] = useState(0);
   const [assignTargets, setAssignTargets] = useState<RegistrySkillRecord[] | null>(null);
+  const capabilityCatalog = useCapabilityCatalog();
+  const capabilityCatalogReady = useCapabilityUiReady();
+  const catalogPack = useMemo(
+    () => capabilityCatalog.packs.find((pack) => pack.packId === record?.id),
+    [capabilityCatalog.packs, record?.id],
+  );
+  const [permissions, setPermissions] = useState<CapabilityPackPermissionsSnapshot>();
+  const [permissionsLoading, setPermissionsLoading] = useState(false);
+  const [permissionsError, setPermissionsError] = useState<string>();
+  const [permissionSaving, setPermissionSaving] = useState<string | null>(null);
+  const [permissionsReloadToken, setPermissionsReloadToken] = useState(0);
   const activePackId = useRef(packId);
   activePackId.current = packId;
   const deepLinkHandled = useRef(false);
@@ -119,6 +170,64 @@ export function CapabilityPackDetailPage() {
     });
     return () => controller.abort();
   }, [packId, i18n.resolvedLanguage, skillsReloadToken]);
+
+  useEffect(() => {
+    const requestedPackId = record?.id;
+    if (!requestedPackId || !capabilityCatalogReady) {
+      setPermissions(undefined);
+      setPermissionsError(undefined);
+      setPermissionsLoading(false);
+      return;
+    }
+    // Only active packs that declare `tron/surfaces.json` are present in the
+    // surface catalogue; the permissions endpoint 404s for every other pack.
+    if (!catalogPack) {
+      setPermissions(undefined);
+      setPermissionsError(undefined);
+      setPermissionsLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setPermissionsLoading(true);
+    setPermissionsError(undefined);
+    getCapabilityPackPermissions(requestedPackId, controller.signal)
+      .then((next) => {
+        if (!controller.signal.aborted) setPermissions(next);
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        setPermissionsError(reason instanceof Error ? reason.message : String(reason));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPermissionsLoading(false);
+      });
+    return () => controller.abort();
+  }, [record?.id, capabilityCatalogReady, catalogPack, permissionsReloadToken]);
+
+  const handlePermissionToggle = useCallback(async (permission: string, granted: boolean) => {
+    const requestedPackId = record?.id;
+    if (!requestedPackId) return;
+    setPermissionSaving(permission);
+    setPermissionsError(undefined);
+    try {
+      const next = await updateCapabilityPackPermissions(requestedPackId, { [permission]: granted });
+      // Update the shared catalogue grants before the slower catalog refresh so
+      // capability pages/consent prompts cannot observe a stale grant window.
+      updateCapabilityPackGrants(
+        requestedPackId,
+        next.grants.filter((item) => item.granted).map((item) => item.permission),
+      );
+      if (activePackId.current !== requestedPackId) return;
+      setPermissions(next);
+      // Refresh the host catalog so capability pages and consent prompts see the new grant.
+      notifyCapabilityResourcesChanged();
+    } catch (reason: unknown) {
+      if (activePackId.current !== requestedPackId) return;
+      setPermissionsError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      if (activePackId.current === requestedPackId) setPermissionSaving(null);
+    }
+  }, [record?.id]);
 
   const handleSaved = useCallback(() => {
     const requestedPackId = packId ?? "";
@@ -218,6 +327,16 @@ export function CapabilityPackDetailPage() {
   const contentGroups = kinds.map((kind) => ({ kind, items: groups.get(kind) ?? [] })).filter(({ items }) => items.length > 0);
   const defaultKind = contentGroups.find(({ items }) => items.length > 0)?.kind ?? CONTENT_KIND_ORDER[0];
   const readme = (readmeOverride ?? record?.readme)?.trim();
+  const declaredPermissions = (permissions?.declared ?? catalogPack?.permissions ?? [])
+    .filter(isConsentGatedPermission);
+  const grantedPermissions = new Set<string>(
+    permissions
+      ? permissions.grants.filter((grant) => grant.granted).map((grant) => grant.permission)
+      : catalogPack?.grants ?? [],
+  );
+  const catalogSurfaces = catalogPack?.surfaces ?? [];
+  const catalogAgents = catalogPack?.agents ?? [];
+  const locale = i18n.language;
   const handleRelativeReadmeClick = useCallback(
     async (fileName: string) => {
       if (!packId) return;
@@ -303,6 +422,126 @@ export function CapabilityPackDetailPage() {
         <p className="mt-1 whitespace-pre-wrap break-words">{record.lastError}</p>
       </SurfaceCard> : null}
       <CapabilityOAuthProvidersSection providers={oauth2Providers} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <SurfaceCard className="min-w-0 p-4" aria-labelledby="capability-pack-surfaces">
+          <h2 id="capability-pack-surfaces" className="flex items-center gap-2 text-sm font-medium">
+            <Puzzle size={15} aria-hidden="true" />
+            {t("capability:packDetail.surfacesTitle")}
+          </h2>
+          {catalogSurfaces.length > 0 ? (
+            <ul className="mt-2 space-y-2">
+              {[...catalogSurfaces]
+                .sort((left, right) => (left.order ?? 100) - (right.order ?? 100))
+                .map((surface) => {
+                  const surfaceTitle = localizeCapabilitySurfaceTitle(surface.title, locale) || surface.id;
+                  const mode = surface.mode ?? "native";
+                  const renderer = resolveCapabilitySurfaceRenderer(surface.mode);
+                  const routeLink = ROUTABLE_SLOT_LINKS[surface.slot];
+                  return (
+                    <li
+                      key={surface.id}
+                      className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-[var(--color-outline-variant)] px-3 py-2 text-sm"
+                    >
+                      <span className="min-w-0 flex-1 basis-40 break-words font-medium">{surfaceTitle}</span>
+                      <span className="font-mono text-xs text-[var(--color-on-surface-variant)]">{surface.id}</span>
+                      <Badge variant="outline">{t("capability:packDetail.surfaceSlot", { slot: surface.slot })}</Badge>
+                      <Badge variant={renderer.badgeVariant}>
+                        {t(renderer.labelKey, { mode })}
+                      </Badge>
+                      {routeLink ? (
+                        <Link
+                          className="text-xs font-medium underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          to={routeLink.href(record.id, surface.id)}
+                        >
+                          {t(routeLink.actionKey)}
+                        </Link>
+                      ) : null}
+                    </li>
+                  );
+                })}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-[var(--color-on-surface-variant)]">
+              {!capabilityCatalogReady || capabilityCatalog.loading ? t("capability:loading") : t("capability:packDetail.surfacesEmpty")}
+            </p>
+          )}
+        </SurfaceCard>
+        <SurfaceCard className="min-w-0 p-4" aria-labelledby="capability-pack-agents">
+          <h2 id="capability-pack-agents" className="flex items-center gap-2 text-sm font-medium">
+            <Bot size={15} aria-hidden="true" />
+            {t("capability:packDetail.agentsTitle")}
+          </h2>
+          {catalogAgents.length > 0 ? (
+            <ul className="mt-2 space-y-2">
+              {catalogAgents.map((agent) => {
+                const agentName = localizedCapabilityText(agent.name, locale) || agent.code;
+                const agentDescription = localizedCapabilityText(agent.description, locale);
+                return (
+                  <li key={agent.code} className="min-w-0 rounded-md border border-[var(--color-outline-variant)] px-3 py-2 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 break-words font-medium">{agentName}</span>
+                      <span className="break-all font-mono text-xs text-[var(--color-on-surface-variant)]">{agent.code}</span>
+                      {agent.groupName ? <Badge variant="outline">{agent.groupName}</Badge> : null}
+                    </div>
+                    {agentDescription ? (
+                      <p className="mt-1 whitespace-pre-wrap break-words text-xs text-[var(--color-on-surface-variant)]">{agentDescription}</p>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-[var(--color-on-surface-variant)]">
+              {!capabilityCatalogReady || capabilityCatalog.loading ? t("capability:loading") : t("capability:packDetail.agentsEmpty")}
+            </p>
+          )}
+        </SurfaceCard>
+      </div>
+      <SurfaceCard className="min-w-0 p-4" aria-labelledby="capability-pack-permissions">
+        <h2 id="capability-pack-permissions" className="flex items-center gap-2 text-sm font-medium">
+          <ShieldCheck size={15} aria-hidden="true" />
+          {t("capability:packDetail.permissionsTitle")}
+        </h2>
+        {declaredPermissions.length > 0 ? (
+          <>
+            <p className="mt-1 text-xs leading-5 text-[var(--color-on-surface-variant)]">
+              {t("capability:packDetail.permissionsDescription")}
+            </p>
+            <ul className="mt-2 divide-y divide-[var(--color-outline-variant)]">
+              {declaredPermissions.map((permission) => {
+                const granted = grantedPermissions.has(permission);
+                const permissionLabel = getCapabilityPermissionLabel(permission, locale);
+                return (
+                  <li key={permission} className="flex items-center justify-between gap-3 py-2">
+                    <div className="min-w-0">
+                      <p className="break-all text-sm">{permissionLabel}</p>
+                      <p className="mt-0.5 break-all font-mono text-xs text-[var(--color-on-surface-variant)]">{permission}</p>
+                    </div>
+                    <Switch
+                      aria-label={permissionLabel}
+                      checked={granted}
+                      disabled={permissionSaving !== null}
+                      onCheckedChange={(checked) => { void handlePermissionToggle(permission, checked); }}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        ) : (
+          <p className="mt-2 text-sm text-[var(--color-on-surface-variant)]">
+            {!capabilityCatalogReady || permissionsLoading ? t("capability:loading") : t("capability:packDetail.permissionsEmpty")}
+          </p>
+        )}
+        {permissionsError ? (
+          <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--color-error)]">
+            <span>{t("capability:permission.failed")}: {permissionsError}</span>
+            <Button size="sm" variant="outline" onClick={() => setPermissionsReloadToken((value) => value + 1)}>
+              {t("capability:retry")}
+            </Button>
+          </div>
+        ) : null}
+      </SurfaceCard>
       {hasRelations && <div className="grid gap-4 lg:grid-cols-2">
         {dependencies.length > 0 && <SurfaceCard className="min-w-0 p-4" aria-labelledby="capability-pack-dependencies">
           <h2 id="capability-pack-dependencies" className="text-sm font-medium">{pageT("dependencies")}</h2>

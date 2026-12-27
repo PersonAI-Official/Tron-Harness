@@ -17,9 +17,12 @@ impl SkillRegistryService {
         let _ = self.capabilities.set(resources);
     }
     pub(super) fn skill_available(&self, name: &str) -> bool {
-        self.capabilities
-            .get()
-            .is_none_or(|r| r.available("skill", name))
+        self.capabilities.get().is_none_or(|r| {
+            r.available(
+                crate::application::capability::CapabilityResourceKind::Skill,
+                name,
+            )
+        })
     }
 
     pub fn bind_agents(&self, agents: crate::application::agent::AgentManagementService) {
@@ -211,6 +214,19 @@ impl SkillRegistryService {
             .filter(|a| a.skill_name == name && a.enabled)
             .filter(|a| crate::domain::computer_use::skill_allowed(&a.agent_code, name, None))
             .map(|a| a.agent_code)
+            .collect())
+    }
+    /// All agents with an assignment row for `name`, including explicitly
+    /// disabled tombstones. Capability-pack reconcile reads this so automatic
+    /// non-isolated grants never restore a skill the user deselected (P2-7).
+    pub fn skill_assignment_agents(&self, name: &str) -> Result<BTreeSet<String>, SkillError> {
+        self.initialize_assignments()?;
+        let mut repo = self.repository.lock().unwrap();
+        Ok(repo
+            .list_assignments()?
+            .into_iter()
+            .filter(|assignment| assignment.skill_name == name)
+            .map(|assignment| assignment.agent_code)
             .collect())
     }
     /// Per-pack open skill-grant work: names of currently available pack skills

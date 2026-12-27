@@ -41,6 +41,7 @@ pub use variable_repository::SqliteVariableRepository;
 pub use workspace_repository::SqliteWorkspaceRepository;
 
 pub mod capability_queue_repository;
+pub mod capability_surface_grant_repository;
 pub mod capability_repository;
 
 mod assistant_repository;

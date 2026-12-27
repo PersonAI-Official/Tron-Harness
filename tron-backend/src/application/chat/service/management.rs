@@ -15,6 +15,7 @@ pub enum ChatSessionManagementSourceFilter {
     Task,
     Automation,
     Terminal,
+    PackPage,
 }
 
 /// Listing filters accepted by the management page. `None` means "all".
@@ -335,11 +336,14 @@ impl ChatService {
         if session.status != ChatSessionStatus::Active {
             return Err(ChatError::SessionArchived);
         }
-        if session.source_type != ChatSessionSourceType::Manual
-            || session.source_code.as_deref().is_some_and(|source| {
-                source.starts_with("__assistant:") || source.starts_with("__knowledge:")
-            })
-        {
+        // Capability page sessions are user-owned like manual chats and may be
+        // moved between workspace/topic containers.
+        if !matches!(
+            session.source_type,
+            ChatSessionSourceType::Manual | ChatSessionSourceType::PackPage
+        ) || session.source_code.as_deref().is_some_and(|source| {
+            source.starts_with("__assistant:") || source.starts_with("__knowledge:")
+        }) {
             return Err(ChatError::WorkspaceForbidden);
         }
         if session.directory_code.is_some() {

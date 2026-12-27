@@ -81,9 +81,7 @@ impl AgentRunContextBuilder {
                     self.management
                         .tools_by_codes(&aliases, locale)
                         .into_iter()
-                        .filter(|tool| {
-                            tool.availability_state == ToolAvailabilityState::Available
-                        }),
+                        .filter(|tool| tool.availability_state == ToolAvailabilityState::Available),
                 );
                 let mut seen = HashSet::new();
                 effective_tool_records.retain(|tool| seen.insert(tool.tool_code.clone()));
@@ -140,6 +138,7 @@ impl AgentRunContextBuilder {
                     &policy.selected_server_codes,
                     variable_values,
                     self.tool_registry.as_ref(),
+                    &policy.agent_code,
                 )
                 .await
                 .map_err(map_mcp_error)?;
@@ -161,13 +160,20 @@ impl AgentRunContextBuilder {
                     &materialization.tools,
                 )
                 .map_err(AgentInvocationError::RuntimeFailed)?;
-            // Runtime MCP tools are platform-category tools. Older cached
-            // records may not carry the classification, so normalize the
-            // in-memory copy before category-based filtering below.
+            // Runtime MCP tools carry no provenance in their descriptor. Apply
+            // the materialization metadata so pack-owned MCP tools keep
+            // `source.pack_id` + the `pack.<id>` category (matching the
+            // dedicated agent's `SelectedCategories` selection) while ordinary
+            // platform MCP tools remain `tron.platform`.
             for record in &mut discovered {
-                record.category = Some(crate::application::agent::builtin_category(
-                    "tron.platform",
-                ));
+                if let Some(pack_id) = materialization.pack_owners.get(&record.tool_name) {
+                    record.source.pack_id = Some(pack_id.clone());
+                }
+                record.category = materialization
+                    .categories
+                    .get(&record.tool_name)
+                    .cloned()
+                    .or_else(|| Some(crate::application::agent::builtin_category("tron.platform")));
             }
             for (descriptor, record) in materialization.descriptors.iter().zip(discovered) {
                 if self
@@ -197,13 +203,13 @@ impl AgentRunContextBuilder {
                     | ToolAssignmentMode::AllPlatformTools
                     | ToolAssignmentMode::SelectedTools => true,
                     ToolAssignmentMode::AllReadOnlyTools
-                    | ToolAssignmentMode::SelectedCategories => policy
-                        .tool_assignment_mode
-                        .selects_policy(
+                    | ToolAssignmentMode::SelectedCategories => {
+                        policy.tool_assignment_mode.selects_policy(
                             record,
                             &server_tool_codes,
                             &policy.selected_category_codes,
-                        ),
+                        )
+                    }
                 };
                 selected_by_mode
                     && permitted.contains(&tool.tool_name)

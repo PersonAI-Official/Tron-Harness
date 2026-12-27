@@ -1,4 +1,4 @@
-import { Archive, Copy, FolderInput, LoaderCircle, MessageCircleQuestion, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { Archive, Copy, FolderInput, LoaderCircle, MessageCircleQuestion, Pencil, Pin, PinOff, Puzzle, Trash2 } from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -60,6 +60,8 @@ const MessageItem = ({
   const sessionParams = new URLSearchParams({ sessionCode: session.sessionCode });
   if (session.workspaceCode) sessionParams.set("workspaceCode", session.workspaceCode);
   const sessionPath = `/chats?${sessionParams}`;
+  const isPackPage = session.sourceType?.toUpperCase() === "PACK_PAGE";
+  const packPageLabel = isPackPage ? t("capability:source.packPage") : null;
 
   useEffect(() => {
     if (!moveOpen || !session.workspaceCode) return;
@@ -248,6 +250,17 @@ const MessageItem = ({
                     </Tooltip>
                   ) : running ? <LoaderCircle aria-label={t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" /> : hasBackgroundTasks ? <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" /> : null}
                   <span className="min-w-0 line-clamp-2 break-words leading-snug" style={{ fontSize: "var(--tron-session-title-size, 1rem)" }}>{session.title}</span>
+                  {isPackPage ? (
+                    <span
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--color-outline-variant)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--color-on-surface-variant)]"
+                      title={session.sourceCode
+                        ? t("capability:source.packPageWithCode", { code: session.sourceCode })
+                        : packPageLabel ?? undefined}
+                    >
+                      <Puzzle size={11} aria-hidden="true" />
+                      <span className="max-w-[7rem] truncate">{packPageLabel}</span>
+                    </span>
+                  ) : null}
                 </Link>
               }
               right={

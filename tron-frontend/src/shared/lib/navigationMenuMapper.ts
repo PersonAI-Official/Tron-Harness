@@ -3,6 +3,7 @@ import { Folder, LoaderCircle, type LucideIcon, type LucideProps } from "lucide-
 import { DynamicIcon, iconNames, type IconName } from "lucide-react/dynamic";
 
 import { navigationPageRegistry } from "@/shared/constants/navigationPageRegistry";
+import { capabilityPagePath } from "@/domain/capability-pages/paths";
 import type { TronNavItem, TronNavSection } from "@/shared/types/ShellNavigation";
 import type {
   NavigationRuntimeMenu,
@@ -58,7 +59,10 @@ function mapMenu(menu: NavigationRuntimeMenu, locale: string): TronNavItem {
   const href = menu.menuType === "ExternalLink"
     ? menu.url ?? "#"
     : menu.menuType === "PackPage"
-      ? `/capability-pages/${(menu.pageCode ?? "").split("/").map(encodeURIComponent).join("/")}`
+      ? capabilityPagePath(
+          (menu.pageCode ?? "").split("/")[0] ?? "",
+          (menu.pageCode ?? "").split("/").slice(1).join("/"),
+        )
     : menu.menuType === "Internal"
       ? navigationPageRegistry[menu.pageCode ?? ""] ?? "#"
       : menu.menuType === "Widget"

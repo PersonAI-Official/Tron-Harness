@@ -15,8 +15,10 @@ pub struct SystemCliRuntime {
     command_name: String,
     kind: SystemAgentCliKind,
     working_directory: Option<String>,
-    dsh_workspace: Option<eliteforge_agent_capability_official_local_first::external::DshWorkspaceOptions>,
-    opencode_options: Option<eliteforge_agent_capability_official_local_first::external::OpenCodeOptions>,
+    dsh_workspace:
+        Option<eliteforge_agent_capability_official_local_first::external::DshWorkspaceOptions>,
+    opencode_options:
+        Option<eliteforge_agent_capability_official_local_first::external::OpenCodeOptions>,
 }
 impl SystemCliRuntime {
     pub fn new(
@@ -38,14 +40,18 @@ impl SystemCliRuntime {
     }
     pub(crate) fn with_dsh_workspace(
         mut self,
-        workspace: Option<eliteforge_agent_capability_official_local_first::external::DshWorkspaceOptions>,
+        workspace: Option<
+            eliteforge_agent_capability_official_local_first::external::DshWorkspaceOptions,
+        >,
     ) -> Self {
         self.dsh_workspace = workspace;
         self
     }
     pub(crate) fn with_opencode_options(
         mut self,
-        options: Option<eliteforge_agent_capability_official_local_first::external::OpenCodeOptions>,
+        options: Option<
+            eliteforge_agent_capability_official_local_first::external::OpenCodeOptions,
+        >,
     ) -> Self {
         self.opencode_options = options;
         self

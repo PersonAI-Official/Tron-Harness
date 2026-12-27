@@ -832,15 +832,13 @@ impl FrameworkHost {
     /// disk. The package files were committed before the interruption, so the
     /// remaining work is clearing the failure notice and making sure the pack
     /// is enabled again.
-    async fn finish_interrupted_install(
-        &self,
-        item: &CapabilityQueueItem,
-    ) -> Result<bool, String> {
+    async fn finish_interrupted_install(&self, item: &CapabilityQueueItem) -> Result<bool, String> {
         self.clear_pack_failure(&item.pack_id);
         if self.is_pack_active(&item.pack_id) {
             return Ok(true);
         }
-        self.set_pack_enabled(&item.pack_id, true, &item.locale).await?;
+        self.set_pack_enabled(&item.pack_id, true, &item.locale)
+            .await?;
         Ok(self.is_pack_active(&item.pack_id))
     }
 
@@ -1071,10 +1069,9 @@ impl FrameworkHost {
                 });
             }
             if item.release_id.is_none()
-                || item
-                    .expected_sha256
-                    .as_deref()
-                    .is_none_or(|sha| !crate::application::capability::github_registry::is_hex_sha256(sha))
+                || item.expected_sha256.as_deref().is_none_or(|sha| {
+                    !crate::application::capability::github_registry::is_hex_sha256(sha)
+                })
             {
                 return Some(QueueFailure {
                     message: tron_i18n::t!(
@@ -1300,8 +1297,11 @@ impl FrameworkHost {
         let (title, body) = if has_unassigned_skills {
             let skills = unassigned_skill_notice(&unassigned_skills);
             (
-                tron_i18n::t!("capabilities.queue.unassigned_skills_title", locale = locale)
-                    .into_owned(),
+                tron_i18n::t!(
+                    "capabilities.queue.unassigned_skills_title",
+                    locale = locale
+                )
+                .into_owned(),
                 tron_i18n::t!(
                     "capabilities.queue.unassigned_skills_body",
                     locale = locale,
@@ -1320,7 +1320,8 @@ impl FrameworkHost {
                     ),
                 ),
                 (CapabilityQueueOperation::Disable, _) => (
-                    tron_i18n::t!("capabilities.queue.disabled_title", locale = locale).into_owned(),
+                    tron_i18n::t!("capabilities.queue.disabled_title", locale = locale)
+                        .into_owned(),
                     tron_i18n::t!(
                         "capabilities.queue.disabled_body",
                         locale = locale,
@@ -1328,7 +1329,8 @@ impl FrameworkHost {
                     ),
                 ),
                 (CapabilityQueueOperation::Uninstall, _) => (
-                    tron_i18n::t!("capabilities.queue.uninstalled_title", locale = locale).into_owned(),
+                    tron_i18n::t!("capabilities.queue.uninstalled_title", locale = locale)
+                        .into_owned(),
                     tron_i18n::t!(
                         "capabilities.queue.uninstalled_body",
                         locale = locale,
@@ -1336,7 +1338,8 @@ impl FrameworkHost {
                     ),
                 ),
                 (CapabilityQueueOperation::Install, Ok(true)) => (
-                    tron_i18n::t!("capabilities.queue.installed_title", locale = locale).into_owned(),
+                    tron_i18n::t!("capabilities.queue.installed_title", locale = locale)
+                        .into_owned(),
                     tron_i18n::t!(
                         "capabilities.queue.installed_body",
                         locale = locale,
@@ -1357,7 +1360,8 @@ impl FrameworkHost {
                     )
                 }
                 (CapabilityQueueOperation::Install, Ok(false)) => (
-                    tron_i18n::t!("capabilities.queue.installed_title", locale = locale).into_owned(),
+                    tron_i18n::t!("capabilities.queue.installed_title", locale = locale)
+                        .into_owned(),
                     tron_i18n::t!(
                         "capabilities.queue.installed_disabled_body",
                         locale = locale,
@@ -1378,10 +1382,7 @@ impl FrameworkHost {
         };
         // A removed or uninstalled package has no detail page to open.
         let href = if has_unassigned_skills {
-            format!(
-                "/settings/capability-packs/{}?assignSkills=1",
-                item.pack_id
-            )
+            format!("/settings/capability-packs/{}?assignSkills=1", item.pack_id)
         } else if item.operation == CapabilityQueueOperation::Uninstall
             || (item.operation == CapabilityQueueOperation::Install && outcome.is_err())
         {

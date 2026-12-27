@@ -103,6 +103,31 @@ export function buildApiUrl(
   queryParams: EndpointParams = {},
 ) {
   const resolvedPath = path.replace(/\{([^}]+)\}/g, (_, key: string) => encodeURIComponent(String(pathParams[key] ?? "")));
+  return buildUrlFromResolvedPath(resolvedPath, pathParams, queryParams);
+}
+
+/**
+ * Build an API URL from an already-resolved pathname without expanding
+ * `{...}` template placeholders: braces stay literal path characters (encoded
+ * by `URL`). Shares the query and chat workspace fallback semantics with
+ * {@link buildApiUrl}.
+ *
+ * Use this when the exact pathname was validated/authorized upstream (e.g. the
+ * capability bridge): re-expanding it could rewrite the request after the
+ * authorization decision.
+ */
+export function buildResolvedApiUrl(
+  path: string,
+  queryParams: EndpointParams = {},
+) {
+  return buildUrlFromResolvedPath(path, {}, queryParams);
+}
+
+function buildUrlFromResolvedPath(
+  resolvedPath: string,
+  pathParams: EndpointParams,
+  queryParams: EndpointParams,
+) {
   const url = new URL(`${getApiBaseUrl()}${resolvedPath}`, window.location.origin);
 
   Object.entries(queryParams).forEach(([key, value]) => {

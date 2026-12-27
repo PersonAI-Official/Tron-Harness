@@ -15,6 +15,15 @@ impl AgentManagementService {
             return Err(AgentManagementError::BuiltinAgentReadOnly);
         }
         if self
+            .capability_resource(
+                crate::application::capability::CapabilityResourceKind::Agent,
+                agent_code,
+            )
+            .is_some()
+        {
+            return Err(AgentManagementError::PlatformAgentReadOnly);
+        }
+        if self
             .repository()
             .list_platform_internal_agent_configs()?
             .iter()
@@ -103,6 +112,11 @@ impl AgentManagementService {
                     .iter()
                     .filter(|tool| {
                         crate::domain::computer_use::tool_allowed(&agent_code, tool)
+                            && !super::pack_agents::tool_excluded_by_pack_isolation(
+                                &agent_code,
+                                mode,
+                                tool,
+                            )
                             && mode.includes_policy(
                                 tool,
                                 &selected,

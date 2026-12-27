@@ -84,80 +84,12 @@ impl FrameworkHost {
             let installed = manager
                 .install_bytes(&bytes, policy)
                 .map_err(|e| e.to_string())?;
-            let id = &installed.manifest.id;
-            let contribution =
-                super::host_navigation::read_navigation(&installed.path, &installed.manifest)?;
-            if let Some(navigation) = host.0.navigation.get() {
-                navigation.validate_pack(id, &contribution)?;
-            } else if !contribution.domains.is_empty() || !contribution.menus.is_empty() {
-                return Err("navigation service is unavailable".into());
-            }
-            if let Some(skills) = host.0.skill_registry.get() {
-                let roots = installed
-                    .manifest
-                    .skills
-                    .iter()
-                    .map(|path| installed.path.join(path))
-                    .collect::<Vec<_>>();
-                skills
-                    .validate_pack_directories(id, &roots)
-                    .map_err(|e| e.to_string())?;
-            }
-            if let (Some(mcp), Some(resources)) =
-                (host.0.mcp.get(), host.0.capability_resources.get())
-            {
-                let existing = mcp
-                    .list_platform_servers(crate::domain::mcp::PlatformMcpServerListQuery {
-                        search: None,
-                        status: None,
-                    })
-                    .map_err(|e| e.to_string())?
-                    .into_iter()
-                    .map(|server| server.server_code)
-                    .collect::<std::collections::BTreeSet<_>>();
-                for declaration in &installed.manifest.mcp {
-                    let owner = resources.resource("mcp", &declaration.id)?;
-                    if owner.as_ref().is_some_and(|owner| &owner.pack_id != id)
-                        || (owner.is_none() && existing.contains(&declaration.id))
-                    {
-                        return Err(format!(
-                            "MCP {} conflicts with an existing server",
-                            declaration.id
-                        ));
-                    }
-                }
-            }
-            if let Some(management) = host.0.agent_management.get() {
-                let mut catalog = super::host_tool_catalog::ImportedToolCatalog::default();
-                catalog.add(&installed.manifest);
-                let resources = host.0.capability_resources.get();
-                management.validate_tool_catalog_entries(catalog.entries(), |tool| {
-                    match tool.source.pack_id.as_deref() {
-                        Some(owner) => {
-                            FrameworkHost::builtin_pack(owner)
-                                || resources.is_some_and(|r| {
-                                    r.resource("tool", &tool.tool_code)
-                                        .ok()
-                                        .flatten()
-                                        .is_some_and(|owned| owned.pack_id == owner)
-                                })
-                        }
-                        None => {
-                            tool.source.plugin_id.is_some() || tool.source.provider_id.is_some()
-                        }
-                    }
-                })?;
-                if let Some(resources) = resources {
-                    for (entry, _) in catalog.entries() {
-                        let owner = resources.resource("tool", &entry.descriptor.id)?;
-                        if owner.as_ref().is_some_and(|owned| &owned.pack_id != id) {
-                            return Err(format!(
-                                "Tool {} conflicts with another tool",
-                                entry.descriptor.id
-                            ));
-                        }
-                    }
-                }
+            for contribution in super::host_pack_contributions::PACK_CONTRIBUTIONS {
+                tracing::trace!(
+                    contribution = contribution.name(),
+                    "validating capability pack contribution"
+                );
+                contribution.validate_import(&host, &installed, probe_backend)?;
             }
             // Validate the native identity/protocol before committing files or
             // disabling an existing version, but never execute untrusted native
@@ -174,7 +106,17 @@ impl FrameworkHost {
                 )
                 .map_err(|e| e.to_string())?;
                 runtime.block_on(async {
-                    let ready = instance.peer().await.map_err(|e| e.to_string());
+                    // Tier 2b WASM packages have no sidecar process to
+                    // handshake with: probe their guest tool provider instead.
+                    let ready = if instance.has_wasm_backend() {
+                        instance
+                            .wasm_list_tools()
+                            .await
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    } else {
+                        instance.peer().await.map(|_| ()).map_err(|e| e.to_string())
+                    };
                     let shutdown = instance.shutdown().await.map_err(|e| e.to_string());
                     ready?;
                     shutdown

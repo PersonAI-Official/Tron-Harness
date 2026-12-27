@@ -33,16 +33,29 @@ pub async fn restore_session(
 pub async fn create_session(
     State(state): State<AppState>,
     auth: RequestAuthContext,
+    headers: axum::http::HeaderMap,
     Json(request): Json<CreateChatSessionCommand>,
 ) -> Response {
     if normalized_required(request.workspace_code.clone()).is_none() {
         return chat_error_response(ChatError::WorkspaceRequired);
     };
 
-    match state
-        .chats
-        .create_session(request, Some(auth.user().user_code.clone()))
-    {
+    // R2-P1-1: `X-Tron-Capability-Pack` is a host-verified binding (the global
+    // capability guard already validated the header and pack activity). Pass
+    // it into the service so a pack-originated request can only create a
+    // `PACK_PAGE` session owned by that same pack.
+    let capability_pack_id = headers
+        .get(crate::application::capability::route_permissions::CAPABILITY_PACK_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+
+    match state.chats.create_session_for_capability_pack(
+        request,
+        Some(auth.user().user_code.clone()),
+        capability_pack_id.as_deref(),
+    ) {
         Ok(session) => (StatusCode::CREATED, Json(ApiResponse::success(session))).into_response(),
         Err(error) => chat_error_response(error),
     }
@@ -55,7 +68,10 @@ pub async fn archive_session(
 ) -> Response {
     match state.chats.archive_session(&session_code) {
         Ok(session) => {
-            state.agent_framework.stop_all_session_command_tasks(&session_code).await;
+            state
+                .agent_framework
+                .stop_all_session_command_tasks(&session_code)
+                .await;
             Json(ApiResponse::success(session)).into_response()
         }
         Err(error) => chat_error_response(error),
@@ -75,7 +91,10 @@ pub async fn delete_session(
     .await
     {
         Ok(Ok(_)) => {
-            state.agent_framework.stop_all_session_command_tasks(&code).await;
+            state
+                .agent_framework
+                .stop_all_session_command_tasks(&code)
+                .await;
             Json(ApiResponse::protocol_success(EmptyData {})).into_response()
         }
         Ok(Err(error)) => chat_error_response(error),
@@ -178,7 +197,11 @@ fn parse_artifact_actions(value: Option<&str>) -> Option<Vec<crate::domain::chat
             actions.push(action);
         }
     }
-    if actions.is_empty() { None } else { Some(actions) }
+    if actions.is_empty() {
+        None
+    } else {
+        Some(actions)
+    }
 }
 
 pub async fn list_messages(
@@ -247,7 +270,10 @@ pub async fn answer_user_input(
         return chat_error_response(ChatError::UserInputRequestNotFound);
     }
     if !request.resume.is_empty()
-        && !request.resume.iter().any(|entry| entry.interrupt_id == request_code)
+        && !request
+            .resume
+            .iter()
+            .any(|entry| entry.interrupt_id == request_code)
     {
         return chat_error_response(ChatError::UserInputAnswerInvalid(
             "response identity does not match the interaction".into(),
@@ -291,8 +317,10 @@ pub async fn answer_user_input(
         Ok(command) => command,
         Err(error) => return chat_error_response(error),
     };
-    if request.client_capabilities.is_some() {command.client_capabilities=request.client_capabilities;}
-    command.a2ui_metadata=request.a2ui_metadata;
+    if request.client_capabilities.is_some() {
+        command.client_capabilities = request.client_capabilities;
+    }
+    command.a2ui_metadata = request.a2ui_metadata;
     stream_message_command(state, auth, session_code, command).await
 }
 

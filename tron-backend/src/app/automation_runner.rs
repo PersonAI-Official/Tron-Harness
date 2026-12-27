@@ -250,6 +250,7 @@ async fn run_automation_with_main_agent(
                 source_type: Some(ChatSessionSourceType::Automation),
                 source_code: Some(automation.automation_code.clone()),
                 agent_code: Some(resolved_runtime.agent_code.clone()),
+                page_context: None,
             },
             None,
         )

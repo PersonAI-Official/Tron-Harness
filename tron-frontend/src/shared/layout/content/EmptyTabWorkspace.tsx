@@ -1,5 +1,9 @@
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
+import { SlotOutlet, useCapabilityCatalog } from "@/domain/capability-ui";
+import { buildCapabilityRouteInfo } from "@/domain/capability-pages/paths";
 import { ModelSetupGuideNotice } from "@/domain/model/components/ModelSetupGuide";
 import { useModelSetupGuard } from "@/domain/model/components/ModelSetupGuardProvider";
 import { useModelReadiness } from "@/domain/model/hooks/useModelReadiness";
@@ -17,6 +21,14 @@ export function EmptyTabWorkspace() {
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.userAgent);
   const newSessionBinding = bindings.newSession;
   const showSetupGuide = Boolean(readiness && !readiness.chatReady);
+  const { packs } = useCapabilityCatalog();
+  const location = useLocation();
+  const capabilityRouteInfo = useMemo(
+    () => buildCapabilityRouteInfo(location.pathname, location.search),
+    [location.pathname, location.search],
+  );
+  const hasWorkspaceHomeSurfaces = packs.some((pack) =>
+    pack.surfaces.some((surface) => surface.slot === "workspace.home"));
 
   return (
     <section className="tron-workspace-start" aria-label={t("shell:workspaceStart.title")} data-testid="tron-empty-tab-workspace">
@@ -63,6 +75,11 @@ export function EmptyTabWorkspace() {
           </div>
         )}
       </MotionReveal>
+      {hasWorkspaceHomeSurfaces ? (
+        <div className="mt-8 w-full max-w-[36rem] text-left" data-capability-workspace-home>
+          <SlotOutlet name="workspace.home" route={capabilityRouteInfo} />
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -67,7 +67,11 @@ pub(super) fn manifest_contents(
         };
         let mut item = content("OAuthProvider", &provider.id, description);
         item.display_name = provider.display_name.clone();
-        item.provides = provider.scopes.iter().map(|scope| scope.id.clone()).collect();
+        item.provides = provider
+            .scopes
+            .iter()
+            .map(|scope| scope.id.clone())
+            .collect();
         item
     }));
     items.extend(
@@ -201,14 +205,14 @@ pub(super) fn navigation_contents(
 ) -> Result<Vec<CapabilityContentInfo>, String> {
     let navigation = super::super::host::host_navigation::read_navigation(path, manifest)?;
     let mut items = Vec::new();
-    for page in super::super::host::host_pages::read_pages(path, manifest)? {
-        let title = page
-            .title
-            .get(tron_i18n::Locale::from_raw(locale).as_str())
-            .cloned()
-            .unwrap_or_else(|| page.id.clone());
-        let mut item = content("Page", &page.id, "");
-        item.display_name = title;
+    for surface in super::super::host::host_surfaces::read_surfaces(path, manifest)? {
+        // Which slots contribute pages to the content catalog is part of the
+        // slot spec, not a hardcoded slot comparison here.
+        let Some(kind) = surface.slot_spec().and_then(|spec| spec.catalog_kind) else {
+            continue;
+        };
+        let mut item = content(kind, &surface.id, "");
+        item.display_name = surface.title_for(locale);
         items.push(item);
     }
     for domain in &navigation.domains {

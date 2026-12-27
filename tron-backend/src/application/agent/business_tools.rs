@@ -11,18 +11,10 @@ pub(crate) use productivity_tools::office_format_decoders;
 use crate::domain::agent::{EffectiveTool, Tool, ToolError, ToolRegistry};
 use crate::{
     application::{
-        automation::AutomationService,
-        chat::ChatService,
-        mcp::McpService,
-        project::ProjectService,
-        prompt::PromptService,
-        resource::ResourceService,
-        short_term_memory::ShortTermMemoryService,
-        skill::SkillRegistryService,
-        task::TaskService,
-        topic::TopicService,
-        variable::VariableService,
-        workspace::WorkspaceService,
+        automation::AutomationService, chat::ChatService, mcp::McpService, project::ProjectService,
+        prompt::PromptService, resource::ResourceService,
+        short_term_memory::ShortTermMemoryService, skill::SkillRegistryService, task::TaskService,
+        topic::TopicService, variable::VariableService, workspace::WorkspaceService,
     },
     domain::agent::ToolCatalogRecord,
 };
@@ -144,10 +136,7 @@ pub(crate) fn framework_file_reference_range(
     resources: &crate::application::resource::ResourceService,
     offset: u64,
     max_bytes: usize,
-) -> Result<
-    eliteforge_agent_core::ReferencedFileRange,
-    crate::domain::agent::ToolError,
-> {
+) -> Result<eliteforge_agent_core::ReferencedFileRange, crate::domain::agent::ToolError> {
     let locale = context.locale.as_str();
     match reference.get("kind").and_then(serde_json::Value::as_str) {
         Some("session_attachment") => {
@@ -173,14 +162,12 @@ pub(crate) fn framework_file_reference_range(
                 max_bytes as u64,
             )
             .map_err(|error| {
-                crate::domain::agent::ToolError::ExecutionFailed(
-                    tron_i18n::t!(
-                        "agent_runtime.tool.file_access.attachment_read_failed",
-                        locale = locale,
-                        attachment_code = attachment_code,
-                        detail = error
-                    ),
-                )
+                crate::domain::agent::ToolError::ExecutionFailed(tron_i18n::t!(
+                    "agent_runtime.tool.file_access.attachment_read_failed",
+                    locale = locale,
+                    attachment_code = attachment_code,
+                    detail = error
+                ))
             })?;
             Ok(eliteforge_agent_core::ReferencedFileRange {
                 name: record.file_name.clone(),
@@ -215,11 +202,8 @@ pub(crate) fn framework_file_reference_range(
             ),
         )),
         None => Err(crate::domain::agent::ToolError::ExecutionFailed(
-            tron_i18n::t!(
-                "agent_runtime.tool.file_ref.kind_required",
-                locale = locale
-            )
-            .into_owned(),
+            tron_i18n::t!("agent_runtime.tool.file_ref.kind_required", locale = locale)
+                .into_owned(),
         )),
     }
 }

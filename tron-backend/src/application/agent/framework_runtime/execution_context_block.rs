@@ -382,14 +382,20 @@ async fn fit_execution_context_to_budget(
 ) -> Result<Option<fw::Message>, fw::AgentError> {
     // Tier 1: Simplify or drop `<page-context>`.
     if payload.page.is_some() {
-        for field in 0..5 {
+        for field in 0..8 {
             if let Some(page) = payload.page.as_mut() {
                 match field {
                     0 => page.tab_title = None,
                     1 => page.workspace_name = None,
                     2 => page.title = None,
                     3 => page.workspace_code = None,
-                    _ => page.target = None,
+                    4 => page.target = None,
+                    5 => page.data = None,
+                    6 => page.summary = None,
+                    _ => {
+                        page.pack_id = None;
+                        page.surface_id = None;
+                    }
                 }
             }
             if let Some(msg) = fits_budget(payload, max_tokens, model, estimator).await? {

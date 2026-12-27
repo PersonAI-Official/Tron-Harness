@@ -3,8 +3,7 @@ use serde_json::json;
 use crate::domain::agent::{ToolAvailabilityState, ToolOperationKind};
 
 use super::{
-    ToolCatalogDefinition, file_source_selector_schema,
-    saved_file_reference_schema, schema,
+    ToolCatalogDefinition, file_source_selector_schema, saved_file_reference_schema, schema,
 };
 
 pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {

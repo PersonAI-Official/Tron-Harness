@@ -1,11 +1,11 @@
 //! Tron product harness system pack (`tron.harness`).
 use super::super::super::{context::TronContext, tools::HarnessTools};
-use crate::application::agent::tool_catalog::HARNESS_TOOL_PROVIDER_ID;
 use super::super::{FrameworkHost, connector_tools, host_environment::OptionalToolAudit};
 use super::{
     HostCapabilityPack, HostContentMeta, HostExtensionMeta, HostPackBuildContext, HostPackMeta,
     HostPluginMeta, PackLifecycle, SMART_TOOL_POLICY_KEY,
 };
+use crate::application::agent::tool_catalog::HARNESS_TOOL_PROVIDER_ID;
 use async_trait::async_trait;
 use eliteforge_agent_core as fw;
 use eliteforge_agent_core::ToolProvider;
@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::sync::{Arc, OnceLock, Weak};
 
 const AUDIT_EXTENSION_ID: &str = "tron.tool.audit";
+const PACK_EVENTS_EXTENSION_ID: &str = "tron.harness.pack-events";
 
 pub(super) struct TronHarnessPack;
 
@@ -73,6 +74,16 @@ const TRON_HARNESS_PLUGINS: &[HostPluginMeta] = &[
         name_key: "agent_runtime.capability.plugin.tool_audit",
         description: "Record tool invocation audit events when audit logging is enabled",
         provides: &["OptionalToolAudit"],
+        provider_id: None,
+        required: false,
+        fallback_context_assembler: false,
+        provides_pack_resources_and_skills: false,
+    },
+    HostPluginMeta {
+        id: PACK_EVENTS_EXTENSION_ID,
+        name_key: "capability_ui.plugin.pack_events.name",
+        description: "Publish capability pack tool and invalidation events to surface subscribers",
+        provides: &["PackEventHub"],
         provider_id: None,
         required: false,
         fallback_context_assembler: false,
@@ -175,7 +186,52 @@ const TRON_HARNESS_EXTENSIONS: &[HostExtensionMeta] = &[
         plugin_id: Some("tron.harness.audit"),
         required: false,
     },
+    HostExtensionMeta {
+        implementation_id: PACK_EVENTS_EXTENSION_ID,
+        raw_extension_point: "framework.tool-middleware",
+        extension_name: "Observe",
+        implementation: "PackEvent middleware",
+        description: "Capability pack event middleware",
+        description_key: Some("capability_ui.extension.pack_events.description"),
+        provider: "Tron",
+        plugin_id: Some("tron.harness.pack-events"),
+        required: false,
+    },
 ];
+
+/// Publishes `tool.completed` on the shared [`PackEventHub`] whenever a
+/// pack-owned tool completes during an Agent run (success or failure).
+struct PackEventMiddleware(super::super::WeakFrameworkHost);
+
+#[async_trait]
+impl fw::ToolMiddleware for PackEventMiddleware {
+    async fn intercept(
+        &self,
+        invocation: &fw::ToolInvocationContext<'_>,
+        next: fw::ToolNext<'_>,
+    ) -> Result<fw::ToolOutput, fw::ToolError> {
+        let result = next.run().await;
+        let ok = match &result {
+            Ok(output) => !output.is_error,
+            Err(_) => false,
+        };
+        if let Some(host) = self.0.upgrade() {
+            // The middleware plugin is compiled in unconditionally, while the
+            // implementation switch is user-controlled (required: false). Respect
+            // the live switch so disabling `tron.harness.pack-events` really stops
+            // publishing pack tool events.
+            if host.is_implementation_enabled(PACK_EVENTS_EXTENSION_ID) {
+                let tool_id = invocation.descriptor.id.as_str();
+                let call_name = invocation.descriptor.call_name.as_str();
+                if let Some(pack_id) = host.surface_tool_pack(tool_id, call_name) {
+                    host.pack_event_hub()
+                        .publish_tool_completed(&pack_id, call_name, call_name, ok);
+                }
+            }
+        }
+        result
+    }
+}
 
 #[async_trait]
 impl HostCapabilityPack for TronHarnessPack {
@@ -222,8 +278,8 @@ impl HostCapabilityPack for TronHarnessPack {
     }
 
     fn skill_sources(&self) -> Result<Vec<fw::CapabilitySkillSource>, String> {
-        let pack = tron_harness_capability::TronHarness::new(Arc::new(HarnessTools), [])
-            .capability_pack();
+        let pack =
+            tron_harness_capability::TronHarness::new(Arc::new(HarnessTools), []).capability_pack();
         Ok(fw::CapabilityPack::registry_skill_sources(&pack))
     }
 
@@ -266,6 +322,10 @@ impl HostCapabilityPack for TronHarnessPack {
             .plugin(fw::ToolMiddlewarePlugin::new(
                 "tron.harness.audit",
                 OptionalToolAudit(host.0.observe_enabled.clone()),
+            ))
+            .plugin(fw::ToolMiddlewarePlugin::new(
+                PACK_EVENTS_EXTENSION_ID,
+                PackEventMiddleware(host.weak()),
             ));
         for decoder in crate::application::agent::business_tools::office_format_decoders() {
             builder = builder.plugin(decoder);

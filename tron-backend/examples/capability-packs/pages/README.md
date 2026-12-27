@@ -1,36 +1,137 @@
-# 能力包隔离页面示例
+# 番茄专注工作台 · Pomodoro Focus
 
-本示例提供两个可直接导入的静态页面。启用能力包后，在导航领域中选择“页面示例”。页面计数器可用于观察主题、语言切换是否保留当前页面状态。
+Tron 的端到端参考能力包（`example.pomodoro-focus`）：一个沙箱化的 WASM 番茄钟后端 +
+一个自带专属内部 Agent + 一份 Skill + **全部 11 个原生插槽** + 一个 `mode: "iframe"`
+整页详情页。它同时是 `tron/surfaces.json`、`tron/agents.json`、`tron/navigation.json`
+以及 `window.__TRON_UI_RUNTIME__` 写法的活参考。
 
-在仓库根目录运行 `make capability-pages-example`，生成 `output/capability-pages-example.zip`，再从设置中的能力包管理导入。升级版本时修改 manifest 的 version 后重新打包；升级后需要重新启用。
+## 目录
 
-## 页面和菜单声明
-
-`manifest.json` 的 resources 必须包含 `tron/pages.json`、`tron/navigation.json` 及每个页面资源文件（resources 不接受目录）。`tron/pages.json` 使用 version=1，每个页面声明 id、title（zh-CN/en-US）、root 和 entry。页面 ID 允许字母、数字、下划线和连字符，最长 64 字符。
-
-`tron/navigation.json` 中使用 menuType=`PackPage`，pageCode 填本包页面 ID。导入时由宿主限定包身份，不能引用其他包或替换内置页面。其他导航规则见相邻 navigation 示例。
-
-每个页面根目录最多 256 个文件、总大小最多 16 MiB；最多声明 32 个页面。禁止符号链接、越界路径、远程资源和 CDN。HTML 最多一个脚本入口，使用 IIFE 格式；支持本地 CSS、图片和字体。不支持 ES module、动态 import、CSS @import、srcset、表单和嵌套 iframe。资源引用相对于声明它的 HTML/CSS 文件解析，不使用绝对地址、查询参数或片段。
-
-React 作者可参考 react-source：在独立开发目录安装 React、React DOM、Vite 和 TypeScript 后，用示例 Vite 配置生成单文件 IIFE。HTML 中放置 `<div id="root"></div>` 并引用生成的 react-page.js。协议不绑定 React；开发源码不要放进 ui 资源根目录。
-
-## 页面上下文
-
-宿主在页面业务脚本之前注入只读 `window.tronPage`：
-
-```js
-const unsubscribe = window.tronPage.onContext(context => {
-  console.log(context.packId, context.pageId, context.locale, context.appearance);
-});
+```text
+pages/                         ← 真正被打包（zip）的能力包根目录
+  manifest.json
+  README.md
+  skills/pomodoro-focus/SKILL.md
+  tron/surfaces.json           ← version 1 的插槽声明（entry/style/13 个 surface）
+  tron/agents.json             ← version 1 的专属内部 Agent（隔离模式）
+  tron/navigation.json         ← 2 个 PackPage + 1 个 Widget（pack:…/focus-widget）
+  ui/client.js                 ← 单文件 ES module，window.__TRON_UI_RUNTIME__；12 个原生组件
+  ui/client.css                ← 仅使用宿主主题 CSS 变量
+  ui/details.html              ← iframe 页面：普通 <form onSubmit> + 内联 JS + MessageChannel 桥
+  wasm/pomodoro.wasm           ← wasm32-wasip2 组件（由下方源码构建后复制）
+pomodoro-wasm/                 ← WASM 源码（不打包，避免 zip 体积膨胀）
+  Cargo.toml  src/lib.rs  Cargo.lock
 ```
 
-protocolVersion 为 1；context 在首次握手前为空。onContext 在已有上下文时立即回调，并返回取消订阅函数。主题颜色使用宿主推送的 `--color-*` CSS 变量，语言区域写入 document.lang。
+`manifest.json.resources` 只列出**文件**（`manifest.json` 本身和 `skills` 目录由框架按
+`skills: ["skills"]` 单独校验）；`tron/surfaces.json` 中的 `entry`、`style` 与所有 `ui/*`
+静态资源都在 `ui/` 下并且出现在 `resources` 里。`pomodoro-wasm/` 在 `pages/` 之外，
+因此 `build_capability_archive` 不会把它或 `target/` 打进 zip。
 
-桥接先验证来源窗口和当前实例，再建立 MessageChannel。专用通道只发送 context，不提供 API、工具、令牌、存储或业务数据。页面脚本异常会显示加载失败。页面离开、停用、更新或卸载后会销毁 iframe 和资源；切回标签页创建新实例，页面应自行处理临时状态丢失。
+## 快速开始
 
-## HTTP 接口
+```sh
+# 一条命令：重编 pomodoro-wasm → 复制新产物到 pages/wasm/pomodoro.wasm →
+# 校验 tron/{surfaces,agents,navigation}.json → 打包 zip
+cd Tron
+make capability-pages-example
+# → output/capability-pages-example.zip
+```
 
-- `GET /api/v1/capabilities/packs/{id}/pages`：启用包的页面目录。
-- `GET /api/v1/capabilities/packs/{id}/pages/{page}`：页面描述、包版本、资源摘要及 base64 静态资源。响应使用 Tron ApiResponse，禁止缓存，由宿主 HTTP 客户端读取。
+`examples/package_pages.rs` 会先以 `cargo build --target wasm32-wasip2 --release`
+重编 `pomodoro-wasm`（不会打包旧 `.wasm`），然后按 Tron 后端接受的形状校验
+`tron/surfaces.json`、`tron/agents.json`、`tron/navigation.json`（包括导航
+目标必须落在已声明的插槽上），最后才交给 Framework 的
+`build_capability_archive` 写 zip。失败时不会覆盖旧 zip。
 
-宿主用 sandbox=allow-scripts 的 srcdoc 文档加载页面。CSP 限制脚本、资源和网络请求；插件没有父页面 DOM 和登录凭据访问权。不要将 iframe 隔离视为操作系统沙箱。能力包更新事件及窗口重新获得焦点都会复核当前版本，失效页面需重新启用后打开。
+在 Tron 的「设置 → 能力包」里导入 `output/capability-pages-example.zip` 并启用。
+升级时修改 `manifest.json.version` 后重新打包；已安装版本不可变。
+
+> 需要 Rust 的 `wasm32-wasip2` target：`rustup target add wasm32-wasip2`。
+> WASM crate 以 path 依赖引用本仓库的
+> `eliteforge-agent-framework/crates/framework/eliteforge-agent-capability-wasm-sdk`，
+> 自身带空的 `[workspace]` 表，不进入 Tron 的构建图。
+
+## WASM 后端工具（Tier 2b）
+
+`wasm/pomodoro.wasm` 实现 `tron:capability@1.0.0` 的 `tool-provider`，在 WASM 线性内存中
+维护一份番茄钟状态机（`phase` `focus`/`break`、`running`、`remainingSeconds`、
+`durationSeconds`、`completedSessions`、`startedAt`）。宿主对每个活跃实例复用同一个
+wasmtime store，所以状态在多次工具调用之间保留；每个调用都按墙钟时间懒推进
+（`pomodoro_status` 也能反映无人看管期间流逝的时间）。
+
+| 工具 | 类型 | 参数 | 行为 |
+| --- | --- | --- | --- |
+| `pomodoro_start` | command | `minutes?` 1–180（默认 25 或上次时长），`breakMinutes?` 1–60（默认 5） | 开始/重启一段专注。**暂停时**不带 `minutes` 调用 = 继续剩余时间；带 `minutes` = 开始新的专注时段。专注归零 → `completedSessions + 1` 并自动进入休息；休息结束 → 回到空闲专注。 |
+| `pomodoro_status` | query | 无 | 返回 `{phase, running, remainingSeconds, durationSeconds, completedSessions, startedAt, focusMinutes, breakMinutes, progress, now, summary}`。 |
+| `pomodoro_pause` | command | 无 | 暂停，保留剩余时间；`pomodoro_start`（不带 minutes）继续。 |
+| `pomodoro_reset` | command | `clearStats?` 默认 false | 回到空闲的全长专注计时，默认保留 `completedSessions`；`clearStats: true` 时清零。 |
+
+Agent 对话中看到的调用名带包命名空间：
+`example.pomodoro-focus__pomodoro_start` / `__pomodoro_status` / `__pomodoro_pause` /
+`__pomodoro_reset`（WasmToolProvider 的 namespace 是 manifest id）。
+
+前端 `ui/client.js` 直调的是 surfaces 端点（无需 `manifest.tools` 声明）：
+
+```text
+POST /api/v1/capabilities/packs/example.pomodoro-focus/tools/pomodoro_start/invoke
+     body: { "arguments": { "minutes": 25, "breakMinutes": 5 } }
+  →  data: { toolName: "…__pomodoro_start", callName: "…__pomodoro_start", ok: true, output: <状态 JSON> }
+```
+
+并订阅 `GET /api/v1/capabilities/packs/example.pomodoro-focus/events` 的 SSE
+（`tool.completed` / `pack.invalidated`）。任何入口（包括对话里的番茄钟助手）完成一次
+番茄钟工具调用，所有插槽都会通过 SSE 即时刷新倒计时。
+
+## 11 个原生插槽（13 个 surface）
+
+| slot | surface id | 组件与行为 |
+| --- | --- | --- |
+| `page`（native，keepAlive） | `dashboard` | 工作台：圆环倒计时、开始/暂停/继续/重置、快捷时长、今日统计、专注任务、笔记、iframe 详情页入口、助手入口；写入 `ctx.context.setPageContext`。 |
+| `page`（iframe） | `details` | `ui/details.html`：无 action/method 的普通 `<form onSubmit>` + `preventDefault`，内联 JS，经 `window.tronPage.request` 调工具、`setPageContext`/`openAssistant`；CSP 下无外部请求。 |
+| `topbar.action` | `topbar-pill` | 顶栏实时倒计时胶囊；按 phase/running 变色，点击进入工作台。 |
+| `shell.overlay` | `float-timer` | 使用宿主 `ctx.ui.FloatingPanelFrame`（带拖拽、缩放、位置持久化），不可用时回退到自带的轻量拖拽框；可隐藏/在设置页恢复。 |
+| `sidebar.widget` | `focus-widget` | 侧栏「今日专注」：完成数 / 每日目标、进度、状态、开始/暂停按钮。 |
+| `right-panel.tab` | `task-focus` | scopes = global/chat/topic/task；`ctx.api.request("/api/v1/tasks")`（首次触发宿主 `host.tasks.read` 原生授权弹窗），列出任务、设为当前专注任务、带入对话（草稿不自动发送）；拒绝/失败给出重试与说明。 |
+| `bottom-panel.tab` | `event-log` | 实时事件日志：SSE `tool.completed`、`pack.invalidated`、本地 `note.saved` / `task.focus`，可清空、可手动同步。 |
+| `workspace.home` | `home-card` | 起始页卡片：15/25/45 分钟一键开始、今日目标进度、打开工作台/问助手。 |
+| `settings.page` | `settings` | 专注/休息时长、每日目标（localStorage，下次 start 生效）；重置/清空统计；浮窗开关；重新触发任务授权；笔记管理；助手入口。 |
+| `chat.composer.action` | `composer-chip` | 「专注上下文」：`ctx.chat.insertDraft(..., "append")` + `ctx.chat.attachContext(...)`，**不自动发送**；旁边可开助手预填。 |
+| `chat.tool-card` | `tool-card` | `matchTools` = 4 个完整 WASM 调用名（`example.pomodoro-focus__pomodoro_*`，精确匹配）；富卡片渲染阶段/剩余时间/进度/完成数/开始时间；宿主自动提供「查看原始 JSON」回退。 |
+| `chat.message.action` | `note-action` | `messageRoles: ["user","assistant"]`、`placement: "actions"`；把消息内容存入本机专注笔记，按钮变为「已记笔记」，可在设置页查看/删除。 |
+| `chat.message.action`（addon） | `note-addon` | `messageRoles: ["assistant"]`、`placement: "addon"`；助手回复下方的可折叠内联抽屉，展开后预览回复并可一键「保存这条回复」到同一份专注笔记。 |
+
+`surfaces.json.permissions` = `["tools.call","agent.read","host.tasks.read","host.chat.run"]`，
+与 `manifest.json.permissions` 完全一致（必须是其子集）。其中只有 `host.tasks.read`
+（`GET /api/v1/tasks`）会触发宿主原生授权；`host.chat.run` 供 `ctx.chat.*` 桥使用；
+`tools.call` 覆盖本包 invoke；没有任何 http/storage 等 WASM 沙箱权限需求。
+
+## 自带 Agent 与 Skill
+
+- `tron/agents.json`：`isolatePackCapabilities: true`，一个 `code: "pomodoro-coach"` 的
+  「番茄钟助手 / Pomodoro Coach」，`bindPackTools/bindPackMcp/bindPackSkills` 均为 true。
+  激活后宿主创建最终 code `pack-example-pomodoro-focus-pomodoro-coach` 的平台内部 Agent，
+  仅绑定本包工具与 `pomodoro-focus` Skill；停用/卸载时联动禁用/删除，且不与 `main-agent`
+  的全局工具/技能继承互相污染。
+- `skills/pomodoro-focus/SKILL.md`：工具语义、何时先查 `pomodoro_status`、暂停/继续/重置
+  约定、与插槽的联动说明。通过 Tron skill 校验（frontmatter `metadata.version` 为字符串）。
+
+## 导航
+
+`tron/navigation.json` 声明域 `POMODORO_FOCUS` 与 3 个菜单：
+
+- `POMODORO_DASHBOARD` → `PackPage` `dashboard`
+- `POMODORO_DETAILS` → `PackPage` `details`
+- `POMODORO_TODAY_WIDGET` → `Widget` `pack:example.pomodoro-focus/focus-widget`（侧栏展开内嵌 / 折叠 Flyout）
+
+`PackPage` 的 `pageCode` 只写本包 surface id，包身份由宿主限定；Widget 的
+`pack:<packId>/<surfaceId>` 会被宿主重写到本包前缀。
+
+## 本地状态与隐私
+
+- 计时状态只存在本包 WASM 实例内；前端不持久化倒计时。
+- 设置、专注笔记、上次聚焦任务存在宿主同源 `localStorage`，键前缀
+  `tron.capability.example.pomodoro-focus.*`；可在设置页清空。
+- iframe 页面没有任何网络访问（`connect-src 'none'`、`form-action 'none'`），工具调用与
+  `setPageContext` 均经 `window.tronPage` 的 MessageChannel RPC 代理给宿主。
+- 前端不接触凭证；所有请求走 `ctx.api.request` 的宿主管控通道与权限分类。

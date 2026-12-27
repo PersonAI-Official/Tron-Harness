@@ -225,7 +225,10 @@ pub async fn list_tools(
         tools
             .into_iter()
             .map(|mut tool| {
-                let owner = agent_management.capability_resource("tool", &tool.tool_code);
+                let owner = agent_management.capability_resource(
+                    crate::application::capability::CapabilityResourceKind::Tool,
+                    &tool.tool_code,
+                );
                 if tool.source.pack_id.is_none() {
                     tool.source.pack_id = owner.as_ref().map(|item| item.pack_id.clone());
                 }

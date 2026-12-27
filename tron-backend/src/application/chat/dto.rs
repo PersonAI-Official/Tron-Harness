@@ -38,6 +38,10 @@ pub struct CreateChatSessionCommand {
     pub source_type: Option<ChatSessionSourceType>,
     pub source_code: Option<String>,
     pub agent_code: Option<String>,
+    /// Capability-page origin. When both `packId` and `surfaceId` are present,
+    /// the host forces `sourceType = PACK_PAGE` and `sourceCode = "{packId}/{surfaceId}"`.
+    #[serde(default)]
+    pub page_context: Option<AgentPageContext>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

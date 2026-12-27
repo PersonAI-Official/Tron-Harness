@@ -4,6 +4,7 @@ mod internal_definition_error;
 mod internal_definitions;
 mod internal_groups;
 mod native_tools;
+pub(crate) mod pack_agents;
 pub(crate) mod platform_internal_agents;
 mod platform_runtime;
 mod system_agent_profiles;
@@ -27,6 +28,7 @@ use super::{
 use self::system_agents::supported_system_agents_from_config;
 
 use crate::{
+    application::capability::CapabilityResourceKind,
     application::workspace::WorkspaceService,
     config::SystemAgentConfig,
     domain::{
@@ -544,9 +546,11 @@ impl AgentManagementService {
             super::tool_catalog::localize_plugin_display(tool);
         }
         if let Some(capabilities) = self.capabilities.get() {
-            records.retain(|tool| capabilities.is_installed("tool", &tool.tool_code));
+            records.retain(|tool| {
+                capabilities.is_installed(CapabilityResourceKind::Tool, &tool.tool_code)
+            });
             for tool in &mut records {
-                if !capabilities.available("tool", &tool.tool_code) {
+                if !capabilities.available(CapabilityResourceKind::Tool, &tool.tool_code) {
                     tool.availability_state = crate::domain::agent::ToolAvailabilityState::Disabled;
                 }
             }
@@ -558,7 +562,7 @@ impl AgentManagementService {
         let _ = self.mcp.set(mcp);
     }
     pub(super) fn mcp_assignable(&self, code: &str) -> bool {
-        self.capability_available("mcp", code)
+        self.capability_available(CapabilityResourceKind::Mcp, code)
             && self
                 .mcp
                 .get()
@@ -572,12 +576,12 @@ impl AgentManagementService {
     }
     pub fn capability_resource(
         &self,
-        kind: &str,
+        kind: CapabilityResourceKind,
         code: &str,
     ) -> Option<crate::application::capability::CapabilityResource> {
         self.capabilities.get()?.resource(kind, code).ok().flatten()
     }
-    pub fn capability_available(&self, kind: &str, code: &str) -> bool {
+    pub fn capability_available(&self, kind: CapabilityResourceKind, code: &str) -> bool {
         self.capabilities
             .get()
             .is_none_or(|c| c.available(kind, code))

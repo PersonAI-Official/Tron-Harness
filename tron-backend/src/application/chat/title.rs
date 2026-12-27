@@ -224,7 +224,10 @@ fn title_generation_error_code(error: &LlmRuntimeError) -> &'static str {
 }
 
 pub(super) fn should_generate_manual_session_title(session: &ChatSession) -> bool {
-    session.source_type == ChatSessionSourceType::Manual
+    matches!(
+        session.source_type,
+        ChatSessionSourceType::Manual | ChatSessionSourceType::PackPage
+    )
         && session.task_code.is_none()
         && is_default_session_title(&session.title)
 }

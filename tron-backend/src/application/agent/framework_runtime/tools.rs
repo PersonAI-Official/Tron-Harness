@@ -112,9 +112,7 @@ pub(crate) fn native_tool_whitelist(
     ids: impl IntoIterator<Item = String>,
 ) -> fw::NativeToolWhitelist {
     let mut whitelist = fw::NativeToolWhitelist::new();
-    whitelist.insert(
-        eliteforge_agent_capability_official_local_first::tools::FILE_READ_TOOL_ID,
-    );
+    whitelist.insert(eliteforge_agent_capability_official_local_first::tools::FILE_READ_TOOL_ID);
     let mut command_enabled = false;
     for id in ids {
         if id == "system.command.exec" {
@@ -155,7 +153,8 @@ pub(super) async fn attach_artifact_runtime(
     let framework = host.storage_framework().await?;
     let services = framework.services()?;
     if let Some(store) =
-        services.get::<eliteforge_agent_capability_official_local_first::tools::ArtifactStoreService>()
+        services
+            .get::<eliteforge_agent_capability_official_local_first::tools::ArtifactStoreService>()
     {
         extensions.insert(
             eliteforge_agent_capability_official_local_first::tools::ArtifactStoreService(
@@ -908,11 +907,7 @@ impl local::FileReferenceReader for AttachmentReader {
         let resources = self.0.clone();
         tokio::task::spawn_blocking(move || {
             crate::application::agent::business_tools::framework_file_reference_range(
-                reference,
-                &context,
-                &resources,
-                offset,
-                max_bytes,
+                reference, &context, &resources, offset, max_bytes,
             )
         })
         .await

@@ -10,6 +10,8 @@ pub const EN_US: &str = "en-US";
 pub const WIDGET_CHAT_PROJECTS: &str = "chat.projects";
 pub const WIDGET_CHAT_DIRECTORIES: &str = "chat.directories";
 pub const WIDGET_CHAT_RECENTS: &str = "chat.recents";
+/// Capability-pack widget codes use `<packId>/<surfaceId>` after this prefix.
+pub const WIDGET_PACK_PREFIX: &str = "pack:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuSource {
@@ -318,12 +320,52 @@ pub fn validate_menu_target(
         MenuType::ExternalLink if page_code.is_none() && url.is_some_and(is_http_url) => Ok(()),
         MenuType::ExternalLink => Err(NavigationError::InvalidExternalUrl),
         MenuType::Widget
-            if page_code.is_some_and(|value| matches!(value, WIDGET_CHAT_PROJECTS | WIDGET_CHAT_DIRECTORIES | WIDGET_CHAT_RECENTS)) && url.is_none() =>
+            if page_code.is_some_and(|value| {
+                matches!(value, WIDGET_CHAT_PROJECTS | WIDGET_CHAT_DIRECTORIES | WIDGET_CHAT_RECENTS)
+                    || parse_pack_widget_code(value).is_some()
+            }) && url.is_none() =>
         {
             Ok(())
         }
         _ => Err(NavigationError::InvalidMenuTarget),
     }
+}
+
+/// Parse a capability-pack widget code: `pack:<packId>/<surfaceId>`.
+pub fn parse_pack_widget_code(value: &str) -> Option<(&str, &str)> {
+    let rest = value.strip_prefix(WIDGET_PACK_PREFIX)?.trim();
+    if rest.is_empty()
+        || rest
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control() || ch == '\\')
+    {
+        return None;
+    }
+    let (pack_id, surface_id) = rest.split_once('/')?;
+    if pack_id.is_empty()
+        || surface_id.is_empty()
+        || surface_id.contains('/')
+        || !valid_pack_widget_pack_id(pack_id)
+        || !valid_widget_surface_id(surface_id)
+    {
+        return None;
+    }
+    Some((pack_id, surface_id))
+}
+
+fn valid_pack_widget_pack_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+}
+
+fn valid_widget_surface_id(value: &str) -> bool {
+    (1..=64).contains(&value.len())
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
 }
 
 fn is_http_url(value: &str) -> bool {

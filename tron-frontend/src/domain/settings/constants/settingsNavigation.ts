@@ -21,7 +21,12 @@ import {
   Settings2,
   Sparkles,
   Wrench,
+  Puzzle as PuzzleIcon,
+  type LucideIcon,
 } from "lucide-react";
+
+import { capabilitySettingsPagePath } from "@/domain/capability-pages/paths";
+import { getNavigationIcon } from "@/shared/lib/navigationMenuMapper";
 
 export const settingsNavigation = [
   {
@@ -186,3 +191,92 @@ export const settingsNavigation = [
     ],
   },
 ] as const;
+
+export interface CapabilitySettingsPageNavEntry {
+  packId: string;
+  packName: string;
+  surfaceId: string;
+  title: Record<string, string>;
+  icon?: string;
+}
+
+export interface SettingsNavigationItemShape {
+  label: string;
+  href: string;
+  icon?: LucideIcon;
+  translationKey: string;
+  /** Extra search terms (e.g. capability pack name/id) indexed by Cmd+K. */
+  keywords?: readonly string[];
+}
+
+export interface SettingsNavigationGroupShape {
+  groupKey: string;
+  label: string;
+  translationKey: string;
+  items: readonly SettingsNavigationItemShape[];
+}
+
+export const CAPABILITY_EXTENSIONS_GROUP_KEY = "extensions";
+
+export function localizeCapabilitySurfaceTitle(
+  title: Record<string, string> | undefined,
+  locale: string | undefined,
+): string {
+  if (!title) return "";
+  const normalized = (locale ?? "").toLowerCase();
+  const preferred = normalized.startsWith("zh") ? "zh-CN" : "en-US";
+  const fallback = preferred === "zh-CN" ? "en-US" : "zh-CN";
+  return title[preferred] || title[fallback] || Object.values(title)[0] || "";
+}
+
+/**
+ * Append the dynamic "Extensions" settings group contributed by active
+ * capability packs. The group is inserted before Administration when present.
+ */
+export function buildSettingsNavigationWithCapabilities<
+  T extends SettingsNavigationGroupShape,
+>(
+  base: readonly T[],
+  pages: readonly CapabilitySettingsPageNavEntry[],
+  locale: string | undefined,
+): SettingsNavigationGroupShape[] {
+  const groups: SettingsNavigationGroupShape[] = base.map((group) => ({ ...group }));
+  if (pages.length === 0) return groups;
+
+  const items: SettingsNavigationItemShape[] = pages.map((page) => {
+    const titleValues = Object.values(page.title ?? {}).filter(
+      (value): value is string => typeof value === "string" && value.trim().length > 0,
+    );
+    const keywords = Array.from(new Set([
+      page.packName,
+      page.packId,
+      page.surfaceId,
+      ...titleValues,
+    ].map((value) => value?.trim()).filter((value): value is string => Boolean(value))));
+    return {
+      label:
+        localizeCapabilitySurfaceTitle(page.title, locale) ||
+        page.packName ||
+        page.surfaceId,
+      href: capabilitySettingsPagePath(page.packId, page.surfaceId),
+      icon: getNavigationIcon(page.icon) ?? PuzzleIcon,
+      translationKey: "",
+      keywords,
+    };
+  });
+
+  const extensionsGroup: SettingsNavigationGroupShape = {
+    groupKey: CAPABILITY_EXTENSIONS_GROUP_KEY,
+    label: "Extensions",
+    translationKey: "capability:settings.extensionsGroup",
+    items,
+  };
+
+  const administrationIndex = groups.findIndex((group) => group.groupKey === "administration");
+  if (administrationIndex >= 0) {
+    groups.splice(administrationIndex, 0, extensionsGroup);
+    return groups;
+  }
+  groups.push(extensionsGroup);
+  return groups;
+}

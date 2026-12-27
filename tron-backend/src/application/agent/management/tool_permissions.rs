@@ -92,8 +92,10 @@ impl AgentManagementService {
         &self,
         tool: &ToolCatalogRecord,
     ) -> Result<bool, AgentManagementError> {
-        Ok(self.capability_available("tool", &tool.tool_code)
-            && self.cached_tool_permission(&tool.tool_code)?.permission != ToolPermission::No)
+        Ok(self.capability_available(
+            crate::application::capability::CapabilityResourceKind::Tool,
+            &tool.tool_code,
+        ) && self.cached_tool_permission(&tool.tool_code)?.permission != ToolPermission::No)
     }
 }
 impl AgentManagementService {
@@ -151,20 +153,60 @@ impl AgentManagementService {
         binding: &eliteforge_agent_core::ToolBinding,
     ) -> Result<ToolCatalogRecord, String> {
         let mut record = self.describe_tool_descriptor(&binding.descriptor)?;
-        if let Some(domain) = &binding.domain_code {
+        let pack_id = binding
+            .source
+            .pack_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|pack_id| !pack_id.is_empty());
+        // Runtime-discovered WASM/sidecar tools have no static catalog entry,
+        // so without a fallback they reach `catalog_validation_errors` with no
+        // category and block the whole pack (P1-10). Normalize their ordering
+        // and category to the owning pack namespace here, where every tool
+        // binding (agent run, surface call, catalog refresh) passes through.
+        if let Some(pack_id) = pack_id {
+            record.source.pack_id = Some(pack_id.to_owned());
+            if let Some(domain) = binding
+                .domain_code
+                .as_deref()
+                .map(str::trim)
+                .filter(|domain| !domain.is_empty())
+            {
+                // A provider that reports the raw pack id as its domain is
+                // normalized to `pack.<id>`; an explicit provider domain is
+                // preserved.
+                record.domain_code = if domain == pack_id {
+                    format!("pack.{pack_id}")
+                } else {
+                    domain.to_owned()
+                };
+            } else {
+                let current = record.domain_code.trim();
+                if current.is_empty() || current == "native" || current == pack_id {
+                    record.domain_code = format!("pack.{pack_id}");
+                }
+            }
+        } else if let Some(domain) = &binding.domain_code {
             record.domain_code = domain.clone();
         }
-        if binding.category.is_some() {
-            record.category = binding.category.clone();
+        if let Some(category) = binding.category.clone() {
+            record.category = Some(category);
+        } else if let Some(pack_id) = pack_id
+            && record.category.is_none()
+        {
+            let mut names = BTreeMap::new();
+            names.insert("zh-CN".to_owned(), pack_id.to_owned());
+            names.insert("en-US".to_owned(), pack_id.to_owned());
+            record.category = Some(eliteforge_agent_core::ToolCategory::new(
+                format!("pack.{pack_id}"),
+                names,
+            ));
         }
         if binding.source.provider_id.is_some() {
             record.source.provider_id = binding.source.provider_id.clone();
         }
         if binding.source.plugin_id.is_some() {
             record.source.plugin_id = binding.source.plugin_id.clone();
-        }
-        if binding.source.pack_id.is_some() {
-            record.source.pack_id = binding.source.pack_id.clone();
         }
         if binding.source.adapter_id.is_some() {
             record.source.adapter_id = binding.source.adapter_id.clone();
@@ -430,7 +472,18 @@ impl AgentManagementService {
                     .pack_id
                     .as_deref()
                     .is_some_and(crate::domain::computer_use::is_pack);
+            // Pack-owned tools default to the `pack.<packId>` category; that
+            // namespace belongs to the owning capability pack only.
+            let in_pack_namespace = record.source.pack_id.as_deref().is_some_and(|pack_id| {
+                let namespace = format!("pack.{pack_id}");
+                category.code == namespace
+                    || category
+                        .code
+                        .strip_prefix(&namespace)
+                        .is_some_and(|suffix| suffix.starts_with('.'))
+            });
             if in_computer_use_namespace
+                || in_pack_namespace
                 || [
                     &record.source.plugin_id,
                     &record.source.pack_id,

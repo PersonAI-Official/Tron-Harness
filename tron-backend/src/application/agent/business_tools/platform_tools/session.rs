@@ -3,9 +3,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 
 use crate::{
-    application::chat::{
-        ChatService, CreateChatSessionCommand, UpdateChatSessionCommand,
-    },
+    application::chat::{ChatService, CreateChatSessionCommand, UpdateChatSessionCommand},
     domain::{
         agent::{AgentRunContext, Tool, ToolError, ToolExecutionResult, ToolRequest},
         chat::{ChatSession, ChatSessionSourceType, ChatSessionStatus},
@@ -122,8 +120,8 @@ impl Tool for SessionPageTool {
         let workspace_code = resolve_optional_workspace_code(&input.workspace_code, context)?;
         let source_type = parse_source_type(input.source_type.as_deref())?;
         let status = parse_status(input.status.as_deref())?;
-        let include_archived = input.include_archived.unwrap_or(false)
-            || status == Some(ChatSessionStatus::Archived);
+        let include_archived =
+            input.include_archived.unwrap_or(false) || status == Some(ChatSessionStatus::Archived);
         let project_filter = optional_trimmed(input.project_code);
         let directory_filter = optional_trimmed(input.directory_code);
         let search = optional_trimmed(input.search).map(|value| value.to_ascii_lowercase());
@@ -288,6 +286,7 @@ impl Tool for SessionCreateTool {
                     title: optional_trimmed(input.title),
                     execution_mode: Default::default(),
                     plan_mode: false,
+                    page_context: None,
                 },
                 context.user_code.clone(),
             )

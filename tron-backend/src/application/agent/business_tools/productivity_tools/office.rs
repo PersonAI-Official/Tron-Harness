@@ -14,7 +14,9 @@ fn active_error(message: impl ToString) -> eliteforge_agent_core::ToolError {
 }
 
 fn is_zip_header(head: &[u8]) -> bool {
-    head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") || head.starts_with(b"PK\x07\x08")
+    head.starts_with(b"PK\x03\x04")
+        || head.starts_with(b"PK\x05\x06")
+        || head.starts_with(b"PK\x07\x08")
 }
 
 pub(crate) fn office_format_decoders() -> Vec<eliteforge_agent_core::FileFormatDecoderPlugin> {
@@ -183,9 +185,8 @@ impl eliteforge_agent_core::FileFormatDecoder for XlsxFormatDecoder {
         let spreadsheet = options.spreadsheet.clone().unwrap_or_default();
         let data = tokio::task::spawn_blocking(move || {
             let _ = package(&bytes, "en-US").map_err(|e| active_error(e.to_string()))?;
-            let book =
-                umya_spreadsheet::reader::xlsx::read_reader(Cursor::new(&bytes), true)
-                    .map_err(active_error)?;
+            let book = umya_spreadsheet::reader::xlsx::read_reader(Cursor::new(&bytes), true)
+                .map_err(active_error)?;
             let sheets = book
                 .sheet_collection()
                 .iter()

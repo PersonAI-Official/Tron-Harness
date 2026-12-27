@@ -18,7 +18,8 @@ export function useChatGeneratedTitle(
   const workspaceCode = session?.workspaceCode;
   const lastRunCode = session?.lastRunCode;
   const title = session?.title;
-  const eligible = session?.sourceType?.toUpperCase() === "MANUAL"
+  const eligible = (session?.sourceType?.toUpperCase() === "MANUAL"
+      || session?.sourceType?.toUpperCase() === "PACK_PAGE")
     && session.status === "ACTIVE"
     && !session.taskCode
     && Boolean(lastRunCode)

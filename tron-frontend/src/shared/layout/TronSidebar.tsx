@@ -6,6 +6,7 @@ import type {
 } from "react";
 import {
   useEffect,
+  useMemo,
   useState,
 } from "react";
 
@@ -32,6 +33,8 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SlotOutlet } from "@/domain/capability-ui";
+import { buildCapabilityRouteInfo, parseCapabilityWidgetCode } from "@/domain/capability-pages/paths";
 import { ChatNavigationWidget } from "./chat";
 import { cn } from "@/shared/lib/utils";
 import type {
@@ -87,6 +90,10 @@ export function TronSidebar({
     toggleSidebar,
   } = useSidebar();
   const location = useLocation();
+  const capabilityRouteInfo = useMemo(
+    () => buildCapabilityRouteInfo(location.pathname, location.search),
+    [location.pathname, location.search],
+  );
   useEffect(() => setOpenMobile(false), [location.pathname, location.search, setOpenMobile]);
   const compact = !isMobile && state === "collapsed";
   const [contentScrolled, setContentScrolled] = useState(false);
@@ -109,7 +116,17 @@ export function TronSidebar({
   function renderNavigationItem(item: TronNavItem, itemKey: string, nestingLevel = 0, inFlyout = false): ReactNode {
     const itemCompact = compact && !inFlyout;
     if (item.widgetCode) {
-      const widget = <ChatNavigationWidget menu={{ menuCode: item.menuCode ?? itemKey, pageCode: item.widgetCode, label: item.translationKey ? translate(item.translationKey) : item.label }} />;
+      const capabilityWidget = parseCapabilityWidgetCode(item.widgetCode);
+      const widget = capabilityWidget
+        ? <div className="min-w-0 px-1 py-1" data-capability-sidebar-widget>
+            <SlotOutlet
+              name="sidebar.widget"
+              packId={capabilityWidget.packId}
+              surfaceId={capabilityWidget.surfaceId}
+              route={capabilityRouteInfo}
+            />
+          </div>
+        : <ChatNavigationWidget menu={{ menuCode: item.menuCode ?? itemKey, pageCode: item.widgetCode, label: item.translationKey ? translate(item.translationKey) : item.label }} />;
       const WidgetIcon = item.icon;
       const widgetLabel = item.translationKey ? translate(item.translationKey) : item.label;
       return <SidebarMenuItem key={itemKey} className="list-none" data-menu-code={item.menuCode}>

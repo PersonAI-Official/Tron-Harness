@@ -17,10 +17,10 @@ use std::sync::Arc;
 
 use crate::{
     application::{
-        automation::AutomationService, chat::ChatService, mcp::McpService,
-        project::ProjectService, prompt::PromptService, resource::ResourceService,
-        skill::SkillRegistryService, task::TaskService, topic::TopicService,
-        variable::VariableService, workspace::WorkspaceService,
+        automation::AutomationService, chat::ChatService, mcp::McpService, project::ProjectService,
+        prompt::PromptService, resource::ResourceService, skill::SkillRegistryService,
+        task::TaskService, topic::TopicService, variable::VariableService,
+        workspace::WorkspaceService,
     },
     domain::agent::Tool,
 };

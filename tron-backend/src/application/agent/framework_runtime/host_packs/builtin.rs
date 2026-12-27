@@ -418,7 +418,11 @@ impl HostCapabilityPack for A2uiPack {
                 "A2uiService",
                 "Shared surface state and interaction service",
             ),
-            HostContentMeta::new("Resource", "references/examples.json", "A2UI skill examples"),
+            HostContentMeta::new(
+                "Resource",
+                "references/examples.json",
+                "A2UI skill examples",
+            ),
             HostContentMeta::new(
                 "Resource",
                 "catalog.json",
@@ -456,8 +460,8 @@ impl HostCapabilityPack for A2uiPack {
     }
 
     fn skill_sources(&self) -> Result<Vec<fw::CapabilitySkillSource>, String> {
-        let pack = eliteforge_agent_official_plugin_a2ui::A2uiPack::new()
-            .map_err(|e| e.to_string())?;
+        let pack =
+            eliteforge_agent_official_plugin_a2ui::A2uiPack::new().map_err(|e| e.to_string())?;
         Ok(fw::CapabilityPack::registry_skill_sources(&pack))
     }
 
@@ -470,8 +474,8 @@ impl HostCapabilityPack for A2uiPack {
         builder: FrameworkBuilder,
         _ctx: &HostPackBuildContext<'_>,
     ) -> Result<FrameworkBuilder, String> {
-        let pack = eliteforge_agent_official_plugin_a2ui::A2uiPack::new()
-            .map_err(|e| e.to_string())?;
+        let pack =
+            eliteforge_agent_official_plugin_a2ui::A2uiPack::new().map_err(|e| e.to_string())?;
         Ok(builder.capability_pack(pack))
     }
 

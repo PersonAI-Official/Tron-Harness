@@ -16,14 +16,14 @@ pub use execution_context::{
 };
 pub use framework_runtime::{
     AssistantThreadCatalogItem, CapabilityPackInfo, CapabilityQueueEnqueueError,
-    LocalImportEnqueueError, LocalImportEnqueued,
     CapabilityQueueSnapshot, ExtensionImplementationInfo, ExtensionImplementationStatus,
-    ExtensionSelectionMode, FrameworkHost, PackLifecycle, SubagentRecord, SubagentView,
-    ThreadFeedback, ThreadFeedbackSink, capability_pack_catalog,
-    capability_pack_catalog_with_state, capability_pack_installed,
-    extension_implementation_catalog, extension_implementation_catalog_with_state,
-    install_capability_pack, installed_capability_packs, installed_extension_implementations,
-    query_installed_capability_packs, read_installed_pack_readme,
+    ExtensionSelectionMode, FrameworkHost, LocalImportEnqueueError, LocalImportEnqueued,
+    PackLifecycle, SubagentRecord, SubagentView, ThreadFeedback, ThreadFeedbackSink,
+    ValidatedCapabilityPack, capability_pack_catalog, capability_pack_catalog_with_state,
+    capability_pack_installed, extension_implementation_catalog,
+    extension_implementation_catalog_with_state, install_capability_pack,
+    installed_capability_packs, installed_extension_implementations,
+    query_installed_capability_packs, read_installed_pack_readme, validate_capability_pack_dir,
 };
 pub(crate) use framework_runtime::{
     ImplementationToggleError, PackConfigurationError, PackConfigurationSnapshot,
@@ -69,6 +69,7 @@ pub(crate) use invocation::{
     AgentRunContextBuilder, PreparedAgentRun, build_system_runtime_model_config,
     user_prompt_message,
 };
+pub(crate) use management::pack_agents::pack_isolated_from_agent;
 pub use management::{
     AgentManagementRepository, AgentManagementService, CreateWorkspaceInternalAgentCommand,
     RefreshSystemAgentModelsOutcome, ResolvedAgentRuntime,

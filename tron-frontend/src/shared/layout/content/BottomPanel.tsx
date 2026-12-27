@@ -1,12 +1,16 @@
-import { Maximize2, Minimize2, Plus, ChevronDown } from "lucide-react";
+import { Maximize2, Minimize2, Plus, ChevronDown, Puzzle } from "lucide-react";
 import { type Dispatch, type Ref, type SetStateAction, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
+
+import { SlotOutlet, useCapabilityCatalog } from "@/domain/capability-ui";
+import { buildCapabilityRouteInfo, localizeCapabilityText } from "@/domain/capability-pages/paths";
 
 import { EditableTabs, type EditableTab } from "@/components/editable-tabs";
 import { type EditableTabCloseRequest, type EditableTabEditInfo, OperateType } from "@/components/editable-tabs/types";
 import { TerminalWorkspacePickerDialog } from "@/components/terminal/TerminalWorkspacePickerDialog";
 import { resolveCurrentSessionWorkspaces } from "@/components/terminal/resolveSessionWorkspaces";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import type { SessionWorkspace } from "@/domain/chat/model/SessionDirectoryContext";
 import { closeAgentTerminal, openAgentTerminal, refreshAgentTerminals, syncRunningAgentTerminals, useAgentTerminals } from "@/domain/chat/terminal/store";
@@ -17,6 +21,21 @@ const AgentTerminalTab = lazy(() => import("@/domain/chat/terminal/AgentTerminal
   .then((module) => ({ default: module.AgentTerminalTab })));
 
 const agentTabKey = (sessionCode: string, id: string) => `agent-terminal:${sessionCode}:${id}`;
+const capabilityTabKey = (packId: string, surfaceId: string) => `capability:${packId}:${surfaceId}`;
+const CAPABILITY_TAB_PREFIX = "capability:";
+
+interface CapabilityBottomTab {
+  packId: string;
+  surfaceId: string;
+}
+
+interface CapabilityBottomCandidate {
+  key: string;
+  packId: string;
+  surfaceId: string;
+  title: string;
+  order: number;
+}
 
 export interface BottomPanelHandle {
   open: () => void;
@@ -67,7 +86,13 @@ export default function BottomPanel({
   draftProjectCode?: string;
   ref?: Ref<BottomPanelHandle>;
 }) {
-  const { t } = useTranslation("pages");
+  const { t, i18n } = useTranslation(["pages", "capability"]);
+  const { packs } = useCapabilityCatalog();
+  const location = useLocation();
+  const capabilityRouteInfo = useMemo(
+    () => buildCapabilityRouteInfo(location.pathname, location.search),
+    [location.pathname, location.search],
+  );
   const nextTabId = useRef(1);
   const nextCloseRequestId = useRef(1);
   const requestSeqRef = useRef(0);
@@ -84,11 +109,37 @@ export default function BottomPanel({
   const [agentSyncSession, setAgentSyncSession] = useState<string | null>(null);
   const restoreSizeRef = useRef<number | null>(null);
   const hasToggledMaximizeRef = useRef(false);
+  // Scope for which the panel already considered auto-opening a terminal, so
+  // losing the last tab (e.g. a capability pack being disabled) cannot trigger
+  // an unexpected terminal.
+  const autoTerminalScopeRef = useRef<string | null>(null);
   const session = useAgentTerminals((state) => sessionCode ? state.sessions[sessionCode] : undefined);
   const allAgentTerminals = useMemo(
     () => [...(session?.terminals ?? [])].sort((a, b) => Number(b.running) - Number(a.running)),
     [session?.terminals],
   );
+  const [capabilityTabs, setCapabilityTabs] = useState<CapabilityBottomTab[]>([]);
+  const capabilityCandidates = useMemo<CapabilityBottomCandidate[]>(
+    () => packs
+      .flatMap((pack) => pack.surfaces
+        .filter((surface) => surface.slot === "bottom-panel.tab")
+        .map((surface) => ({
+          key: capabilityTabKey(pack.packId, surface.id),
+          packId: pack.packId,
+          surfaceId: surface.id,
+          title: localizeCapabilityText(surface.title, i18n.language) || surface.id,
+          order: surface.order ?? 100,
+        })))
+      .sort((left, right) => left.order - right.order),
+    [packs, i18n.language],
+  );
+  const openCapabilityTab = useCallback((candidate: CapabilityBottomCandidate) => {
+    setCapabilityTabs((current) => current.some((item) => item.packId === candidate.packId && item.surfaceId === candidate.surfaceId)
+      ? current
+      : [...current, { packId: candidate.packId, surfaceId: candidate.surfaceId }]);
+    setActiveKey(candidate.key);
+    changeBottomPanel?.(true);
+  }, [changeBottomPanel]);
 
   const requestTabClose = useCallback((key: string) => {
     setCloseTabRequest({ id: nextCloseRequestId.current++, key });
@@ -216,29 +267,83 @@ export default function BottomPanel({
     )),
     [manualEntries, terminalScopeKey],
   );
-  const visibleItems = useMemo(() => [...scopedManualTabs, ...agentTabs], [agentTabs, scopedManualTabs]);
-  const items = useMemo(() => [...manualTabsForRender, ...agentTabs], [agentTabs, manualTabsForRender]);
+  const capabilityTabItems = useMemo<EditableTab[]>(() => {
+    const candidates = new Map(capabilityCandidates.map((candidate) => [candidate.key, candidate]));
+    return capabilityTabs.flatMap((tab) => {
+      const key = capabilityTabKey(tab.packId, tab.surfaceId);
+      const candidate = candidates.get(key);
+      if (!candidate) return [];
+      return [{
+        key,
+        label: candidate.title,
+        closable: true,
+        children: (
+          <SlotOutlet
+            name="bottom-panel.tab"
+            packId={tab.packId}
+            surfaceId={tab.surfaceId}
+            active={visible && activeKey === key}
+            route={capabilityRouteInfo}
+          />
+        ),
+      }];
+    });
+  }, [activeKey, capabilityCandidates, capabilityRouteInfo, capabilityTabs, visible]);
+  const capabilityCandidateKeys = useMemo(
+    () => new Set(capabilityCandidates.map((candidate) => candidate.key)),
+    [capabilityCandidates],
+  );
+
+  // Drop tabs whose pack was disabled/uninstalled so re-enabling the pack
+  // cannot revive ghost tabs. If they were the only tabs, close the panel
+  // instead of letting the auto-open effect create a terminal in their place.
+  useEffect(() => {
+    const next = capabilityTabs.filter((tab) => capabilityCandidateKeys.has(
+      capabilityTabKey(tab.packId, tab.surfaceId),
+    ));
+    if (next.length === capabilityTabs.length) return;
+    setCapabilityTabs(next);
+    if (
+      visible
+      && next.length === 0
+      && scopedManualTabs.length === 0
+      && agentTabs.length === 0
+      && !pendingPicker
+      && !openRequestAbortRef.current
+    ) {
+      changeBottomPanel?.(false);
+    }
+  }, [agentTabs.length, capabilityCandidateKeys, capabilityTabs, changeBottomPanel, pendingPicker, scopedManualTabs.length, visible]);
+  const visibleItems = useMemo(() => [...scopedManualTabs, ...agentTabs, ...capabilityTabItems], [agentTabs, capabilityTabItems, scopedManualTabs]);
+  const items = useMemo(() => [...manualTabsForRender, ...agentTabs, ...capabilityTabItems], [agentTabs, capabilityTabItems, manualTabsForRender]);
 
   useImperativeHandle(ref, () => ({
     open() {
-      if (scopedManualTabs.length || agentTabs.length) {
+      if (scopedManualTabs.length || agentTabs.length || capabilityTabItems.length) {
         changeBottomPanel?.(true);
         return;
       }
       if (pendingPicker || openRequestAbortRef.current) return;
       void requestManualTerminal({ openPanelOnCreate: true });
     },
-  }), [agentTabs.length, changeBottomPanel, pendingPicker, requestManualTerminal, scopedManualTabs.length]);
+  }), [agentTabs.length, capabilityTabItems.length, changeBottomPanel, pendingPicker, requestManualTerminal, scopedManualTabs.length]);
 
   useEffect(() => {
     if (!visible) {
       setAgentSyncSession(null);
+      autoTerminalScopeRef.current = null;
       return;
     }
     if (sessionCode && agentSyncSession !== sessionCode) return;
-    if (scopedManualTabs.length || agentTabs.length || pendingPicker || openRequestAbortRef.current) return;
+    if (scopedManualTabs.length || agentTabs.length || capabilityTabItems.length) {
+      autoTerminalScopeRef.current = terminalScopeKey;
+      return;
+    }
+    if (pendingPicker || openRequestAbortRef.current) return;
+    if (autoTerminalScopeRef.current === terminalScopeKey) return;
+    autoTerminalScopeRef.current = terminalScopeKey;
     void requestManualTerminal({ openPanelOnCreate: false });
-  }, [agentSyncSession, agentTabs.length, pendingPicker, requestManualTerminal, scopedManualTabs.length, sessionCode, visible]);
+  }, [agentSyncSession, agentTabs.length, capabilityTabItems.length, pendingPicker, requestManualTerminal, scopedManualTabs.length, sessionCode, terminalScopeKey, visible]);
 
   function handlePickerSelect(workspace: SessionWorkspace) {
     const shouldOpenPanel = pendingPicker?.openPanelAfterSelect ?? false;
@@ -252,7 +357,7 @@ export default function BottomPanel({
 
   function handlePickerCancel() {
     setPendingPicker(null);
-    if (visible && !scopedManualTabs.length && !agentTabs.length) {
+    if (visible && !scopedManualTabs.length && !agentTabs.length && !capabilityTabItems.length) {
       changeBottomPanel?.(false);
     }
   }
@@ -335,7 +440,9 @@ export default function BottomPanel({
 
   function onEdit(action: OperateType, { key, remainingTabs }: EditableTabEditInfo) {
     if (action !== OperateType.Remove || !key) return;
-    if (sessionCode && key.startsWith(`agent-terminal:${sessionCode}:`)) {
+    if (key.startsWith(CAPABILITY_TAB_PREFIX)) {
+      setCapabilityTabs((current) => current.filter((item) => capabilityTabKey(item.packId, item.surfaceId) !== key));
+    } else if (sessionCode && key.startsWith(`agent-terminal:${sessionCode}:`)) {
       closeAgentTerminal(sessionCode, key.slice(`agent-terminal:${sessionCode}:`.length));
     } else {
       setManualEntries((entries) => entries.filter((entry) => entry.tab.key !== key));
@@ -377,15 +484,47 @@ export default function BottomPanel({
           preserveInternalTabs={false}
           renderAddTrigger={() => (
             <>
-              <button
-                type="button"
-                aria-label={t("agentTerminal.newTab")}
-                title={t("agentTerminal.newTab")}
-                className="shrink-0 rounded p-1 hover:bg-background"
-                onClick={() => void requestManualTerminal({ openPanelOnCreate: false })}
-              >
-                <Plus aria-hidden="true" size={16} />
-              </button>
+              {capabilityCandidates.length > 0 ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={t("agentTerminal.newTab")}
+                        title={t("agentTerminal.newTab")}
+                        className="shrink-0 rounded p-1 hover:bg-background"
+                      >
+                        <Plus aria-hidden="true" size={16} />
+                      </button>
+                    }
+                  />
+                  <DropdownMenuContent align="start" side="top" className="w-max max-w-[min(80vw,32rem)]">
+                    <DropdownMenuItem onClick={() => void requestManualTerminal({ openPanelOnCreate: false })}>
+                      <span>{t("agentTerminal.newTab")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel>{t("capability:settings.extensionsGroup")}</DropdownMenuLabel>
+                      {capabilityCandidates.map((candidate) => (
+                        <DropdownMenuItem key={candidate.key} onClick={() => openCapabilityTab(candidate)} title={candidate.title}>
+                          <Puzzle aria-hidden="true" size={14} />
+                          <span className="truncate">{candidate.title}</span>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={t("agentTerminal.newTab")}
+                  title={t("agentTerminal.newTab")}
+                  className="shrink-0 rounded p-1 hover:bg-background"
+                  onClick={() => void requestManualTerminal({ openPanelOnCreate: false })}
+                >
+                  <Plus aria-hidden="true" size={16} />
+                </button>
+              )}
               {sessionCode && allAgentTerminals.length > 0 ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger

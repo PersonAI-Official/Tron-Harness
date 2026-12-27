@@ -54,6 +54,9 @@ import { fetchWorkspaceSwitcher } from "@/domain/admin/api";
 import { fetchNavigationDomains, fetchNavigationMenuTree } from "@/domain/navigation/api";
 import { useLocalProfile } from "@/store/profileStore";
 import { NotificationLauncher } from "@/domain/notification/components/NotificationLauncher";
+import { SlotOutlet, useCapabilityCatalog } from "@/domain/capability-ui";
+import { buildCapabilityRouteInfo } from "@/domain/capability-pages/paths";
+import type { CapabilityAssistantOpenRequest } from "@/domain/agent/components/MainAgentChatWindow";
 import { RemoteAccessDialog } from "@/domain/settings/components/RemoteAccessDialog";
 import { captureAssistantPageContext, AssistantPageContext } from "./assistantPageContext";
 import { isUnauthorizedApiError } from "@/shared/api/httpClient";
@@ -313,6 +316,16 @@ export function TronShell({
     ...readFloatingState(MAIN_AGENT_WINDOW_STORAGE_KEY, defaultMainAgentWindowState),
     open: false,
   }));
+  const [capabilityAssistantRequest, setCapabilityAssistantRequest] = useState<CapabilityAssistantOpenRequest | null>(null);
+  const { packs: capabilityPacks } = useCapabilityCatalog();
+  const capabilityRouteInfo = useMemo(
+    () => buildCapabilityRouteInfo(pathname, search),
+    [pathname, search],
+  );
+  const hasCapabilityTopbarActions = capabilityPacks.some((pack) =>
+    pack.surfaces.some((surface) => surface.slot === "topbar.action"));
+  const hasCapabilityOverlays = capabilityPacks.some((pack) =>
+    pack.surfaces.some((surface) => surface.slot === "shell.overlay"));
   const workspaceSwitcherControllerRef = useRef<AbortController | null>(null);
   const workspaceSwitcherRequestSequenceRef = useRef(0);
   const navigationDomainsControllerRef = useRef<AbortController | null>(null);
@@ -738,6 +751,34 @@ export function TronShell({
   useEffect(() => {
     writeFloatingState(MAIN_AGENT_WINDOW_STORAGE_KEY, mainAgentWindowState);
   }, [mainAgentWindowState]);
+
+  // A capability surface asks the main assistant to open. When the window is
+  // already mounted it handles the event itself; otherwise the shell opens it
+  // and forwards the request (prefill/autoSend) as a prop once mounted.
+  useEffect(() => {
+    const handleOpenMainAssistant = (event: Event) => {
+      const detail = (event as CustomEvent<{ prefill?: string; autoSend?: boolean; packId?: string }>).detail;
+      if (!detail || typeof detail !== "object" || agentOpen) return;
+      closeFloatingPanels();
+      setAgentOpen(true);
+      setMainAgentWindowState((current) => ({ ...current, open: true, collapsed: false }));
+      setCapabilityAssistantRequest({
+        id: Date.now() + Math.random(),
+        prefill: typeof detail.prefill === "string" ? detail.prefill : undefined,
+        autoSend: detail.autoSend === true,
+        packId: typeof detail.packId === "string" ? detail.packId : undefined,
+        // Captured synchronously at dispatch; never trust the event detail.
+        userActivated: typeof navigator !== "undefined"
+          && (navigator as Navigator & { userActivation?: { isActive?: boolean } }).userActivation?.isActive === true,
+      });
+    };
+    window.addEventListener("tron:open-main-assistant", handleOpenMainAssistant);
+    return () => window.removeEventListener("tron:open-main-assistant", handleOpenMainAssistant);
+  }, [agentOpen, closeFloatingPanels, setAgentOpen]);
+
+  const handleCapabilityAssistantRequestHandled = useCallback(() => {
+    setCapabilityAssistantRequest(null);
+  }, []);
 
   useEffect(() => {
     window.dispatchEvent(new Event("tron:close-sidebar"));
@@ -1334,6 +1375,9 @@ export function TronShell({
                     </div>
                     <div className="flex shrink-0 items-center gap-0.5">
                       {renderedTopbarActions}
+                      {hasCapabilityTopbarActions ? (
+                        <SlotOutlet name="topbar.action" className="flex items-center gap-1" route={capabilityRouteInfo} />
+                      ) : null}
                       <NotificationLauncher className="tron-shell-tool" />
                       <ToolbarControl label={t("shell:assistant.title")} shortcutAction="toggleAgentWindow">
                         <Button className="tron-shell-tool" size="icon" type="button" variant="ghost" aria-label={t("shell:assistant.title")} aria-expanded={agentOpen} aria-pressed={agentOpen} onClick={handleAgentLauncherClick}>
@@ -1413,9 +1457,13 @@ export function TronShell({
                 workspaceCode={activeWorkspaceCode}
                 windowState={{ ...mainAgentWindowState, open: true }}
                 onWindowStateChange={handleMainAgentWindowStateChange}
+                openAssistantRequest={capabilityAssistantRequest}
+                onAssistantRequestHandled={handleCapabilityAssistantRequestHandled}
               />
             </Suspense>
           ) : null}
+
+          {hasCapabilityOverlays ? <SlotOutlet name="shell.overlay" route={capabilityRouteInfo} /> : null}
 
           {rightDrawerOpen && isRightDrawerViewport ? (
             <>

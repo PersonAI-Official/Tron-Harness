@@ -190,6 +190,9 @@ pub(super) async fn list(
         Some("TERMINAL") => {
             Some(crate::application::chat::ChatSessionManagementSourceFilter::Terminal)
         }
+        Some("PACK_PAGE") => {
+            Some(crate::application::chat::ChatSessionManagementSourceFilter::PackPage)
+        }
         Some(_) => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -239,7 +242,10 @@ pub(super) async fn list(
             directory_code: row.session.directory_code.clone(),
             working_directory_code: row.session.working_directory_code.clone(),
             task_code: row.session.task_code.clone(),
-            source_type: format!("{:?}", row.session.source_type).to_uppercase(),
+            source_type: serde_json::to_value(row.session.source_type)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_default(),
             title: row.session.title.clone(),
             status: match row.session.status {
                 crate::domain::chat::ChatSessionStatus::Active => "ACTIVE".into(),

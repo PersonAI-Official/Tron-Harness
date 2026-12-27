@@ -34,9 +34,10 @@ pub(crate) fn assistant_tool_replacement(code: &str) -> Option<&'static str> {
 
 pub(crate) fn assistant_workspace_tool(tool: &ToolCatalogRecord) -> bool {
     tool.tool_code == "todo.update"
-        || tool.input_schema
-        .pointer("/properties/workspaceCode")
-        .is_some()
+        || tool
+            .input_schema
+            .pointer("/properties/workspaceCode")
+            .is_some()
         || matches!(
             tool.domain_code.as_str(),
             "harness_resource"
@@ -255,20 +256,21 @@ fn official_remote_records() -> Vec<ToolCatalogRecord> {
         pack_id: Some(pack.into()),
         adapter_id: Some("tron.remote.tools".into()),
     };
-    let mut entries = eliteforge_agent_capability_official_personai::personai_tool_catalog_with_categories()
-        .into_iter()
-        .map(|(tool, category)| {
-            (
-                tool,
-                category,
-                source(
-                    "PersonAiToolProvider",
-                    "capability.personai",
-                    "framework.personai",
-                ),
-            )
-        })
-        .collect::<Vec<_>>();
+    let mut entries =
+        eliteforge_agent_capability_official_personai::personai_tool_catalog_with_categories()
+            .into_iter()
+            .map(|(tool, category)| {
+                (
+                    tool,
+                    category,
+                    source(
+                        "PersonAiToolProvider",
+                        "capability.personai",
+                        "framework.personai",
+                    ),
+                )
+            })
+            .collect::<Vec<_>>();
     entries.push((
         eliteforge_agent_official_plugin_tools_web::web_read_descriptor(),
         eliteforge_agent_official_plugin_tools_web::web_tool_category(),

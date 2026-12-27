@@ -47,7 +47,7 @@ impl FrameworkHost {
         blocks_runtime: bool,
     ) {
         tracing::warn!(pack = id, %message, blocks_runtime, "capability package isolated");
-        let snapshot = {
+        let (snapshot, effective_blocks_runtime) = {
             let mut failures = self.0.pack_failures.write().unwrap();
             let blocks_runtime =
                 blocks_runtime || failures.get(id).is_some_and(|f| f.blocks_runtime);
@@ -58,10 +58,16 @@ impl FrameworkHost {
                     blocks_runtime,
                 },
             );
-            failures.clone()
+            (failures.clone(), blocks_runtime)
         };
         if let Err(error) = capability_state::persist_pack_failures(&self.0.state_path, snapshot) {
             tracing::error!(%error, pack = id, "failed to persist capability package failure");
+        }
+        // A runtime isolation changes the pack's availability: surface
+        // subscribers must reload the catalog and drop stale UI state instead
+        // of waiting for an unrelated enable/disable cycle.
+        if effective_blocks_runtime {
+            self.pack_event_hub().publish_invalidated(id);
         }
         if let Some(pack) = super::host_pack_registry::host_pack_registry().get(id) {
             pack.on_availability_changed(self);
@@ -128,9 +134,9 @@ impl FrameworkHost {
                     .or_else(|| registry.plugin_owner(candidate).map(str::to_owned))
             });
             drop(installed);
-            if let Some(owner) = owner.filter(|id| {
-                self.pack_lifecycle(id).can_disable() && !self.pack_unavailable(id)
-            }) {
+            if let Some(owner) = owner
+                .filter(|id| self.pack_lifecycle(id).can_disable() && !self.pack_unavailable(id))
+            {
                 self.record_pack_failure(&owner, error.to_string(), true);
                 return true;
             }

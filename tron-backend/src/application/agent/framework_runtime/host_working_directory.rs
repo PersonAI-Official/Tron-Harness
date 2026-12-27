@@ -13,10 +13,9 @@ fn plan_path_component_checked(path: &std::path::Path, label: &str) -> Result<bo
             "{label} must not be a symbolic link: {}",
             path.display()
         )),
-        Ok(metadata) if !metadata.is_dir() => Err(format!(
-            "{label} is not a directory: {}",
-            path.display()
-        )),
+        Ok(metadata) if !metadata.is_dir() => {
+            Err(format!("{label} is not a directory: {}", path.display()))
+        }
         Ok(_) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(format!("could not inspect {label}: {error}")),
@@ -406,14 +405,20 @@ impl FrameworkHost {
                 })?;
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("could not inspect session plan temporary file: {error}")),
+            Err(error) => {
+                return Err(format!(
+                    "could not inspect session plan temporary file: {error}"
+                ));
+            }
         }
         let write_result = (|| -> Result<(), String> {
             let mut file = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&temp_path)
-                .map_err(|error| format!("could not create session plan temporary file: {error}"))?;
+                .map_err(|error| {
+                    format!("could not create session plan temporary file: {error}")
+                })?;
             file.write_all(bytes)
                 .map_err(|error| format!("could not write session plan file: {error}"))?;
             file.sync_all()

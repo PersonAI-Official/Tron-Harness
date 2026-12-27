@@ -247,3 +247,33 @@ export async function importCapabilityPack(file: File) {
   }
   return result;
 }
+
+/** Snapshot returned by GET/PUT `/api/v1/capabilities/packs/{id}/permissions`. */
+export interface CapabilityPackPermissionsSnapshot {
+  packId: string;
+  declared: string[];
+  grants: { permission: string; granted: boolean }[];
+}
+
+export function getCapabilityPackPermissions(packId: string, signal?: AbortSignal) {
+  return requestApi<CapabilityPackPermissionsSnapshot>(
+    "GET /api/v1/capabilities/packs/{id}/permissions",
+    { pathParams: { id: packId }, signal }
+  );
+}
+
+export function updateCapabilityPackPermissions(
+  packId: string,
+  grants: Record<string, boolean>,
+) {
+  return requestApi<CapabilityPackPermissionsSnapshot>(
+    "PUT /api/v1/capabilities/packs/{id}/permissions",
+    {
+      pathParams: { id: packId },
+      body: { grants },
+      // Host UI operations must prove they did not originate from a capability
+      // pack bridge request; the backend rejects permission writes without it.
+      headers: { "X-Tron-Host-Operation": "capability-permissions" },
+    }
+  );
+}

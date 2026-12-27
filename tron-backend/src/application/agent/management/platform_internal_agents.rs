@@ -194,6 +194,17 @@ impl AgentManagementService {
 
     pub fn delete_platform_internal_agent(&self, code: &str) -> Result<(), AgentManagementError> {
         let code = code.trim();
+        // Capability-pack-owned agents are lifecycle-managed by the pack; manual
+        // deletion would be undone (or leave a dangling `kind=agent` resource).
+        if self
+            .capability_resource(
+                crate::application::capability::CapabilityResourceKind::Agent,
+                code,
+            )
+            .is_some()
+        {
+            return Err(AgentManagementError::PlatformAgentReadOnly);
+        }
         if self
             .repository()
             .list_assistant_codes()?
@@ -369,8 +380,7 @@ impl AgentManagementService {
             // PersonAI assistants never run workspace-scoped tools; they have
             // assistant_* replacements instead, so assigning the workspace tool
             // would only produce calls that the platform always rejects.
-            if assistant
-                && crate::application::agent::tool_catalog::assistant_workspace_tool(&tool)
+            if assistant && crate::application::agent::tool_catalog::assistant_workspace_tool(&tool)
             {
                 return Err(AgentManagementError::InternalToolAssignmentStale(
                     tool_code.clone(),
@@ -428,6 +438,11 @@ fn platform_view(
                 return false;
             }
             crate::domain::computer_use::tool_allowed(&config.agent_code, tool)
+                && !super::pack_agents::tool_excluded_by_pack_isolation(
+                    &config.agent_code,
+                    config.tool_assignment_mode,
+                    tool,
+                )
                 && config.tool_assignment_mode.selects_policy(
                     tool,
                     &config.selected_tool_codes,

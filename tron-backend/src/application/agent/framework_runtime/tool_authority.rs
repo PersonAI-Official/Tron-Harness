@@ -334,6 +334,19 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
             state.context.tool_assignment.as_ref(),
             validated_record,
         ) {
+            // Isolated capability packs never auto-leak their tools into another
+            // agent's broad AllTools-style selection. Explicit per-tool or
+            // per-category assignment is unaffected.
+            if state.context.agent_code.as_deref().is_some_and(|agent_code| {
+                crate::application::agent::management::pack_agents::tool_excluded_by_pack_isolation(
+                    agent_code,
+                    selection.mode,
+                    &record,
+                )
+            }) {
+                state.product_tool_authority.remove(name);
+                return Ok(fw::ToolBindingAdmission::Exclude);
+            }
             if state.context.is_owning_assistant()
                 && crate::application::agent::tool_catalog::assistant_workspace_tool(&record)
             {
@@ -355,9 +368,7 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
                             | crate::domain::agent::ToolAssignmentMode::SelectedTools
                     )
                     && (selection.requested_tool_names.is_empty()
-                        || selection
-                            .requested_tool_names
-                            .contains(&record.tool_name));
+                        || selection.requested_tool_names.contains(&record.tool_name));
             let selected = mcp_independently_admitted
                 || selection.selects(&record)
                 || (state.context.is_owning_assistant()

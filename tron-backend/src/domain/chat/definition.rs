@@ -36,6 +36,8 @@ pub enum ChatSessionSourceType {
     Task,
     Automation,
     Terminal,
+    /// A conversation started from a capability pack page (`packId/surfaceId`).
+    PackPage,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

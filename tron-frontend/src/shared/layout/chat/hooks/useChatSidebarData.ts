@@ -5,6 +5,16 @@ import { useProjectList } from "@/domain/project";
 import { reorderBySlots } from "@/shared/lib/reorderSlots";
 import { CHAT_SESSIONS_REMOVED_EVENT } from "@/shared/lib/shellEvents";
 
+/**
+ * Chat sessions the sidebar may list in manual containers and reorder.
+ * Capability-originated (PACK_PAGE) sessions behave like manual chats here;
+ * the backend `Link::movable()` applies the same rule.
+ */
+function isSidebarMovableSource(sourceType: string | null | undefined) {
+  const source = sourceType?.toUpperCase();
+  return source === "MANUAL" || source === "PACK_PAGE";
+}
+
 export function useChatSidebarData(workspaceCode: string) {
   const projects = useProjectList(workspaceCode);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -112,7 +122,7 @@ export function useChatSidebarData(workspaceCode: string) {
       if (!keys.length) return current;
       const manual = sessionGroups
         .flatMap((group) => group.sessions)
-        .filter((session) => session.sourceType?.toUpperCase() === "MANUAL");
+        .filter((session) => isSidebarMovableSource(session.sourceType));
       let changed = false;
       const next = { ...current };
       for (const key of keys) {
@@ -155,9 +165,7 @@ export function useChatSidebarData(workspaceCode: string) {
   }, []);
   const sessionsByProject = useMemo(() => {
     const entries = sessions
-      .filter(
-        (session) => session.sourceType?.toUpperCase() === "MANUAL"
-      );
+      .filter((session) => isSidebarMovableSource(session.sourceType));
     return new Map(
       projects.projects.map((project) => {
         const containerSessions = entries.filter(
@@ -174,7 +182,7 @@ export function useChatSidebarData(workspaceCode: string) {
     const entries = sessions
       .filter(
         (session) =>
-          session.sourceType?.toUpperCase() === "MANUAL" &&
+          isSidebarMovableSource(session.sourceType) &&
           !session.projectCode && !session.directoryCode,
       );
     return applyOptimisticOrder("recent", entries);
@@ -182,7 +190,7 @@ export function useChatSidebarData(workspaceCode: string) {
   const sessionsByDirectory = useMemo(() => {
     const grouped = new Map<string, ChatSession[]>();
     sessions.forEach((session) => {
-      if (session.sourceType?.toUpperCase() !== "MANUAL" || !session.directoryCode) return;
+      if (!isSidebarMovableSource(session.sourceType) || !session.directoryCode) return;
       const entries = grouped.get(session.directoryCode) ?? [];
       entries.push(session);
       grouped.set(session.directoryCode, entries);

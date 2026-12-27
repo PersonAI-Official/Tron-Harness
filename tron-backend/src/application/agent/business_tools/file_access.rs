@@ -73,7 +73,8 @@ fn offloaded_file_name(id: &ArtifactId) -> String {
 
 impl OffloadedArtifactReader for FrameworkOffloadedArtifacts {
     fn read(&self, artifact_id: &str) -> Result<OffloadedArtifact, OffloadedArtifactError> {
-        let id = ArtifactId::parse(artifact_id.trim()).map_err(|_| OffloadedArtifactError::InvalidId)?;
+        let id =
+            ArtifactId::parse(artifact_id.trim()).map_err(|_| OffloadedArtifactError::InvalidId)?;
         let store = self.store.clone();
         let lifecycle = self.lifecycle.clone();
         let sessions = self.sessions.clone();
@@ -120,7 +121,8 @@ impl OffloadedArtifactReader for FrameworkOffloadedArtifacts {
         offset: u64,
         max_bytes: usize,
     ) -> Result<OffloadedArtifactRange, OffloadedArtifactError> {
-        let id = ArtifactId::parse(artifact_id.trim()).map_err(|_| OffloadedArtifactError::InvalidId)?;
+        let id =
+            ArtifactId::parse(artifact_id.trim()).map_err(|_| OffloadedArtifactError::InvalidId)?;
         let store = self.store.clone();
         let lifecycle = self.lifecycle.clone();
         let sessions = self.sessions.clone();
@@ -181,12 +183,14 @@ pub(crate) fn artifact_access_from_run(run: &fw::RunContext) -> Option<RuntimeAr
             }
         }
     }
-    Some(RuntimeArtifactAccess::new(Arc::new(FrameworkOffloadedArtifacts {
-        store: store.0.clone(),
-        lifecycle: lifecycle.0.clone(),
-        sessions,
-        handle: tokio::runtime::Handle::current(),
-    })))
+    Some(RuntimeArtifactAccess::new(Arc::new(
+        FrameworkOffloadedArtifacts {
+            store: store.0.clone(),
+            lifecycle: lifecycle.0.clone(),
+            sessions,
+            handle: tokio::runtime::Handle::current(),
+        },
+    )))
 }
 
 fn active_session_code(context: &AgentRunContext) -> Result<&str, ResourceError> {
@@ -357,11 +361,7 @@ fn offloaded_output_reader<'a>(
     Ok((reader, id))
 }
 
-fn offloaded_output_error(
-    locale: &str,
-    id: &str,
-    error: OffloadedArtifactError,
-) -> ToolError {
+fn offloaded_output_error(locale: &str, id: &str, error: OffloadedArtifactError) -> ToolError {
     ToolError::ExecutionFailed(match error {
         OffloadedArtifactError::InvalidId => t!(
             "agent_runtime.tool.file_ref.offloaded_output_invalid_id",

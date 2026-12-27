@@ -17,12 +17,16 @@
       "icon": "Folder"
     },
     {
-      "code": "NAV_EXAMPLE_AGENTS",
-      "name": {"zh-CN": "智能体", "en-US": "Agents"},
-      "menuType": "Internal",
-      "pageCode": "agents.index",
+      "code": "NAV_EXAMPLE_WIDGET",
+      "name": {"zh-CN": "导航示例", "en-US": "Navigation example"},
+      "description": {
+        "zh-CN": "侧栏里的导航示例微件",
+        "en-US": "The navigation example sidebar widget"
+      },
+      "menuType": "Widget",
+      "pageCode": "pack:tron.navigation-example/nav-widget",
       "url": null,
-      "icon": "Bot"
+      "icon": "layout-grid"
     },
     {
       "code": "NAV_EXAMPLE_WEBSITE",
@@ -36,7 +40,7 @@
   "layouts": {
     "NAV_EXAMPLE": [
       {"menuCode": "NAV_EXAMPLE_GROUP", "parentMenuCode": null, "position": 0, "childDisplay": "Inline"},
-      {"menuCode": "NAV_EXAMPLE_AGENTS", "parentMenuCode": "NAV_EXAMPLE_GROUP", "position": 0, "childDisplay": "Inline"},
+      {"menuCode": "NAV_EXAMPLE_WIDGET", "parentMenuCode": "NAV_EXAMPLE_GROUP", "position": 0, "childDisplay": "Inline"},
       {"menuCode": "NAV_EXAMPLE_WEBSITE", "parentMenuCode": "NAV_EXAMPLE_GROUP", "position": 1, "childDisplay": "Inline"}
     ]
   }

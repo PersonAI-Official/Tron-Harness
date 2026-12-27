@@ -3,6 +3,7 @@ pub mod agents;
 pub mod auth;
 pub mod automations;
 pub mod capabilities;
+pub mod capability_request_guard;
 pub mod chats;
 pub mod connectors;
 pub mod directories;

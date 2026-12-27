@@ -65,6 +65,14 @@ pub(super) fn build_protected_routes(state: &AppState) -> Router<AppState> {
         .merge(crate::adapters::inbound::http::person_ai::routes())
         .merge(navigation_routes())
         .merge(terminal_routes())
+        // Layer order runs bottom-to-top: `require_profile` (request locale) →
+        // `require_workspace` → handler. The capability permission guard is NOT
+        // mounted here: it is a global layer on the assembled router
+        // (`app::build_router_inner`) so it also covers the routes mounted
+        // outside `build_protected_routes` (remote access, profiles, MCP
+        // transport). It still runs before workspace scoping, so an
+        // unauthorized pack request is rejected as CAPABILITY_PERMISSION_REQUIRED
+        // without probing workspace/session ownership.
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             crate::adapters::inbound::http::chats::workspace_scope::require_workspace,

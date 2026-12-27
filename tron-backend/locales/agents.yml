@@ -614,10 +614,6 @@ capabilities.uninstall_incomplete:
   en: "Capability pack cleanup is incomplete; retry the uninstall"
   zh-CN: "能力包卸载未完成，资源已停用，请重试"
 
-capabilities.page_unavailable:
-  en: "Capability page is unavailable"
-  zh-CN: "能力包页面不可用"
-
 capabilities.center.version_changed:
   en: "Installed version changed; refresh and review again"
   zh-CN: "本地版本已变化，请刷新后重新确认"

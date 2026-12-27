@@ -29,6 +29,25 @@ export function notifyArchivedChatSessions(sessionCodes: string[], scope?: Remov
   notifyChatSessionsRemoved(sessionCodes, scope);
 }
 
+function optimisticGroupKey(
+  session: Pick<ChatSession, "sourceType" | "sourceCode" | "taskCode">,
+) {
+  return [
+    (session.sourceType ?? "Manual").toUpperCase(),
+    session.sourceCode ?? "",
+    session.taskCode ?? "",
+  ].join("\u0000");
+}
+
+function groupSessionKey(group: ChatSessionGroup) {
+  const first = group.sessions[0];
+  return optimisticGroupKey({
+    sourceType: group.sourceType ?? first?.sourceType,
+    sourceCode: group.sourceCode ?? first?.sourceCode,
+    taskCode: group.taskCode ?? first?.taskCode,
+  });
+}
+
 function mergeRecentlyCreatedSessions(
   groups: ChatSessionGroup[],
   workspaceCode: string,
@@ -46,22 +65,37 @@ function mergeRecentlyCreatedSessions(
     ...group,
     sessions: [...group.sessions],
   }));
-  const manualGroup = nextGroups.find(
-    (group) => !group.taskCode && group.sourceType?.toUpperCase() === "MANUAL",
-  );
-  if (manualGroup) {
-    manualGroup.sessions = [...sessionsToMerge, ...manualGroup.sessions];
-    return nextGroups;
+  // Match the backend grouping key: source type + source code + task code.
+  // This keeps optimistic PACK_PAGE (capability-originated) sessions in their
+  // own group instead of folding them into the manual chat group.
+  // Unmatched sessions must also be bucketed by that key: sessions from
+  // different source/task groups must never be mixed into one optimistic group.
+  const unmatchedByKey = new Map<string, ChatSession[]>();
+  for (const session of sessionsToMerge) {
+    const key = optimisticGroupKey(session);
+    const target = nextGroups.find((group) => groupSessionKey(group) === key);
+    if (target) target.sessions.unshift(session);
+    else {
+      const bucket = unmatchedByKey.get(key);
+      if (bucket) bucket.push(session);
+      else unmatchedByKey.set(key, [session]);
+    }
   }
+  if (!unmatchedByKey.size) return nextGroups;
 
+  const newGroups: ChatSessionGroup[] = [...unmatchedByKey.values()].map((sessions) => {
+    const first = sessions[0]!;
+    return {
+      taskCode: first.taskCode ?? null,
+      taskTitle: first.taskCode
+        ?? (first.sourceType?.toUpperCase() === "PACK_PAGE" ? (first.sourceCode ?? "Chat") : "Chat"),
+      sourceType: first.sourceType ?? "Manual",
+      sourceCode: first.sourceCode ?? null,
+      sessions,
+    };
+  });
   return [
-    {
-      taskCode: null,
-      taskTitle: "Chat",
-      sourceType: "Manual",
-      sourceCode: null,
-      sessions: sessionsToMerge,
-    },
+    ...newGroups,
     ...nextGroups,
   ];
 }

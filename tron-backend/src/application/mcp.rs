@@ -2,6 +2,5 @@ mod elicitation;
 mod service;
 
 pub use elicitation::*;
-pub(crate) use service::McpRuntimeEventIdentity;
-pub(crate) use service::RuntimeMcpWarning;
+pub(crate) use service::{McpRuntimeEventIdentity, RuntimeMcpWarning, SurfaceMcpInvokeError};
 pub use service::*;

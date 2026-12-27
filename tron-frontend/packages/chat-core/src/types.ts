@@ -1,7 +1,7 @@
 import type { A2uiActionInput, A2uiActionMetadata, A2uiState, ChatAnnotation, ChatHistoryLabels, HistoryQuery, MessageProvenance, SessionHistory, ToolActionSummary } from "./transportTypes";
 export type ChatSessionStatus = "ACTIVE" | "ARCHIVED";
 export type ToolExecutionMode = "CONTROLLED" | "AUTO_APPROVE";
-export type ChatSessionSourceType = "MANUAL" | "TASK" | "AUTOMATION" | "TERMINAL";
+export type ChatSessionSourceType = "MANUAL" | "TASK" | "AUTOMATION" | "TERMINAL" | "PACK_PAGE";
 export type ChatMessageRole = "USER" | "ASSISTANT";
 export type ChatMessageChannel = "MAIN_AGENT" | "TASK_AGENT";
 export type ChatRunningSubmitMode = "steer" | "queue";
@@ -61,6 +61,8 @@ export interface CreateChatSessionInput {
   title?: string | null;
   taskCode?: string | null;
   sourceType?: ChatSessionSourceType | null;
+  sourceCode?: string | null;
+  pageContext?: ChatPageContext | null;
   agentCode?: string | null;
 }
 
@@ -294,6 +296,11 @@ export interface ChatPageContext {
   workspaceCode: string | null;
   workspaceName: string | null;
   target: { key: string; value: string } | null;
+  /** Capability surface identity, present when the snapshot came from a capability UI. */
+  packId?: string | null;
+  surfaceId?: string | null;
+  summary?: string | null;
+  data?: unknown;
 }
 
 export interface SendChatMessageInput {

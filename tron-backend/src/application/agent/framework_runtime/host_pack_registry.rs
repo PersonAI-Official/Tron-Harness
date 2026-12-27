@@ -15,12 +15,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::{Arc, OnceLock};
 
+#[path = "host_packs/builtin.rs"]
+mod builtin;
 #[path = "host_packs/core.rs"]
 mod core;
 #[path = "host_packs/tron_harness.rs"]
 mod tron_harness;
-#[path = "host_packs/builtin.rs"]
-mod builtin;
 
 pub const CORE_RUNTIME_PACK_ID: &str = "framework.core";
 pub const SMART_TOOL_POLICY_KEY: &str = "smartToolPolicy";
@@ -248,7 +248,10 @@ impl HostPackRegistry {
         let mut categories = Vec::new();
         for pack in &self.packs {
             let category = pack.meta().category;
-            if !categories.iter().any(|existing: &String| existing == category) {
+            if !categories
+                .iter()
+                .any(|existing: &String| existing == category)
+            {
                 categories.push(category.to_owned());
             }
         }
@@ -302,7 +305,8 @@ impl HostPackRegistry {
         &self,
         plugin_id: &str,
     ) -> bool {
-        self.plugin_meta(plugin_id).is_some_and(|meta| meta.required)
+        self.plugin_meta(plugin_id)
+            .is_some_and(|meta| meta.required)
     }
 
     pub(in crate::application::agent::framework_runtime) fn is_fallback_context_assembler(

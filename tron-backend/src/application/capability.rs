@@ -2,8 +2,22 @@
 pub mod center;
 pub mod error;
 pub mod github_registry;
+pub mod pack_event_hub;
 pub mod queue;
+pub mod resource_kind;
+pub mod route_permissions;
+pub mod surface_grants;
+pub mod surface_runtime;
+pub use resource_kind::CapabilityResourceKind;
 pub use github_registry::GitHubCapabilityRegistry;
+pub use pack_event_hub::{PackEvent, PackEventHub};
+pub use surface_grants::{
+    CapabilitySurfaceGrant, CapabilitySurfaceGrantRepository, CapabilitySurfaceGrantService,
+};
+pub use surface_runtime::{
+    CapabilitySurfaceService, SurfaceApiError, SurfaceCatalog, SurfaceCatalogPack,
+    SurfacePermissionGrant, SurfacePermissions, SurfaceToolExecution, SurfaceToolInfo,
+};
 pub use queue::{
     CAPABILITY_CENTER_INSTALL_INCOMPLETE, CAPABILITY_OPERATION_LOG_LIMIT,
     CAPABILITY_QUEUE_ERROR_LIMIT, CAPABILITY_QUEUE_LIMIT, CAPABILITY_QUEUE_NAME_LIMIT,
@@ -16,7 +30,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Debug)]
 pub struct CapabilityResource {
     pub pack_id: String,
-    pub kind: String,
+    pub kind: CapabilityResourceKind,
     pub code: String,
     pub available: bool,
 }
@@ -27,13 +41,14 @@ pub trait CapabilityResourceRepository: Send {
     fn remove(&mut self, pack: &str) -> Result<(), String>;
     fn retain_kind(
         &mut self,
-        kind: &str,
+        kind: CapabilityResourceKind,
         owners: &std::collections::BTreeMap<String, String>,
     ) -> Result<(), String>;
 }
 struct ResourceState {
     repository: Box<dyn CapabilityResourceRepository>,
-    resources: Option<std::collections::BTreeMap<(String, String), CapabilityResource>>,
+    resources:
+        Option<std::collections::BTreeMap<(CapabilityResourceKind, String), CapabilityResource>>,
     revision: u64,
 }
 impl ResourceState {
@@ -59,7 +74,7 @@ pub struct CapabilityResources(
     Arc<Mutex<ResourceState>>,
     Arc<Mutex<()>>,
     Arc<Mutex<std::collections::BTreeSet<String>>>,
-    Arc<Mutex<std::collections::BTreeSet<(String, String)>>>,
+    Arc<Mutex<std::collections::BTreeSet<(CapabilityResourceKind, String)>>>,
 );
 impl CapabilityResources {
     pub fn new(repo: impl CapabilityResourceRepository + 'static) -> Self {
@@ -74,15 +89,18 @@ impl CapabilityResources {
             Default::default(),
         )
     }
-    pub fn set_uninstalled(&self, resources: std::collections::BTreeSet<(String, String)>) {
+    pub fn set_uninstalled(
+        &self,
+        resources: std::collections::BTreeSet<(CapabilityResourceKind, String)>,
+    ) {
         *self.3.lock().unwrap() = resources;
     }
-    pub fn is_installed(&self, kind: &str, code: &str) -> bool {
+    pub fn is_installed(&self, kind: CapabilityResourceKind, code: &str) -> bool {
         !self
             .3
             .lock()
             .unwrap()
-            .contains(&(kind.to_owned(), code.to_owned()))
+            .contains(&(kind, code.to_owned()))
     }
     pub fn assignment_guard(&self) -> std::sync::MutexGuard<'_, ()> {
         self.1.lock().unwrap()
@@ -129,21 +147,25 @@ impl CapabilityResources {
     /// Reconcile package ownership for one resource kind.
     pub fn retain_kind(
         &self,
-        kind: &str,
+        kind: CapabilityResourceKind,
         owners: &std::collections::BTreeMap<String, String>,
     ) -> Result<(), String> {
         let mut state = self.0.lock().unwrap();
         state.invalidate();
         state.repository.retain_kind(kind, owners)
     }
-    pub fn resource(&self, kind: &str, code: &str) -> Result<Option<CapabilityResource>, String> {
+    pub fn resource(
+        &self,
+        kind: CapabilityResourceKind,
+        code: &str,
+    ) -> Result<Option<CapabilityResource>, String> {
         let mut state = self.0.lock().unwrap();
         state.load()?;
         let mut resource = state
             .resources
             .as_ref()
             .unwrap()
-            .get(&(kind.to_owned(), code.to_owned()))
+            .get(&(kind, code.to_owned()))
             .cloned();
         if let Some(resource) = &mut resource {
             resource.available &= !self.2.lock().unwrap().contains(&resource.pack_id);
@@ -154,10 +176,23 @@ impl CapabilityResources {
         self.0.lock().unwrap().revision
     }
 
-    pub fn available(&self, kind: &str, code: &str) -> bool {
+    pub fn available(&self, kind: CapabilityResourceKind, code: &str) -> bool {
         self.is_installed(kind, code)
             && self
                 .resource(kind, code)
                 .is_ok_and(|r| r.is_none_or(|r| r.available))
     }
+}
+
+/// True when `category` belongs to capability pack `pack_id`'s own category
+/// namespace: `pack.<packId>` itself or a descendant (`pack.<packId>.<...>`).
+///
+/// A raw `<packId>` prefix is deliberately not ownership: a pack id such as
+/// `system` or `tron` would otherwise claim built-in categories.
+pub fn category_owned_by_pack(pack_id: &str, category: &str) -> bool {
+    let namespace = format!("pack.{pack_id}");
+    category == namespace
+        || category
+            .strip_prefix(&namespace)
+            .is_some_and(|suffix| suffix.starts_with('.'))
 }

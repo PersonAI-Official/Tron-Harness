@@ -12,6 +12,8 @@ export interface SettingsSearchNavItem {
   icon?: LucideIcon;
   label: string;
   translationKey: string;
+  /** Extra search terms contributed by dynamic settings pages (pack name/id). */
+  keywords?: readonly string[];
 }
 
 export interface SettingsSearchNavGroup {
@@ -39,6 +41,16 @@ function normalize(value: string): string {
 
 function tokenize(query: string): string[] {
   return normalize(query).split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Capability-provided settings pages (`settings.page` surfaces) are dynamic:
+ * they are not part of the static keyword index, so give them generic
+ * extension/capability synonyms in addition to their localized surface title.
+ */
+function capabilitySettingsPageKeywords(href: string): readonly string[] {
+  if (!href.startsWith("/settings/capability-pages/")) return [];
+  return ["extensions", "extension", "capability", "capability pack", "capability settings", "扩展", "能力包", "能力包设置"];
 }
 
 function scoreMatch(
@@ -135,7 +147,10 @@ export function searchSettings(
 
       const title = safeTranslate(t, item.translationKey) || item.label;
       const titleEn = safeTranslate(enT, item.translationKey) || item.label;
-      const keywords = settingsNavKeywords[item.href] ?? [];
+      const keywords = [
+        ...(settingsNavKeywords[item.href] ?? capabilitySettingsPageKeywords(item.href)),
+        ...(item.keywords ?? []),
+      ];
 
       const score = scoreMatch(
         tokens,

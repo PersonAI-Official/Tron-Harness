@@ -31,6 +31,14 @@ use crate::application::mcp::{
     McpElicitationDecision, McpElicitationHub, McpElicitationRequestMode, McpPendingElicitation,
 };
 
+/// Budget for establishing an MCP connection: spawning a stdio child and
+/// completing the `initialize` handshake, including TLS for remote servers.
+///
+/// Health checks, tool discovery and Agent runs all use the same config, so
+/// slow-starting hosted and legacy-protocol servers get one consistent
+/// allowance. Per-request and elicitation budgets are configured separately.
+const MCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
 #[derive(Clone)]
 pub(crate) struct RuntimeToolMaterialization {
     pub tools: Vec<EffectiveTool>,
@@ -38,6 +46,13 @@ pub(crate) struct RuntimeToolMaterialization {
     pub skill_providers: fw::RunSkillProviders,
     pub dynamic_skill_names: Vec<String>,
     pub warnings: Vec<RuntimeMcpWarning>,
+    /// Call name -> owning capability pack for runtime-discovered MCP tools.
+    /// `ToolDescriptor` has no provenance field, so the caller applies this to
+    /// the catalog records before assignment-mode filtering (P0-6).
+    pub pack_owners: HashMap<String, String>,
+    /// Call name -> the category assigned to the runtime MCP tool. Pack-owned
+    /// tools use `pack.<id>`; ordinary platform MCP tools use `tron.platform`.
+    pub categories: HashMap<String, fw::ToolCategory>,
 }
 
 #[derive(Debug, Clone)]
@@ -45,6 +60,134 @@ pub(crate) struct RuntimeMcpWarning {
     pub server_code: String,
     pub server_name: String,
     pub message: String,
+}
+
+/// One MCP tool of a capability pack exposed through the pack surface tools
+/// endpoint. Contains no executor/provenance beyond the public projection.
+#[derive(Debug, Clone)]
+pub(crate) struct SurfaceMcpTool {
+    pub call_name: String,
+    pub tool_id: String,
+    pub description: String,
+    pub input_schema: serde_json::Value,
+}
+
+/// Error from a direct surface MCP invocation. `Indeterminate` mirrors
+/// `ToolError::Indeterminate` so HTTP callers can tell clients not to retry
+/// blindly after a timeout/trap/cancel.
+#[derive(Debug, Clone)]
+pub(crate) enum SurfaceMcpInvokeError {
+    Failed(String),
+    Indeterminate(String),
+}
+
+impl std::fmt::Display for SurfaceMcpInvokeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(message) | Self::Indeterminate(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for SurfaceMcpInvokeError {}
+
+impl From<fw::ToolError> for SurfaceMcpInvokeError {
+    fn from(error: fw::ToolError) -> Self {
+        match error {
+            fw::ToolError::Indeterminate(message) => Self::Indeterminate(message),
+            fw::ToolError::Failed(message) => Self::Failed(message),
+        }
+    }
+}
+
+/// One materialized MCP lease for the servers declared by a capability pack.
+///
+/// Discovery, authorization, schema validation and execution all run against
+/// this single lease: the tool identity that was validated is exactly the one
+/// that is called, and the materialized tool set cannot change in between
+/// (R2-P1-4). Callers must always finish with [`SurfaceMcpSession::close`].
+pub(crate) struct SurfaceMcpSession {
+    tools: Vec<SurfaceMcpTool>,
+    executors: Vec<std::sync::Arc<dyn fw::Tool>>,
+    leases: Vec<fw::ToolLease>,
+}
+
+impl SurfaceMcpSession {
+    fn from_leases(leases: Vec<fw::ToolLease>) -> Self {
+        let mut tools = Vec::new();
+        let mut executors = Vec::new();
+        for lease in &leases {
+            for binding in &lease.tools {
+                tools.push(SurfaceMcpTool {
+                    call_name: binding.descriptor.call_name.clone(),
+                    tool_id: binding.descriptor.id.clone(),
+                    description: binding.descriptor.description.clone(),
+                    input_schema: binding.descriptor.input_schema.clone(),
+                });
+                executors.push(binding.executor.clone());
+            }
+        }
+        Self {
+            tools,
+            executors,
+            leases,
+        }
+    }
+
+    pub(crate) fn tools(&self) -> &[SurfaceMcpTool] {
+        &self.tools
+    }
+
+    /// Resolve a requested name against this single materialized lease using
+    /// exact identities only: the runtime call name (`mcp_<server>_<tool>`),
+    /// the `tron.<call_name>` tool id, or the descriptor id. No suffix
+    /// heuristics: `get_item` can never be authorized as `item`.
+    pub(crate) fn find(&self, requested: &str) -> Option<usize> {
+        let requested = requested.trim();
+        if requested.is_empty() {
+            return None;
+        }
+        self.tools
+            .iter()
+            .position(|tool| surface_mcp_tool_matches(tool, requested))
+    }
+
+    pub(crate) fn tool(&self, index: usize) -> Option<&SurfaceMcpTool> {
+        self.tools.get(index)
+    }
+
+    pub(crate) async fn invoke(
+        &mut self,
+        index: usize,
+        arguments: Value,
+        run: &fw::RunContext,
+    ) -> Result<fw::ToolOutput, SurfaceMcpInvokeError> {
+        let Some(executor) = self.executors.get(index).cloned() else {
+            return Err(SurfaceMcpInvokeError::Failed(
+                "MCP surface tool is unavailable".into(),
+            ));
+        };
+        fw::Tool::call(executor.as_ref(), arguments, run)
+            .await
+            .map_err(SurfaceMcpInvokeError::from)
+    }
+
+    pub(crate) async fn close(mut self) {
+        for lease in &mut self.leases {
+            lease.close(Duration::from_secs(5)).await;
+        }
+    }
+}
+
+/// Exact surface MCP name matching: the runtime call name
+/// (`mcp_<server>_<tool>`), the `tron.<call_name>` tool id, or the descriptor
+/// id. The old `_<requested>` suffix heuristic is intentionally gone: with
+/// servers exposing both `get_item` and `item` it authorized one tool and
+/// executed another.
+fn surface_mcp_tool_matches(tool: &SurfaceMcpTool, requested: &str) -> bool {
+    tool.call_name == requested
+        || tool.tool_id == requested
+        || format!("tron.{}", tool.call_name) == requested
 }
 
 /// Identity available while MCP connections for one run are materialized.
@@ -615,9 +758,10 @@ impl McpService {
         workspace_code: &str,
         access_mode: McpAccessMode,
         selected_server_codes: &[String],
+        agent_code: &str,
     ) -> Result<Vec<String>, McpError> {
         Ok(self
-            .resolve_runtime_servers(workspace_code, access_mode, selected_server_codes)?
+            .resolve_runtime_servers(workspace_code, access_mode, selected_server_codes, Some(agent_code))?
             .into_iter()
             .map(|server| server.server_code)
             .collect())
@@ -759,9 +903,10 @@ impl McpService {
         let namespace = runtime_namespace(&server.server_code);
         let mut config = McpConfig::new(namespace, transport);
         config.stdio_framing = McpStdioFraming::Auto;
-        // 12s covers TLS + a remote MCP `initialize` handshake (previous 3s was
-        // too tight for hosted servers).
-        config.connect_timeout = Duration::from_secs(12);
+        // 30s covers TLS + a remote MCP `initialize` handshake; 12s was still
+        // too tight for slow hosted servers, and legacy-protocol servers may
+        // take longer to negotiate their older protocol version.
+        config.connect_timeout = MCP_CONNECT_TIMEOUT;
         // The MCP client now counts *active request time only*: while an
         // in-flight elicitation is pending, `InFlightElicitations::wait_timeout`
         // pauses this deadline and resumes the remaining allowance after the
@@ -819,12 +964,15 @@ impl McpService {
         selected_server_codes: &[String],
         variable_values: &HashMap<String, String>,
         registry: &ToolRegistry,
+        agent_code: &str,
     ) -> Result<RuntimeToolMaterialization, McpError> {
         let mut tools = Vec::new();
         let mut descriptors = Vec::new();
         let mut warnings = Vec::new();
         let mut skill_providers = fw::RunSkillProviders::new();
         let mut dynamic_skill_names = Vec::new();
+        let mut pack_owners: HashMap<String, String> = HashMap::new();
+        let mut categories: HashMap<String, fw::ToolCategory> = HashMap::new();
         let runtime_locale = normalized_locale(&runtime.locale);
         let runtime_locale = runtime_locale.as_str();
         // Background/automation runs have no request user; fall back to the
@@ -835,6 +983,7 @@ impl McpService {
             &runtime.workspace_code,
             access_mode,
             selected_server_codes,
+            Some(agent_code),
         )? {
             // Local, side-effect-free readiness gate BEFORE `connection_config`:
             // an unconnected/missing-scope server must never be contacted, must
@@ -934,6 +1083,15 @@ impl McpService {
                 }
             }
             self.record_runtime_discovery(&server.server_code, protocol_version, preview);
+            // Capability-pack-owned MCP tools keep their pack provenance and
+            // `pack.<id>` category so dedicated pack agents configured with
+            // `SelectedCategories(["pack.<id>"])` retain their own MCP tools
+            // (and isolation can recognize the ownership).
+            let pack_owner = self
+                .capability_resource(&server.server_code)
+                .map(|owner| owner.pack_id);
+            let pack_domain = pack_owner.as_deref().map(|pack_id| format!("pack.{pack_id}"));
+            let pack_category = pack_owner.as_deref().map(pack_tool_category);
             let mut public_bindings = Vec::new();
             for mut binding in bindings {
                 // Resource operations use their public call name and executor too.
@@ -954,7 +1112,12 @@ impl McpService {
                         "MCP names collide after host mapping".into(),
                     ));
                 }
-                let domain_code = format!("mcp.{}", server.server_code);
+                let category = pack_category
+                    .clone()
+                    .unwrap_or_else(|| crate::application::agent::builtin_category("tron.platform"));
+                let domain_code = pack_domain
+                    .clone()
+                    .unwrap_or_else(|| format!("mcp.{}", server.server_code));
                 tools.push(EffectiveTool {
                     tool_name: tool_name.clone(),
                     domain_code: Some(domain_code.clone()),
@@ -963,9 +1126,13 @@ impl McpService {
                     skill_name: None,
                     required_variable_keys: required_variable_keys(&server),
                 });
+                if let Some(pack_id) = &pack_owner {
+                    pack_owners.insert(tool_name.clone(), pack_id.clone());
+                }
+                categories.insert(tool_name.clone(), category.clone());
                 binding.domain_code = Some(domain_code);
-                binding.category =
-                    Some(crate::application::agent::builtin_category("tron.platform"));
+                binding.category = Some(category);
+                binding.source.pack_id = pack_owner.clone();
                 binding.descriptor.id = format!("tron.{tool_name}");
                 binding.descriptor.call_name = tool_name;
                 if let (Some(resources), Some(owner)) = (
@@ -975,7 +1142,7 @@ impl McpService {
                     resources
                         .register(&[crate::application::capability::CapabilityResource {
                             pack_id: owner.pack_id,
-                            kind: "tool".into(),
+                            kind: crate::application::capability::CapabilityResourceKind::Tool,
                             code: binding.descriptor.id.clone(),
                             available: owner.available,
                         }])
@@ -1010,8 +1177,19 @@ impl McpService {
             skill_providers,
             dynamic_skill_names,
             warnings,
+            pack_owners,
+            categories,
         })
     }
+}
+
+/// Category identity for tools contributed by a capability pack without a
+/// declared category. Mirrors `host_tool_catalog::pack_default_category`.
+fn pack_tool_category(pack_id: &str) -> fw::ToolCategory {
+    let mut names = std::collections::BTreeMap::new();
+    names.insert("zh-CN".to_owned(), pack_id.to_owned());
+    names.insert("en-US".to_owned(), pack_id.to_owned());
+    fw::ToolCategory::new(format!("pack.{pack_id}"), names)
 }
 
 fn runtime_namespace(server_code: &str) -> String {
@@ -1597,6 +1775,7 @@ impl McpService {
         workspace_code: &str,
         access_mode: McpAccessMode,
         selected_server_codes: &[String],
+        agent_code: Option<&str>,
     ) -> Result<Vec<PlatformMcpServerRecord>, McpError> {
         if !workspace_code.is_empty() {
             self.ensure_active_workspace(workspace_code)?;
@@ -1638,7 +1817,26 @@ impl McpService {
 
         match access_mode {
             McpAccessMode::Disabled => Ok(Vec::new()),
-            McpAccessMode::AllEnabledServers => Ok(effective_enabled),
+            McpAccessMode::AllEnabledServers => Ok(effective_enabled
+                .into_iter()
+                .filter(|server| {
+                    // Isolated capability packs never leak their MCP servers
+                    // (nor their dynamically discovered Skills) into another
+                    // agent's broad `AllEnabledServers` selection. Dedicated
+                    // agents of the pack and explicit `SelectedServers` picks
+                    // are unaffected.
+                    let Some(agent_code) = agent_code else {
+                        return true;
+                    };
+                    self.capability_resource(&server.server_code)
+                        .is_none_or(|owner| {
+                            !crate::application::agent::pack_isolated_from_agent(
+                                &owner.pack_id,
+                                agent_code,
+                            )
+                        })
+                })
+                .collect()),
             McpAccessMode::SelectedServers => {
                 let selected = normalize_string_codes(selected_server_codes.to_vec());
                 let effective_by_code = effective_enabled
@@ -1651,6 +1849,103 @@ impl McpService {
                     .collect())
             }
         }
+    }
+}
+
+/// Direct MCP access for capability surface endpoints (`/packs/{id}/tools`,
+/// `/tools/{name}/invoke`). These calls are not part of an Agent run, so the
+/// helper materializes the pack's declared and owned MCP servers through the
+/// same readiness/auth/connection pipeline as a run, then closes the leases.
+impl McpService {
+    fn surface_owned_mcp_servers(&self, pack_id: &str, server_codes: &[String]) -> Vec<String> {
+        let mut codes: Vec<String> = server_codes
+            .iter()
+            .map(|code| code.trim().to_owned())
+            .filter(|code| !code.is_empty())
+            .filter(|code| {
+                self.capability_resource(code)
+                    .is_some_and(|owner| owner.pack_id == pack_id && owner.available)
+            })
+            .collect();
+        codes.sort();
+        codes.dedup();
+        codes
+    }
+
+    fn surface_mcp_identity(
+        &self,
+        workspace_code: Option<&str>,
+        locale: &str,
+        user_code: Option<&str>,
+    ) -> McpRuntimeEventIdentity {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_RUN: AtomicU64 = AtomicU64::new(1);
+        McpRuntimeEventIdentity {
+            run_code: format!(
+                "capability-surface-{}-{}",
+                crate::shared::time::current_timestamp(),
+                NEXT_RUN.fetch_add(1, Ordering::Relaxed)
+            ),
+            conversation_code: None,
+            workspace_code: workspace_code.unwrap_or("").trim().to_owned(),
+            user_code: user_code.map(str::to_owned),
+            interactive: false,
+            event_bus: None,
+            health_check: false,
+            locale: locale.to_owned(),
+        }
+    }
+
+    /// Materialize one MCP lease for the given pack-owned server declarations.
+    /// Unready/unauthenticated servers are skipped exactly like an Agent run.
+    /// The returned session owns the lease; discovery, authorization, schema
+    /// validation and the actual tool call all share it (no second handshake,
+    /// no TOCTOU window between the validated and the executed tool).
+    pub(crate) async fn surface_mcp_session(
+        &self,
+        pack_id: &str,
+        server_codes: &[String],
+        workspace_code: Option<&str>,
+        locale: &str,
+        user_code: Option<&str>,
+    ) -> Result<SurfaceMcpSession, String> {
+        let servers = self.surface_owned_mcp_servers(pack_id, server_codes);
+        if servers.is_empty() {
+            return Ok(SurfaceMcpSession::from_leases(Vec::new()));
+        }
+        let identity = self.surface_mcp_identity(workspace_code, locale, user_code);
+        let variables = self.readiness_variable_values(workspace_code);
+        let registry = ToolRegistry::default();
+        self.materialize_runtime_tools(
+            &identity,
+            McpAccessMode::SelectedServers,
+            &servers,
+            &variables,
+            &registry,
+            "",
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        let leases = registry.take_framework_leases(&identity.run_code);
+        Ok(SurfaceMcpSession::from_leases(leases))
+    }
+
+    /// Enumerate the MCP tools of the given pack-owned server declarations.
+    /// Unready/unauthenticated servers are skipped exactly like an Agent run.
+    pub(crate) async fn surface_mcp_tools(
+        &self,
+        pack_id: &str,
+        server_codes: &[String],
+        workspace_code: Option<&str>,
+        locale: &str,
+        user_code: Option<&str>,
+    ) -> Result<Vec<SurfaceMcpTool>, String> {
+        let session = self
+            .surface_mcp_session(pack_id, server_codes, workspace_code, locale, user_code)
+            .await?;
+        let tools = session.tools().to_vec();
+        session.close().await;
+        Ok(tools)
     }
 }
 

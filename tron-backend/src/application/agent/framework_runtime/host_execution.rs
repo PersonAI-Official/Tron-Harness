@@ -39,9 +39,7 @@ impl FrameworkHost {
         if let Some(attachments) = &context.run_skill_attachments {
             let names = allowed_names.get_or_insert_with(Default::default);
             names.extend(attachments.skill_names.iter().cloned());
-            request
-                .extensions
-                .insert(attachments.providers.clone());
+            request.extensions.insert(attachments.providers.clone());
         }
         if let Some(names) = allowed_names {
             request.extensions.insert(fw::SkillAccess { names });

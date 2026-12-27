@@ -74,7 +74,7 @@ CREATE INDEX IF NOT EXISTS capability_operation_log_finished
 
 CREATE TABLE IF NOT EXISTS capability_resource_ownership (
     pack_id        TEXT NOT NULL,
-    resource_kind  TEXT NOT NULL CHECK(resource_kind IN ('skill','tool','mcp')),
+    resource_kind  TEXT NOT NULL CHECK(resource_kind IN ('skill','tool','mcp','agent')),
     resource_code  TEXT NOT NULL,
     available      INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY(resource_kind, resource_code)
@@ -1231,6 +1231,17 @@ CREATE TABLE IF NOT EXISTS external_account_provider_credentials (
     client_id               TEXT NOT NULL,
     client_secret_encrypted TEXT,
     updated_at              INTEGER NOT NULL
+);
+
+-- User grants for capability surface `host.*` permissions. Declared
+-- `tools.call` / `backend.call` / `agent.read` stay manifest-only; only
+-- declared `host.*` entries are grantable and persisted here.
+CREATE TABLE IF NOT EXISTS capability_pack_surface_grants (
+    pack_id    TEXT NOT NULL,
+    permission TEXT NOT NULL,
+    granted    INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(pack_id, permission)
 );
 
 -- tron:seeds:start

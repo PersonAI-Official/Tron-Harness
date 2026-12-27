@@ -4,5 +4,5 @@
   "name": "Navigation example",
   "version": "1.0.0",
   "framework": "^1.1.0",
-  "resources": ["tron/navigation.json"]
+  "resources": ["tron/navigation.json", "tron/surfaces.json", "ui/client.js"]
 }

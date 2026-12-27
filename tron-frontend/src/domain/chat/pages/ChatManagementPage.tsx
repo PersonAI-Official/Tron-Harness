@@ -26,7 +26,7 @@ import { AgentTerminalTab } from "../terminal/AgentTerminalPanel";
 import { ChatSessionOverviewPanel } from "@/domain/chat/components/ChatSessionOverviewPanel";
 import { useSessionRuntimeProcesses } from "@/domain/chat/overview/useSessionRuntimeProcesses";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { Badge } from "@/components/ui/badge";
 import { InfoTooltip } from "@/components/info-tooltip";
@@ -118,6 +118,14 @@ import { useChatContextRefreshInterval } from "../hooks/useChatContextRefreshInt
 import { contextAssemblySnapshot, type ContextAssemblySnapshot } from "../model/contextAssemblyReport";
 import { contextBudgetBorrowing } from "../model/contextBudgetBorrowing";
 import { createInternalChatAdapter } from "@tron/chat-internal-adapter";
+import {
+  capabilityPatchForRoute,
+  getSessionCapabilityContext,
+  mergeCapabilityContext,
+  packPageOriginFrom,
+  pageContextFromPackPageSession,
+  rememberSessionCapabilityContext,
+} from "../capabilityPageContext";
 import {
   type ChatAttachmentLabels,
   type ChatUserInputLabels,
@@ -219,7 +227,7 @@ function shouldAutoFocusChatComposer() {
 
 
 
-type ChatSessionSourceTab = "chat" | "automation" | "task";
+type ChatSessionSourceTab = "chat" | "automation" | "task" | "capability";
 
 const defaultChatSessionSourceTab: ChatSessionSourceTab = "chat";
 const chatSessionSourceTabStorageKey = "tron.chat.activeSourceTab";
@@ -230,7 +238,7 @@ function normalizedSessionSource(value: string | null | undefined) {
 
 function parseChatSessionSourceTab(value: string | null | undefined): ChatSessionSourceTab | undefined {
   const source = normalizedSessionSource(value);
-  if (source === "chat" || source === "automation" || source === "task") return source;
+  if (source === "chat" || source === "automation" || source === "task" || source === "capability") return source;
   return undefined;
 }
 
@@ -259,6 +267,7 @@ function sourceTabFromValues(
   groupTitle?: string,
 ): ChatSessionSourceTab {
   const source = normalizedSessionSource(sourceType);
+  if (source === "pack_page") return "capability";
   if (source === "task") return "task";
   if (source === "automation") return "automation";
   if (taskCode?.trim()) return "task";
@@ -331,25 +340,51 @@ function orderSessionGroups(groups: ChatSessionGroup[]) {
   });
 }
 
-function sessionGroupKey(group: ChatSessionGroup) {
+function sessionGroupIdentityKey(
+  sourceType: string | null | undefined,
+  sourceCode: string | null | undefined,
+  taskCode: string | null | undefined,
+) {
+  // Mirror the backend grouping key exactly: source type + source code + task
+  // code (case-insensitive). The title is presentation, never part of the key.
   return [
-    group.sourceType ?? "Manual",
-    group.sourceCode ?? "",
-    group.taskCode ?? "",
-    group.taskTitle,
-  ].join(":");
+    (sourceType ?? "Manual").trim().toUpperCase(),
+    sourceCode ?? "",
+    taskCode ?? "",
+  ].join("\u0000");
+}
+
+function sessionGroupKey(group: ChatSessionGroup) {
+  const first = group.sessions[0];
+  return sessionGroupIdentityKey(
+    group.sourceType ?? first?.sourceType,
+    group.sourceCode ?? first?.sourceCode,
+    group.taskCode ?? first?.taskCode,
+  );
+}
+
+function sessionGroupTypeForSession(session: ChatSession) {
+  const sourceType = (session.sourceType ?? "Manual").trim().toUpperCase();
+  if (session.taskCode) return session.taskCode;
+  if (sourceType === "PACK_PAGE") return session.sourceCode ?? "PACK_PAGE";
+  if (sourceType === "AUTOMATION") return "Automation";
+  if (sourceType === "TASK") return "Task";
+  if (sourceType === "TERMINAL") return "Terminal";
+  return "Chat";
+}
+
+/**
+ * Chat origins that may bind a working directory, mirroring the backend
+ * `create_session` bindable rule: user-owned chats (`MANUAL`) and capability
+ * page chats (`PACK_PAGE`). Task/automation/terminal origins stay fixed.
+ */
+function supportsWorkingDirectory(sourceType: string | null | undefined): boolean {
+  const normalized = (sourceType ?? "").trim().toUpperCase();
+  return normalized === "MANUAL" || normalized === "PACK_PAGE";
 }
 
 function sessionGroupKeyForSession(session: ChatSession) {
-  // 提取不含查询参数的 sessionCode
-  const cleanSessionCode = session.sessionCode.split("?")[0];
-  return [
-    session.sourceType ?? "Manual",
-    session.sourceCode ?? "",
-    session.taskCode ?? "",
-    session.taskCode ? session.taskCode : "Chat",
-    cleanSessionCode,
-  ].join(":");
+  return sessionGroupIdentityKey(session.sourceType, session.sourceCode, session.taskCode);
 }
 
 function insertSession(groups: ChatSessionGroup[], session: ChatSession): ChatSessionGroup[] {
@@ -372,7 +407,7 @@ function insertSession(groups: ChatSessionGroup[], session: ChatSession): ChatSe
       taskCode: session.taskCode,
       sourceCode: session.sourceCode,
       sourceType: session.sourceType,
-      taskTitle: session.taskCode ?? "Chat",
+      taskTitle: sessionGroupTypeForSession(session),
       sessions: [session],
     },
     ...nextGroups,
@@ -2041,6 +2076,7 @@ export function ChatManagementPage() {
   const initialMessageSubmitted = useRef(false);
   const contextPanelOpen = useTabStore((state) => state.tabs.find((tab) => tab.id === scopeTabId)?.rightPanelOpen ?? false);
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const routerSearchText = searchParams.toString();
   const [currentSearchText, setCurrentSearchText] = useState(routerSearchText);
@@ -2152,6 +2188,17 @@ export function ChatManagementPage() {
       try {
         // Localized composer labels are not user-assigned session titles.
         const resolvedDraftDirectory = draftDirectorySelection !== undefined ? draftDirectorySelection : (draftDirectoryCode ?? null);
+        // Capability page context may only establish a PACK_PAGE origin from
+        // the declared `page` surface on the active `/capability-pages/...`
+        // route (or a bridge-created session). A keep-alive hidden page, a
+        // right-panel tab or a composer action contributes payload at most: it
+        // must not hijack an ordinary "New chat" or drop its directory.
+        const capabilityPatch = capabilityPatchForRoute(location.pathname);
+        const capabilityPageContext = mergeCapabilityContext(null, capabilityPatch);
+        const packPageOrigin = packPageOriginFrom(capabilityPatch);
+        // PACK_PAGE sessions bind a working directory like manual chats. The
+        // backend rejects `directoryCode` together with `projectCode`, so a
+        // project-scoped draft sends only its draft directory selection.
         const session = await createChatSession({
           ...input,
           title: undefined,
@@ -2160,7 +2207,10 @@ export function ChatManagementPage() {
           workingDirectoryCode: resolvedDraftDirectory ?? undefined,
           executionMode,
           planMode,
+          ...(capabilityPageContext ? { pageContext: capabilityPageContext } : {}),
+          ...(packPageOrigin ?? {}),
         });
+        if (capabilityPatch) rememberSessionCapabilityContext(session.sessionCode, capabilityPatch);
         promoteDraftSession(session);
         return session;
       } finally {
@@ -2200,8 +2250,27 @@ export function ChatManagementPage() {
       setOptimisticActiveSession((current) => current?.sessionCode === updated.sessionCode ? updated : current);
       setActiveChatDataRefreshKey((current) => current + 1);
     };
+    // Sessions created outside this page (for example a capability surface
+    // creating a PACK_PAGE session through the bridge proxy) announce
+    // themselves so the list shows them before the next list refetch lands.
+    const onCreated = (event: Event) => {
+      const detail = (event as CustomEvent<ChatSession | { session?: ChatSession } | undefined>).detail;
+      // `tron:chat-session-created` carries the session as its detail (same
+      // shape as `revealSession` and the sidebar listener); also tolerate a
+      // wrapper object from other dispatchers.
+      const created = detail && typeof detail === "object" && "sessionCode" in detail
+        ? detail as ChatSession
+        : (detail as { session?: ChatSession } | undefined)?.session;
+      if (!created || created.workspaceCode !== activeWorkspaceCode) return;
+      setSessionGroups((current) => insertSession(current, created));
+      setActiveChatDataRefreshKey((current) => current + 1);
+    };
     window.addEventListener("tron:chat-session-updated", onUpdated);
-    return () => window.removeEventListener("tron:chat-session-updated", onUpdated);
+    window.addEventListener("tron:chat-session-created", onCreated);
+    return () => {
+      window.removeEventListener("tron:chat-session-updated", onUpdated);
+      window.removeEventListener("tron:chat-session-created", onCreated);
+    };
   }, [activeWorkspaceCode]);
   const requestedSession = requestedSessionCode ? findSession(sessionGroups, requestedSessionCode) : undefined;
   const optimisticSession = optimisticActiveSession
@@ -2461,6 +2530,13 @@ export function ChatManagementPage() {
       taskCode: session.taskCode,
       workspaceCode: session.workspaceCode,
     };
+    // Keep capability-originated sessions anchored to their pack page and any
+    // attached business payload on every follow-up message.
+    const pageContext = mergeCapabilityContext(
+      pageContextFromPackPageSession(session),
+      getSessionCapabilityContext(session.sessionCode),
+    );
+    if (pageContext) input.pageContext = pageContext;
     if (attachments.length) input.attachments = attachments;
     if (selectedModel.source === "system-agent") {
       input.systemModelId = selectedModel.modelName;
@@ -3780,7 +3856,7 @@ export function ChatManagementPage() {
             composerSelectors={
               <fieldset disabled={compactingSessionCode === activeSession?.sessionCode}
               className="m-0 flex min-w-0 flex-wrap items-center gap-1 border-0 p-0">
-              {(isDraft || activeSession?.sourceType?.toUpperCase() === "MANUAL") ? <ChatWorkingDirectoryControl
+              {(isDraft || supportsWorkingDirectory(activeSession?.sourceType)) ? <ChatWorkingDirectoryControl
               session={activeSession} workspaceCode={activeWorkspaceCode} draftProjectCode={draftProjectCode} draftDirectoryCode={draftDirectoryCode}
               draftSelection={draftDirectorySelection} disabled={creatingSession || currentSessionRunActive}
               onDraftSelection={(value) => setDraftDirectories((current) => ({ ...current, [requestedDraftCode]: value }))}

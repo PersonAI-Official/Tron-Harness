@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "entry": "ui/client.js",
+  "surfaces": [
+    {
+      "id": "nav-widget",
+      "slot": "sidebar.widget",
+      "title": { "zh-CN": "导航示例", "en-US": "Navigation example" },
+      "icon": "layout-grid",
+      "order": 10
+    }
+  ]
+}

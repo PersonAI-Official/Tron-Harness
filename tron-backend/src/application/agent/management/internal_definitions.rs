@@ -131,6 +131,10 @@ impl AgentManagementService {
         if !valid {
             return Err(AgentManagementError::InternalAgentCodeInvalid);
         }
+        // Reserved for capability-pack-owned platform agents (`pack-<packId>-<code>`).
+        if code.starts_with("pack-") {
+            return Err(AgentManagementError::InternalAgentCodeConflict);
+        }
         if is_builtin_agent(code)
             || self
                 .repository()

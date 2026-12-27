@@ -6,13 +6,26 @@ import { ReleaseNotesDialog } from "@/domain/update/ReleaseNotesDialog";
 import { SessionImportOnboardingPrompt } from "@/domain/session-import/components/SessionImportOnboardingPrompt";
 import { ModelSetupGuardProvider } from "@/domain/model/components/ModelSetupGuardProvider";
 import { useModelReadiness } from "@/domain/model/hooks/useModelReadiness";
-import { settingsNavigation } from "@/domain/settings/constants/settingsNavigation";
+import {
+  buildSettingsNavigationWithCapabilities,
+  localizeCapabilitySurfaceTitle,
+  settingsNavigation,
+} from "@/domain/settings/constants/settingsNavigation";
+import {
+  SurfacePermissionConsentDialog,
+  registerCapabilityNavigator,
+  useCapabilityCatalog,
+  useCapabilitySettingsPages,
+  useCapabilityUiLoader,
+  useCapabilityUiReady,
+} from "@/domain/capability-ui";
 import { SettingsShell } from "@/shared/layout/SettingsShell";
 import { TronShell } from "@/shared/layout/Shell";
 import { useChatSessionLifecycle } from "@/shared/layout/chat/hooks/useChatSessionLifecycle";
 import { useSessionActivityEvents } from "@/shared/layout/chat/hooks/useSessionActivity";
 import { TabPanelRegistryProvider } from "@/shared/layout/content/TabPanelRegistry";
-import { useTabStore } from "@/store/tabStore";
+import { useToast } from "@/components/ui/toast";
+import { DEFAULT_TAB_ID, useTabStore, type CachedTabInfo } from "@/store/tabStore";
 import { useAppShellStore } from "@/store/appShellStore";
 import { WorkspaceTabScope } from "@/shared/layout/content/WorkspaceTabScope";
 import { MotionReveal } from "@/shared/motion";
@@ -43,6 +56,14 @@ function usesInPlaceSearch(pageId?: string) {
     pageId === "resources.detail" ||
     pageId === "settings.resourcesDetail"
   );
+}
+
+const CAPABILITY_PAGE_ROUTE_PATH = "/capability-pages/:packId/:surfaceId";
+const MAX_KEEP_ALIVE_CAPABILITY_TABS = 4;
+
+function pathnameOnly(path: string): string {
+  const questionMarkIndex = path.indexOf("?");
+  return questionMarkIndex === -1 ? path : path.slice(0, questionMarkIndex);
 }
 
 function activeTabOwnsLocation(activeTabPath: string | undefined, pathname: string) {
@@ -123,11 +144,14 @@ function CachedRouteLocationProvider({
 }
 
 export default function AppRoutePage() {
+  // Mount the capability UI kernel once for the authenticated shell.
+  useCapabilityUiLoader();
   return (
     <>
       <WorkspaceRoutes />
       <UpdateNotification />
       <ReleaseNotesDialog />
+      <SurfacePermissionConsentDialog />
     </>
   );
 }
@@ -144,6 +168,12 @@ function WorkspaceRoutes() {
   useSessionActivityEvents();
   const { pathname, search, key: locationKey } = useLocation();
   const navigate = useNavigate();
+  const capabilityCatalog = useCapabilityCatalog();
+  const capabilitySettingsPages = useCapabilitySettingsPages();
+  const capabilityUiReady = useCapabilityUiReady();
+  const toast = useToast();
+
+  useEffect(() => registerCapabilityNavigator((to) => navigate(to)), [navigate]);
 
   useEffect(() => {
     // @personai/agent-ui-chat-react renders a plain <a href> inside diagnostic
@@ -180,11 +210,15 @@ function WorkspaceRoutes() {
     document.addEventListener("click", handleDiagnosticNavigation);
     return () => document.removeEventListener("click", handleDiagnosticNavigation);
   }, [navigate]);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
   const observabilityWorkspace = pathname.startsWith("/settings/observability/") ? new URLSearchParams(search).get("workspaceCode") : null;
-  const scopedSettingsNavigation = useMemo(() => settingsNavigation.map((group) => group.groupKey === "observability" && observabilityWorkspace
-    ? { ...group, items: group.items.map((item) => ({ ...item, href: `${item.href}?${new URLSearchParams({ workspaceCode: observabilityWorkspace })}` })) }
-    : group), [observabilityWorkspace]);
+  const scopedSettingsNavigation = useMemo(() => {
+    const base = settingsNavigation.map((group) => group.groupKey === "observability" && observabilityWorkspace
+      ? { ...group, items: group.items.map((item) => ({ ...item, href: `${item.href}?${new URLSearchParams({ workspaceCode: observabilityWorkspace })}` })) }
+      : group);
+    return buildSettingsNavigationWithCapabilities(base, capabilitySettingsPages, language);
+  }, [observabilityWorkspace, capabilitySettingsPages, language]);
   const chatSessionCode =
     pathname === "/chats"
       ? new URLSearchParams(search).get("sessionCode")?.trim() ?? ""
@@ -206,6 +240,110 @@ function WorkspaceRoutes() {
   );
   const useActiveLocationSearch = activeTabOwnsLocation(activeTabPath, pathname);
   const resolved = resolveAppRoute(pathname, search);
+  const capabilityPageMatch = resolved?.route.pageId === "capability.page"
+    ? matchPath({ path: "/capability-pages/:packId/:surfaceId", end: true }, pathname)
+    : null;
+  const capabilityPagePackId = capabilityPageMatch?.params.packId;
+  const capabilityPageSurfaceId = capabilityPageMatch?.params.surfaceId;
+  const capabilityPageSurface = capabilityPagePackId && capabilityPageSurfaceId
+    ? capabilityCatalog.packs
+        .find((pack) => pack.packId === capabilityPagePackId)
+        ?.surfaces.find((surface) => surface.id === capabilityPageSurfaceId)
+    : undefined;
+  const capabilityTabTitle = capabilityPageSurface
+    ? localizeCapabilitySurfaceTitle(capabilityPageSurface.title, language) || undefined
+    : undefined;
+  const capabilityActiveNav = capabilityPagePackId && capabilityPageSurfaceId
+    ? `capability:${capabilityPagePackId}/${capabilityPageSurfaceId}`
+    : undefined;
+  const settingsCapabilityActiveItem = (() => {
+    if (resolved?.route.pageId !== "settings.capabilityPage") return undefined;
+    const match = matchPath({ path: "/settings/capability-pages/:packId/:surfaceId", end: true }, pathname);
+    const packId = match?.params.packId;
+    const surfaceId = match?.params.surfaceId;
+    if (!packId || !surfaceId) return undefined;
+    const page = capabilitySettingsPages.find((item) => item.packId === packId && item.surfaceId === surfaceId);
+    return page ? localizeCapabilitySurfaceTitle(page.title, language) || page.packName : undefined;
+  })();
+  // Keep at most 4 non-active keep-alive capability pages mounted, ordered by
+  // most recent access. Tabs beyond the limit keep their store entry/cache but
+  // unmount; navigating to one remounts it and refreshes its lastAccessTime.
+  const keepAliveMountedTabIds = useMemo(() => {
+    const candidates: CachedTabInfo[] = [];
+    for (const cachedTab of cachedTabsList) {
+      if (cachedTab.pageId !== "capability.page") continue;
+      const isCurrentTab = cachedTab.tabId === activeTabId && cachedTab.workspaceCode === workspaceCode;
+      if (isCurrentTab) continue;
+      const cachedCapabilityMatch = matchPath(
+        { path: CAPABILITY_PAGE_ROUTE_PATH, end: true },
+        pathnameOnly(cachedTab.path),
+      );
+      if (!cachedCapabilityMatch) continue;
+      const cachedPack = capabilityCatalog.packs.find(
+        (pack) => pack.packId === cachedCapabilityMatch.params.packId,
+      );
+      const cachedSurface = cachedPack?.surfaces.find(
+        (surface) => surface.id === cachedCapabilityMatch.params.surfaceId,
+      );
+      if (cachedSurface?.keepAlive !== true) continue;
+      candidates.push(cachedTab);
+    }
+    candidates.sort((left, right) => right.lastAccessTime - left.lastAccessTime);
+    return new Set(candidates.slice(0, MAX_KEEP_ALIVE_CAPABILITY_TABS).map((tab) => tab.tabId));
+  }, [activeTabId, cachedTabsList, capabilityCatalog.packs, workspaceCode]);
+
+  // Disabling/uninstalling a capability pack removes it from the surface
+  // catalogue. Close any tabs that still point at its pages (and any surface
+  // that is no longer a routable `page`) instead of leaving dead tabs behind.
+  useEffect(() => {
+    if (!capabilityUiReady || capabilityCatalog.error) return;
+    const state = useTabStore.getState();
+    const isStaleCapabilityPath = (path: string): boolean => {
+      const match = matchPath(
+        { path: CAPABILITY_PAGE_ROUTE_PATH, end: true },
+        pathnameOnly(path),
+      );
+      if (!match) return false;
+      const pack = capabilityCatalog.packs.find((item) => item.packId === match.params.packId);
+      const surface = pack?.surfaces.find((item) => item.id === match.params.surfaceId);
+      return !surface || surface.slot !== "page";
+    };
+    const staleTabIds = new Set<string>();
+    for (const tab of state.tabs) {
+      if (isStaleCapabilityPath(tab.path)) staleTabIds.add(tab.id);
+    }
+    for (const workspace of Object.values(state.workspaceTabs)) {
+      for (const tab of workspace.tabs) {
+        if (isStaleCapabilityPath(tab.path)) staleTabIds.add(tab.id);
+      }
+    }
+    if (staleTabIds.size === 0) return;
+
+    const currentPageIsStale =
+      resolved?.route.pageId === "capability.page"
+      && !(capabilityPageSurface && capabilityPageSurface.slot === "page");
+    state.removeTabs([...staleTabIds]);
+    if (currentPageIsStale) {
+      const updated = useTabStore.getState();
+      const nextActiveTab = updated.tabs.find((tab) => tab.id === updated.activeTabId);
+      navigate(
+        nextActiveTab && nextActiveTab.id !== DEFAULT_TAB_ID
+          ? nextActiveTab.path
+          : "/workspace",
+      );
+    }
+    toast.warning(t("capability:tab.closedPackUnavailable"));
+  }, [
+    capabilityCatalog.error,
+    capabilityCatalog.packs,
+    capabilityPageSurface,
+    capabilityUiReady,
+    navigate,
+    resolved?.route.pageId,
+    t,
+    toast,
+  ]);
+
   const routeRenderKey = routeRenderKeyForLocation(
     pathname,
     search,
@@ -238,7 +376,15 @@ function WorkspaceRoutes() {
       }
 
       const { Component, route: cachedRoute } = cachedResolved;
-      if (cachedRoute.pageId === "capability.page" && !isCurrentTab) return null;
+      if (cachedRoute.pageId === "capability.page" && !isCurrentTab) {
+        const cachedCapabilityMatch = matchPath({ path: "/capability-pages/:packId/:surfaceId", end: true }, cachedPathname);
+        const cachedPack = cachedCapabilityMatch
+          ? capabilityCatalog.packs.find((pack) => pack.packId === cachedCapabilityMatch.params.packId)
+          : undefined;
+        const cachedSurface = cachedPack?.surfaces.find((surface) => surface.id === cachedCapabilityMatch?.params.surfaceId);
+        if (cachedSurface?.keepAlive !== true) return null;
+        if (!keepAliveMountedTabIds.has(cachedTab.tabId)) return null;
+      }
       return (
         <MotionReveal
           key={`${cachedTab.tabId}:${cachedTab.revision}`}
@@ -262,7 +408,7 @@ function WorkspaceRoutes() {
         </MotionReveal>
       );
     });
-  }, [activeTabId, cachedTabsList, search, useActiveLocationSearch, workspaceCode]);
+  }, [activeTabId, cachedTabsList, search, useActiveLocationSearch, workspaceCode, capabilityCatalog.packs, keepAliveMountedTabIds]);
 
   useEffect(() => {
     const currentPath = `${pathname}${search}`;
@@ -323,10 +469,12 @@ function WorkspaceRoutes() {
         ? existingSessionTab?.title ?? "New chat"
         : hasResolvedTopicTitle
         ? existingTopicTab!.title
-        : titleTranslationKey
-          ? t(titleTranslationKey)
-          : resolved.route.title;
-      const activeNav = sessionActiveNav ?? topicActiveNav ?? resolved.route.activeNav;
+        : capabilityTabTitle
+          ? capabilityTabTitle
+          : titleTranslationKey
+            ? t(titleTranslationKey)
+            : resolved.route.title;
+      const activeNav = sessionActiveNav ?? topicActiveNav ?? capabilityActiveNav ?? resolved.route.activeNav;
 
       // Stateful detail pages react to their query themselves. Replacing their
       // cache entry on every version change races with that page-level reload.
@@ -386,6 +534,8 @@ function WorkspaceRoutes() {
     // 关闭最后一个标签页会保留 URL；同地址再次导航也需要重建页面缓存。
     locationKey,
     resolved?.route.pageId,
+    capabilityTabTitle,
+    capabilityActiveNav,
     workspaceCode,
     selectedWorkspaceCode,
     pendingWorkspacePath,
@@ -406,7 +556,9 @@ function WorkspaceRoutes() {
     return (
       <ModelSetupGuardProvider>
         <SettingsShell
-          activeItem={route.settingsNav ?? route.title}
+          activeItem={route.pageId === "settings.capabilityPage"
+            ? settingsCapabilityActiveItem ?? t("capability:settings.extensionsGroup")
+            : route.settingsNav ?? route.title}
           contentClassName={route.shellConfig?.contentClassName}
           items={scopedSettingsNavigation}
         >

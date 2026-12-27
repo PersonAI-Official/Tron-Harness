@@ -89,6 +89,8 @@ export function createInternalChatAdapter(options: InternalChatAdapterOptions): 
         body: {
           agentCode: input.agentCode,
           sourceType: input.sourceType ?? null,
+          sourceCode: input.sourceCode ?? null,
+          pageContext: input.pageContext ?? null,
           taskCode: input.taskCode,
           title: input.title,
           workspaceCode: input.workspaceCode,

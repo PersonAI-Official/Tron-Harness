@@ -21,21 +21,18 @@ use serde::Deserialize;
 
 mod center;
 mod queue;
+mod surfaces;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .merge(center::routes())
         .merge(queue::routes())
+        .merge(surfaces::routes())
         .route("/api/v1/capabilities/packs", get(list_capability_packs))
         .route(
             "/api/v1/capabilities/packs/{id}/readme",
             get(get_pack_readme),
         )
-        .route(
-            "/api/v1/capabilities/packs/{id}/pages/{page}",
-            get(get_page),
-        )
-        .route("/api/v1/capabilities/packs/{id}/pages", get(list_pages))
         .route("/api/v1/capabilities/packs/{id}", delete(uninstall_pack))
         .route(
             "/api/v1/capabilities/packs/import",
@@ -796,78 +793,5 @@ async fn uninstall_pack(
             )
                 .into_response()
         }
-    }
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GetPageVo {
-    pack_id: String,
-    version: String,
-    digest: String,
-    page_id: String,
-    title: std::collections::BTreeMap<String, String>,
-    entry: String,
-    assets: std::collections::BTreeMap<String, String>,
-}
-async fn get_page(
-    auth: crate::adapters::inbound::http::auth::RequestAuthContext,
-    State(state): State<AppState>,
-    Path((id, page)): Path<(String, String)>,
-) -> Response {
-    let host = state.agent_framework.clone();
-    match tokio::task::spawn_blocking(move || host.capability_page(&id, &page)).await {
-        Ok(Ok(p)) => (
-            [(axum::http::header::CACHE_CONTROL, "no-store")],
-            Json(ApiResponse::protocol_success(GetPageVo {
-                pack_id: p.pack_id,
-                version: p.version,
-                digest: p.digest,
-                page_id: p.page_id,
-                title: p.title,
-                entry: p.entry,
-                assets: p.assets,
-            })),
-        )
-            .into_response(),
-        _ => failure(
-            StatusCode::NOT_FOUND,
-            "CAPABILITY_PAGE_UNAVAILABLE",
-            tron_i18n::t!("capabilities.page_unavailable", locale = &auth.locale).into_owned(),
-        ),
-    }
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ListPagesVo {
-    id: String,
-    title: std::collections::BTreeMap<String, String>,
-}
-async fn list_pages(
-    auth: crate::adapters::inbound::http::auth::RequestAuthContext,
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Response {
-    let host = state.agent_framework.clone();
-    match tokio::task::spawn_blocking(move || host.capability_page_catalog(&id)).await {
-        Ok(Ok(pages)) => (
-            [(axum::http::header::CACHE_CONTROL, "no-store")],
-            Json(ApiResponse::protocol_success(
-                pages
-                    .into_iter()
-                    .map(|p| ListPagesVo {
-                        id: p.id,
-                        title: p.title,
-                    })
-                    .collect::<Vec<_>>(),
-            )),
-        )
-            .into_response(),
-        _ => failure(
-            StatusCode::NOT_FOUND,
-            "CAPABILITY_PAGE_UNAVAILABLE",
-            tron_i18n::t!("capabilities.page_unavailable", locale = &auth.locale).into_owned(),
-        ),
     }
 }

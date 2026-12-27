@@ -21,9 +21,10 @@ pub(crate) fn guidance() -> Result<&'static str, fw::AgentError> {
 }
 
 pub(crate) fn attach_judge(request: &mut fw::RunRequest) -> Result<(), fw::AgentError> {
-    let judge = crate::domain::prompt::builtin_prompt_text("agent.goal-judge").ok_or_else(
-        || fw::AgentError::InvalidConfiguration("goal judge guidance is missing".into()),
-    )?;
+    let judge =
+        crate::domain::prompt::builtin_prompt_text("agent.goal-judge").ok_or_else(|| {
+            fw::AgentError::InvalidConfiguration("goal judge guidance is missing".into())
+        })?;
     request.extensions.insert(fw::NonInteractive);
     request.extensions.insert(fw::ManagedDeveloperPrompts(
         std::collections::BTreeMap::from([(

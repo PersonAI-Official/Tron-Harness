@@ -9,8 +9,7 @@ mod validation;
 pub use oauth::{
     McpOAuthAuthorizeView, McpOAuthDiscoverySummary, McpOAuthDisconnectView, McpOAuthStatusView,
 };
-pub(crate) use runtime::McpRuntimeEventIdentity;
-pub(crate) use runtime::RuntimeMcpWarning;
+pub(crate) use runtime::{McpRuntimeEventIdentity, RuntimeMcpWarning, SurfaceMcpInvokeError};
 
 use std::{
     collections::HashMap,
@@ -169,14 +168,22 @@ impl McpService {
     ) -> Option<crate::application::capability::CapabilityResource> {
         self.capabilities
             .get()?
-            .resource("mcp", code)
+            .resource(
+                crate::application::capability::CapabilityResourceKind::Mcp,
+                code,
+            )
             .ok()
             .flatten()
     }
     pub fn capability_available(&self, code: &str) -> bool {
         self.capabilities
             .get()
-            .is_none_or(|c| c.available("mcp", code))
+            .is_none_or(|c| {
+                c.available(
+                    crate::application::capability::CapabilityResourceKind::Mcp,
+                    code,
+                )
+            })
     }
     pub(crate) fn register_pack_contributions(
         &self,

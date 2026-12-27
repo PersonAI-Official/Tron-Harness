@@ -288,6 +288,12 @@ export function getChatSessionGroups(): ChatSessionGroup[] {
       .filter((session) => session.taskCode && session.status === "ACTIVE")
       .map((session) => session.taskCode as string),
   ));
+  const nonTaskSessions = sessions.filter((session) => !session.taskCode && session.status === "ACTIVE");
+  const packPageCodes = Array.from(new Set(
+    nonTaskSessions
+      .filter((session) => session.sourceType?.toUpperCase() === "PACK_PAGE")
+      .map((session) => session.sourceCode ?? ""),
+  ));
   return [
     ...taskCodes.map((taskCode) => {
       const taskSessions = sessions.filter((session) => session.taskCode === taskCode && session.status === "ACTIVE");
@@ -299,12 +305,22 @@ export function getChatSessionGroups(): ChatSessionGroup[] {
         sessions: taskSessions,
       };
     }),
+    ...packPageCodes.map((sourceCode) => ({
+      taskCode: null,
+      taskTitle: sourceCode || "PACK_PAGE",
+      sourceCode,
+      sourceType: "PACK_PAGE",
+      sessions: nonTaskSessions.filter((session) => (
+        session.sourceType?.toUpperCase() === "PACK_PAGE"
+        && (session.sourceCode ?? "") === sourceCode
+      )),
+    })),
     {
       taskCode: null,
       taskTitle: "Chat",
       sourceCode: null,
       sourceType: "Manual",
-      sessions: sessions.filter((session) => !session.taskCode && session.status === "ACTIVE"),
+      sessions: nonTaskSessions.filter((session) => session.sourceType?.toUpperCase() !== "PACK_PAGE"),
     },
   ];
 }
@@ -538,6 +554,8 @@ export function createMockChatSession(input: CreateChatSessionInput): ChatSessio
     workspaceCode: input.workspaceCode,
     userCode: "USER-AUTH",
     taskCode: input.taskCode ?? null,
+    sourceType: input.sourceType ?? "Manual",
+    sourceCode: input.sourceCode ?? null,
     agentCode: input.agentCode ?? "main-agent",
     systemAgentSessionId: null,
     title: input.title?.trim() || "New chat",

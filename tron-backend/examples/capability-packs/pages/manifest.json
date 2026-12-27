@@ -1,17 +1,41 @@
 {
   "manifest_version": 1,
-  "id": "example.isolated-pages",
-  "name": "Isolated pages example",
-  "version": "1.0.0",
-  "framework": "*",
+  "id": "example.pomodoro-focus",
+  "name": "Pomodoro Focus",
+  "description": {
+    "zh-CN": "番茄专注工作台：内置 WASM 番茄钟工具与番茄钟助手，通过 11 个原生插槽提供倒计时胶囊、专注浮窗、任务聚焦、事件日志与设置页。",
+    "en-US": "Pomodoro Focus workspace: sandboxed WASM pomodoro tools, a dedicated Pomodoro Coach agent and 11 native UI surfaces for the countdown pill, focus overlay, task focus, event log and settings."
+  },
+  "category": "productivity",
+  "platform": "any",
+  "runtime": "wasm",
+  "version": "1.0.1",
+  "framework": "^1.1.0",
+  "backend": {
+    "kind": "wasm",
+    "module": "wasm/pomodoro.wasm",
+    "wit_version": "1.0.0",
+    "limits": {
+      "memory_mib": 64,
+      "fuel": 10000000,
+      "timeout_ms": 30000
+    }
+  },
+  "permissions": [
+    "tools.call",
+    "agent.read",
+    "host.tasks.read",
+    "host.chat.run"
+  ],
+  "skills": ["skills"],
   "resources": [
-    "tron/pages.json",
+    "README.md",
+    "tron/surfaces.json",
+    "tron/agents.json",
     "tron/navigation.json",
+    "ui/client.js",
+    "ui/client.css",
     "ui/details.html",
-    "ui/inter.woff2",
-    "ui/mark.svg",
-    "ui/overview.html",
-    "ui/page.css",
-    "ui/page.js"
+    "wasm/pomodoro.wasm"
   ]
 }

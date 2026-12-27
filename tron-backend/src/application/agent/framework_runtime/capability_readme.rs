@@ -66,7 +66,10 @@ pub(super) fn is_safe_readme_file(name: &str) -> bool {
 ///
 /// The package directory and target file are canonicalized so a symlinked file
 /// cannot escape the installed version.
-pub(super) fn installed_readme_file(path: &Path, file_name: &str) -> Result<Option<String>, String> {
+pub(super) fn installed_readme_file(
+    path: &Path,
+    file_name: &str,
+) -> Result<Option<String>, String> {
     if !is_safe_readme_file(file_name) {
         return Err("invalid README filename".into());
     }
@@ -91,8 +94,8 @@ pub(super) fn installed_readme_file(path: &Path, file_name: &str) -> Result<Opti
     let Some(name) = matched else {
         return Ok(None);
     };
-    let file =
-        crate::shared::path::canonicalize(package.join(&name)).map_err(|error| error.to_string())?;
+    let file = crate::shared::path::canonicalize(package.join(&name))
+        .map_err(|error| error.to_string())?;
     if !file.starts_with(&package) {
         return Err("capability README escapes its package".into());
     }

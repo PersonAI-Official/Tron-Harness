@@ -68,8 +68,8 @@ fn normalize_session_file_reference(
             }))
         }
         (Some(value), None) => {
-            let reference: super::super::file_access::AgentFileRef =
-                serde_json::from_value(value).map_err(|error| {
+            let reference: super::super::file_access::AgentFileRef = serde_json::from_value(value)
+                .map_err(|error| {
                     ToolError::ExecutionFailed(t!(
                         "agent_runtime.tool.file_ref.invalid_reference",
                         locale = locale,
@@ -694,4 +694,3 @@ fn descriptor(
         byte_size: record.byte_size,
     }
 }
-

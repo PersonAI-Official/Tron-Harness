@@ -1,1 +1,581 @@
-<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="page.css"></head><body><main><img src="mark.svg" alt="Tron"><h1>details</h1><p id="context">Waiting for context…</p><button id="counter">0</button></main><script src="page.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>番茄专注 · 专注详情</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--color-background, var(--color-surface, #f7f5fb));
+    color: var(--color-on-surface, #1b1b1f);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    padding: 28px 20px 36px;
+  }
+  .page { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .eyebrow {
+    font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--color-primary, #6750a4);
+  }
+  h1 { font-size: 28px; line-height: 1.2; margin: 8px 0 6px; letter-spacing: -.02em; }
+  h2 { font-size: 15px; margin: 0 0 6px; }
+  .sub { margin: 0 0 8px; color: var(--color-on-surface-variant, #49454f); max-width: 700px; }
+  .ctx {
+    display: inline-block; margin: 2px 0 0; padding: 3px 9px; border-radius: 999px;
+    background: var(--color-surface-container, #efeaf5); font-size: 11.5px;
+    color: var(--color-on-surface-variant, #49454f);
+  }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  .card {
+    border: 1px solid var(--color-outline-variant, rgba(0,0,0,.12));
+    border-radius: 16px;
+    background: var(--color-surface-container-low, var(--color-surface, #fff));
+    padding: 18px 20px;
+    min-width: 0;
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px; border-radius: 999px;
+    padding: 3px 10px; font-size: 11.5px; font-weight: 700;
+    background: var(--color-primary-container, rgba(103,80,164,.14));
+    color: var(--color-on-primary-container, var(--color-primary, #6750a4));
+  }
+  .badge.is-break {
+    background: var(--color-accent-container, rgba(0,110,100,.14));
+    color: var(--color-on-accent-container, var(--color-accent, #006e64));
+  }
+  .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .8; }
+  .muted { color: var(--color-on-surface-variant, #49454f); font-size: 12px; }
+  .clock {
+    font-size: 58px; font-weight: 700; letter-spacing: -.03em; line-height: 1;
+    text-align: center; padding: 20px 0 10px; font-variant-numeric: tabular-nums;
+  }
+  .bar { height: 6px; border-radius: 999px; background: var(--color-outline-variant, rgba(0,0,0,.12)); overflow: hidden; }
+  .bar > span {
+    display: block; height: 100%; width: 0%; border-radius: inherit;
+    background: var(--color-primary, #6750a4); transition: width 400ms linear;
+  }
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 4px; }
+  .stats div {
+    display: flex; flex-direction: column; gap: 1px; border-radius: 10px;
+    padding: 8px 9px; background: color-mix(in srgb, var(--color-surface, #fff) 55%, transparent);
+  }
+  .stats strong { font-size: 20px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .stats span { font-size: 10.5px; color: var(--color-on-surface-variant, #49454f); }
+  .form-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+  label { font-size: 12px; font-weight: 600; color: var(--color-on-surface-variant, #49454f); }
+  select, textarea {
+    font: inherit; color: var(--color-on-surface, #1b1b1f);
+    background: var(--color-surface, #fff);
+    border: 1px solid var(--color-outline-variant, rgba(0,0,0,.18));
+    border-radius: 9px; padding: 6px 8px; font-size: 12.5px;
+  }
+  textarea { width: 100%; resize: vertical; min-height: 76px; display: block; margin-top: 5px; }
+  textarea::placeholder { color: var(--color-on-surface-variant, #49454f); opacity: .75; }
+  button {
+    font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    border-radius: 9px; padding: 7px 12px; border: 1px solid transparent;
+    transition: background-color 120ms ease, opacity 120ms ease;
+  }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary { background: var(--color-primary, #6750a4); color: var(--color-on-primary, #fff); }
+  button.ghost {
+    background: transparent; border-color: var(--color-outline-variant, rgba(0,0,0,.18));
+    color: var(--color-on-surface, #1b1b1f);
+  }
+  button.ghost:hover:not(:disabled) { background: var(--color-hover-surface, rgba(0,0,0,.05)); }
+  .form-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .hint { margin: 10px 0 0; font-size: 11.5px; color: var(--color-on-surface-variant, #49454f); min-height: 18px; overflow-wrap: anywhere; }
+  .hint.is-error { color: var(--color-error, #ba1a1a); }
+  .notes { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .notes li {
+    border-radius: 10px; padding: 7px 10px;
+    background: color-mix(in srgb, var(--color-surface, #fff) 55%, transparent);
+    display: flex; gap: 8px; align-items: baseline;
+  }
+  .notes .note-text { flex: 1; min-width: 0; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .notes .note-time { flex: none; font-size: 10px; color: var(--color-on-surface-variant, #49454f); }
+  .notes-empty { margin: 12px 0 0; font-size: 12px; color: var(--color-on-surface-variant, #49454f); }
+  .foot {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+    font-size: 11px; color: var(--color-on-surface-variant, #49454f);
+    border-top: 1px dashed var(--color-outline-variant, rgba(0,0,0,.14)); padding-top: 10px;
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header>
+    <div class="eyebrow">POMODORO FOCUS · IFRAME SURFACE</div>
+    <h1 data-zh="专注详情" data-en="Focus Details">专注详情</h1>
+    <p class="sub" data-zh="这是由 sandbox=&quot;allow-scripts allow-forms&quot; 独立文档加载的整页 iframe 插槽：没有宿主 DOM、Cookie 或直连网络。页面里的普通表单没有 action / method，提交完全由 JS preventDefault 接管；工具调用经 window.tronPage 的 MessageChannel 桥代理给宿主。" data-en="This full-page iframe surface runs in a sandboxed allow-scripts allow-forms document: no host DOM, cookies or direct network. Its plain forms have no action / method attributes and are handled by JS preventDefault; tool calls are proxied to the host through the window.tronPage MessageChannel bridge.">这是由 sandbox="allow-scripts allow-forms" 独立文档加载的整页 iframe 插槽：没有宿主 DOM、Cookie 或直连网络。页面里的普通表单没有 action / method，提交完全由 JS preventDefault 接管；工具调用经 window.tronPage 的 MessageChannel 桥代理给宿主。</p>
+    <p class="ctx" id="context-line">等待宿主上下文…</p>
+  </header>
+
+  <div class="grid">
+    <article class="card">
+      <div class="row">
+        <span class="badge" id="phase-badge"><span class="dot"></span><span id="phase-text">同步中…</span></span>
+        <span class="muted" id="timer-meta">—</span>
+      </div>
+      <div class="clock" id="clock">--:--</div>
+      <div class="bar"><span id="progress"></span></div>
+      <div class="stats">
+        <div><strong id="completed">0</strong><span data-zh="已完成番茄" data-en="Completed">已完成番茄</span></div>
+        <div><strong id="duration">25</strong><span data-zh="本轮分钟" data-en="Minutes">本轮分钟</span></div>
+        <div><strong id="started">—</strong><span data-zh="开始时间" data-en="Started">开始时间</span></div>
+      </div>
+
+      <form id="focus-form" autocomplete="off">
+        <div class="form-row">
+          <label for="minutes" data-zh="专注时长" data-en="Focus length">专注时长</label>
+          <select id="minutes" name="minutes">
+            <option value="15">15</option>
+            <option value="25" selected>25</option>
+            <option value="45">45</option>
+            <option value="50">50</option>
+          </select>
+          <button type="submit" class="primary" id="start-button" data-zh="开始专注" data-en="Start focus">开始专注</button>
+          <button type="button" class="ghost" id="pause-button" data-zh="暂停" data-en="Pause">暂停</button>
+          <button type="button" class="ghost" id="reset-button" data-zh="重置" data-en="Reset">重置</button>
+        </div>
+      </form>
+      <p class="hint" id="timer-hint">正在通过 tronPage.request 读取番茄钟状态…</p>
+    </article>
+
+    <article class="card">
+      <h2 data-zh="专注笔记（普通表单）" data-en="Focus notes (plain form)">专注笔记（普通表单）</h2>
+      <p class="muted" data-zh="输入不会离开这台设备：提交时只调用 tronPage.setPageContext 把笔记写进当前页面上下文，随对话一起提供给助手；不发起任何网络请求。" data-en="Your text never leaves the device: submit only calls tronPage.setPageContext to attach the notes to the current page context for the assistant. No network request is made.">输入不会离开这台设备：提交时只调用 tronPage.setPageContext 把笔记写进当前页面上下文，随对话一起提供给助手；不发起任何网络请求。</p>
+      <form id="note-form" autocomplete="off">
+        <label for="note" data-zh="这一刻的想法" data-en="A thought for this session">这一刻的想法</label>
+        <textarea id="note" name="note" rows="3" maxlength="300" required placeholder="例：先完成「写周报」的第一段，再休息 5 分钟。"></textarea>
+        <div class="form-actions">
+          <button type="submit" class="primary" data-zh="记入页面上下文" data-en="Attach to page context">记入页面上下文</button>
+          <button type="button" class="ghost" id="ask-button" data-zh="让番茄钟助手总结" data-en="Ask Pomodoro Coach to summarize">让番茄钟助手总结</button>
+        </div>
+      </form>
+      <p class="notes-empty" id="notes-empty" data-zh="还没有笔记。写下一条再提交。" data-en="No notes yet. Write one and submit.">还没有笔记。写下一条再提交。</p>
+      <ul id="note-list" class="notes"></ul>
+      <p class="hint" id="note-hint"></p>
+    </article>
+  </div>
+
+  <footer class="foot">
+    <span>pack: example.pomodoro-focus · surface: details · mode: iframe</span>
+    <span id="bridge-state">bridge: checking…</span>
+  </footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var PACK_ID = "example.pomodoro-focus";
+  var TOOL_ENDPOINT = "/api/v1/capabilities/packs/" + PACK_ID + "/tools/";
+
+  var state = {
+    phase: "focus",
+    running: false,
+    remainingSeconds: 25 * 60,
+    durationSeconds: 25 * 60,
+    completedSessions: 0,
+    startedAt: 0,
+    fetchedAt: 0,
+    ready: false
+  };
+  var isZh = true;
+  var notes = [];
+  var busy = false;
+  var refreshing = false;
+  var zeroSyncTimer = null;
+  var bridge = window.tronPage || null;
+
+  function byId(id) { return document.getElementById(id); }
+  function t(cn, en) { return isZh ? cn : en; }
+  function pad2(value) { return String(value).length < 2 ? "0" + value : String(value); }
+
+  function formatClock(total) {
+    var seconds = Math.max(0, Math.round(Number(total) || 0));
+    var hours = Math.floor(seconds / 3600);
+    var minutes = Math.floor((seconds % 3600) / 60);
+    var rest = seconds % 60;
+    if (hours > 0) return hours + ":" + pad2(minutes) + ":" + pad2(rest);
+    return pad2(minutes) + ":" + pad2(rest);
+  }
+
+  function formatTime(iso) {
+    if (!iso) return "—";
+    var date = new Date(iso);
+    if (isNaN(date.getTime())) return "—";
+    return pad2(date.getHours()) + ":" + pad2(date.getMinutes());
+  }
+
+  function formatStartedAt(unixSeconds) {
+    if (!unixSeconds) return "—";
+    var date = new Date(unixSeconds * 1000);
+    if (isNaN(date.getTime())) return "—";
+    return pad2(date.getHours()) + ":" + pad2(date.getMinutes());
+  }
+
+  function setHint(id, message, isError) {
+    var node = byId(id);
+    if (!node) return;
+    node.textContent = message || "";
+    node.className = "hint" + (isError ? " is-error" : "");
+  }
+
+  function applyLocale() {
+    var nodes = document.querySelectorAll("[data-en]");
+    for (var i = 0; i < nodes.length; i += 1) {
+      var node = nodes[i];
+      node.textContent = isZh ? (node.getAttribute("data-zh") || node.textContent) : (node.getAttribute("data-en") || node.textContent);
+    }
+    var note = byId("note");
+    if (note) {
+      note.placeholder = isZh
+        ? "例：先完成「写周报」的第一段，再休息 5 分钟。"
+        : "e.g. Draft the first paragraph of the weekly report, then take a 5 minute break.";
+    }
+  }
+
+  // --- bridge -------------------------------------------------------------
+
+  function hasRequest() {
+    return Boolean(bridge && typeof bridge.request === "function");
+  }
+
+  function bridgeRequest(path, init) {
+    if (!hasRequest()) {
+      return Promise.reject(new Error(t("当前宿主没有暴露 tronPage.request，仅可验证表单的 preventDefault 行为", "This host does not expose tronPage.request; only the form preventDefault behaviour can be verified")));
+    }
+    return Promise.resolve(bridge.request(path, init || {}));
+  }
+
+  // Pull the pomodoro state object out of whatever shape the host returns.
+  function parseState(value) {
+    var seen = [];
+    function visit(candidate, depth) {
+      if (candidate == null || depth > 6) return null;
+      if (typeof candidate === "string") {
+        var text = candidate.trim();
+        if (!text) return null;
+        if (text.charAt(0) === "{" || text.charAt(0) === "[") {
+          try { return visit(JSON.parse(text), depth + 1); } catch (error) { return null; }
+        }
+        return null;
+      }
+      if (Object.prototype.toString.call(candidate) === "[object Array]") {
+        for (var i = 0; i < candidate.length; i += 1) {
+          var fromArray = visit(candidate[i], depth + 1);
+          if (fromArray) return fromArray;
+        }
+        return null;
+      }
+      if (typeof candidate !== "object") return null;
+      for (var s = 0; s < seen.length; s += 1) if (seen[s] === candidate) return null;
+      seen.push(candidate);
+      if (typeof candidate.remainingSeconds === "number") return candidate;
+      var keys = ["structured", "output", "state", "result", "data", "content", "value"];
+      for (var k = 0; k < keys.length; k += 1) {
+        if (keys[k] in candidate) {
+          var found = visit(candidate[keys[k]], depth + 1);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+    return visit(value, 0);
+  }
+
+  function applyState(next) {
+    if (!next || typeof next !== "object" || typeof next.remainingSeconds !== "number") return false;
+    state.phase = next.phase === "break" ? "break" : "focus";
+    state.running = Boolean(next.running);
+    state.remainingSeconds = Math.max(0, Math.round(Number(next.remainingSeconds) || 0));
+    state.durationSeconds = Math.max(0, Math.round(Number(next.durationSeconds) || 0));
+    state.completedSessions = Math.max(0, Math.round(Number(next.completedSessions) || 0));
+    state.startedAt = typeof next.startedAt === "number" ? next.startedAt : 0;
+    state.fetchedAt = Date.now();
+    state.ready = true;
+    return true;
+  }
+
+  function invoke(tool, args) {
+    return bridgeRequest(TOOL_ENDPOINT + encodeURIComponent(tool) + "/invoke", {
+      method: "POST",
+      body: { arguments: args || {} }
+    }).then(function (data) {
+      if (data && typeof data === "object" && !("output" in data) && !("ok" in data) && data.data !== undefined) {
+        data = data.data;
+      }
+      if (data && typeof data === "object" && data.ok === false) {
+        var failure = data.output;
+        throw new Error(typeof failure === "string" ? failure : "pomodoro tool failed");
+      }
+      var payload = data && typeof data === "object" && "output" in data ? data.output : data;
+      var parsed = parseState(payload);
+      if (parsed) applyState(parsed);
+      return parsed;
+    });
+  }
+
+  function remainingNow() {
+    if (!state.ready) return state.remainingSeconds;
+    if (!state.running) return state.remainingSeconds;
+    var elapsed = Math.max(0, Math.floor((Date.now() - state.fetchedAt) / 1000));
+    return Math.max(0, state.remainingSeconds - elapsed);
+  }
+
+  // --- rendering ----------------------------------------------------------
+
+  function render() {
+    var remaining = remainingNow();
+    var badge = byId("phase-badge");
+    var phaseText = byId("phase-text");
+    var meta = byId("timer-meta");
+    var clock = byId("clock");
+    var bar = byId("progress");
+    var completed = byId("completed");
+    var durationEl = byId("duration");
+    var started = byId("started");
+    var pauseButton = byId("pause-button");
+    var startButton = byId("start-button");
+
+    if (!state.ready) {
+      phaseText.textContent = t("同步中…", "Syncing…");
+      clock.textContent = "--:--";
+      return;
+    }
+
+    var isBreak = state.phase === "break";
+    var label = isBreak ? t("休息", "Break") : t("专注", "Focus");
+    phaseText.textContent = label + (state.running ? t("中", "ing") : t(" · 已暂停/空闲", " · paused/idle"));
+    badge.className = "badge" + (isBreak ? " is-break" : "");
+    clock.textContent = formatClock(remaining);
+    var totalSeconds = Math.max(1, state.durationSeconds || 0);
+    var percent = Math.min(100, Math.max(0, ((totalSeconds - remaining) / totalSeconds) * 100));
+    bar.style.width = percent + "%";
+    completed.textContent = String(state.completedSessions);
+    durationEl.textContent = String(Math.max(1, Math.round(totalSeconds / 60)));
+    started.textContent = formatStartedAt(state.startedAt);
+    meta.textContent = state.running
+      ? t("运行中 · 由后端 WASM 计时", "Running · timed by the WASM backend")
+      : t("已暂停 · 剩余时间保留", "Paused · remaining time kept");
+    pauseButton.disabled = busy || !state.running;
+    startButton.disabled = busy;
+
+    if (state.running && remaining <= 0 && !zeroSyncTimer) {
+      zeroSyncTimer = window.setTimeout(function () {
+        zeroSyncTimer = null;
+        refresh();
+      }, 300);
+    }
+  }
+
+  function renderNotes() {
+    var list = byId("note-list");
+    var empty = byId("notes-empty");
+    list.textContent = "";
+    if (!notes.length) {
+      empty.style.display = "";
+      return;
+    }
+    empty.style.display = "none";
+    for (var i = 0; i < notes.length; i += 1) {
+      var item = document.createElement("li");
+      var text = document.createElement("span");
+      text.className = "note-text";
+      text.textContent = notes[i].text;
+      var time = document.createElement("span");
+      time.className = "note-time";
+      time.textContent = formatTime(notes[i].at);
+      item.appendChild(text);
+      item.appendChild(time);
+      list.appendChild(item);
+    }
+  }
+
+  function refresh() {
+    if (refreshing) return Promise.resolve();
+    refreshing = true;
+    return invoke("pomodoro_status", {})
+      .then(function () {
+        setHint("timer-hint", t("状态已同步。上方表单是普通 <form>，提交由 JS preventDefault 接管。", "State synced. The form above is a plain <form>; submission is handled by JS preventDefault."), false);
+        publishContext();
+        render();
+      })
+      .catch(function (error) {
+        setHint("timer-hint", t("读取状态失败：", "Could not read state: ") + (error && error.message ? error.message : String(error)), true);
+        render();
+      })
+      .then(function () { refreshing = false; });
+  }
+
+  function publishContext() {
+    if (!bridge || typeof bridge.setPageContext !== "function") return false;
+    try {
+      var remaining = remainingNow();
+      var line = state.ready
+        ? (state.phase === "break" ? t("休息中", "Break") : t("专注中", "Focus")) + " · " + formatClock(remaining) + " · " + t("已完成 ", "completed ") + state.completedSessions
+        : t("正在同步番茄钟状态", "Syncing pomodoro state");
+      var summary = t("iframe 详情页：", "Iframe details page: ") + line + (notes.length ? " · " + t("笔记 ", "notes ") + notes.length + t(" 条", "") : "");
+      bridge.setPageContext({
+        packId: PACK_ID,
+        surfaceId: "details",
+        title: t("专注详情", "Focus Details"),
+        summary: summary,
+        data: {
+          phase: state.phase,
+          running: state.running,
+          remainingSeconds: remaining,
+          durationSeconds: state.durationSeconds,
+          completedSessions: state.completedSessions,
+          notes: notes.slice(0, 5)
+        }
+      });
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // --- timer form ---------------------------------------------------------
+
+  byId("focus-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (busy) return;
+    var minutes = parseInt(byId("minutes").value, 10) || 25;
+    busy = true;
+    render();
+    invoke("pomodoro_start", { minutes: minutes })
+      .then(function () {
+        setHint("timer-hint", t("已开始 " + minutes + " 分钟专注（pomodoro_start 经 tronPage.request 调用成功）。", "Started a " + minutes + " minute focus (pomodoro_start succeeded through tronPage.request)."), false);
+        publishContext();
+        render();
+      })
+      .catch(function (error) {
+        setHint("timer-hint", t("开始失败：", "Could not start: ") + (error && error.message ? error.message : String(error)), true);
+      })
+      .then(function () { busy = false; render(); });
+  });
+
+  byId("pause-button").addEventListener("click", function () {
+    if (busy) return;
+    busy = true;
+    render();
+    invoke("pomodoro_pause", {})
+      .then(function () {
+        setHint("timer-hint", t("已暂停。", "Paused."), false);
+        publishContext();
+        render();
+      })
+      .catch(function (error) {
+        setHint("timer-hint", t("暂停失败：", "Could not pause: ") + (error && error.message ? error.message : String(error)), true);
+      })
+      .then(function () { busy = false; render(); });
+  });
+
+  byId("reset-button").addEventListener("click", function () {
+    if (busy) return;
+    busy = true;
+    render();
+    invoke("pomodoro_reset", {})
+      .then(function () {
+        setHint("timer-hint", t("已重置为空闲的专注计时。", "Reset to an idle focus timer."), false);
+        publishContext();
+        render();
+      })
+      .catch(function (error) {
+        setHint("timer-hint", t("重置失败：", "Could not reset: ") + (error && error.message ? error.message : String(error)), true);
+      })
+      .then(function () { busy = false; render(); });
+  });
+
+  // --- note form ----------------------------------------------------------
+
+  byId("note-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var input = byId("note");
+    var text = (input.value || "").trim();
+    if (!text) {
+      setHint("note-hint", t("请先写一点内容再提交。", "Write something before submitting."), true);
+      return;
+    }
+    notes.unshift({ text: text, at: new Date().toISOString() });
+    if (notes.length > 8) notes = notes.slice(0, 8);
+    input.value = "";
+    var published = publishContext();
+    renderNotes();
+    setHint("note-hint", published
+      ? t("已通过 tronPage.setPageContext 写入页面上下文（" + notes.length + " 条），随对话提供给助手。", "Attached to the page context via tronPage.setPageContext (" + notes.length + " notes) for the assistant.")
+      : t("表单提交已被 preventDefault 拦截；当前宿主未暴露 setPageContext，笔记只保留在本页。", "Submit was handled by preventDefault; this host does not expose setPageContext, so notes stay on this page only."), false);
+  });
+
+  byId("ask-button").addEventListener("click", function () {
+    var text = (byId("note").value || "").trim();
+    var latest = text || (notes.length ? notes[0].text : "");
+    var prefill = t(
+      "这是我的专注详情页笔记：" + (latest || "（还没有写笔记）") + "。请帮我总结一下，并建议下一步怎么继续专注。",
+      "Here are my focus details notes: " + (latest || "(no note yet)") + ". Summarize them and suggest how to continue focusing."
+    );
+    if (bridge && typeof bridge.openAssistant === "function") {
+      try {
+        bridge.openAssistant({ prefill: prefill, autoSend: false });
+        setHint("note-hint", t("已请求宿主打开番茄钟助手（预填草稿，不自动发送）。", "Asked the host to open Pomodoro Coach with a prefilled draft (not sent)."), false);
+        return;
+      } catch (error) { /* fall through to the hint below */ }
+    }
+    setHint("note-hint", t("当前宿主未暴露 tronPage.openAssistant。", "This host does not expose tronPage.openAssistant."), true);
+  });
+
+  // --- host context -------------------------------------------------------
+
+  function setContextLine(context) {
+    var line = byId("context-line");
+    if (!context) {
+      line.textContent = t("等待宿主上下文…", "Waiting for host context…");
+      return;
+    }
+    line.textContent = "pack: " + (context.packId || PACK_ID) + " · surface: " + (context.surfaceId || "details") + " · locale: " + (context.locale || "zh-CN") + " · " + (context.appearance || "light");
+  }
+
+  if (bridge && typeof bridge.onContext === "function") {
+    try {
+      bridge.onContext(function (context) {
+        if (!context) return;
+        isZh = String(context.locale || "zh-CN").toLowerCase().indexOf("zh") === 0;
+        try { document.documentElement.lang = context.locale || "zh-CN"; } catch (error) {}
+        applyLocale();
+        setContextLine(context);
+        renderNotes();
+        render();
+      });
+    } catch (error) { /* context is optional */ }
+  }
+
+  byId("bridge-state").textContent = "bridge: " + (hasRequest() ? "tronPage.request ready" : t("tronPage.request 不可用（仅表单自检）", "tronPage.request unavailable (form self-check only)"));
+  setContextLine(bridge && bridge.context ? bridge.context : null);
+  renderNotes();
+  render();
+
+  if (hasRequest()) {
+    refresh();
+  } else {
+    setHint("timer-hint", t("当前宿主没有暴露 tronPage.request：表单仍可用 preventDefault 验证 CSP 下的普通 <form onSubmit> 行为。", "This host does not expose tronPage.request: the form still verifies a plain <form onSubmit> under the page CSP via preventDefault."), false);
+  }
+
+  // Only redraw the DOM while the timer is actually running: an idle page
+  // must not rewrite its DOM every 500ms.
+  window.setInterval(function () {
+    if (!state.ready || !state.running) return;
+    render();
+  }, 500);
+})();
+</script>
+</body>
+</html>

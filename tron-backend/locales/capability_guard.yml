@@ -1,0 +1,31 @@
+# Server-side capability permission guard (P0-2) and host-operation errors.
+# Format: rust-i18n `_version: 2`; every key carries both `en` and `zh-CN`.
+_version: 2
+
+capability_guard.permission_required:
+  en: "Capability pack does not hold the required permission: %{permission}"
+  zh-CN: "能力包未获得所需权限：%{permission}"
+
+capability_guard.pack_inactive:
+  en: "The capability pack is not active"
+  zh-CN: "能力包未启用或不可用"
+
+capability_guard.pack_invalid:
+  en: "The capability pack identity is invalid"
+  zh-CN: "能力包标识无效"
+
+capability_guard.route_denied:
+  en: "Capability packs are not allowed to call this endpoint"
+  zh-CN: "不允许能力包调用该接口"
+
+capability_guard.permission_unverified:
+  en: "The capability pack permissions could not be verified"
+  zh-CN: "无法校验能力包权限"
+
+capability_guard.host_operation_required:
+  en: "This operation can only be performed from the host interface"
+  zh-CN: "该操作只能由宿主界面执行"
+
+capability_guard.reserved_header_forbidden:
+  en: "Capability pack requests may not carry host-reserved headers"
+  zh-CN: "能力包请求不得携带宿主保留请求头"

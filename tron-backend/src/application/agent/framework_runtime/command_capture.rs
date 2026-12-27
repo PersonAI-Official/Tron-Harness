@@ -94,9 +94,10 @@ impl Write for OverflowOutputFile {
 
 impl local::CommandOutputWriter for OverflowOutputFile {
     fn publish(&mut self) -> Result<local::CommandOutputPublish, String> {
-        let mut temporary = self.temporary.take().ok_or_else(|| {
-            "command output capture has already been published".to_owned()
-        })?;
+        let mut temporary = self
+            .temporary
+            .take()
+            .ok_or_else(|| "command output capture has already been published".to_owned())?;
         temporary
             .as_file_mut()
             .flush()
@@ -178,9 +179,7 @@ fn lifecycle_store(run: &fw::RunContext) -> Option<Arc<dyn fw::SessionLifecycleS
         .map(|store| store.as_ref().clone())
 }
 
-fn context_session(
-    context: &crate::domain::agent::AgentRunContext,
-) -> Result<&str, fw::ToolError> {
+fn context_session(context: &crate::domain::agent::AgentRunContext) -> Result<&str, fw::ToolError> {
     context
         .conversation_code
         .as_deref()
@@ -246,18 +245,22 @@ impl local::CommandOutputCaptureProvider for CommandCapture {
                     .extensions
                     .get::<ArtifactStoreService>()
                     .ok_or_else(|| {
-                        fw::ToolError::Failed(tron_i18n::t!(
+                        fw::ToolError::Failed(
+                            tron_i18n::t!(
+                                "agent_runtime.tool.command_capture.artifact_store_unavailable",
+                                locale = locale
+                            )
+                            .into_owned(),
+                        )
+                    })?;
+                let lifecycle = lifecycle_store(run).ok_or_else(|| {
+                    fw::ToolError::Failed(
+                        tron_i18n::t!(
                             "agent_runtime.tool.command_capture.artifact_store_unavailable",
                             locale = locale
                         )
-                        .into_owned())
-                    })?;
-                let lifecycle = lifecycle_store(run).ok_or_else(|| {
-                    fw::ToolError::Failed(tron_i18n::t!(
-                        "agent_runtime.tool.command_capture.artifact_store_unavailable",
-                        locale = locale
+                        .into_owned(),
                     )
-                    .into_owned())
                 })?;
                 let max_bytes = AUTO_OVERFLOW_MAX_FILE_BYTES
                     .min(AUTO_OVERFLOW_QUOTA.max_total_bytes)

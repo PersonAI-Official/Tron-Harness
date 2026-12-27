@@ -1,10 +1,15 @@
-import { Plus } from "lucide-react";
+import { Plus, Puzzle } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
+
+import { SlotOutlet, useCapabilityCatalog, type RouteInfo } from "@/domain/capability-ui";
+import { buildCapabilityRouteInfo, localizeCapabilityText } from "@/domain/capability-pages/paths";
 
 import {
   EditableTabs,
   TabVisibilityProvider,
+  useTabVisibility,
   type EditableTab,
   type EditableTabEditInfo,
 } from "@/components/editable-tabs";
@@ -14,7 +19,10 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DEFAULT_TAB_ID, panelTabId, useTabStore, type CachedTabInfo } from "@/store/tabStore";
@@ -29,15 +37,63 @@ interface RightPanelTabsProps {
   tab: CachedTabInfo;
 }
 
+const CAPABILITY_TAB_KEY_PREFIX = "capability:";
+
+interface CapabilityRightPanelTab {
+  packId: string;
+  surfaceId: string;
+}
+
+interface CapabilityPanelCandidate {
+  key: string;
+  packId: string;
+  surfaceId: string;
+  title: string;
+  order: number;
+}
+
+function capabilityRightPanelTabKey(packId: string, surfaceId: string) {
+  return `${CAPABILITY_TAB_KEY_PREFIX}${packId}:${surfaceId}`;
+}
+
+/**
+ * Subscribe to the active tab's right-panel open state. Capability tabs read
+ * this inside `RightPanelCapabilitySlot` (not through the `EditableTab[]`
+ * memo) so toggling the panel re-renders only the plugin slot, never rebuilds
+ * the tab list.
+ */
+function useRightPanelOpen(): boolean {
+  return useTabStore((state) => {
+    const activeTab = state.tabs.find((item) => item.id === state.activeTabId);
+    return activeTab?.rightPanelOpen === true;
+  });
+}
+
+/** The active `right-panel.tab` scope of the current route. */
+function rightPanelScope(pathname: string): string {
+  if (pathname === "/chats" || pathname.startsWith("/chats/")) return "chat";
+  if (pathname.startsWith("/topics/")) return "topic";
+  if (pathname === "/tasks" || pathname.startsWith("/tasks/")) return "task";
+  return "global";
+}
+
+function surfaceMatchesScopes(surfaceScopes: string[] | undefined, activeScope: string) {
+  if (!surfaceScopes || surfaceScopes.length === 0) return true;
+  return surfaceScopes.includes(activeScope);
+}
+
 interface EmptyPanelContentProps {
   onAddFile?: () => void;
   onAddWeb?: () => void;
+  capabilityChoices?: readonly CapabilityPanelCandidate[];
+  onOpenCapability?: (candidate: CapabilityPanelCandidate) => void;
 }
 
-function EmptyPanelContent({ onAddFile, onAddWeb }: EmptyPanelContentProps) {
-  const { t } = useTranslation("common");
+function EmptyPanelContent({ onAddFile, onAddWeb, capabilityChoices, onOpenCapability }: EmptyPanelContentProps) {
+  const { t } = useTranslation(["common", "capability"]);
+  const hasCapabilityChoices = Boolean(capabilityChoices?.length && onOpenCapability);
 
-  if (!onAddFile && !onAddWeb) {
+  if (!onAddFile && !onAddWeb && !hasCapabilityChoices) {
     return (
       <div
         className="flex h-full min-h-32 flex-col items-center justify-center gap-3 px-6 text-sm text-[var(--color-on-surface-variant)]"
@@ -80,6 +136,27 @@ function EmptyPanelContent({ onAddFile, onAddWeb }: EmptyPanelContentProps) {
             {t("content.browser")}
           </Button>
         ) : null}
+        {hasCapabilityChoices ? (
+          <div className="mt-2 flex w-full flex-col gap-1 border-t border-[var(--color-outline-variant)] pt-3" data-capability-right-panel-choices>
+            <p className="px-1 pb-1 text-xs font-medium text-[var(--color-on-surface-variant)]">
+              {t("capability:settings.extensionsGroup")}
+            </p>
+            {capabilityChoices?.map((choice) => (
+              <Button
+                key={choice.key}
+                aria-label={choice.title}
+                onClick={() => onOpenCapability?.(choice)}
+                type="button"
+                size="lg"
+                variant="outline"
+                className="w-full flex items-center justify-start gap-2"
+              >
+                <Puzzle size={15} aria-hidden="true" />
+                <span className="min-w-0 truncate">{choice.title}</span>
+              </Button>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -88,7 +165,62 @@ function EmptyPanelContent({ onAddFile, onAddWeb }: EmptyPanelContentProps) {
 const RightPanelTabs = memo(function RightPanelTabs({
   tab,
 }: RightPanelTabsProps) {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
+  const location = useLocation();
+  const { packs } = useCapabilityCatalog();
+  const [capabilityTabs, setCapabilityTabs] = useState<CapabilityRightPanelTab[]>([]);
+  // Scope/route must follow THIS panel's own tab path, not the active location:
+  // background tabs are kept mounted and would otherwise mis-evaluate scope
+  // against another tab's route (and unmount their capability tab contents).
+  // The currently visible panel can use the live location (which may change a
+  // render before `cachedTabsList` is updated); background panels use their
+  // stored `tab.path`.
+  const panelVisible = useTabVisibility();
+  const tabLocation = useMemo(() => {
+    const url = new URL(tab.path, "https://tron.local");
+    return { pathname: url.pathname, search: url.search };
+  }, [tab.path]);
+  const effectivePathname = panelVisible ? location.pathname : tabLocation.pathname;
+  const effectiveSearch = panelVisible ? location.search : tabLocation.search;
+  const activeRightPanelScope = rightPanelScope(effectivePathname);
+  const capabilityRouteInfo = useMemo(
+    () => buildCapabilityRouteInfo(effectivePathname, effectiveSearch),
+    [effectivePathname, effectiveSearch],
+  );
+  const capabilityCandidates = useMemo<CapabilityPanelCandidate[]>(() => {
+    return packs
+      .flatMap((pack) => pack.surfaces
+        .filter((surface) => surface.slot === "right-panel.tab"
+          && surfaceMatchesScopes(surface.scopes, activeRightPanelScope))
+        .map((surface) => ({
+          key: capabilityRightPanelTabKey(pack.packId, surface.id),
+          packId: pack.packId,
+          surfaceId: surface.id,
+          title: localizeCapabilityText(surface.title, i18n.language) || surface.id,
+          order: surface.order ?? 100,
+        })))
+      .sort((left, right) => left.order - right.order);
+  }, [packs, activeRightPanelScope, i18n.language]);
+  // Every right-panel surface currently declared by the active catalogue,
+  // independent of the current route scope. Used to drop tabs of packs that
+  // were disabled/uninstalled so re-enabling a pack cannot resurrect ghosts.
+  const declaredCapabilityTabKeys = useMemo(
+    () => new Set(
+      packs.flatMap((pack) => pack.surfaces
+        .filter((surface) => surface.slot === "right-panel.tab")
+        .map((surface) => capabilityRightPanelTabKey(pack.packId, surface.id))),
+    ),
+    [packs],
+  );
+
+  useEffect(() => {
+    setCapabilityTabs((current) => {
+      const next = current.filter((tab) => declaredCapabilityTabKeys.has(
+        capabilityRightPanelTabKey(tab.packId, tab.surfaceId),
+      ));
+      return next.length === current.length ? current : next;
+    });
+  }, [declaredCapabilityTabKeys]);
   const {
     get,
     detachRightPanelTab, detachedRightPanelIds, returnRightPanelTab, focusRightPanelWindow,
@@ -201,15 +333,46 @@ const RightPanelTabs = memo(function RightPanelTabs({
     [dynamicTabs, ownerKey, panelConfig?.onPageInspectionConfirm, panelId, updateRightPanelTab, detachedRightPanelIds, focusRightPanelWindow, returnRightPanelTab, t],
   );
 
+  const capabilityTabItems = useMemo<EditableTab[]>(() => {
+    const candidates = new Map(capabilityCandidates.map((candidate) => [candidate.key, candidate]));
+    return capabilityTabs.flatMap((tab) => {
+      const key = capabilityRightPanelTabKey(tab.packId, tab.surfaceId);
+      const candidate = candidates.get(key);
+      if (!candidate) return [];
+      return [{
+        key,
+        label: candidate.title,
+        closable: true,
+        children: (
+          <RightPanelCapabilitySlot
+            packId={tab.packId}
+            surfaceId={tab.surfaceId}
+            scope={activeRightPanelScope}
+            route={capabilityRouteInfo}
+          />
+        ),
+      }];
+    });
+  }, [activeRightPanelScope, capabilityCandidates, capabilityRouteInfo, capabilityTabs]);
+
   const items = useMemo(
-    () => [...configuredTabs, pageAttributesTab, ...dynamicItems, ...filesTabs].filter(
+    () => [...configuredTabs, pageAttributesTab, ...dynamicItems, ...filesTabs, ...capabilityTabItems].filter(
       (item): item is EditableTab => item !== null,
     ),
-    [configuredTabs, filesTabs, dynamicItems, pageAttributesTab],
+    [capabilityTabItems, configuredTabs, filesTabs, dynamicItems, pageAttributesTab],
   );
 
   const defaultActiveKey =
-    configuredTabs[0]?.key ?? pageAttributesTab?.key ?? dynamicItems[0]?.key ?? filesTabs[0]?.key ?? "";
+    configuredTabs[0]?.key ?? pageAttributesTab?.key ?? dynamicItems[0]?.key ?? filesTabs[0]?.key ?? capabilityTabItems[0]?.key ?? "";
+
+  const openCapabilityTab = useCallback((candidate: CapabilityPanelCandidate) => {
+    setCapabilityTabs((current) => current.some((item) => item.packId === candidate.packId && item.surfaceId === candidate.surfaceId)
+      ? current
+      : [...current, { packId: candidate.packId, surfaceId: candidate.surfaceId }]);
+    setActiveFileTab(null, panelId);
+    setRightPanelActiveKey(panelId, candidate.key);
+    updateRightPanelState(tab.tabId, { open: true });
+  }, [panelId, setActiveFileTab, setRightPanelActiveKey, tab.tabId, updateRightPanelState]);
   const routeActiveKey = getRightPanelActiveKey(panelId);
   const requestedActiveKey = activeFileTabKey ?? routeActiveKey ?? defaultActiveKey;
   const activeKey = items.some((item) => item.key === requestedActiveKey && !item.hidden)
@@ -238,8 +401,12 @@ const RightPanelTabs = memo(function RightPanelTabs({
         return;
       }
 
-      removeRightPanelTab(panelId, info.key);
-      panelConfig?.onRightPanelTabClose?.(info.key);
+      if (info.key.startsWith(CAPABILITY_TAB_KEY_PREFIX)) {
+        setCapabilityTabs((current) => current.filter((item) => capabilityRightPanelTabKey(item.packId, item.surfaceId) !== info.key));
+      } else {
+        removeRightPanelTab(panelId, info.key);
+        panelConfig?.onRightPanelTabClose?.(info.key);
+      }
       if (info.remainingTabs?.length === 0) {
         updateRightPanelState(tab.tabId, { open: false });
       }
@@ -263,6 +430,8 @@ const RightPanelTabs = memo(function RightPanelTabs({
       <EmptyPanelContent
         onAddFile={isDesktop ? handleOpenFileTab : undefined}
         onAddWeb={createWebTab}
+        capabilityChoices={capabilityCandidates}
+        onOpenCapability={openCapabilityTab}
       />
     );
   }
@@ -312,12 +481,55 @@ const RightPanelTabs = memo(function RightPanelTabs({
 
               <span>{t("content.newWebTab")}</span>
             </DropdownMenuItem>
+            {capabilityCandidates.length > 0 ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>{t("capability:settings.extensionsGroup")}</DropdownMenuLabel>
+                  {capabilityCandidates.map((candidate) => (
+                    <DropdownMenuItem key={candidate.key} onClick={() => openCapabilityTab(candidate)}>
+                      <Puzzle size={14} aria-hidden="true" />
+                      <span className="min-w-0 truncate">{candidate.title}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
     />
   );
 });
+
+/**
+ * Right-panel capability content: reads tab visibility from the surrounding
+ * EditableTabs provider so keep-alive plugin surfaces receive `active`.
+ */
+function RightPanelCapabilitySlot({
+  packId,
+  surfaceId,
+  scope,
+  route,
+}: {
+  packId: string;
+  surfaceId: string;
+  scope: string;
+  route: RouteInfo;
+}) {
+  const tabVisible = useTabVisibility();
+  const rightPanelOpen = useRightPanelOpen();
+  return (
+    <SlotOutlet
+      name="right-panel.tab"
+      packId={packId}
+      surfaceId={surfaceId}
+      scope={scope}
+      route={route}
+      active={rightPanelOpen && tabVisible}
+    />
+  );
+}
 
 const RightPanelContainer = memo(function RightPanelContainer() {
   const activeTabId = useTabStore((state) => state.activeTabId ?? DEFAULT_TAB_ID);

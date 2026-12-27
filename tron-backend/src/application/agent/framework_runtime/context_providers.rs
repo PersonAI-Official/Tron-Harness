@@ -294,12 +294,11 @@ pub(super) async fn assemble(
         .get::<super::host::collaboration::Runtime>();
     if let Some(runtime) = directory.as_ref() {
         let key = "agent.directory-guidance";
-        let fallback = crate::domain::prompt::builtin_prompt_text(key)
-            .ok_or_else(|| {
-                fw::AgentError::InvalidConfiguration(format!(
-                    "bundled developer prompt is missing: {key}"
-                ))
-            })?;
+        let fallback = crate::domain::prompt::builtin_prompt_text(key).ok_or_else(|| {
+            fw::AgentError::InvalidConfiguration(format!(
+                "bundled developer prompt is missing: {key}"
+            ))
+        })?;
         let guidance = fw::ManagedDeveloperPrompts::resolve(input.run, key, fallback)?;
         contributors.push(Arc::new(fw::FixedInstructions::new(
             "agent.directory-guidance",

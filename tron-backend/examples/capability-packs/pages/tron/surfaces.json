@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "entry": "ui/client.js",
+  "style": "ui/client.css",
+  "permissions": ["tools.call", "agent.read", "host.tasks.read", "host.chat.run"],
+  "surfaces": [
+    {
+      "id": "dashboard",
+      "slot": "page",
+      "mode": "native",
+      "title": { "zh-CN": "番茄专注", "en-US": "Pomodoro Focus" },
+      "icon": "timer",
+      "keepAlive": true,
+      "order": 10
+    },
+    {
+      "id": "details",
+      "slot": "page",
+      "mode": "iframe",
+      "entry": "ui/details.html",
+      "title": { "zh-CN": "专注详情", "en-US": "Focus Details" },
+      "icon": "file-text",
+      "order": 20
+    },
+    {
+      "id": "topbar-pill",
+      "slot": "topbar.action",
+      "title": { "zh-CN": "番茄钟", "en-US": "Pomodoro" },
+      "icon": "timer",
+      "order": 10
+    },
+    {
+      "id": "float-timer",
+      "slot": "shell.overlay",
+      "title": { "zh-CN": "专注浮窗", "en-US": "Focus Overlay" },
+      "icon": "clock",
+      "order": 10
+    },
+    {
+      "id": "focus-widget",
+      "slot": "sidebar.widget",
+      "title": { "zh-CN": "今日专注", "en-US": "Today Focus" },
+      "icon": "clock",
+      "order": 10
+    },
+    {
+      "id": "task-focus",
+      "slot": "right-panel.tab",
+      "title": { "zh-CN": "专注任务", "en-US": "Focus Tasks" },
+      "icon": "list-todo",
+      "scopes": ["global", "chat", "topic", "task"],
+      "order": 10
+    },
+    {
+      "id": "event-log",
+      "slot": "bottom-panel.tab",
+      "title": { "zh-CN": "专注事件日志", "en-US": "Focus Event Log" },
+      "icon": "terminal",
+      "order": 10
+    },
+    {
+      "id": "home-card",
+      "slot": "workspace.home",
+      "title": { "zh-CN": "开始专注", "en-US": "Start Focus" },
+      "icon": "play",
+      "order": 10
+    },
+    {
+      "id": "settings",
+      "slot": "settings.page",
+      "title": { "zh-CN": "专注设置", "en-US": "Focus Settings" },
+      "icon": "settings",
+      "order": 10
+    },
+    {
+      "id": "composer-chip",
+      "slot": "chat.composer.action",
+      "title": { "zh-CN": "专注上下文", "en-US": "Focus Context" },
+      "icon": "timer",
+      "order": 10
+    },
+    {
+      "id": "tool-card",
+      "slot": "chat.tool-card",
+      "title": { "zh-CN": "番茄钟结果", "en-US": "Pomodoro Result" },
+      "icon": "timer",
+      "matchTools": [
+        "example.pomodoro-focus__pomodoro_start",
+        "example.pomodoro-focus__pomodoro_status",
+        "example.pomodoro-focus__pomodoro_pause",
+        "example.pomodoro-focus__pomodoro_reset"
+      ],
+      "order": 10
+    },
+    {
+      "id": "note-action",
+      "slot": "chat.message.action",
+      "title": { "zh-CN": "记笔记", "en-US": "Save Note" },
+      "icon": "notebook-pen",
+      "messageRoles": ["user", "assistant"],
+      "placement": "actions",
+      "order": 10
+    },
+    {
+      "id": "note-addon",
+      "slot": "chat.message.action",
+      "title": { "zh-CN": "专注笔记抽屉", "en-US": "Focus note drawer" },
+      "icon": "notebook-pen",
+      "messageRoles": ["assistant"],
+      "placement": "addon",
+      "order": 20
+    }
+  ]
+}

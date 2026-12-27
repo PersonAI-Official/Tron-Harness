@@ -11,10 +11,9 @@ use super::{
 };
 use crate::application::agent::{ActiveRunControl, ModelStreamSink, runtime::ReactAgent};
 use crate::application::external_account::{
-    ExternalAccountCatalogProvider, ExternalAccountCatalogSnapshot,
-    ExternalAccountRuntimeSnapshot, ExternalAccountRuntimeSource, ExternalAccountService,
-    HostExternalAccountBroker, PackAccountRequirement, RegisteredEngine, RegisteredProvider,
-    compute_engine_availability,
+    ExternalAccountCatalogProvider, ExternalAccountCatalogSnapshot, ExternalAccountRuntimeSnapshot,
+    ExternalAccountRuntimeSource, ExternalAccountService, HostExternalAccountBroker,
+    PackAccountRequirement, RegisteredEngine, RegisteredProvider, compute_engine_availability,
 };
 use crate::domain::agent::{AgentError, AgentRunContext, AgentRunResult};
 use command_capture::CommandCapture;
@@ -82,16 +81,18 @@ pub(super) mod host_navigation;
 pub(super) mod host_pack_configuration;
 #[path = "host_pack_registry.rs"]
 pub(super) mod host_pack_registry;
-pub use host_pack_registry::PackLifecycle;
 pub(crate) use host_pack_configuration::{PackConfigurationError, PackConfigurationSnapshot};
+pub use host_pack_registry::PackLifecycle;
 #[path = "host_builtin_packs.rs"]
 pub(super) mod builtin_packs;
+#[path = "host_agents.rs"]
+pub(super) mod host_agents;
+#[path = "host_pack_contributions.rs"]
+mod host_pack_contributions;
 #[path = "host_pack_isolation.rs"]
 mod host_pack_isolation;
 #[path = "host_pack_pins.rs"]
 mod host_pack_pins;
-#[path = "host_pages.rs"]
-pub(super) mod host_pages;
 #[path = "host_run.rs"]
 mod host_run;
 #[path = "host_shutdown.rs"]
@@ -102,6 +103,8 @@ mod host_snapshot;
 mod host_storage;
 #[path = "host_summary.rs"]
 mod host_summary;
+#[path = "host_surfaces.rs"]
+pub(super) mod host_surfaces;
 #[path = "host_working_directory.rs"]
 mod host_working_directory;
 #[path = "long_term_memory.rs"]
@@ -171,6 +174,18 @@ struct Host {
     capability_queue_lock: tokio::sync::Mutex<()>,
     capability_queue_running: std::sync::Mutex<Option<String>>,
     capability_queue_notify: tokio::sync::Notify,
+    /// Per-capability-pack realtime events shared by SSE handlers, the Agent
+    /// tool middleware and direct surface tool invocation.
+    pack_event_hub: Arc<crate::application::capability::PackEventHub>,
+    /// Persisted capability surface host permission grants, bound from app bootstrap.
+    surface_grants: OnceCell<crate::application::capability::CapabilitySurfaceGrantService>,
+    /// Persistent Tier 3 sidecar `PageSession`s, one per active pack. Closed
+    /// before the runtime assembly is replaced (reload / disable / uninstall).
+    surface_sidecar_sessions:
+        tokio::sync::Mutex<BTreeMap<String, host_surfaces::SidecarPageSession>>,
+    /// Tool→pack ownership index used by the tool-completion event middleware;
+    /// invalidated automatically whenever `runtime_generation` advances.
+    surface_tool_pack_cache: std::sync::Mutex<host_surfaces::ToolPackCache>,
     navigation: OnceCell<crate::application::navigation::NavigationService>,
     skills: std::sync::RwLock<BTreeMap<String, Vec<String>>>,
     installed_packs: std::sync::RwLock<BTreeMap<String, Vec<String>>>,
@@ -848,10 +863,8 @@ impl FrameworkHost {
                     }
                     for ext in pack.extensions() {
                         if ext.raw_extension_point == OAUTH2_ENGINE_EXTENSION {
-                            candidates.push((
-                                ext.implementation_id.to_owned(),
-                                Some(meta.id.to_owned()),
-                            ));
+                            candidates
+                                .push((ext.implementation_id.to_owned(), Some(meta.id.to_owned())));
                         }
                     }
                 }
@@ -863,8 +876,7 @@ impl FrameworkHost {
                         if implementation.extension == OAUTH2_ENGINE_EXTENSION
                             && self.is_implementation_enabled(&implementation.id)
                         {
-                            candidates
-                                .push((implementation.id.clone(), Some(manifest.id.clone())));
+                            candidates.push((implementation.id.clone(), Some(manifest.id.clone())));
                         }
                     }
                 }
@@ -1168,10 +1180,19 @@ impl FrameworkHost {
         &self.0.pack_root
     }
 
+    /// Shared per-pack realtime event hub. Used by the surface SSE endpoint,
+    /// the pack tool middleware and direct surface invocation.
+    pub fn pack_event_hub(&self) -> Arc<crate::application::capability::PackEventHub> {
+        self.0.pack_event_hub.clone()
+    }
+
     async fn invalidate_environment(&self) -> Result<(), String> {
         // New runs are excluded by config_lock; drain outstanding runtime
         // readers before closing the old assembly. Storage is not replaced.
         let _exclusive = self.0.runtime_access.write().await;
+        // Release persistent Tier 3 sidecar page leases before closing the
+        // capability runtime they belong to.
+        self.close_surface_sidecar_sessions().await;
         // Preflight has excluded active and durable users. Release package runtimes and
         // MCP leases before removing package files; session data remains in shared storage.
         for agent in self.initialized_internal_agents().into_iter().chain(
@@ -1198,6 +1219,15 @@ impl FrameworkHost {
         self.0
             .runtime_generation
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        // Tell every known pack's SSE subscribers to reload the surface
+        // catalog after a reload / enable / disable / uninstall.
+        let mut notified: std::collections::BTreeSet<String> =
+            self.capability_packs().keys().cloned().collect();
+        notified.extend(self.0.installed_packs.read().unwrap().keys().cloned());
+        let hub = self.pack_event_hub();
+        for pack_id in notified {
+            hub.publish_invalidated(&pack_id);
+        }
         Ok(())
     }
     pub(super) fn inspect_import_archive(
@@ -1216,19 +1246,17 @@ impl FrameworkHost {
             .take(1024 * 1024)
             .read_to_string(&mut data)
             .map_err(|e| e.to_string())?;
-        let manifest: serde_json::Value =
-            serde_json::from_str(&data).map_err(|e| e.to_string())?;
+        let manifest: serde_json::Value = serde_json::from_str(&data).map_err(|e| e.to_string())?;
         if let Some((reviewed, installed_version)) = expected {
             self.validate_center_import(&manifest, reviewed, installed_version.as_deref())?;
         }
         // Direct ZIP imports bypass the center-release review path, so they
         // must run the same catalog-level dependency preflight before any
         // file is installed or any failure record is written.
-        let parsed =
-            serde_json::from_value::<eliteforge_agent_capability_runtime::CapabilityPackManifest>(
-                manifest.clone(),
-            )
-            .map_err(|e| e.to_string())?;
+        let parsed = serde_json::from_value::<
+            eliteforge_agent_capability_runtime::CapabilityPackManifest,
+        >(manifest.clone())
+        .map_err(|e| e.to_string())?;
         parsed.validate().map_err(|e| e.to_string())?;
         self.validate_import_dependencies(&parsed)?;
         if let Some(expected_key_id) = expected_signing_key_id
@@ -1365,7 +1393,12 @@ impl FrameworkHost {
         let root = self.0.pack_root.clone();
         let install_locale = locale.clone();
         let mut pack = tokio::task::spawn_blocking(move || {
-            crate::application::agent::install_capability_pack(&root, &bytes, policy, &install_locale)
+            crate::application::agent::install_capability_pack(
+                &root,
+                &bytes,
+                policy,
+                &install_locale,
+            )
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -1396,7 +1429,8 @@ impl FrameworkHost {
             return Err(self.pack_errors().remove(&pack.id).unwrap_or_default());
         }
         if enable_after_install {
-            self.set_pack_enabled_locked(&pack.id, true, &locale).await?;
+            self.set_pack_enabled_locked(&pack.id, true, &locale)
+                .await?;
             pack.effective = true;
         }
         Ok(pack)
@@ -1419,7 +1453,12 @@ impl FrameworkHost {
         }
         Ok(())
     }
-    pub async fn set_pack_enabled(&self, id: &str, enabled: bool, locale: &str) -> Result<(), String> {
+    pub async fn set_pack_enabled(
+        &self,
+        id: &str,
+        enabled: bool,
+        locale: &str,
+    ) -> Result<(), String> {
         let _guard = self.0.config_lock.lock().await;
         self.set_pack_enabled_locked(id, enabled, locale).await
     }
@@ -1566,6 +1605,7 @@ impl FrameworkHost {
         // index, navigation, resource rows) must not keep the pack installed.
         let mut owner_plugins = std::collections::HashSet::new();
         let mut declared_tool_codes = std::collections::HashSet::new();
+        let mut declared_agent_codes = std::collections::BTreeSet::new();
         for version in &versions {
             owner_plugins.extend(version.manifest.plugins.iter().cloned());
             owner_plugins.extend(
@@ -1583,6 +1623,9 @@ impl FrameworkHost {
                     .iter()
                     .map(|entry| entry.descriptor.id.clone()),
             );
+            if let Ok(infos) = host_agents::read_agent_infos(&version.path, &version.manifest) {
+                declared_agent_codes.extend(infos.into_iter().map(|info| info.code));
+            }
         }
         let mut failures = Vec::new();
         for version in versions {
@@ -1590,34 +1633,55 @@ impl FrameworkHost {
                 failures.push(error.to_string());
             }
         }
+        // Dedicated pack agents must be removed through the management service
+        // *before* `resources.remove(id)` drops their ownership rows: reconcile
+        // can no longer identify them afterwards, they stay enabled and block
+        // reinstalling the same pack forever (P0-4).
+        if let Some(management) = self.0.agent_management.get() {
+            let mut owned_agent_codes = declared_agent_codes;
+            if let Some(resources) = self.0.capability_resources.get()
+                && let Ok(items) = resources.list()
+            {
+                owned_agent_codes.extend(
+                    items
+                        .into_iter()
+                        .filter(|resource| {
+                            resource.kind
+                                == crate::application::capability::CapabilityResourceKind::Agent
+                                && resource.pack_id == id
+                        })
+                        .map(|resource| resource.code),
+                );
+            }
+            for code in owned_agent_codes {
+                match management.delete_pack_internal_agent_config(&code) {
+                    Ok(_) => {}
+                    Err(error) => tracing::warn!(
+                        error = ?error,
+                        pack = id,
+                        agent = %code,
+                        "capability pack agent could not be removed"
+                    ),
+                }
+            }
+        }
         if let Some(resources) = self.0.capability_resources.get() {
             if let Err(error) = resources.remove(id) {
                 tracing::warn!(%error, pack = id, "capability resources could not be removed");
             }
         }
-        if let Some(management) = self.0.agent_management.get() {
-            if let Err(error) =
-                management.forget_pack_tools(id, &owner_plugins, &declared_tool_codes)
-            {
-                tracing::warn!(%error, pack = id, "capability tools could not be pruned");
-            }
-        }
-        if let Some(navigation) = self.0.navigation.get() {
-            if let Err(error) = navigation.remove_pack(id) {
-                tracing::warn!(%error, pack = id, "capability navigation could not be removed");
-            }
-        }
-        self.0.skills.write().unwrap().remove(id);
-        self.0.installed_packs.write().unwrap().remove(id);
-        self.0
-            .tool_catalog_issues
-            .write()
-            .unwrap()
-            .retain(|issue| issue.pack_id.as_deref() != Some(id));
-        // Only purge leftovers once no installed version remains; a version that
-        // another runtime still holds must keep its files intact.
-        if failures.is_empty() {
-            self.purge_pack_artifacts(id);
+        let cleanup = host_pack_contributions::PackCleanupContext {
+            owner_plugins: &owner_plugins,
+            declared_tool_codes: &declared_tool_codes,
+            all_versions_removed: failures.is_empty(),
+        };
+        for contribution in host_pack_contributions::PACK_CONTRIBUTIONS {
+            tracing::trace!(
+                contribution = contribution.name(),
+                pack = id,
+                "cleaning capability pack contribution"
+            );
+            contribution.cleanup(self, id, &cleanup);
         }
         if let Err(error) = self.reconcile_capability_resources() {
             tracing::error!(%error, pack = id, "capability resources failed to reconcile after uninstall");
@@ -1867,15 +1931,15 @@ impl FrameworkHost {
         let path = path.into();
         let state_path = path.with_extension("capabilities.json");
         let pack_root = path.with_extension("capability-packs");
-        let (packs, implementations, selected_implementations) =
-            load_capability_state(&state_path);
+        let (packs, implementations, selected_implementations) = load_capability_state(&state_path);
         let mut failures = capability_state::load_pack_failures(&state_path);
         // An operation-scoped failure notice (for example an install that was
         // interrupted before its queue item completed) must not stick after a
         // restart once the installed pack is enabled again.
-        if failures.iter().any(|(id, failure)| {
-            !failure.blocks_runtime && packs.get(id).copied().unwrap_or(false)
-        }) {
+        if failures
+            .iter()
+            .any(|(id, failure)| !failure.blocks_runtime && packs.get(id).copied().unwrap_or(false))
+        {
             let installed = latest_installed_manifests(&pack_root)
                 .map(|manifests| {
                     manifests
@@ -1935,6 +1999,10 @@ impl FrameworkHost {
             capability_queue_lock: tokio::sync::Mutex::new(()),
             capability_queue_running: std::sync::Mutex::new(None),
             capability_queue_notify: tokio::sync::Notify::new(),
+            pack_event_hub: Arc::new(crate::application::capability::PackEventHub::new()),
+            surface_grants: OnceCell::new(),
+            surface_sidecar_sessions: Default::default(),
+            surface_tool_pack_cache: Default::default(),
             navigation: OnceCell::new(),
             skills: Default::default(),
             installed_packs: Default::default(),
@@ -2014,6 +2082,10 @@ impl FrameworkHost {
             capability_queue_lock: tokio::sync::Mutex::new(()),
             capability_queue_running: std::sync::Mutex::new(None),
             capability_queue_notify: tokio::sync::Notify::new(),
+            pack_event_hub: Arc::new(crate::application::capability::PackEventHub::new()),
+            surface_grants: OnceCell::new(),
+            surface_sidecar_sessions: Default::default(),
+            surface_tool_pack_cache: Default::default(),
             navigation: OnceCell::new(),
             skills: Default::default(),
             installed_packs: Default::default(),

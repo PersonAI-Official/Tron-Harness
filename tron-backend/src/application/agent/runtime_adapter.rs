@@ -339,7 +339,10 @@ impl AgentRuntimeRegistry {
         self.active_runs.clone()
     }
 
-    pub(crate) fn resolve_transport(&self, selection: RuntimeAdapterSelection) -> Arc<dyn AgentRuntime> {
+    pub(crate) fn resolve_transport(
+        &self,
+        selection: RuntimeAdapterSelection,
+    ) -> Arc<dyn AgentRuntime> {
         match selection {
             RuntimeAdapterSelection::React => Arc::new(ReactRuntime::new(
                 RuntimeAdapterKey::React,

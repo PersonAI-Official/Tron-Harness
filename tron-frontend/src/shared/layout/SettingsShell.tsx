@@ -42,6 +42,7 @@ interface SettingsNavItem {
   icon?: LucideIcon;
   label: string;
   translationKey: string;
+  keywords?: readonly string[];
 }
 
 interface SettingsNavGroup {
@@ -59,6 +60,19 @@ interface SettingsShellProps {
 }
 
 const settingsReturnToStorageKey = "tron.settings.returnTo";
+
+function hrefPathname(href: string): string {
+  try {
+    return new URL(href, "https://tron.local").pathname;
+  } catch {
+    return href;
+  }
+}
+
+function normalizePathname(pathname: string): string {
+  if (pathname.length <= 1) return pathname;
+  return pathname.replace(/\/+$/, "") || "/";
+}
 
 // Escape first closes the topmost overlay. Settings pages mount dialogs,
 // menus, selectors, and fullscreen viewers, so leave those keys to the layer.
@@ -115,7 +129,7 @@ function resolveReturnTo(state: unknown, tabs: TabItem[], activeTabId: string | 
 }
 
 export function SettingsShell({ activeItem, children, contentClassName, items }: SettingsShellProps) {
-  const { t, i18n } = useTranslation(["common", "shell", "pages", "observability"]);
+  const { t, i18n } = useTranslation(["common", "shell", "pages", "observability", "capability"]);
   const location = useLocation();
   const navigate = useNavigate();
   useSettingHighlight();
@@ -124,6 +138,23 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
   const returnTo = resolveReturnTo(location.state, tabs, activeTabId);
   const visibleItems = useMemo(() => items, [items]);
   const flatItems = useMemo(() => visibleItems.flatMap((group) => group.items), [visibleItems]);
+  // Capability settings pages can share the same localized title (two packs may
+  // both have "Dashboard"), so highlight strictly by the current pathname.
+  // Static detail routes (e.g. /settings/capability-packs/:id) still fall back
+  // to the legacy label match via `activeItem`.
+  const currentPathname = normalizePathname(location.pathname);
+  const selectedHrefItems = useMemo(() => {
+    const matched = new Set<SettingsNavItem>();
+    for (const item of flatItems) {
+      if (normalizePathname(hrefPathname(item.href)) === currentPathname) {
+        matched.add(item);
+      }
+    }
+    return matched;
+  }, [currentPathname, flatItems]);
+  const hasExactHrefMatch = selectedHrefItems.size > 0;
+  const isNavItemSelected = (item: SettingsNavItem) =>
+    hasExactHrefMatch ? selectedHrefItems.has(item) : item.label === activeItem;
   const [searchQuery, setSearchQuery] = useState("");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -133,10 +164,11 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
     Object.fromEntries(visibleItems.map((group) => [group.groupKey, false]))
   ));
   const mobileActiveItemRef = useRef<HTMLAnchorElement | null>(null);
-  const activeGroupKey = useMemo(
-    () => visibleItems.find((group) => group.items.some((item) => item.label === activeItem))?.groupKey ?? null,
-    [activeItem, visibleItems],
-  );
+  const activeGroupKey = useMemo(() => {
+    const hrefMatch = visibleItems.find((group) => group.items.some((item) => selectedHrefItems.has(item)));
+    if (hrefMatch) return hrefMatch.groupKey;
+    return visibleItems.find((group) => group.items.some((item) => item.label === activeItem))?.groupKey ?? null;
+  }, [activeItem, selectedHrefItems, visibleItems]);
   const previousActiveGroupKeyRef = useRef(activeGroupKey);
 
   const trimmedQuery = searchQuery.trim();
@@ -233,10 +265,18 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
       });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [activeItem]);
+  }, [activeItem, currentPathname]);
 
   function toggleGroup(groupKey: string) {
     setCollapsedGroups((current) => ({ ...current, [groupKey]: !current[groupKey] }));
+  }
+
+  function navItemLabel(item: SettingsNavItem) {
+    return item.translationKey ? t(item.translationKey) : item.label;
+  }
+
+  function navGroupLabel(group: SettingsNavGroup) {
+    return group.translationKey ? t(group.translationKey) : group.label;
   }
 
   function buildResultTarget(result: SettingsSearchResult): string {
@@ -423,7 +463,7 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
               <nav className="tron-settings-navigation flex gap-[12px] overflow-x-auto lg:hidden" aria-label={t("shell:settings.navigation")}>
                 {flatItems.map((item) => {
                   const Icon = item.icon;
-                  const selected = item.label === activeItem;
+                  const selected = isNavItemSelected(item);
                   return (
                     <Link
                       ref={selected ? mobileActiveItemRef : undefined}
@@ -439,7 +479,7 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
                       aria-current={selected ? "page" : undefined}
                     >
                       {Icon ? <Icon size={16} className="shrink-0" aria-hidden="true" /> : null}
-                      <span className="truncate" title={t(item.translationKey)}>{t(item.translationKey)}</span>
+                      <span className="truncate" title={navItemLabel(item)}>{navItemLabel(item)}</span>
                     </Link>
                   );
                 })}
@@ -465,7 +505,7 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
                         aria-controls={`settings-group-${group.groupKey}`}
                       >
                         <span className="text-[11px] font-semibold uppercase tracking-[0.05em]">
-                          {t(group.translationKey)}
+                          {navGroupLabel(group)}
                         </span>
                         <GroupChevron size={14} aria-hidden="true" className="shrink-0 transition-opacity motion-reduce:transition-none [@media(hover:hover)]:opacity-0 group-hover/settings-group:opacity-100 group-focus-visible/settings-group:opacity-100" />
                       </button>
@@ -473,7 +513,7 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
                         <div id={`settings-group-${group.groupKey}`} className="mt-1 space-y-1">
                           {group.items.map((item) => {
                             const Icon = item.icon;
-                            const selected = item.label === activeItem;
+                            const selected = isNavItemSelected(item);
 
                             return (
                               <Link
@@ -489,7 +529,7 @@ export function SettingsShell({ activeItem, children, contentClassName, items }:
                                 aria-current={selected ? "page" : undefined}
                               >
                                 {Icon ? <Icon size={16} className="shrink-0" aria-hidden="true" /> : null}
-                                <span className="truncate" title={t(item.translationKey)}>{t(item.translationKey)}</span>
+                                <span className="truncate" title={navItemLabel(item)}>{navItemLabel(item)}</span>
                               </Link>
                             );
                           })}

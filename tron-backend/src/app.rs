@@ -139,6 +139,7 @@ pub struct AppStateInner {
     pub workspaces: WorkspaceService,
     pub skills: SkillRegistryService,
     pub capability_registry: crate::application::capability::GitHubCapabilityRegistry,
+    pub surface_grants: crate::application::capability::CapabilitySurfaceGrantService,
     pub system_config: SystemConfigService,
     pub skins: crate::application::skin::SkinService,
     pub models: ModelService,
@@ -700,6 +701,13 @@ impl AppState {
             agent_management.clone(),
             id_provider,
         );
+        let surface_grants = crate::application::capability::CapabilitySurfaceGrantService::new(
+            crate::adapters::outbound::persistence::sqlite::capability_surface_grant_repository::SqliteCapabilitySurfaceGrantRepository::connect(&config.database_url)
+                .expect("capability surface grant storage should initialize"),
+        );
+        agent_framework
+            .bind_surface_grants(surface_grants.clone())
+            .expect("capability surface grants binding");
         let state = Self(Arc::new(AppStateInner {
             assistant_memory,
             assistants,
@@ -743,6 +751,7 @@ impl AppState {
             external_accounts,
             skills,
             capability_registry,
+            surface_grants,
             system_config,
             skins,
             tasks,
@@ -829,6 +838,15 @@ fn build_router_inner(state: AppState, remote_only: bool) -> Result<Router, AppB
             .merge(crate::adapters::inbound::http::remote_access::identity_routes())
             .merge(protected_routes)
             .with_state(state.clone())
+            // Global capability guard: covers every `/api/v1/*` and `/mcp/*`
+            // route on this listener, including the remote-only routes that
+            // are not part of `build_protected_routes`. Sits inside the CORS
+            // and logging layers so its 403 responses still carry CORS headers
+            // and are logged.
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                crate::adapters::inbound::http::capability_request_guard::require_capability_permission,
+            ))
             .layer(axum::middleware::from_fn_with_state(
                 state.clone(),
                 crate::adapters::inbound::http::remote_access::require_remote_token,
@@ -867,6 +885,15 @@ fn build_router_inner(state: AppState, remote_only: bool) -> Result<Router, AppB
         .merge(frontend_routes())
         .with_state(state.clone())
         .layer(socket_layer)
+        // Global capability guard: the assembled router (not only
+        // `build_protected_routes`) is wrapped so remote access, profiles,
+        // MCP transport and every other `/api/v1/*` / `/mcp/*` route is
+        // classified for capability-originated requests. Runs before
+        // workspace scoping (the guard layer wraps all protected routes).
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::adapters::inbound::http::capability_request_guard::require_capability_permission,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::adapters::inbound::http::remote_access::require_remote_access,
@@ -928,6 +955,8 @@ fn remote_access_cors_layer() -> tower_http::cors::CorsLayer {
             HeaderName::from_static("x-requested-with"),
             HeaderName::from_static("x-tron-access-token"),
             HeaderName::from_static("x-tron-pairing-token"),
+            HeaderName::from_static("x-tron-host-operation"),
+            HeaderName::from_static("x-tron-capability-pack"),
             HeaderName::from_static("x-assistant-code"),
         ])
         .allow_credentials(true)

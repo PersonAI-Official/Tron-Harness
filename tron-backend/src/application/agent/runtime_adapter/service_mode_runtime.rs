@@ -49,11 +49,12 @@ impl ServiceModeRuntime {
             if context.variables.iter().any(|variable| variable.sensitive) {
                 return Err(AgentInvocationError::RuntimeSecretDeliveryUntrusted);
             }
-            let bridge = eliteforge_agent_capability_official_local_first::external::JsonAgentBridge::new(
-                &self.endpoint,
-                self.client.clone(),
-            )
-            .map_err(|error| AgentInvocationError::RuntimeFailed(error.to_string()))?;
+            let bridge =
+                eliteforge_agent_capability_official_local_first::external::JsonAgentBridge::new(
+                    &self.endpoint,
+                    self.client.clone(),
+                )
+                .map_err(|error| AgentInvocationError::RuntimeFailed(error.to_string()))?;
             let body = serde_json::to_value(ServiceModeRunRequest {
                 action: action.into(),
                 requested_session_id,

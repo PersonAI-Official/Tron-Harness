@@ -44,15 +44,22 @@ impl From<crate::domain::agent::AgentError> for NativeResumeError {
 mod host_remote_access;
 pub use capability_catalog::{
     CapabilityPackInfo, ExtensionImplementationInfo, ExtensionImplementationStatus,
-    ExtensionSelectionMode, builtin_pack_categories, capability_pack_catalog, capability_pack_catalog_with_state, capability_pack_installed,
+    ExtensionSelectionMode, builtin_pack_categories, capability_pack_catalog,
+    capability_pack_catalog_with_state, capability_pack_installed,
     extension_implementation_catalog, extension_implementation_catalog_with_state,
     install_capability_pack, installed_capability_packs, installed_extension_implementations,
     is_builtin_capability_pack, query_installed_capability_packs, read_installed_pack_readme,
 };
+pub(crate) use host::host_agents::CapabilityPackAgentInfo;
+pub(crate) use host::host_surfaces::{
+    CapabilitySurface, CapabilitySurfacesManifest, SurfaceAsset, SurfaceIframeBundle,
+    SurfacePackEntry, SurfaceToolError,
+};
+pub use host::host_surfaces::{ValidatedCapabilityPack, validate_capability_pack_dir};
 pub use host::{
     AssistantThreadCatalogItem, CapabilityQueueEnqueueError, CapabilityQueueSnapshot,
-    LocalImportEnqueueError, LocalImportEnqueued,
-    FrameworkHost, PackLifecycle, SubagentRecord, SubagentView, ThreadFeedback, ThreadFeedbackSink,
+    FrameworkHost, LocalImportEnqueueError, LocalImportEnqueued, PackLifecycle, SubagentRecord,
+    SubagentView, ThreadFeedback, ThreadFeedbackSink,
 };
 pub(crate) use host::{
     ImplementationToggleError, PackConfigurationError, PackConfigurationSnapshot, PendingSudoInput,

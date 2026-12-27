@@ -14,7 +14,8 @@ import {
   type SendChatMessageInput,
 } from "@tron/chat-core";
 import { createInternalChatAdapter } from "@tron/chat-internal-adapter";
-import { AgentChatWindow } from "@/domain/chat/components/AgentChatWindow";
+import { AgentChatWindow, type AgentChatSubmitter } from "@/domain/chat/components/AgentChatWindow";
+import { getCapabilityCatalogSnapshot } from "@/domain/capability-ui";
 import { ModelSetupGuideNotice } from "@/domain/model/components/ModelSetupGuide";
 import { useModelReadiness } from "@/domain/model/hooks/useModelReadiness";
 import {
@@ -39,6 +40,19 @@ import { resolveMainAssistantSession } from "@/domain/assistant/api/assistantApi
 import { useAssistants } from "@/domain/assistant/hooks/useAssistants";
 import { Button } from "@/components/ui/button";
 
+export interface CapabilityAssistantOpenRequest {
+  id: number;
+  prefill?: string;
+  autoSend?: boolean;
+  packId?: string;
+  /**
+   * `navigator.userActivation.isActive` captured synchronously when the
+   * `tron:open-main-assistant` event was dispatched. Never accepted from the
+   * event detail, which a plugin could forge.
+   */
+  userActivated?: boolean;
+}
+
 interface MainAgentChatWindowProps {
   currentUserDisplayName?: string;
   floatingSubtitle?: string;
@@ -48,6 +62,30 @@ interface MainAgentChatWindowProps {
   workspaceCode?: string;
   windowState?: ChatFloatingState;
   onWindowStateChange?: (state: ChatFloatingState) => void;
+  /** Request forwarded by the shell after opening this window from a capability surface. */
+  openAssistantRequest?: CapabilityAssistantOpenRequest | null;
+  onAssistantRequestHandled?: () => void;
+}
+
+/**
+ * `ctx.chat.openAssistant({ autoSend })` is best effort: an auto-send requires
+ * both a granted `host.chat.run` permission for the pack and a live user
+ * activation captured when the request was dispatched. A request that does
+ * not name a pack can never auto-send.
+ */
+function capturedUserActivation(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const activation = (navigator as Navigator & { userActivation?: { isActive?: boolean } }).userActivation;
+  return activation?.isActive === true;
+}
+
+function canAutoSendCapabilityRequest(
+  request: Pick<CapabilityAssistantOpenRequest, "packId" | "userActivated">,
+) {
+  if (request.userActivated !== true) return false;
+  if (!request.packId) return false;
+  const pack = getCapabilityCatalogSnapshot().find((item) => item.packId === request.packId);
+  return Boolean(pack?.grants.includes("host.chat.run"));
 }
 
 // Session creation is deduplicated by the server and scoped to the current account.
@@ -64,6 +102,8 @@ export function MainAgentChatWindow({
   workspaceCode,
   windowState,
   onWindowStateChange,
+  openAssistantRequest,
+  onAssistantRequestHandled,
 }: MainAgentChatWindowProps) {
   const toast = useToast();
   const navigate = useNavigate();
@@ -142,6 +182,10 @@ export function MainAgentChatWindow({
     null
   );
   platformSessionRef.current = persistedSession;
+  const [assistantDraft, setAssistantDraft] = useState("");
+  const submitterRef = useRef<AgentChatSubmitter | null>(null);
+  const [pendingAssistantRequest, setPendingAssistantRequest] = useState<CapabilityAssistantOpenRequest | null>(null);
+  const handledAssistantRequestIdRef = useRef<number | null>(null);
   const [resolutionError, setResolutionError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -160,6 +204,73 @@ export function MainAgentChatWindow({
     },
     [controlledWindowState, onWindowStateChange]
   );
+
+  const enqueueAssistantOpenRequest = useCallback((request: CapabilityAssistantOpenRequest) => {
+    if (handledAssistantRequestIdRef.current === request.id) return;
+    handledAssistantRequestIdRef.current = request.id;
+    setPendingAssistantRequest(request);
+    if (!resolvedWindowState.open || resolvedWindowState.collapsed) {
+      handleWindowStateChange({ ...resolvedWindowState, open: true, collapsed: false });
+    }
+  }, [handleWindowStateChange, resolvedWindowState]);
+
+  // Capability surfaces (and the shell fallback when this window was closed)
+  // dispatch `tron:open-main-assistant`; keep listening while mounted so the
+  // window can be reused without remounting.
+  useEffect(() => {
+    const handleOpenMainAssistant = (event: Event) => {
+      const detail = (event as CustomEvent<{ prefill?: string; autoSend?: boolean; packId?: string }>).detail;
+      if (!detail || typeof detail !== "object") return;
+      enqueueAssistantOpenRequest({
+        id: Date.now() + Math.random(),
+        prefill: typeof detail.prefill === "string" ? detail.prefill : undefined,
+        autoSend: detail.autoSend === true,
+        packId: typeof detail.packId === "string" ? detail.packId : undefined,
+        // Capture at dispatch time: checking this after the lazy window and
+        // session resolution is both stale and vulnerable to unrelated clicks.
+        userActivated: capturedUserActivation(),
+      });
+    };
+    window.addEventListener("tron:open-main-assistant", handleOpenMainAssistant);
+    return () => window.removeEventListener("tron:open-main-assistant", handleOpenMainAssistant);
+  }, [enqueueAssistantOpenRequest]);
+
+  useEffect(() => {
+    if (openAssistantRequest) enqueueAssistantOpenRequest(openAssistantRequest);
+  }, [openAssistantRequest, enqueueAssistantOpenRequest]);
+
+  // Apply the request only once the platform session exists so the composer is
+  // mounted (prefill) and host-generated auto-send can go through admission.
+  useEffect(() => {
+    const request = pendingAssistantRequest;
+    if (!request || !persistedSession) return;
+    const prefill = request.prefill?.trim() ?? "";
+    const autoSend = request.autoSend === true
+      && Boolean(prefill)
+      && !modelBlocked
+      && canAutoSendCapabilityRequest(request);
+    let sent = false;
+    if (autoSend && submitterRef.current) {
+      sent = true;
+      setAssistantDraft("");
+      void submitterRef.current.submit({ content: prefill, attachments: [] })
+        .then((accepted) => {
+          if (!accepted) setAssistantDraft((current) => current || prefill);
+        })
+        .catch((reason: unknown) => {
+          console.warn("Capability auto-send failed; keeping the draft editable", reason);
+          setAssistantDraft((current) => current || prefill);
+        });
+    }
+    if (!sent && prefill) {
+      setAssistantDraft((current) => {
+        if (!current.trim()) return prefill;
+        return `${current}${/\s$/.test(current) ? "" : "\n"}${prefill}`;
+      });
+    }
+    setPendingAssistantRequest(null);
+    onAssistantRequestHandled?.();
+  }, [pendingAssistantRequest, persistedSession, modelBlocked, onAssistantRequestHandled]);
 
   const handleSessionChange = useCallback((nextSession: ChatSession | null) => {
     // Chat completion returns a generic Session; PersonAI ownership is resolved by
@@ -318,6 +429,9 @@ export function MainAgentChatWindow({
         onError={handleError}
         onInfo={handleInfo}
         onSessionChange={handleSessionChange}
+        draft={assistantDraft}
+        onDraftChange={setAssistantDraft}
+        submitterRef={submitterRef}
         windowState={resolvedWindowState}
         onWindowStateChange={handleWindowStateChange}
         renderMarkdownLink={({ href, children }) => (

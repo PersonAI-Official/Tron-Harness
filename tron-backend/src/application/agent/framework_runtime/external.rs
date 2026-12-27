@@ -56,13 +56,17 @@ impl fw::ExternalAgent for HostExternalAgent {
         if request.extensions.get::<fw::NonInteractive>().is_some() {
             context.tool_execution_mode = crate::domain::agent::ToolExecutionMode::AutoApprove;
             if let Some(message) = Arc::make_mut(&mut context.messages)
-                .iter_mut().rfind(|message| message.role == "user")
+                .iter_mut()
+                .rfind(|message| message.role == "user")
             {
-                message.parts.insert(0, crate::domain::agent::AgentMessagePart::Context {
-                    kind: "goal_autonomy".into(),
-                    text: super::goal_autonomy::guidance()?.into(),
-                    metadata: None,
-                });
+                message.parts.insert(
+                    0,
+                    crate::domain::agent::AgentMessagePart::Context {
+                        kind: "goal_autonomy".into(),
+                        text: super::goal_autonomy::guidance()?.into(),
+                        metadata: None,
+                    },
+                );
             }
         }
         if let Some(value) = fw::annotation_model_context(&request.annotations)

@@ -1,0 +1,59 @@
+# Capability surface HTTP endpoints and host-side surface runtime messages.
+# Format: rust-i18n `_version: 2`; every key carries both `en` and `zh-CN`.
+_version: 2
+
+capability_ui.surface.unavailable:
+  en: "Capability surface is unavailable"
+  zh-CN: "能力包界面不可用"
+
+capability_ui.surface.not_found:
+  en: "The requested capability surface resource was not found"
+  zh-CN: "未找到所需的能力包界面资源"
+
+capability_ui.surface.permission_required:
+  en: "Capability pack does not declare the required permission"
+  zh-CN: "能力包未声明所需权限"
+
+capability_ui.surface.tool_not_allowed:
+  en: "This tool is disabled by platform tool permissions"
+  zh-CN: "该工具已被平台工具权限禁用"
+
+capability_ui.surface.invalid_request:
+  en: "Capability surface request is invalid"
+  zh-CN: "能力包界面请求无效"
+
+capability_ui.surface.invalid_arguments:
+  en: "Tool arguments must be a JSON object"
+  zh-CN: "工具参数必须是 JSON 对象"
+
+capability_ui.surface.invalid_method:
+  en: "The capability pack backend method is invalid"
+  zh-CN: "能力包后端调用方法无效"
+
+capability_ui.surface.invalid_permission:
+  en: "The permission is not a declared host permission of this capability pack"
+  zh-CN: "该权限不是此能力包声明的宿主权限"
+
+capability_ui.surface.tool_arguments_invalid:
+  en: "Tool arguments do not match the tool input schema"
+  zh-CN: "工具参数与工具输入 Schema 不匹配"
+
+capability_ui.surface.tool_indeterminate:
+  en: "The tool outcome is uncertain; its side effects may already have happened. Do not retry automatically."
+  zh-CN: "工具执行结果不确定，副作用可能已经发生，请勿自动重试。"
+
+capability_ui.surface.failed:
+  en: "Capability surface request failed"
+  zh-CN: "能力包界面请求失败"
+
+capability_ui.plugin.pack_events.name:
+  en: "Capability pack events"
+  zh-CN: "能力包实时事件"
+
+capability_ui.extension.pack_events.description:
+  en: "Publish tool.completed / pack.invalidated events to capability surface subscribers"
+  zh-CN: "向能力包界面订阅者推送 tool.completed / pack.invalidated 事件"
+
+capability_ui.surface.invalid_workspace:
+  en: "The selected workspace is unknown or inactive"
+  zh-CN: "所选工作区不存在或未启用"

@@ -208,12 +208,7 @@ fn read_file(path: &Path, locale: &str) -> Result<Vec<u8>, ToolError> {
     }
     Ok(bytes)
 }
-fn write_atomic(
-    path: &Path,
-    bytes: &[u8],
-    locale: &str,
-    overwrite: bool,
-) -> Result<(), ToolError> {
+fn write_atomic(path: &Path, bytes: &[u8], locale: &str, overwrite: bool) -> Result<(), ToolError> {
     let parent = path.parent().ok_or_else(|| {
         error(
             t!(

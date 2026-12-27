@@ -34,7 +34,7 @@ export interface AppRoute {
 }
 
 const registeredRoutes: AppRoute[] = [
-  { pageId: "capability.page", route: "/capability-pages/:packId/:pageId", activeNav: "Capability page", title: "Capability page", archetype: "detail" },
+  { pageId: "capability.page", route: "/capability-pages/:packId/:surfaceId", activeNav: "Capability page", title: "Capability page", archetype: "detail" },
   { pageId: "assistants.index", route: "/assistants", activeNav: "PersonAI", title: "PersonAI", titleTranslationKey: "pages:assistant.title", archetype: "split-pane", shellConfig: { contentClassName: "!min-w-0 !overflow-hidden !p-0" } },
   { pageId: "notifications.index", route: "/notifications", activeNav: "Notifications", title: "Notifications", titleTranslationKey: "pages:notifications.title", archetype: "data-table" },
   {pageId:"observability.logs", layout: "settings",route:"/settings/observability/logs",activeNav:"Logs",title:"Logs",titleTranslationKey:"observability:logs",archetype:"data-table"},
@@ -511,6 +511,16 @@ const registeredRoutes: AppRoute[] = [
     archetype: "settings",
     layout: "settings",
     settingsNav: "Capability Center",
+  },
+  {
+    pageId: "settings.capabilityPage",
+    route: "/settings/capability-pages/:packId/:surfaceId",
+    activeNav: "Settings",
+    title: "Extensions",
+    titleTranslationKey: "capability:settings.extensionsGroup",
+    archetype: "settings",
+    layout: "settings",
+    settingsNav: "Extensions",
   },
   {
     pageId: "settings.capabilityConfiguration",

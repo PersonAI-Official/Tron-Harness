@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, u
 import { GitBranch, LoaderCircle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 import { notificationQueryKey } from "@/domain/notification/api/notificationApi";
 import { useChatWorkRailLabels, useChatHistoryLabels } from "../hooks/useChatWorkRailLabels";
 import { ChatRuntimeWindow, type ChatRuntimeWindowProps, type ChatRuntimeSubmitter } from "@personai/agent-ui-chat-react";
@@ -28,6 +29,13 @@ import { SudoPasswordDialog } from "./SudoPasswordDialog";
 import { ChatSpeechButton } from "./ChatSpeechButton";
 import { useTabVisibility } from "@/components/editable-tabs";
 import { ChatAttachmentButton } from "./ChatAttachmentButton";
+import { SlotOutlet, resolveCapabilitySlotEntries, useCapabilitySlotEntries, type RouteInfo } from "@/domain/capability-ui";
+import {
+  capabilityPatchFromAttachEvent,
+  composeComposerCapabilityContext,
+  type CapabilityPageContextPatch,
+} from "../capabilityPageContext";
+import { isCapabilityChatWindowTarget, useCapabilityChatWindow } from "../hooks/useCapabilityChatWindow";
 import { McpElicitationCard } from "./McpElicitationCard";
 import { McpStepUpAuthCard } from "./McpStepUpAuthCard";
 import { useMcpChatInteractions } from "../hooks/useMcpChatInteractions";
@@ -47,6 +55,8 @@ const ChatContextInspector = lazy(() => import("./ChatContextInspector").then(mo
 type MappedProps = "adapter" | "attachmentDownloader" | "submitterRef" | "config" | "initialSession" | "pendingAttachments" | "onPendingAttachmentsChange" | "onSessionChange" | "onRunStateChange" | "createSendInput";
 export interface AgentChatSubmitter {
   submit(input: Pick<SendChatMessageInput, "content" | "attachments">, onStreamFailure?: () => void): Promise<boolean>;
+  /** Insert host-provided text into the composer without sending. */
+  insertDraft(text: string, mode?: "append" | "replace"): void;
 }
 export interface AgentChatWindowProps extends Omit<ChatRuntimeWindowProps, MappedProps> {
   composerSelectors?: React.ReactNode;
@@ -143,9 +153,28 @@ function extractPlanCommand(text: string): { content: string; requested: boolean
   return { content: `${left}${separator}${right}`.trim(), requested: true };
 }
 
-function ComposerControls({ children }: { children: React.ReactNode }) {
-  const disabled = useComposerDisabled();
+function ComposerControls({ children, disabled: extraDisabled }: { children: React.ReactNode; disabled?: boolean }) {
+  const composerDisabled = useComposerDisabled();
+  const disabled = composerDisabled || Boolean(extraDisabled);
   return <fieldset disabled={disabled} inert={disabled} className="m-0 flex min-w-0 max-w-full flex-wrap items-center gap-1 border-0 p-0">{children}</fieldset>;
+}
+
+/**
+ * Locks capability composer actions together with the editor. `archived`
+ * covers session states the composer context does not know about.
+ */
+function ComposerCapabilityActions({ route, archived }: { route: RouteInfo; archived: boolean }) {
+  const composerDisabled = useComposerDisabled();
+  const disabled = composerDisabled || archived;
+  return (
+    <fieldset
+      disabled={disabled}
+      inert={disabled}
+      className="m-0 flex min-w-0 max-w-full flex-wrap items-center gap-1 border-0 p-0"
+    >
+      <SlotOutlet name="chat.composer.action" route={route} />
+    </fieldset>
+  );
 }
 
 /** Product context adapter only. Rendering, streaming, queues, stop and replay belong to Agent UI. */
@@ -176,9 +205,24 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
     composerRef.current?.focus();
   }, [changeDraft]);
   const runtimeSubmitterRef = useRef<ChatRuntimeSubmitter | null>(null);
+  const capabilitySlotEntries = useCapabilitySlotEntries();
+  const hasMessageActionEntries = capabilitySlotEntries.some((entry) =>
+    entry.slot === "chat.message.action" && (entry.placement ?? "actions") === "actions");
+  const hasMessageAddonEntries = capabilitySlotEntries.some((entry) =>
+    entry.slot === "chat.message.action" && (entry.placement ?? "actions") === "addon");
   const [activeSessionCode, setActiveSessionCode] = useState<string | null>(initialSession?.sessionCode ?? null);
   const turnDeletion = useDeleteTurnConfirmation(activeSessionCode);
   const [activeSession, setActiveSession] = useState<ChatSession | null>(initialSession ?? null);
+  // The composer (including capability composer actions) is locked while the
+  // host disables input or the session is archived. Keep a ref for the native
+  // window-event listeners, which must not re-subscribe on every render.
+  const sessionArchived = activeSession?.status?.toUpperCase() === "ARCHIVED";
+  const composerBlocked = Boolean(config.disabledInput) || sessionArchived;
+  const composerBlockedRef = useRef(false);
+  composerBlockedRef.current = composerBlocked;
+  // Context attached by a `chat.composer.action` handler belongs to this
+  // window only; a module-level slot let another chat tab consume it.
+  const attachedCapabilityContextRef = useRef<CapabilityPageContextPatch | null>(null);
   const [artifactPreview, setArtifactPreview] = useState<{ sessionCode: string; workspaceCode: string; runCode: string; item: Ui.ChatArtifactItem } | null>(null);
   const initialSessionRef = useRef(initialSession);
   initialSessionRef.current = initialSession;
@@ -187,6 +231,44 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
   const [metricsRunSessionCode, setMetricsRunSessionCode] = useState<string | null>(null);
   const [externalStatus, setExternalStatus] = useState<ExternalStatusNotice | null>(null);
   const chatVisible = tabVisible && (!config.floating || !props.windowState || (props.windowState.open && !props.windowState.collapsed));
+  const location = useLocation();
+  const capabilityRoute = useMemo<RouteInfo>(() => {
+    const sessionCode = activeSession?.sessionCode ?? activeSessionCode ?? undefined;
+    return {
+      pathname: location.pathname,
+      search: location.search,
+      ...(sessionCode ? { sessionCode } : {}),
+      ...(activeSession?.taskCode ? { taskCode: activeSession.taskCode } : {}),
+    };
+  }, [activeSession?.sessionCode, activeSession?.taskCode, activeSessionCode, location.pathname, location.search]);
+  const capabilityWindowId = useCapabilityChatWindow(chatVisible, Boolean(config.floating));
+  useEffect(() => {
+    if (!chatVisible) return;
+    const handleInsertDraft = (event: Event) => {
+      if (event.defaultPrevented || !isCapabilityChatWindowTarget(capabilityWindowId)) return;
+      if (composerBlockedRef.current) return;
+      const detail = (event as CustomEvent<{ text?: unknown; mode?: unknown }>).detail;
+      if (typeof detail?.text !== "string") return;
+      const submitter = runtimeSubmitterRef.current;
+      if (!submitter) return;
+      event.preventDefault();
+      submitter.insertDraft(detail.text, detail.mode === "replace" ? "replace" : "append");
+    };
+    const handleAttachContext = (event: Event) => {
+      if (event.defaultPrevented || !isCapabilityChatWindowTarget(capabilityWindowId)) return;
+      if (composerBlockedRef.current) return;
+      const patch = capabilityPatchFromAttachEvent((event as CustomEvent<unknown>).detail);
+      if (!patch) return;
+      event.preventDefault();
+      attachedCapabilityContextRef.current = patch;
+    };
+    window.addEventListener("tron:capability-insert-draft", handleInsertDraft);
+    window.addEventListener("tron:capability-attach-context", handleAttachContext);
+    return () => {
+      window.removeEventListener("tron:capability-insert-draft", handleInsertDraft);
+      window.removeEventListener("tron:capability-attach-context", handleAttachContext);
+    };
+  }, [capabilityWindowId, chatVisible]);
   const mcpInteractionSessionCode = activeSessionCode ?? initialSession?.sessionCode ?? null;
   const mcpInteractions = useMcpChatInteractions(mcpInteractionSessionCode);
   useEffect(() => {
@@ -207,6 +289,10 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
       } finally {
         if (watchedSubmission.current === watch) watchedSubmission.current = null;
       }
+    },
+    insertDraft: (text, mode) => {
+      if (composerBlockedRef.current) return;
+      runtimeSubmitterRef.current?.insertDraft(text, mode);
     },
   }), []);
   const { preferences: workPreferences } = useAguiWorkReplayPreferences();
@@ -261,34 +347,97 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
   const [branchingMessageId, setBranchingMessageId] = useState<string | null>(null);
   const renderMessageActions = useCallback((message: Ui.ChatMessage) => {
     // Branching is anchored on a persisted answer: the copy keeps every reply up to it.
-    if (
-      !onBranchMessage
-      || message.role !== "ASSISTANT"
-      || !message.messageId
-      || message.messageId.startsWith("LOCAL-")
-      || message.messageId.startsWith("failed-run:")
-      || !message.content.trim()
-    ) {
-      return null;
-    }
-    const label = t("chat.management.branchSession.action");
+    const canBranch = Boolean(
+      onBranchMessage
+      && message.role === "ASSISTANT"
+      && message.messageId
+      && !message.messageId.startsWith("LOCAL-")
+      && !message.messageId.startsWith("failed-run:")
+      && message.content.trim(),
+    );
     const branching = branchingMessageId === message.messageId;
-    return <button
-      className="ef-chat__icon-button"
-      type="button"
-      aria-label={label}
-      title={branching ? t("chat.management.branchSession.creating") : label}
-      disabled={branching}
-      onClick={() => {
-        setBranchingMessageId(message.messageId);
-        void Promise.resolve(onBranchMessage(message)).finally(() => setBranchingMessageId(null));
-      }}
-    >
-      {branching
-        ? <LoaderCircle aria-hidden="true" className="animate-spin" size={14} />
-        : <GitBranch aria-hidden="true" size={14} />}
-    </button>;
-  }, [onBranchMessage, branchingMessageId, t]);
+    const label = t("chat.management.branchSession.action");
+    return <>
+      {canBranch ? <button
+        className="ef-chat__icon-button"
+        type="button"
+        aria-label={label}
+        title={branching ? t("chat.management.branchSession.creating") : label}
+        disabled={branching}
+        onClick={() => {
+          setBranchingMessageId(message.messageId);
+          void Promise.resolve(onBranchMessage!(message)).finally(() => setBranchingMessageId(null));
+        }}
+      >
+        {branching
+          ? <LoaderCircle aria-hidden="true" className="animate-spin" size={14} />
+          : <GitBranch aria-hidden="true" size={14} />}
+      </button> : null}
+      <SlotOutlet
+        name="chat.message.action"
+        message={message}
+        placement="actions"
+        route={capabilityRoute}
+        slotKey={message.messageId ? `message-actions:${message.messageId}` : undefined}
+      />
+    </>;
+  }, [onBranchMessage, branchingMessageId, capabilityRoute, t]);
+  const renderMessageAddon = useCallback<NonNullable<ChatRuntimeWindowProps["renderMessageAddon"]>>((context) => {
+    const hostAddon = props.renderMessageAddon?.(context);
+    // Resolve the matching addon entries first: merely having addon-capable
+    // plugins must not emit an empty `.ef-chat__message-addon` container (and
+    // its 8px gap) for every message that has no matching slot.
+    const matched = hasMessageAddonEntries
+      ? resolveCapabilitySlotEntries(capabilitySlotEntries, {
+          name: "chat.message.action",
+          placement: "addon",
+          message: context.message,
+        })
+      : [];
+    if (!matched.length) return hostAddon ?? null;
+    return <>
+      {hostAddon}
+      <SlotOutlet
+        name="chat.message.action"
+        message={context.message}
+        placement="addon"
+        route={capabilityRoute}
+        slotKey={context.message.messageId ? `message-addon:${context.message.messageId}` : undefined}
+      />
+    </>;
+  }, [capabilityRoute, capabilitySlotEntries, hasMessageAddonEntries, props.renderMessageAddon]);
+  const renderToolResult = useCallback<NonNullable<ChatRuntimeWindowProps["renderToolResult"]>>((context, defaultView) => {
+    if (props.renderToolResult) return props.renderToolResult(context, defaultView);
+    const toolId = typeof context.toolId === "string" && context.toolId ? context.toolId : undefined;
+    const toolResult = {
+      toolName: context.toolName,
+      callName: context.toolName,
+      ...(toolId ? { toolId } : {}),
+      args: context.args,
+      result: context.result,
+      ...(context.message ? { message: context.message } : {}),
+      ...(context.toolCallId ? { toolCallId: context.toolCallId } : {}),
+      ...(typeof context.isError === "boolean" ? { isError: context.isError } : {}),
+      ...(typeof context.status === "string" ? { status: context.status } : {}),
+    };
+    // Only tools matched by a capability `chat.tool-card` surface (call name
+    // or backend `tool.descriptor.id`) get the slot (and its raw-JSON toggle);
+    // unrelated tools keep agent-ui's default body.
+    const matched = resolveCapabilitySlotEntries(capabilitySlotEntries, {
+      name: "chat.tool-card",
+      matchTool: context.toolName,
+      toolResult,
+    });
+    if (!matched.length) return null;
+    return <SlotOutlet
+      name="chat.tool-card"
+      matchTool={context.toolName}
+      route={capabilityRoute}
+      slotKey={context.toolCallId}
+      toolResult={toolResult}
+      fallback={defaultView}
+    />;
+  }, [capabilityRoute, capabilitySlotEntries, props.renderToolResult]);
   useEffect(() => {
     historyFailureTracesRef.current.clear();
   }, [initialSession?.sessionCode]);
@@ -506,13 +655,25 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
       }
     }
     const hostFiles = files.map(fromUiAttachment);
-    const input = createSendInput ? createSendInput(hostSession, content, hostFiles) : {
+    const input: SendChatMessageInput | null = createSendInput ? createSendInput(hostSession, content, hostFiles) : {
       content, attachments: hostFiles, workspaceCode: hostSession.workspaceCode,
       taskCode: hostSession.taskCode ?? config.taskCode,
       agentCode: config.agentCode, clientCapabilities: { userInputRequests: true },
     };
-    return input ? toUiInput(input) : null;
-  }, [changeDraft, createSendInput, config.taskCode, config.agentCode, onPlanCommand, onPendingAttachmentsChange]);
+    if (!input) return null;
+    // Capability page context rides with the message snapshot; it never
+    // triggers a send itself. The route-scoped active page supplies canonical
+    // metadata, this window's transient attach-context sits on top, and a
+    // host-captured snapshot (MainAgentChatWindow) keeps its canonical route
+    // fields. Hidden keep-alive page context never creates a PACK_PAGE origin.
+    const pageContext = composeComposerCapabilityContext({
+      pathname: location.pathname,
+      base: input.pageContext,
+      attached: attachedCapabilityContextRef.current,
+    }) ?? input.pageContext ?? null;
+    if (attachedCapabilityContextRef.current) attachedCapabilityContextRef.current = null;
+    return toUiInput(pageContext ? { ...input, pageContext } : input);
+  }, [changeDraft, createSendInput, config.taskCode, config.agentCode, location.pathname, onPlanCommand, onPendingAttachmentsChange]);
   const externalStatusNotice = useMemo(() => {
     if (!externalStatus) return null;
     const headline = externalStatus.status === "retry_scheduled"
@@ -568,7 +729,10 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
     )
     : null;
   const chatContent = <>
-    <ChatRuntimeWindow {...props} {...(onBranchMessage ? { renderMessageActions } : {})} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
+    <ChatRuntimeWindow {...props}
+    renderMessageActions={onBranchMessage || hasMessageActionEntries ? renderMessageActions : undefined}
+    renderMessageAddon={props.renderMessageAddon || hasMessageAddonEntries ? renderMessageAddon : undefined}
+    renderToolResult={renderToolResult} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
     composerTop={(props.composerTop || composerSelectors || externalStatusNotice || mcpInteractionTop) ? <>
       {mcpInteractionTop}
       {props.composerTop}
@@ -584,7 +748,8 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
     draft={draft} onDraftChange={changeDraft} composerRef={setComposerRef}
     renderAttachmentControl={props.renderAttachmentControl ?? ((control) => <ChatAttachmentButton {...control} />)}
     footerAddon={<>
-      <ComposerControls>{footerAddon}</ComposerControls>
+      <ComposerControls disabled={sessionArchived}>{footerAddon}</ComposerControls>
+      <ComposerCapabilityActions route={capabilityRoute} archived={sessionArchived} />
       {!composerSelectors && metrics}
       <ChatSpeechButton
         composer={composerRef}

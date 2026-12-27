@@ -216,6 +216,17 @@ pub struct AgentPageContext {
     pub workspace_code: Option<String>,
     pub workspace_name: Option<String>,
     pub target: Option<AgentPageTarget>,
+    /// Capability pack page origin (`/capability-pages/:packId/:surfaceId`).
+    #[serde(default)]
+    pub pack_id: Option<String>,
+    #[serde(default)]
+    pub surface_id: Option<String>,
+    /// Short plugin-provided summary of the current UI state for the Agent.
+    #[serde(default)]
+    pub summary: Option<String>,
+    /// Plugin-provided structured state attached to the current page snapshot.
+    #[serde(default)]
+    pub data: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]

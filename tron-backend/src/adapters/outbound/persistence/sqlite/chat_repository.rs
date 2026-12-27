@@ -307,9 +307,12 @@ impl Link {
             sort_order: s.sort_order,
         }
     }
-    /// A chat the user can reorder: a visible manual conversation.
+    /// A chat the user can reorder: a visible manual or capability-page conversation.
     fn movable(&self) -> bool {
-        self.source_type == ChatSessionSourceType::Manual && !hidden_source(self.source_code.as_deref())
+        matches!(
+            self.source_type,
+            ChatSessionSourceType::Manual | ChatSessionSourceType::PackPage
+        ) && !hidden_source(self.source_code.as_deref())
     }
 }
 
@@ -1294,6 +1297,7 @@ impl ChatRepository for SqliteChatRepository {
             Some(ChatSessionManagementSourceFilter::Task) => "AND source_type='TASK'",
             Some(ChatSessionManagementSourceFilter::Automation) => "AND source_type='AUTOMATION'",
             Some(ChatSessionManagementSourceFilter::Terminal) => "AND source_type='TERMINAL'",
+            Some(ChatSessionManagementSourceFilter::PackPage) => "AND source_type='PACK_PAGE'",
         };
         let clause = format!("WHERE (?1 IS NULL OR workspace_code=?1) {source_clause} ORDER BY session_id");
         let parameters = vec![text(workspace_code.map(str::to_owned))];

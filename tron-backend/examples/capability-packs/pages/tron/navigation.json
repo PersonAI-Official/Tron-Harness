@@ -2,43 +2,48 @@
   "version": 1,
   "domains": [
     {
-      "code": "PAGE_DEMO",
-      "name": {
-        "zh-CN": "页面示例",
-        "en-US": "Page demo"
+      "code": "POMODORO_FOCUS",
+      "name": { "zh-CN": "番茄专注", "en-US": "Pomodoro Focus" },
+      "description": {
+        "zh-CN": "番茄专注工作台提供的页面与侧栏微件",
+        "en-US": "Pages and sidebar widgets contributed by the Pomodoro Focus workspace"
       }
     }
   ],
   "menus": [
     {
-      "code": "OVERVIEW_DEMO",
-      "name": {
-        "zh-CN": "示例概览",
-        "en-US": "Example overview"
-      },
+      "code": "POMODORO_DASHBOARD",
+      "name": { "zh-CN": "番茄专注", "en-US": "Pomodoro Focus" },
+      "description": { "zh-CN": "番茄钟主工作台", "en-US": "The pomodoro timer workspace" },
       "menuType": "PackPage",
-      "pageCode": "overview"
+      "pageCode": "dashboard",
+      "url": null,
+      "icon": "timer"
     },
     {
-      "code": "DETAILS_DEMO",
-      "name": {
-        "zh-CN": "示例详情",
-        "en-US": "Example details"
-      },
+      "code": "POMODORO_DETAILS",
+      "name": { "zh-CN": "专注详情", "en-US": "Focus Details" },
+      "description": { "zh-CN": "隔离整页 iframe 中的专注记录表单", "en-US": "Isolated iframe page with the focus notes form" },
       "menuType": "PackPage",
-      "pageCode": "details"
+      "pageCode": "details",
+      "url": null,
+      "icon": "file-text"
+    },
+    {
+      "code": "POMODORO_TODAY_WIDGET",
+      "name": { "zh-CN": "今日专注", "en-US": "Today Focus" },
+      "description": { "zh-CN": "侧栏里的今日专注微件", "en-US": "Today's focus widget in the sidebar" },
+      "menuType": "Widget",
+      "pageCode": "pack:example.pomodoro-focus/focus-widget",
+      "url": null,
+      "icon": "clock"
     }
   ],
   "layouts": {
-    "PAGE_DEMO": [
-      {
-        "menuCode": "OVERVIEW_DEMO",
-        "position": 0
-      },
-      {
-        "menuCode": "DETAILS_DEMO",
-        "position": 1
-      }
+    "POMODORO_FOCUS": [
+      { "menuCode": "POMODORO_DASHBOARD", "parentMenuCode": null, "position": 0, "childDisplay": "Inline" },
+      { "menuCode": "POMODORO_DETAILS", "parentMenuCode": null, "position": 1, "childDisplay": "Inline" },
+      { "menuCode": "POMODORO_TODAY_WIDGET", "parentMenuCode": null, "position": 2, "childDisplay": "Inline" }
     ]
   }
 }

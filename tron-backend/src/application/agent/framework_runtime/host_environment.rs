@@ -3,11 +3,37 @@ use super::*;
 use eliteforge_agent_framework::FrameworkBuilder;
 
 impl FrameworkHost {
-    /// Project current capability-pack skills and MCP declarations into the
-    /// profile. Packs are authoritative; this runs at startup and after every
+    /// Reconcile pack-derived host state through the ordered contribution
+    /// table. Packs are authoritative; this runs at startup and after every
     /// install, upgrade or uninstall so stale resources cannot survive.
     pub(super) fn reconcile_capability_resources(&self) -> Result<(), String> {
-        use crate::application::capability::CapabilityResource;
+        // Skill projection anchors capability reconciliation: without a skill
+        // registry the remaining pack projections have no consumer.
+        if self.0.skill_registry.get().is_none() {
+            return Ok(());
+        }
+        let manager =
+            eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
+                .map_err(|e| e.to_string())?;
+        let installed = manager.installed().map_err(|e| e.to_string())?;
+        for contribution in super::host_pack_contributions::PACK_CONTRIBUTIONS {
+            tracing::trace!(
+                contribution = contribution.name(),
+                "reconciling capability pack contribution"
+            );
+            contribution.reconcile(self, &installed)?;
+        }
+        Ok(())
+    }
+
+    /// Ownership rows for pack resources (skills, MCP, tools and their
+    /// available flags). Pack agents bind after this pass so they observe the
+    /// reconciled skill registry.
+    pub(super) fn reconcile_capability_resources_ownership(
+        &self,
+        installed: &[eliteforge_agent_capability_runtime::InstalledCapabilityPack],
+    ) -> Result<(), String> {
+        use crate::application::capability::{CapabilityResource, CapabilityResourceKind};
         let Some(skills) = self.0.skill_registry.get() else {
             return Ok(());
         };
@@ -28,7 +54,6 @@ impl FrameworkHost {
         let manager =
             eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
                 .map_err(|e| e.to_string())?;
-        let installed = manager.installed().map_err(|e| e.to_string())?;
         let mut existing_mcp = self
             .0
             .mcp
@@ -53,7 +78,7 @@ impl FrameworkHost {
             .transpose()?
             .unwrap_or_default()
             .into_iter()
-            .filter(|resource| resource.kind == "mcp")
+            .filter(|resource| resource.kind == CapabilityResourceKind::Mcp)
             .map(|resource| (resource.code.clone(), resource))
             .collect::<BTreeMap<_, _>>();
         let mut mcp_resources = Vec::new();
@@ -119,7 +144,7 @@ impl FrameworkHost {
                     existing_mcp.insert(declaration.id.clone());
                     let resource = CapabilityResource {
                         pack_id: pack.manifest.id.clone(),
-                        kind: "mcp".into(),
+                        kind: CapabilityResourceKind::Mcp,
                         code: declaration.id.clone(),
                         available: active,
                     };
@@ -209,7 +234,7 @@ impl FrameworkHost {
                         .map(|pack| (skill.skill_name.clone(), pack))
                 })
                 .collect::<BTreeMap<_, _>>();
-            resources.retain_kind("skill", &skill_owners)?;
+            resources.retain_kind(CapabilityResourceKind::Skill, &skill_owners)?;
             // This reconciliation runs in the background without a request
             // locale; only tool codes are consumed, so use the product default.
             let listing_locale = tron_i18n::DEFAULT_LOCALE.as_str();
@@ -235,7 +260,8 @@ impl FrameworkHost {
                 if !self.is_pack_installed(&pack.id) {
                     for item in pack.contents.iter().filter(|c| c.kind == "Tool") {
                         for tool in tools.iter().filter(|t| t.tool_name == item.name) {
-                            uninstalled_tools.insert(("tool".into(), tool.tool_code.clone()));
+                            uninstalled_tools
+                                .insert((CapabilityResourceKind::Tool, tool.tool_code.clone()));
                         }
                     }
                     continue;
@@ -245,7 +271,7 @@ impl FrameworkHost {
                     if let Some(tool) = tools.iter().find(|t| t.tool_name == item.name) {
                         owned.push(CapabilityResource {
                             pack_id: pack.id.clone(),
-                            kind: "tool".into(),
+                            kind: CapabilityResourceKind::Tool,
                             code: tool.tool_code.clone(),
                             available,
                         });
@@ -257,7 +283,7 @@ impl FrameworkHost {
                 if let Some(pack_id) = skill.provider_pack_id {
                     owned.push(CapabilityResource {
                         pack_id,
-                        kind: "skill".into(),
+                        kind: CapabilityResourceKind::Skill,
                         code: skill.skill_name,
                         available: skill.available,
                     });
@@ -421,6 +447,15 @@ impl FrameworkHost {
         }
         let services = framework.services().map_err(|e| e.to_string())?;
         let installed = self.0.installed_packs.read().unwrap().clone();
+        // Manifest display names feed the default `pack.<id>` tool category for
+        // runtime-discovered provider tools (manifest/http tools get defaults
+        // from the inert catalog import instead).
+        let pack_names: BTreeMap<String, String> =
+            super::super::capability_catalog::latest_installed_manifests(&self.0.pack_root)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|(_, _, manifest)| (manifest.id, manifest.name))
+                .collect();
         let options = fw::ModelInvocationOptions::for_call(&fw::RunLimits::default())
             .map_err(|e| e.to_string())?;
         let run = options.run.as_ref().ok_or("catalog context unavailable")?;
@@ -489,7 +524,7 @@ impl FrameworkHost {
                 }
                 entries
             };
-            for (entry, mut source) in entries {
+            for (mut entry, mut source) in entries {
                 if bundled.iter().any(|t| {
                     t.tool_code == entry.descriptor.id || t.tool_name == entry.descriptor.call_name
                 }) || ids.contains(&entry.descriptor.id)
@@ -517,6 +552,14 @@ impl FrameworkHost {
                 source
                     .provider_id
                     .get_or_insert_with(|| provider_id.to_owned());
+                if let Some(pack_id) = source.pack_id.as_deref()
+                    && !Self::builtin_pack(pack_id)
+                    && let Some(pack_name) = pack_names.get(pack_id)
+                {
+                    super::host_tool_catalog::apply_pack_tool_defaults(
+                        &mut entry, pack_id, pack_name,
+                    );
+                }
                 catalog_entries.push((entry, source));
             }
         }

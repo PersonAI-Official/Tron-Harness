@@ -293,6 +293,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
                     source_type: Some(ChatSessionSourceType::Task),
                     source_code: Some(task.task_code.clone()),
                     agent_code: Some(task.agent_code.clone()),
+                    page_context: None,
                 },
                 Some(user_code.to_owned()),
             )
