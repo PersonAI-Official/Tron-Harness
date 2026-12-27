@@ -1,4 +1,4 @@
-import { MoreHorizontal } from "lucide-react";
+import { LoaderCircle, MoreHorizontal } from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -79,6 +79,8 @@ export function PlatformMcpServersPage() {
   const [loading, setLoading] = useState(false);
   const [savingModules, setSavingModules] = useState(false);
   const [rowBusyCode, setRowBusyCode] = useState("");
+  const [verifyingCode, setVerifyingCode] = useState("");
+  const verifyInFlightRef = useRef<string | null>(null);
   const [openRowMenu, setOpenRowMenu] = useState<RowMenuState | null>(null);
   const rowMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -205,18 +207,29 @@ export function PlatformMcpServersPage() {
   }
 
   async function handleVerify(row: PlatformMcpServerRecord) {
-    if (rowBusyCode === row.serverCode) return;
+    if (rowBusyCode === row.serverCode || verifyInFlightRef.current === row.serverCode) return;
+    verifyInFlightRef.current = row.serverCode;
+    setVerifyingCode(row.serverCode);
     setRowBusyCode(row.serverCode);
     setOpenRowMenu(null);
     try {
       const verified = dataSource === "api"
         ? await verifyPlatformMcpServer(row.serverCode)
         : verifyPlatformMcpServerMock(row.serverCode);
+      setRecords((current) =>
+        current.map((record) => record.serverCode === verified.serverCode ? verified : record)
+      );
       toast.success(pageT("messages.verified", "{{name}} verified", { name: verified.name }));
       await refreshPage();
+      setRecords((current) =>
+        current.map((record) => record.serverCode === verified.serverCode ? verified : record)
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : pageT("errors.verify", "Verify failed"));
+      await refreshPage();
     } finally {
+      verifyInFlightRef.current = null;
+      setVerifyingCode("");
       setRowBusyCode("");
     }
   }
@@ -389,6 +402,23 @@ export function PlatformMcpServersPage() {
               header: pageT("table.columns.health", "Health"),
               width: "16%",
               render: (row) => {
+                if (verifyingCode === row.serverCode) {
+                  return (
+                    <span
+                      role="status"
+                      aria-live="polite"
+                      aria-busy="true"
+                      className="inline-flex items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)]"
+                    >
+                      <LoaderCircle
+                        size={14}
+                        aria-hidden="true"
+                        className="animate-spin motion-reduce:animate-none"
+                      />
+                      {t("pages:mcp.actions.verifying", { defaultValue: "Verifying..." })}
+                    </span>
+                  );
+                }
                 const readiness = row.authReadiness;
                 if (hasPendingMcpAuthReadiness(readiness)) {
                   const action = readinessAction(readiness);
