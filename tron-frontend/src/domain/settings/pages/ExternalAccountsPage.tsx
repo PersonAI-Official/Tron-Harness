@@ -691,7 +691,7 @@ function ProviderCard({
                   <Button
                     type="button"
                     size="sm"
-                    variant="ghost"
+                    variant="outline"
                     aria-expanded={credentialsExpanded}
                     aria-controls={credentialsFormVisible ? credentialsPanelId : undefined}
                     onClick={toggleCredentials}
@@ -881,7 +881,7 @@ function ProviderCard({
                         )}
                         <Button
                           size="sm"
-                          variant="ghost"
+                          variant="outline"
                           className="text-destructive hover:text-destructive"
                           disabled={Boolean(pendingCode)}
                           aria-busy={accountPending}

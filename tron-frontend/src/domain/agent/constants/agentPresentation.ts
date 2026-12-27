@@ -13,8 +13,8 @@ const internalAgentCatalogKeyByCode: Record<string, string> = {
 
 const defaultInternalAgentNamesByCode: Record<string, string[]> = {
   "main-agent": ["Main Agent"],
-  "explore-agent": ["探索智能体", "Explore Agent"],
-  "tron-agent": ["平台智能体", "Platform Agent"],
+  "explore-agent": ["Explore Agent", "探索智能体"],
+  "tron-agent": ["Tron Agent", "平台智能体", "Platform Agent"],
 };
 
 const internalAgentGroupCatalogKeyByName: Record<string, string> = {
@@ -51,8 +51,8 @@ export function translateInternalAgentGroupName(t: TFunction, name: string) {
 export function translateInternalAgentDescription(t: TFunction, agent: WorkspaceInternalAgentRecord) {
   const defaults: Record<string, string[]> = {
     "main-agent": ["Primary workspace internal agent with access to platform business tools.", "Primary platform internal agent used for workspace chat runtime policy."],
-    "explore-agent": ["只读探索任务使用的内置智能体。"],
-    "tron-agent": ["专注 Tron 平台资源、配置与数据增删改查的内置平台智能体。"],
+    "explore-agent": ["Built-in agent for read-only exploration.", "只读探索任务使用的内置智能体。"],
+    "tron-agent": ["Built-in platform agent for CRUD management of Tron platform resources, configuration and data.", "专注 Tron 平台资源、配置与数据增删改查的内置平台智能体。"],
   };
   const key = defaults[agent.agentCode]?.includes(agent.description) ? internalAgentCatalogKeyByCode[agent.agentCode] : undefined;
   return key

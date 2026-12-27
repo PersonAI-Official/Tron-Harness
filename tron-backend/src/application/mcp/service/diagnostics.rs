@@ -2,8 +2,10 @@
 //!
 //! The MCP client sanitises transport errors, so the actionable Google
 //! console hints are not visible in the framework's error text. When a
-//! Google-hosted server fails we perform one short raw `initialize` probe
-//! (with the same credentials, never logged) and classify the response body:
+//! Google-hosted server fails we perform one short raw probe with the same
+//! credentials (never logged) and classify the response. The probe prefers the
+//! modern `server/discover` + `tools/list` lifecycle and falls back to the
+//! legacy `initialize` handshake:
 //!
 //! * `SERVICE_DISABLED` / `accessNotConfigured`: the Cloud project has not
 //!   enabled the product API or the matching `*mcp.googleapis.com` API.
@@ -15,8 +17,10 @@
 
 use std::time::Duration;
 
-use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap};
-use serde_json::json;
+use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, WWW_AUTHENTICATE};
+use serde_json::{Value, json};
+
+const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 
 /// A classifiable Google MCP setup problem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,9 +115,125 @@ pub(crate) fn classify_google_mcp_failure(status: u16, body: &str) -> Option<Mcp
     None
 }
 
-/// Sends one bounded MCP `initialize` request to observe the Google error body.
-/// Returns `None` when the endpoint answers normally or the probe itself fails.
-pub(crate) async fn probe_google_mcp_failure(
+fn modern_meta() -> Value {
+    json!({
+        "io.modelcontextprotocol/protocolVersion": MODERN_PROTOCOL_VERSION,
+        "io.modelcontextprotocol/clientInfo": {
+            "name": "tron",
+            "version": env!("CARGO_PKG_VERSION"),
+        },
+        "io.modelcontextprotocol/clientCapabilities": {},
+    })
+}
+
+fn probe_response_text(challenge: &str, body: &str) -> String {
+    if challenge.is_empty() {
+        body.to_owned()
+    } else {
+        format!("{challenge}\n{body}")
+    }
+}
+
+async fn read_probe_response(response: reqwest::Response) -> Option<(u16, String, String)> {
+    let status = response.status().as_u16();
+    // Some OAuth/MCP endpoints send an empty body and only a
+    // `WWW-Authenticate: Bearer error="insufficient_scope"` challenge; include
+    // the bounded challenge so the remote fallback can still classify it.
+    let challenge = response
+        .headers()
+        .get(WWW_AUTHENTICATE)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.chars().take(2048).collect::<String>())
+        .unwrap_or_default();
+    let bytes = response.bytes().await.ok()?;
+    let bounded = &bytes[..bytes.len().min(256 * 1024)];
+    Some((
+        status,
+        challenge,
+        String::from_utf8_lossy(bounded).into_owned(),
+    ))
+}
+
+/// Probe the modern lifecycle first. `server/discover` succeeds even without a
+/// valid token, so a following `tools/list` is what exercises the credential
+/// and surfaces Google's status code. Returns `None` when the server does not
+/// speak the modern lifecycle or the probe cannot classify the answer.
+async fn probe_google_modern_failure(
+    http: &reqwest::Client,
+    url: &str,
+    headers: &HeaderMap,
+) -> Option<McpDiagnostic> {
+    let discover = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "server/discover",
+        "params": { "_meta": modern_meta() },
+    });
+    let response = http
+        .post(url)
+        .headers(headers.clone())
+        .header(CONTENT_TYPE, "application/json")
+        .header(ACCEPT, "application/json, text/event-stream")
+        .header("mcp-protocol-version", MODERN_PROTOCOL_VERSION)
+        .header("mcp-method", "server/discover")
+        .timeout(Duration::from_secs(10))
+        .json(&discover)
+        .send()
+        .await
+        .ok()?;
+    let (status, _, body) = read_probe_response(response).await?;
+    if !(200..300).contains(&status) {
+        return None;
+    }
+    let supported = serde_json::from_str::<Value>(&body)
+        .ok()?
+        .get("result")?
+        .get("supportedVersions")?
+        .as_array()?
+        .iter()
+        .any(|version| version.as_str() == Some(MODERN_PROTOCOL_VERSION));
+    if !supported {
+        return None;
+    }
+
+    let list_tools = json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/list",
+        "params": { "_meta": modern_meta() },
+    });
+    let response = http
+        .post(url)
+        .headers(headers.clone())
+        .header(CONTENT_TYPE, "application/json")
+        .header(ACCEPT, "application/json, text/event-stream")
+        .header("mcp-protocol-version", MODERN_PROTOCOL_VERSION)
+        .header("mcp-method", "tools/list")
+        .timeout(Duration::from_secs(10))
+        .json(&list_tools)
+        .send()
+        .await
+        .ok()?;
+    let (status, challenge, body) = read_probe_response(response).await?;
+    if let Some(diagnostic) =
+        classify_google_mcp_failure(status, &probe_response_text(&challenge, &body))
+    {
+        return Some(diagnostic);
+    }
+    // A 403 without an auth challenge is how Google's MCP gateway reports a
+    // disabled product API or MCP API (it may still include a harmless result
+    // body). Scope problems carry `WWW-Authenticate: insufficient_scope` and
+    // are classified above.
+    if status == 403 && challenge.is_empty() {
+        return Some(McpDiagnostic::GoogleServiceDisabled);
+    }
+    None
+}
+
+/// Legacy `initialize` probe used when the endpoint does not expose the
+/// modern lifecycle. Returns `None` when the endpoint answers normally or the
+/// probe itself fails.
+async fn probe_google_legacy_failure(
     http: &reqwest::Client,
     url: &str,
     headers: HeaderMap,
@@ -141,23 +261,20 @@ pub(crate) async fn probe_google_mcp_failure(
         .send()
         .await
         .ok()?;
-    let status = response.status().as_u16();
-    // Some OAuth/MCP endpoints send an empty body and only a
-    // `WWW-Authenticate: Bearer error="insufficient_scope"` challenge; include
-    // the bounded challenge so the remote fallback can still classify it.
-    let challenge = response
-        .headers()
-        .get(reqwest::header::WWW_AUTHENTICATE)
-        .and_then(|value| value.to_str().ok())
-        .map(|value| value.chars().take(2048).collect::<String>())
-        .unwrap_or_default();
-    let bytes = response.bytes().await.ok()?;
-    let bounded = &bytes[..bytes.len().min(256 * 1024)];
-    let body = String::from_utf8_lossy(bounded);
-    let text = if challenge.is_empty() {
-        body.into_owned()
-    } else {
-        format!("{challenge}\n{body}")
-    };
-    classify_google_mcp_failure(status, &text)
+    let (status, challenge, body) = read_probe_response(response).await?;
+    classify_google_mcp_failure(status, &probe_response_text(&challenge, &body))
+}
+
+/// Sends one bounded Google MCP probe to observe the server error. Modern
+/// protocol failures are checked first, then the legacy handshake is used for
+/// servers that do not implement `server/discover`.
+pub(crate) async fn probe_google_mcp_failure(
+    http: &reqwest::Client,
+    url: &str,
+    headers: HeaderMap,
+) -> Option<McpDiagnostic> {
+    if let Some(diagnostic) = probe_google_modern_failure(http, url, &headers).await {
+        return Some(diagnostic);
+    }
+    probe_google_legacy_failure(http, url, headers).await
 }

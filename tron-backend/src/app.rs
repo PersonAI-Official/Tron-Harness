@@ -376,6 +376,9 @@ impl AppState {
         agent_management
             .initialize_default_main_agent()
             .expect("default main Agent");
+        if let Err(error) = agent_management.refresh_builtin_agent_defaults() {
+            tracing::error!("built-in agent default refresh failed: {error:?}");
+        }
         if let Err(error) = agent_management.bootstrap_registry() {
             tracing::error!("agent management bootstrap scan failed: {error:?}");
         }

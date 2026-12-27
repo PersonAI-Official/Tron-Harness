@@ -53,7 +53,7 @@
   .tron-button-secondary {
     --_button-bg: var(--tron-button-secondary-bg, var(--secondary));
     --_button-fg: var(--tron-button-secondary-fg, var(--secondary-foreground));
-    --_button-border: var(--tron-button-secondary-border, transparent);
+    --_button-border: var(--tron-button-secondary-border, var(--border));
     --_button-hover-bg: var(--tron-button-secondary-hover-bg, color-mix(in srgb, var(--secondary) 95%, var(--foreground)));
     --_button-hover-fg: var(--tron-button-secondary-hover-fg, var(--_button-fg));
     --_button-active-bg: var(--tron-button-secondary-active-bg, var(--_button-hover-bg));

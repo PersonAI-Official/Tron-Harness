@@ -1,6 +1,12 @@
 use super::internal_agents::normalize_string_codes;
 use super::*;
 
+const MAIN_ASSISTANT_DESCRIPTION: &str =
+    "Coordinates the user's work, delegates tasks to agents, and follows up on the results.";
+const MEMORY_ASSISTANT_DESCRIPTION: &str =
+    "Autonomously analyzes verified experience and captures reusable skills.";
+const MEMORY_ASSISTANT_ROLE_PROMPT: &str = "Autonomously analyze verified experience from all of the current user's workspaces, excluding records from yourself and from work you spawned. When converting experience into a Skill, you must load and follow the installed, enabled skill-creator; artifacts go to the pending-approval area and are installed after the user approves them. Preserve sources, avoid duplication, and capture only verified, reusable experience.";
+
 impl AgentManagementService {
     /// Definition identity is independent from the workspace containing work.
     pub fn is_assistant_definition(&self, agent_code: &str) -> Result<bool, AgentManagementError> {
@@ -61,17 +67,16 @@ impl AgentManagementService {
             _ => config.avatar_id,
         };
         config.name = name.into();
-        config.description = match code {
-            "main-assistant" => "统筹用户事务，协调智能体执行任务并跟进结果。",
-            "memory-assistant" => "自主分析已验证经验，沉淀并更新可复用技能。",
-            _ => "",
-        }
-        .into();
+        config.description = assistant_default_description(code)
+            .unwrap_or_default()
+            .into();
         config.group_name = None;
         apply_personai_policy_defaults(&mut config, code);
         restrict_desktop_assignment(&mut config);
         if let Some(prompt) = role_prompt {
             config.role_prompt = prompt
+        } else if let Some(prompt) = assistant_default_role_prompt(code) {
+            config.role_prompt = prompt.to_owned()
         }
         self.repository()
             .insert_platform_internal_agent_config(&config)?;
@@ -420,6 +425,92 @@ impl AgentManagementService {
             config.selected_server_codes = normalize_string_codes(servers);
             Ok(())
         })
+    }
+
+    /// Upgrade text persisted by older releases to the current English
+    /// built-in defaults. Fields the user has edited are left untouched.
+    pub fn refresh_builtin_agent_defaults(&self) -> Result<(), AgentManagementError> {
+        let definitions = internal_definitions::internal_agents();
+        let legacy = internal_definitions::legacy_builtin_defaults();
+        let mut repository = self.repository();
+        let mut changed = Vec::new();
+        for mut config in repository.list_platform_internal_agent_configs()? {
+            let code = config.agent_code.clone();
+            let mut updated = false;
+            if let Some(default) = definitions
+                .iter()
+                .find(|definition| definition.agent_code == code)
+            {
+                if let Some(old) = legacy.agents.get(&code) {
+                    updated |= replace_legacy_field(&mut config.name, &old.name, &default.name);
+                    updated |= replace_legacy_field(
+                        &mut config.description,
+                        &old.description,
+                        &default.description,
+                    );
+                    updated |= replace_legacy_field(
+                        &mut config.role_prompt,
+                        &old.instructions,
+                        &default.role_prompt,
+                    );
+                }
+            } else if let Some(default_description) = assistant_default_description(&code) {
+                if let Some(old_description) = legacy.assistant_descriptions.get(&code) {
+                    updated |= replace_legacy_field(
+                        &mut config.description,
+                        old_description,
+                        default_description,
+                    );
+                }
+                let old_prompt = if code == "main-assistant" {
+                    legacy
+                        .agents
+                        .get("main-agent")
+                        .map(|old| old.instructions.as_str())
+                } else {
+                    legacy.assistant_instructions.get(&code).map(String::as_str)
+                };
+                let default_prompt = if code == "main-assistant" {
+                    internal_definitions::default_main_agent_role_prompt()
+                } else {
+                    assistant_default_role_prompt(&code)
+                        .unwrap_or_default()
+                        .to_owned()
+                };
+                if let Some(old_prompt) = old_prompt {
+                    updated |=
+                        replace_legacy_field(&mut config.role_prompt, old_prompt, &default_prompt);
+                }
+            }
+            if updated {
+                changed.push(config);
+            }
+        }
+        for config in &changed {
+            repository.upsert_platform_internal_agent_config(config)?;
+        }
+        Ok(())
+    }
+}
+
+fn assistant_default_description(code: &str) -> Option<&'static str> {
+    match code {
+        "main-assistant" => Some(MAIN_ASSISTANT_DESCRIPTION),
+        "memory-assistant" => Some(MEMORY_ASSISTANT_DESCRIPTION),
+        _ => None,
+    }
+}
+
+fn assistant_default_role_prompt(code: &str) -> Option<&'static str> {
+    (code == "memory-assistant").then_some(MEMORY_ASSISTANT_ROLE_PROMPT)
+}
+
+fn replace_legacy_field(field: &mut String, legacy: &str, current: &str) -> bool {
+    if field == legacy && field != current {
+        *field = current.to_owned();
+        true
+    } else {
+        false
     }
 }
 

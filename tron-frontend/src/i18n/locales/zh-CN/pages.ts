@@ -3592,7 +3592,7 @@ export const pages = {
           description: "只读探索任务使用的内置智能体。",
         },
         tronAgent: {
-          "name": "平台智能体",
+          "name": "Tron Agent",
           "description": "专注 Tron 平台资源、配置与数据增删改查的内置平台智能体。"
         },
       },

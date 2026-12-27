@@ -3676,7 +3676,7 @@ export const pages = {
           description: "Built-in agent for read-only exploration.",
         },
         tronAgent: {
-          "name": "Platform Agent",
+          "name": "Tron Agent",
           "description": "Built-in platform agent for CRUD management of Tron platform resources, configuration and data."
         },
       },

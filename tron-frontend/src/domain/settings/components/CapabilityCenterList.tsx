@@ -180,7 +180,9 @@ export function CapabilityCenterList({
                         {text("lifecycle.system")}
                       </Badge>
                     ) : pack.lifecycle === "builtin" ? (
-                      <Badge variant="secondary">{text("lifecycle.builtin")}</Badge>
+                      <Badge variant="secondary" className="border-border">
+                        {text("lifecycle.builtin")}
+                      </Badge>
                     ) : null}
                     <Badge variant="outline">{archBadge}</Badge>
                     {!pack.compatibleWithCurrentPlatform && (

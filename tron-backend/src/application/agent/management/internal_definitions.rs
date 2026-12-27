@@ -20,6 +20,34 @@ fn default_agent_role_prompt(agent_code: &str) -> String {
         .clone()
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+pub(super) struct LegacyBuiltinAgentDefault {
+    pub(super) name: String,
+    pub(super) description: String,
+    pub(super) instructions: String,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub(super) struct LegacyBuiltinDefaults {
+    pub(super) agents: std::collections::BTreeMap<String, LegacyBuiltinAgentDefault>,
+    #[serde(rename = "assistantDescriptions")]
+    pub(super) assistant_descriptions: std::collections::BTreeMap<String, String>,
+    #[serde(rename = "assistantInstructions")]
+    pub(super) assistant_instructions: std::collections::BTreeMap<String, String>,
+}
+
+/// Built-in text from older seeds, kept only so installations can upgrade the
+/// stored defaults once without overwriting fields the user already changed.
+pub(super) fn legacy_builtin_defaults() -> &'static LegacyBuiltinDefaults {
+    static DEFAULTS: std::sync::OnceLock<LegacyBuiltinDefaults> = std::sync::OnceLock::new();
+    DEFAULTS.get_or_init(|| {
+        serde_json::from_str(include_str!(
+            "../../../../resources/agents/legacy-internal-defaults.json"
+        ))
+        .expect("legacy built-in agent defaults must be valid JSON")
+    })
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct InternalAgentDefinition {
     pub(super) enabled: bool,
@@ -75,8 +103,8 @@ pub(super) fn internal_agents() -> Vec<InternalAgentDefinition> {
     ) in [
         (
             "explore-agent",
-            "探索智能体",
-            "只读探索任务使用的内置智能体。",
+            "Explore Agent",
+            "Built-in agent for read-only exploration.",
             "探索",
             "fox",
             ToolAssignmentMode::AllReadOnlyTools,
@@ -84,8 +112,8 @@ pub(super) fn internal_agents() -> Vec<InternalAgentDefinition> {
         ),
         (
             "tron-agent",
-            "平台智能体",
-            "专注 Tron 平台资源、配置与数据增删改查的内置平台智能体。",
+            "Tron Agent",
+            "Built-in platform agent for CRUD management of Tron platform resources, configuration and data.",
             "平台",
             "tibo",
             ToolAssignmentMode::AllPlatformTools,

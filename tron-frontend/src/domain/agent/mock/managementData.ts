@@ -214,11 +214,11 @@ type WorkspaceInternalAgentSeed = {
 
 const workspaceInternalAgentSeed: WorkspaceInternalAgentSeed[] = [
   {
-    rolePrompt: "理解用户目标，推进任务，协调工具和子智能体，并对最终结果负责。",
+    rolePrompt: "Understand user goals, advance tasks, coordinate tools and sub-agents, and own the final result.",
 
     agentCode: "main-agent",
     avatarId: "red-blue-pills",
-    description: "Primary platform internal agent used for workspace chat runtime policy.",
+    description: "Primary workspace internal agent with access to platform business tools.",
     groupName: "主智能体",
     maxSteps: 0,
     maxToolCalls: 0,
@@ -230,12 +230,12 @@ const workspaceInternalAgentSeed: WorkspaceInternalAgentSeed[] = [
     toolAssignmentMode: "all_tools",
   },
   ...[
-    { agentCode: "explore-agent", name: "探索智能体", rolePrompt: "只读探索项目和资料，提供准确、相关、可追溯的上下文。", groupName: "探索", avatarId: "fox" },
+    { agentCode: "explore-agent", name: "Explore Agent", rolePrompt: "Explore projects and materials read-only, and provide accurate, relevant, traceable context.", groupName: "探索", avatarId: "fox" },
   ].map(({ agentCode, name, rolePrompt, groupName, avatarId }) => ({
     agentCode,
     name,
     groupName,
-    description: "Platform built-in internal agent.",
+    description: "Built-in agent for read-only exploration.",
     rolePrompt,
 
     avatarId,
@@ -248,16 +248,16 @@ const workspaceInternalAgentSeed: WorkspaceInternalAgentSeed[] = [
     toolAssignmentMode: agentCode === "explore-agent" ? "all_read_only_tools" as const : "all_tools" as const,
   })),
   {
-    rolePrompt: "专注 Tron 平台资源、配置与数据的查询、创建、更新与删除，按照用户目标完成平台管理任务。",
+    rolePrompt: "Query, create, update, and delete Tron platform resources, configuration, and data to accomplish platform management tasks according to user goals.",
     agentCode: "tron-agent",
     avatarId: "tibo",
-    description: "专注 Tron 平台资源、配置与数据增删改查的内置平台智能体。",
+    description: "Built-in platform agent for CRUD management of Tron platform resources, configuration and data.",
     groupName: "平台",
     maxSteps: 0,
     maxToolCalls: 0,
     maxParallelToolCalls: 10,
     mcpAccessMode: "disabled",
-    name: "平台智能体",
+    name: "Tron Agent",
     selectedServerCodes: [],
     selectedToolCodes: [],
     toolAssignmentMode: "all_platform_tools",
