@@ -28,7 +28,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: tron-backend -> target
-      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libwayland-dev libdbus-1-dev
       - run: npm ci --prefix tron-frontend
       - run: make version-check
       - run: make fe-check
