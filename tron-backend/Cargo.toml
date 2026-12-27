@@ -6,30 +6,30 @@ edition = "2024"
 publish = false
 
 [dependencies]
-eliteforge-agent-connector = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-connector" }
-eliteforge-agent-official-plugin-connector-github = { path = "../../eliteforge-agent-framework/crates/plugin/connector/eliteforge-agent-official-plugin-connector-github" }
-eliteforge-agent-official-plugin-connector-gitlab = { path = "../../eliteforge-agent-framework/crates/plugin/connector/eliteforge-agent-official-plugin-connector-gitlab" }
-eliteforge-agent-official-plugin-connector-gitee = { path = "../../eliteforge-agent-framework/crates/plugin/connector/eliteforge-agent-official-plugin-connector-gitee" }
-eliteforge-agent-capability-official-auto-routing = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-auto-routing" }
-eliteforge-agent-official-plugin-auto-routing = { path = "../../eliteforge-agent-framework/crates/plugin/model/eliteforge-agent-official-plugin-auto-routing" }
-eliteforge-agent-capability-official-personai = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-personai" }
-eliteforge-agent-official-plugin-tools-web = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-web" }
-eliteforge-agent-official-plugin-tools-media = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-media" }
-eliteforge-agent-official-plugin-tools-discovery = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-discovery" }
-eliteforge-agent-official-plugin-goal = { path = "../../eliteforge-agent-framework/crates/plugin/loop/eliteforge-agent-official-plugin-goal" }
-eliteforge-agent-official-plugin-react = { path = "../../eliteforge-agent-framework/crates/plugin/loop/eliteforge-agent-official-plugin-react" }
+eliteforge-agent-connector = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-connector-github = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-connector-gitlab = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-connector-gitee = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-capability-official-auto-routing = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-auto-routing = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-capability-official-personai = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-tools-web = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-tools-media = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-tools-discovery = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-goal = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-react = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
 
-eliteforge-agent-official-plugin-otel = { path = "../../eliteforge-agent-framework/crates/plugin/observe/eliteforge-agent-official-plugin-otel", features = ["runtime"] }
-eliteforge-agent-official-plugin-otel-collector = { path = "../../eliteforge-agent-framework/crates/plugin/observe/eliteforge-agent-official-plugin-otel-collector" }
+eliteforge-agent-official-plugin-otel = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0", features = ["runtime"] }
+eliteforge-agent-official-plugin-otel-collector = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
 opentelemetry = { version = "=0.32.0", default-features = false, features = ["trace", "metrics"] }
-eliteforge-agent-official-plugin-a2ui = { path = "../../eliteforge-agent-framework/crates/plugin/protocol/eliteforge-agent-official-plugin-a2ui" }
-eliteforge-agent-official-plugin-skills = { path = "../../eliteforge-agent-framework/crates/plugin/skill/eliteforge-agent-official-plugin-skills" }
-eliteforge-agent-plugin-core = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-plugin-core" }
-eliteforge-agent-official-plugin-agui = { path = "../../eliteforge-agent-framework/crates/plugin/protocol/eliteforge-agent-official-plugin-agui" }
-eliteforge-agent-official-plugin-memory = { path = "../../eliteforge-agent-framework/crates/plugin/memory/eliteforge-agent-official-plugin-memory" }
-eliteforge-agent-official-plugin-model-http = { path = "../../eliteforge-agent-framework/crates/plugin/model/eliteforge-agent-official-plugin-model-http" }
-eliteforge-agent-official-plugin-tools-human = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-human" }
-eliteforge-agent-capability-official-local-first = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-local-first", default-features = false, features = ["external"] }
+eliteforge-agent-official-plugin-a2ui = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-skills = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-plugin-core = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-agui = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-memory = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-model-http = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-tools-human = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-capability-official-local-first = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0", default-features = false, features = ["external"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 tracing-appender = "0.2.5"
@@ -38,24 +38,24 @@ sysinfo = { version = "0.37.2", default-features = false, features = ["system"] 
 async-trait = "0.1"
 tokio-util = "0.7"
 futures-util = "0.3"
-eliteforge-agent-official-plugin-tools-mcp = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-mcp" }
-eliteforge-agent-official-plugin-oauth2 = { path = "../../eliteforge-agent-framework/crates/plugin/account/eliteforge-agent-official-plugin-oauth2" }
-eliteforge-agent-official-plugin-tools-http = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-http" }
-eliteforge-agent-official-plugin-tools-agents = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-agents" }
+eliteforge-agent-official-plugin-tools-mcp = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-oauth2 = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-tools-http = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-tools-agents = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
 tron-harness-capability = { path = "crates/tron-harness-capability" }
 tron-i18n = { path = "crates/i18n" }
 tron-remote-pack = { path = "crates/tron-remote-pack" }
-eliteforge-agent-remote-protocol = { path = "../../eliteforge-agent-framework/crates/remote/eliteforge-agent-remote-protocol" }
-eliteforge-agent-remote-rpc = { path = "../../eliteforge-agent-framework/crates/remote/eliteforge-agent-remote-rpc" }
-eliteforge-agent-remote-server = { path = "../../eliteforge-agent-framework/crates/remote/eliteforge-agent-remote-server" }
-eliteforge-agent-capability-official-remote-access = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-remote-access" }
-eliteforge-agent-capability-official-development = { path = "../../eliteforge-agent-framework/crates/capability/eliteforge-agent-capability-official-development" }
-eliteforge-agent-core = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-core" }
-eliteforge-agent-external-account = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-external-account" }
-eliteforge-agent-framework = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-framework", default-features = false }
-eliteforge-agent-capability-runtime = { path = "../../eliteforge-agent-framework/crates/framework/eliteforge-agent-capability-runtime", features = ["wasm-runtime"] }
-eliteforge-agent-official-plugin-tools-local = { path = "../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-local" }
-eliteforge-agent-official-plugin-storage-local = { path = "../../eliteforge-agent-framework/crates/plugin/storage/eliteforge-agent-official-plugin-storage-local" }
+eliteforge-agent-remote-protocol = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-remote-rpc = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-remote-server = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-capability-official-remote-access = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-capability-official-development = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-core = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-external-account = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-framework = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0", default-features = false }
+eliteforge-agent-capability-runtime = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0", features = ["wasm-runtime"] }
+eliteforge-agent-official-plugin-tools-local = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-storage-local = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
 aes-gcm = "0.10"
 axum = { version = "0.8", features = ["multipart"] }
 async-stream = "0.3"

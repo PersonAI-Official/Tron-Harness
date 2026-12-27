@@ -11,11 +11,11 @@ publish = false
 
 [dependencies]
 async-trait = "0.1"
-eliteforge-agent-core = { path = "../../../../eliteforge-agent-framework/crates/framework/eliteforge-agent-core" }
-eliteforge-agent-official-plugin-tools-local = { path = "../../../../eliteforge-agent-framework/crates/plugin/tool/eliteforge-agent-official-plugin-tools-local" }
+eliteforge-agent-core = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-tools-local = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 tron-i18n = { path = "../i18n" }
 
 [build-dependencies]
-eliteforge-agent-core = { path = "../../../../eliteforge-agent-framework/crates/framework/eliteforge-agent-core" }
+eliteforge-agent-core = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
