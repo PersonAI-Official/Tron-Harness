@@ -68,6 +68,7 @@ impl ModelProviderService {
                                 model.context_window_tokens,
                                 reasoning_effort,
                                 preferred_protocol(&model.protocols),
+                                person_ai_tags_support_image(&model.tags),
                             );
                             Some((
                                 option,
@@ -110,14 +111,14 @@ impl ModelProviderService {
             move |connection| {
                 let workspace_code = &worker_workspace_code;
                 let mut default_selection =
-                    effective_default_selection(&connection, workspace_code, ModelType::Text)?;
+                    effective_default_selection(connection, workspace_code, ModelType::Text)?;
                 if let Some(selection) = default_selection.as_mut()
                     && selection.provider_code == Some(ModelProviderCode::PersonAi)
                     && selection.kind == ModelSelectionKind::Fixed
                     && let Some(code) = selection.model_code.as_deref()
                 {
                     let model = match read_catalog_model(
-                        &connection,
+                        connection,
                         ModelProviderCode::PersonAi,
                         code,
                         selection.quality_type,
@@ -133,7 +134,7 @@ impl ModelProviderService {
                         selection.quality_type = selection.quality_type.or(model.quality_type);
                     }
                 }
-                let Some(provider) = read_connection(&connection, ModelProviderCode::PersonAi)?
+                let Some(provider) = read_connection(connection, ModelProviderCode::PersonAi)?
                 else {
                     return Ok(Vec::new());
                 };
@@ -165,7 +166,7 @@ impl ModelProviderService {
                         default_reasoning_effort: None,
                     });
                 }
-                for model in read_chat_catalog_models(&connection, ModelProviderCode::PersonAi)? {
+                for model in read_chat_catalog_models(connection, ModelProviderCode::PersonAi)? {
                     if high_quality_only && model.quality_type != Some(ProviderModelQuality::High) {
                         continue;
                     }
@@ -249,7 +250,7 @@ impl ModelProviderService {
         let worker_workspace_code = workspace_code.to_owned();
         let worker_selection = selection.map(ToOwned::to_owned);
         let worker_legacy_model_code = legacy_model_code.map(ToOwned::to_owned);
-        let worker_reasoning_effort = reasoning_effort.clone();
+        let worker_reasoning_effort = reasoning_effort;
         this.connection.clone().call(
             move |connection| {
                 let workspace_code = &worker_workspace_code;
@@ -263,7 +264,7 @@ impl ModelProviderService {
                         .filter(|value| !value.is_empty())
                         .and_then(|model_code| {
                             read_catalog_model(
-                                &connection,
+                                connection,
                                 ModelProviderCode::PersonAi,
                                 model_code,
                                 None,
@@ -281,7 +282,7 @@ impl ModelProviderService {
                         })
                         .or_else(|| {
                             effective_default_selection(
-                                &connection,
+                                connection,
                                 workspace_code,
                                 ModelType::Text,
                             )
@@ -295,7 +296,7 @@ impl ModelProviderService {
                 if selection.provider_code != Some(ModelProviderCode::PersonAi) {
                     return Ok(None);
                 }
-                let provider = read_connection(&connection, ModelProviderCode::PersonAi)?
+                let provider = read_connection(connection, ModelProviderCode::PersonAi)?
                     .ok_or(ModelProviderError::ConnectionNotReady)?;
                 if !matches!(
                     provider.status,
@@ -328,6 +329,7 @@ impl ModelProviderService {
                             None,
                             reasoning_effort,
                             AgentModelProtocol::ChatCompletions,
+                            true,
                         )))
                     }
                     ModelSelectionKind::Fixed => {
@@ -342,7 +344,7 @@ impl ModelProviderService {
                                 ))
                             })?;
                         let model = read_catalog_model(
-                            &connection,
+                            connection,
                             ModelProviderCode::PersonAi,
                             model_code,
                             selection.quality_type,
@@ -370,6 +372,7 @@ impl ModelProviderService {
                             model.context_window_tokens,
                             reasoning_effort,
                             preferred_protocol(&model.protocols),
+                            person_ai_tags_support_image(&model.tags),
                         )))
                     }
                 }

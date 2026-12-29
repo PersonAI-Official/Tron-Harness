@@ -7,6 +7,7 @@ mod assistant_heartbeat_check;
 pub(crate) mod assistant_runner;
 mod automation_runner;
 mod capability_queue_runner;
+mod mcp_health_runner;
 mod routing;
 mod startup;
 mod state_extractors;
@@ -478,6 +479,7 @@ impl AppState {
             .expect("capability registry binding");
         let capability_queue=crate::application::capability::CapabilityQueueService::new(crate::adapters::outbound::persistence::sqlite::capability_queue_repository::SqliteCapabilityQueueRepository::connect(&config.database_url).expect("capability queue storage"));
         agent_management.bind_capabilities(capability_resources.clone());
+        agent_management.register_avatar_provider(agent_framework.pack_avatar_provider());
         mcp.bind_capabilities(capability_resources.clone());
         agent_management.bind_mcp(mcp.clone());
         skills.bind_capabilities(capability_resources.clone());
@@ -494,18 +496,6 @@ impl AppState {
             .bind_capability_queue(capability_queue)
             .expect("capability queue binding");
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            // 中断的运行不会提交终态检查点，因而不会释放能力包版本 pin；
-            // 启动后按运行状态对账，避免历史 pin 永久阻止卸载。
-            let pinned = agent_framework.clone();
-            runtime.spawn(async move {
-                match pinned.prune_durable_pins(None).await {
-                    Ok(0) => {}
-                    Ok(removed) => tracing::info!(removed, "released stale capability pack pins"),
-                    Err(error) => {
-                        tracing::warn!(%error, "capability pack pin reconciliation failed")
-                    }
-                }
-            });
             // Warm the capability registry index in the background so the first
             // open of the capability center does not wait on the network.
             let warmed_registry = capability_registry.clone();
@@ -553,7 +543,10 @@ impl AppState {
                 Some(Arc::new(
                     crate::adapters::outbound::application_directory::GitApplicationDirectoryInspector,
                 )),
-            ).with_framework_host(Some(agent_framework.clone())).with_model_router(
+            )
+            .with_framework_host(Some(agent_framework.clone()))
+            .with_navigation(Some(navigation.clone()))
+            .with_model_router(
                 crate::application::model_router::AgentModelRouter::new(
                     models.clone(),
                     model_providers.clone(),
@@ -815,6 +808,7 @@ pub fn build_remote_router_with_state(state: AppState) -> Result<Router, AppBoot
 fn start_background_services(state: &AppState) {
     assistant_runner::start(state.clone());
     capability_queue_runner::start(state.clone());
+    mcp_health_runner::start(state.clone());
     state.model_providers.start_background_sync();
     state.model_providers.start_person_ai_heartbeat();
 }
@@ -914,7 +908,7 @@ include!("app/builders.rs");
 /// `DefaultPredicate` already skips SSE streams, images, gRPC and tiny bodies;
 /// binary payloads that are already compressed are excluded as well.
 fn response_compression_layer() -> tower_http::compression::CompressionLayer<
-    impl tower_http::compression::predicate::Predicate + Clone,
+    impl tower_http::compression::predicate::Predicate,
 > {
     use tower_http::compression::{
         CompressionLayer,

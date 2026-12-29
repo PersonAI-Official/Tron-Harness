@@ -1,4 +1,5 @@
 export const agentApiEndpoints = {
+  listAgentAvatars: "GET /api/v1/agents/avatars",
   getToolDomains: "GET /api/v1/tools/domains",
   getToolCatalogIssues: "GET /api/v1/tools/catalog-issues",
   getToolCategories: "GET /api/v1/tools/categories",

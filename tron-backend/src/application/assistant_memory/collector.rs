@@ -177,18 +177,23 @@ impl AssistantMemorySourceCollector {
                     if !text.trim().is_empty() {
                         fully_processed &= append_chunks(
                             &mut sources,
-                            &session,
-                            &message.id,
-                            &workspace,
-                            &owner,
-                            &lineage,
-                            &agent_code,
-                            if message.role == eliteforge_agent_core::Role::User {
-                                MemorySourceKind::UserStatement
-                            } else {
-                                MemorySourceKind::Conversation
+                            ChunkAppend {
+                                session: &session,
+                                record: &message.id,
+                                workspace: &workspace,
+                                owner: &owner,
+                                lineage: &lineage,
+                                agent_code: &agent_code,
+                                kind: if message.role == eliteforge_agent_core::Role::User {
+                                    MemorySourceKind::UserStatement
+                                } else {
+                                    MemorySourceKind::Conversation
+                                },
+                                text: &format!(
+                                    "{} {:?}: {}",
+                                    message.created_at_ms, message.role, text
+                                ),
                             },
-                            &format!("{} {:?}: {}", message.created_at_ms, message.role, text),
                             cursors,
                         );
                         if sources.len() >= 64
@@ -211,14 +216,16 @@ impl AssistantMemorySourceCollector {
                             .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
                         fully_processed &= append_chunks(
                             &mut sources,
-                            &session,
-                            &tool.id.to_string(),
-                            &workspace,
-                            &owner,
-                            &lineage,
-                            &agent_code,
-                            MemorySourceKind::TaskResult,
-                            &format!("Verified successful tool outcome: {json}"),
+                            ChunkAppend {
+                                session: &session,
+                                record: &tool.id.to_string(),
+                                workspace: &workspace,
+                                owner: &owner,
+                                lineage: &lineage,
+                                agent_code: &agent_code,
+                                kind: MemorySourceKind::TaskResult,
+                                text: &format!("Verified successful tool outcome: {json}"),
+                            },
                             cursors,
                         );
                         if sources.len() >= 64
@@ -255,18 +262,32 @@ impl AssistantMemorySourceCollector {
     }
 }
 
+struct ChunkAppend<'a> {
+    session: &'a str,
+    record: &'a str,
+    workspace: &'a str,
+    owner: &'a Option<String>,
+    lineage: &'a [String],
+    agent_code: &'a Option<String>,
+    kind: MemorySourceKind,
+    text: &'a str,
+}
+
 fn append_chunks(
     sources: &mut Vec<MemorySource>,
-    session: &str,
-    record: &str,
-    workspace: &str,
-    owner: &Option<String>,
-    lineage: &[String],
-    agent_code: &Option<String>,
-    kind: MemorySourceKind,
-    text: &str,
+    chunk: ChunkAppend<'_>,
     cursors: &BTreeMap<String, String>,
 ) -> bool {
+    let ChunkAppend {
+        session,
+        record,
+        workspace,
+        owner,
+        lineage,
+        agent_code,
+        kind,
+        text,
+    } = chunk;
     let mut processed = true;
     let chars: Vec<_> = text.chars().collect();
     for (index, chunk) in chars.chunks(8192).enumerate() {

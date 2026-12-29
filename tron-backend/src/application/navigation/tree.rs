@@ -79,11 +79,10 @@ pub(crate) fn validate_flat_tree(
     }
     let mut depth = 0;
     for item in items {
-        if let Some(parent) = item.parent_menu_code.as_deref() {
-            if parent == item.menu.menu_code || !codes.contains(parent) {
+        if let Some(parent) = item.parent_menu_code.as_deref()
+            && (parent == item.menu.menu_code || !codes.contains(parent)) {
                 return Err(NavigationError::InvalidParent);
             }
-        }
         if item.menu.menu_type != MenuType::Group
             && items.iter().any(|child| {
                 child.parent_menu_code.as_deref() == Some(item.menu.menu_code.as_str())

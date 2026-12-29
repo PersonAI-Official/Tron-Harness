@@ -7,6 +7,25 @@ use super::{
     RuntimeAdapterSelection, run_cancellation::cancel_runtime_after_stop,
 };
 
+/// Spawns one native execution owner and propagates the captured continuation
+/// parent. The `Some`/`None` choice is resolved before spawning so the owner
+/// task holds a single execution future instead of both branch paths.
+pub(crate) fn spawn_with_continuation_parent<Fut>(
+    parent: Option<eliteforge_agent_framework::RunContext>,
+    execution: Fut,
+) -> tokio::task::JoinHandle<Fut::Output>
+where
+    Fut: std::future::Future + Send + 'static,
+    Fut::Output: Send + 'static,
+{
+    match parent {
+        Some(parent) => crate::app::telemetry::spawn_traced(
+            eliteforge_agent_framework::with_continuation_parent(&parent, execution),
+        ),
+        None => crate::app::telemetry::spawn_traced(execution),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentRunLifecycleState {
     Created,
@@ -188,37 +207,31 @@ impl AgentRunExecutor {
                         _ => AgentRunLifecycleState::Completed,
                     };
                     lifecycle_trace.push(state);
-                    return Ok(AgentRunExecutionResult {
+                    Ok(AgentRunExecutionResult {
                         run,
                         runtime_adapter_key,
                         lifecycle_state: state,
                         lifecycle_trace,
                         attempts: 1,
                         resumed,
-                    });
+                    })
                 }
                 Err(error) => {
                     lifecycle_trace.push(AgentRunLifecycleState::Failed);
-                    return Err(error);
+                    Err(error)
                 }
             }
         };
         if native {
             let mut caller = CallerCancellation(Some(caller_cancel));
             let parent = eliteforge_agent_framework::current_continuation_parent();
-            let result = crate::app::telemetry::spawn_traced(async move {
-                if let Some(parent) = parent {
-                    eliteforge_agent_framework::with_continuation_parent(&parent, execution).await
-                } else {
-                    execution.await
-                }
-            })
-            .await
-            .map_err(|error| {
-                AgentInvocationError::RuntimeFailed(format!(
-                    "native execution owner failed: {error}"
-                ))
-            })?;
+            let result = spawn_with_continuation_parent(parent, execution)
+                .await
+                .map_err(|error| {
+                    AgentInvocationError::RuntimeFailed(format!(
+                        "native execution owner failed: {error}"
+                    ))
+                })?;
             caller.0.take();
             result
         } else {

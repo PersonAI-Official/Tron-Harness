@@ -1,12 +1,33 @@
+const path = require("node:path");
 const { readStartupColorMode, saveStartupColorMode, startupTheme } = require("./startup-theme.cjs");
+const { SUPPORTED_STARTUP_LOCALES, readStartupLocale, saveStartupLocale } = require("./startup-i18n.cjs");
 const { startupPalette } = require("./startup-page.cjs");
 const { STARTUP_READY_TIMEOUT_MS } = require("./desktop-constants.cjs");
 
 // Presentation only: retain the live startup scene while the main document loads.
 function createStartupScene({ app, window, WebContentsView, ipcMain, nativeTheme, onBeforeInput }) {
   let colorMode = readStartupColorMode(app);
+  let locale = readStartupLocale(app);
   let view = null;
   let fallbackTimer = null;
+  let disposeTimer = null;
+  let pendingDisposeView = null;
+  let repaintTimer = null;
+  let throttlingDisabled = false;
+  const restoreThrottling = () => {
+    if (!throttlingDisabled) return;
+    throttlingDisabled = false;
+    if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+      window.webContents.setBackgroundThrottling(true);
+    }
+  };
+  const closePendingView = () => {
+    if (disposeTimer) clearTimeout(disposeTimer);
+    disposeTimer = null;
+    const target = pendingDisposeView;
+    pendingDisposeView = null;
+    if (target && !target.webContents.isDestroyed()) target.webContents.close();
+  };
   const syncWindowTheme = () => {
     const theme = startupTheme(colorMode, nativeTheme);
     const palette = startupPalette(theme);
@@ -22,14 +43,41 @@ function createStartupScene({ app, window, WebContentsView, ipcMain, nativeTheme
     const [width, height] = window.getContentSize();
     view?.setBounds({ x: 0, y: 0, width, height });
   };
-  const dismiss = () => {
+  const dismiss = ({ immediate = false } = {}) => {
     if (fallbackTimer) clearTimeout(fallbackTimer);
     fallbackTimer = null;
-    if (!view) return;
-    if (!window.isDestroyed()) window.contentView.removeChildView(view);
-    if (!view.webContents.isDestroyed()) view.webContents.close();
+    if (repaintTimer) clearTimeout(repaintTimer);
+    repaintTimer = null;
+    restoreThrottling();
+    if (!view) {
+      if (immediate) closePendingView();
+      return;
+    }
+    const dismissedView = view;
     view = null;
-    if (!window.isDestroyed()) syncWindowTheme();
+    dismissedView.setVisible(false);
+    if (!window.isDestroyed()) window.contentView.removeChildView(dismissedView);
+    if (immediate) {
+      closePendingView();
+      if (!dismissedView.webContents.isDestroyed()) dismissedView.webContents.close();
+      return;
+    }
+    closePendingView();
+    pendingDisposeView = dismissedView;
+    disposeTimer = setTimeout(closePendingView, 150);
+    if (!window.isDestroyed()) {
+      syncWindowTheme();
+      if (!window.webContents.isDestroyed()) {
+        if (window.isFocused()) window.webContents.focus();
+        window.webContents.invalidate();
+        repaintTimer = setTimeout(() => {
+          repaintTimer = null;
+          if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+            window.webContents.invalidate();
+          }
+        }, 16);
+      }
+    }
   };
   const ready = (event) => { if (event.sender === window.webContents) dismiss(); };
   const saveTheme = (event, value) => {
@@ -39,20 +87,48 @@ function createStartupScene({ app, window, WebContentsView, ipcMain, nativeTheme
     saveStartupColorMode(app, colorMode);
     syncWindowTheme();
   };
+  const saveAppLocale = (event, value) => {
+    if (event.sender !== window.webContents || !SUPPORTED_STARTUP_LOCALES.includes(value)) return;
+    locale = value;
+    saveStartupLocale(app, value);
+  };
+  const saveStartupViewLocale = (event, value) => {
+    if (!view || event.sender !== view.webContents || !SUPPORTED_STARTUP_LOCALES.includes(value)) return;
+    locale = value;
+    saveStartupLocale(app, value);
+  };
   ipcMain.on("tron-animation:ready", ready);
   ipcMain.on("tron-animation:theme", saveTheme);
+  ipcMain.on("tron-animation:locale", saveAppLocale);
+  ipcMain.on("tron-startup:locale", saveStartupViewLocale);
   nativeTheme.on("updated", syncWindowTheme);
   window.on("resize", resize);
   window.once("closed", () => {
-    dismiss();
+    dismiss({ immediate: true });
     nativeTheme.removeListener("updated", syncWindowTheme);
     ipcMain.removeListener("tron-animation:ready", ready);
     ipcMain.removeListener("tron-animation:theme", saveTheme);
+    ipcMain.removeListener("tron-animation:locale", saveAppLocale);
+    ipcMain.removeListener("tron-startup:locale", saveStartupViewLocale);
   });
   return {
+    getLocale() {
+      return locale;
+    },
     async show(html) {
       if (!view) {
-        view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+          window.webContents.setBackgroundThrottling(false);
+          throttlingDisabled = true;
+        }
+        view = new WebContentsView({
+          webPreferences: {
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            preload: path.join(__dirname, "../preload/startup-page.cjs"),
+          },
+        });
         if (onBeforeInput) view.webContents.on("before-input-event", onBeforeInput);
         syncWindowTheme();
         window.contentView.addChildView(view);

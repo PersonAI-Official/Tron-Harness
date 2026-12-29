@@ -258,13 +258,12 @@ fn update_assignments(
                 .collect::<Vec<_>>();
             config[key] = serde_json::Value::Array(values);
         }
-        if !controlled.is_empty() && !computer_use::allows(&agent) {
-            if let Some(categories) = config["selectedCategoryCodes"].as_array_mut() {
+        if !controlled.is_empty() && !computer_use::allows(&agent)
+            && let Some(categories) = config["selectedCategoryCodes"].as_array_mut() {
                 categories.retain(|category| category.as_str() != Some(computer_use::DOMAIN));
             }
-        }
-        if !pack_ids.is_empty() {
-            if let Some(categories) = config["selectedCategoryCodes"].as_array_mut() {
+        if !pack_ids.is_empty()
+            && let Some(categories) = config["selectedCategoryCodes"].as_array_mut() {
                 categories.retain(|category| {
                     category
                         .as_str()
@@ -275,7 +274,6 @@ fn update_assignments(
                         })
                 });
             }
-        }
         c.execute(
             "UPDATE platform_internal_agent_configs SET config_json=?2 WHERE agent_code=?1",
             params![agent, config.to_string()],

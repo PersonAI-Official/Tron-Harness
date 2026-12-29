@@ -69,6 +69,7 @@ pub(crate) use invocation::{
     AgentRunContextBuilder, PreparedAgentRun, build_system_runtime_model_config,
     user_prompt_message,
 };
+pub use management::avatars::{AgentAvatarDescriptor, AgentAvatarProvider};
 pub(crate) use management::pack_agents::pack_isolated_from_agent;
 pub use management::{
     AgentManagementRepository, AgentManagementService, CreateWorkspaceInternalAgentCommand,

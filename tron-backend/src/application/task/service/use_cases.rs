@@ -366,7 +366,7 @@ impl TaskService {
         summary: Option<String>,
     ) -> Result<TaskDetail, TaskError> {
         let mut task = self.get_task_record(task_code)?;
-        let summary = summary.and_then(|value| normalized_required(value));
+        let summary = summary.and_then(normalized_required);
         if status == TaskExecutionStatus::Success {
             task.execution_result = summary.clone();
         }

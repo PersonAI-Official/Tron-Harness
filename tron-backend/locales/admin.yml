@@ -121,8 +121,8 @@ tron.model_provider.invalid_server_base_url:
   zh-CN: "请填写有效的 HTTP(S) 服务器地址。"
 
 tron.model_provider.invalid_encryption_key:
-  en: "The vault master key is invalid or unavailable; check the OS keychain or TRON_MASTER_KEY."
-  zh-CN: "保险库主密钥无效或不可用，请检查系统钥匙串或 TRON_MASTER_KEY。"
+  en: "The vault master key is invalid or unavailable, so sensitive credentials cannot be encrypted or decrypted. Restart Tron and allow keychain access, or configure TRON_MASTER_KEY."
+  zh-CN: "保险库主密钥无效或不可用，无法加密或解密敏感凭据。请重启 Tron 并在系统钥匙串提示中选择允许，或配置 TRON_MASTER_KEY。"
 
 tron.model_provider.connection_not_ready:
   en: "The PersonAI connection is not ready; authorize this device first."

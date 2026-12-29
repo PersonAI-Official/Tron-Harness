@@ -22,9 +22,10 @@ pub use queue::{
     CAPABILITY_CENTER_INSTALL_INCOMPLETE, CAPABILITY_OPERATION_LOG_LIMIT,
     CAPABILITY_QUEUE_ERROR_LIMIT, CAPABILITY_QUEUE_LIMIT, CAPABILITY_QUEUE_NAME_LIMIT,
     CAPABILITY_UNINSTALL_BUSY, CAPABILITY_UNINSTALL_INCOMPLETE, CAPABILITY_UNINSTALL_REFERENCED,
-    CapabilityEnqueueRecord, CapabilityOperationRecord, CapabilityQueueItem,
-    CapabilityQueueOperation, CapabilityQueueOutcome, CapabilityQueueRepository,
-    CapabilityQueueService, CapabilityQueueStatus,
+    CapabilityBatchEnqueueItem, CapabilityBatchEnqueueRecord, CapabilityEnqueueRecord,
+    CapabilityOperationRecord, CapabilityQueueItem, CapabilityQueueOperation,
+    CapabilityQueueOutcome, CapabilityQueueRepository, CapabilityQueueService,
+    CapabilityQueueStatus,
 };
 use std::sync::{Arc, Mutex};
 #[derive(Clone, Debug)]
@@ -58,7 +59,7 @@ impl ResourceState {
                 self.repository
                     .list()?
                     .into_iter()
-                    .map(|r| ((r.kind.clone(), r.code.clone()), r))
+                    .map(|r| ((r.kind, r.code.clone()), r))
                     .collect(),
             );
         }

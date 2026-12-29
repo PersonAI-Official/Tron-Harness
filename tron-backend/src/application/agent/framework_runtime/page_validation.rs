@@ -1,6 +1,12 @@
 //! Validate the supported static document format before installation.
 use scraper::{Html, Selector};
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+static IMPORT_SCAN_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r#"\bimport\s*(?:\(|[{'"*])|\bexport\s|(?i:</script)"#)
+        .expect("import scan regex is a valid literal")
+});
 fn reference<'a>(
     files: &'a BTreeMap<String, Vec<u8>>,
     from: &str,
@@ -53,11 +59,10 @@ fn decode_css_escapes(value: &str) -> String {
             }
             decoded.push(next);
         } else {
-            if let Some(next) = chars.peek().copied() {
-                if matches!(next, ' ' | '\t' | '\n' | '\r' | '\u{000C}') {
+            if let Some(next) = chars.peek().copied()
+                && matches!(next, ' ' | '\t' | '\n' | '\r' | '\u{000C}') {
                     chars.next();
                 }
-            }
             let code = u32::from_str_radix(&hex, 16).unwrap_or(0xFFFD);
             decoded.push(
                 char::from_u32(code)
@@ -169,9 +174,7 @@ pub(super) fn validate(files: &BTreeMap<String, Vec<u8>>, entry: &str) -> Result
             } else {
                 element.inner_html()
             };
-            let imports = regex::Regex::new(r#"\bimport\s*(?:\(|[{'"*])|\bexport\s|(?i:</script)"#)
-                .map_err(|e| e.to_string())?;
-            if imports.is_match(&code) {
+            if IMPORT_SCAN_RE.is_match(&code) {
                 return Err("use a single IIFE bundle without imports".into());
             }
         } else if tag == "link" {

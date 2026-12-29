@@ -1,12 +1,17 @@
+export type SessionStatusStyle = "cyber-arc" | "classic";
+
 export interface SidebarAppearanceSettings {
   /** Background transparency percentage: 0 is opaque, 100 is transparent. */
   opacity: number;
   blur: number;
+  /** Visual presentation for sidebar session status indicators. */
+  sessionStatusStyle: SessionStatusStyle;
 }
 
 export const defaultSidebarAppearanceSettings: SidebarAppearanceSettings = {
   opacity: 0,
   blur: 0,
+  sessionStatusStyle: "cyber-arc",
 };
 
 const storageKey = "tron.sidebar-appearance";
@@ -21,6 +26,9 @@ export function normalizeSidebarAppearanceSettings(
     blur: typeof value?.blur === "number" && Number.isFinite(value.blur)
       ? Math.min(24, Math.max(0, value.blur))
       : defaultSidebarAppearanceSettings.blur,
+    sessionStatusStyle: value?.sessionStatusStyle === "classic" || value?.sessionStatusStyle === "cyber-arc"
+      ? value.sessionStatusStyle
+      : defaultSidebarAppearanceSettings.sessionStatusStyle,
   };
 }
 

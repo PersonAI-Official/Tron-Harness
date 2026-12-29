@@ -32,6 +32,8 @@ pub(super) struct CreateConfiguredProviderRequest {
     enabled: bool,
     #[serde(default)]
     default_reasoning_efforts: Vec<ReasoningEffort>,
+    #[serde(default)]
+    max_request_bytes: Option<usize>,
     models: Vec<ConfiguredProviderModel>,
 }
 impl CreateConfiguredProviderRequest {
@@ -45,6 +47,7 @@ impl CreateConfiguredProviderRequest {
             request_headers: self.request_headers,
             enabled: self.enabled,
             default_reasoning_efforts: self.default_reasoning_efforts,
+            max_request_bytes: self.max_request_bytes,
             models: self.models,
         }
     }
@@ -61,6 +64,8 @@ pub(super) struct UpdateConfiguredProviderRequest {
     enabled: bool,
     #[serde(default)]
     default_reasoning_efforts: Vec<ReasoningEffort>,
+    #[serde(default)]
+    max_request_bytes: Option<usize>,
     models: Vec<ConfiguredProviderModel>,
 }
 impl UpdateConfiguredProviderRequest {
@@ -74,6 +79,7 @@ impl UpdateConfiguredProviderRequest {
             request_headers: self.request_headers,
             enabled: self.enabled,
             default_reasoning_efforts: self.default_reasoning_efforts,
+            max_request_bytes: self.max_request_bytes,
             models: self.models,
         }
     }
@@ -129,6 +135,7 @@ struct ListConfiguredProviderResponse {
     request_headers: BTreeMap<String, String>,
     enabled: bool,
     default_reasoning_efforts: Vec<ReasoningEffort>,
+    max_request_bytes: Option<usize>,
     models: Vec<ConfiguredModelResponse>,
     created_at: i64,
     updated_at: i64,
@@ -146,6 +153,7 @@ impl From<ConfiguredModelProvider> for ListConfiguredProviderResponse {
             request_headers: provider.request_headers,
             enabled: provider.enabled,
             default_reasoning_efforts: provider.default_reasoning_efforts,
+            max_request_bytes: provider.max_request_bytes,
             models: provider.models.into_iter().map(Into::into).collect(),
             created_at: provider.created_at,
             updated_at: provider.updated_at,
@@ -165,6 +173,7 @@ struct GetConfiguredProviderResponse {
     request_headers: BTreeMap<String, String>,
     enabled: bool,
     default_reasoning_efforts: Vec<ReasoningEffort>,
+    max_request_bytes: Option<usize>,
     models: Vec<ConfiguredModelResponse>,
     created_at: i64,
     updated_at: i64,
@@ -182,6 +191,7 @@ impl From<ConfiguredModelProvider> for GetConfiguredProviderResponse {
             request_headers: provider.request_headers,
             enabled: provider.enabled,
             default_reasoning_efforts: provider.default_reasoning_efforts,
+            max_request_bytes: provider.max_request_bytes,
             models: provider.models.into_iter().map(Into::into).collect(),
             created_at: provider.created_at,
             updated_at: provider.updated_at,
@@ -201,6 +211,7 @@ struct CreateConfiguredProviderResponse {
     request_headers: BTreeMap<String, String>,
     enabled: bool,
     default_reasoning_efforts: Vec<ReasoningEffort>,
+    max_request_bytes: Option<usize>,
     models: Vec<ConfiguredModelResponse>,
     created_at: i64,
     updated_at: i64,
@@ -218,6 +229,7 @@ impl From<ConfiguredModelProvider> for CreateConfiguredProviderResponse {
             request_headers: provider.request_headers,
             enabled: provider.enabled,
             default_reasoning_efforts: provider.default_reasoning_efforts,
+            max_request_bytes: provider.max_request_bytes,
             models: provider.models.into_iter().map(Into::into).collect(),
             created_at: provider.created_at,
             updated_at: provider.updated_at,
@@ -237,6 +249,7 @@ struct UpdateConfiguredProviderResponse {
     request_headers: BTreeMap<String, String>,
     enabled: bool,
     default_reasoning_efforts: Vec<ReasoningEffort>,
+    max_request_bytes: Option<usize>,
     models: Vec<ConfiguredModelResponse>,
     created_at: i64,
     updated_at: i64,
@@ -254,6 +267,7 @@ impl From<ConfiguredModelProvider> for UpdateConfiguredProviderResponse {
             request_headers: provider.request_headers,
             enabled: provider.enabled,
             default_reasoning_efforts: provider.default_reasoning_efforts,
+            max_request_bytes: provider.max_request_bytes,
             models: provider.models.into_iter().map(Into::into).collect(),
             created_at: provider.created_at,
             updated_at: provider.updated_at,

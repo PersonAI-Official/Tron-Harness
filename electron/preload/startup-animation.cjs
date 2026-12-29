@@ -4,7 +4,8 @@ const { STARTUP_READY_TIMEOUT_MS } = require("../main/desktop-constants.cjs");
 module.exports = function observeStartupAnimation({ ipcRenderer, window, document }) {
   window.addEventListener("DOMContentLoaded", () => {
     let theme;
-    const updateTheme = () => {
+    let locale;
+    const updatePresentation = () => {
       const nextTheme = document.documentElement.dataset.theme;
       const colorMode = document.documentElement.dataset.tronColorMode
         || window.localStorage.getItem("tron.color-mode") || "system";
@@ -13,12 +14,17 @@ module.exports = function observeStartupAnimation({ ipcRenderer, window, documen
         theme = signature;
         ipcRenderer.send("tron-animation:theme", { theme: nextTheme, colorMode });
       }
+      const nextLocale = document.documentElement.lang;
+      if ((nextLocale === "en-US" || nextLocale === "zh-CN") && locale !== nextLocale) {
+        locale = nextLocale;
+        ipcRenderer.send("tron-animation:locale", nextLocale);
+      }
     };
-    const themeObserver = new MutationObserver(updateTheme);
+    const themeObserver = new MutationObserver(updatePresentation);
     themeObserver.observe(document.documentElement, {
-      attributes: true, attributeFilter: ["data-theme", "data-tron-color-mode"],
+      attributes: true, attributeFilter: ["data-theme", "data-tron-color-mode", "lang"],
     });
-    updateTheme();
+    updatePresentation();
 
     // Only startup needs subtree observation. Streaming messages must never
     // trigger a theme read or a document-wide readiness check.

@@ -1,9 +1,10 @@
-import { Archive, Copy, FolderInput, LoaderCircle, MessageCircleQuestion, Pencil, Pin, PinOff, Puzzle, Trash2 } from "lucide-react";
+import { Archive, CircleAlert, Copy, Download, FolderInput, LoaderCircle, MessageCircleQuestion, Pencil, Pin, PinOff, Puzzle, ShieldAlert, Trash2 } from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { archiveChatSession, deleteChatSession, restoreChatSession, updateChatSession } from "@/domain/chat/hooks";
 import type { ChatSession } from "@/domain/chat/model";
+import { exportChatSessionToMarkdown } from "@/domain/chat/api/sessionExport";
 import { moveChatSession, type ChatSessionMoveTarget } from "@/domain/chat/api/sessionLocationApi";
 import { listDirectories, type DirectoryRecord } from "@/domain/directory/api/directoryApi";
 import { fetchProjects, type ProjectRecord } from "@/domain/project";
@@ -15,9 +16,10 @@ import { Input } from "@/components/ui/input";
 import { toastManager, useToast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/shared/lib/utils";
+import { useTheme } from "@/shared/theme/ThemeProvider";
 import { useTabStore } from "@/store/tabStore";
 import ActionButton from "./ActionButton";
-import { useSessionActivity } from "../hooks/useSessionActivity";
+import { useSessionActivity, type SessionVisualStatus } from "../hooks/useSessionActivity";
 import { SidebarDropIndicator, useSidebarSortableItem } from "../hooks/useSidebarDragSort";
 import Item from "./Item";
 
@@ -44,14 +46,41 @@ const MessageItem = ({
   const toast = useToast();
   const { t } = useTranslation("shell");
   const [pendingAction, setPendingAction] = useState<"archive" | "delete" | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameTitle, setRenameTitle] = useState(session.title);
   const [renaming, setRenaming] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
-  const { rowRef, running, awaitingInput, hasBackgroundTasks } = useSessionActivity(
-    session, menuOpen || deleteOpen || moveOpen,
+  const { sidebarAppearanceSettings } = useTheme();
+  const statusStyle = sidebarAppearanceSettings.sessionStatusStyle;
+  const {
+    rowRef,
+    running,
+    unread,
+    visualStatus,
+    markReadNow,
+  } = useSessionActivity(session, active, menuOpen || deleteOpen || moveOpen);
+  const statusLabel = (() => {
+    const map: Record<Exclude<SessionVisualStatus, "completed-read">, string> = {
+      "waiting-approval": t("shell:chatSidebar.session.status.awaitingApproval"),
+      "waiting-answer": t("shell:chatSidebar.session.status.awaitingAnswer"),
+      running: t("shell:chatSidebar.session.status.running"),
+      error: t("shell:chatSidebar.session.status.error"),
+      "completed-unread": t("shell:chatSidebar.session.status.completedUnread"),
+      "background-tasks": unread
+        ? t("shell:chatSidebar.session.status.completedUnreadWithBackground")
+        : t("shell:chatSidebar.session.status.backgroundTasks"),
+    };
+    return visualStatus === "completed-read" ? null : map[visualStatus];
+  })();
+  const isCyberArc = statusStyle === "cyber-arc";
+  const hasSemanticSurface = isCyberArc && (
+    visualStatus === "error"
+    || visualStatus === "waiting-approval"
+    || visualStatus === "waiting-answer"
   );
+  const showRightStatusBadge = isCyberArc && (visualStatus === "waiting-approval" || visualStatus === "waiting-answer");
   const [locationPending, setLocationPending] = useState(false);
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationError, setLocationError] = useState("");
@@ -203,6 +232,26 @@ const MessageItem = ({
     }
   }
 
+  async function exportSession() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const outcome = await exportChatSessionToMarkdown(session, {
+        user: t("shell:chatSidebar.session.exportUserRole"),
+        assistant: t("shell:chatSidebar.session.exportAssistantRole"),
+      });
+      if (outcome === "saved") {
+        toast.success(t("shell:chatSidebar.session.exportSuccess"));
+      } else if (outcome === "empty") {
+        toast.info(t("shell:chatSidebar.session.exportEmpty"));
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("shell:chatSidebar.session.exportFailed"));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const contextMenuItemClassName = "gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
   const openSessionTab = () => {
@@ -217,11 +266,21 @@ const MessageItem = ({
           <div ref={rowRef} className={cn("relative", isDragging && "opacity-50")} {...dropContainerProps}>
             <SidebarDropIndicator edge={dropEdge} />
             <Item
-              className={cn("group/session relative flex h-auto min-h-11 min-w-0 cursor-pointer items-center py-2 pl-3", active && "bg-sidebar-accent text-sidebar-accent-foreground")}
+              data-theme-part="app-sidebar-session-item"
+              data-session-status={visualStatus}
+              data-session-status-style={statusStyle}
+              data-session-unread={unread ? "true" : undefined}
+              data-session-active={active ? "true" : undefined}
+              disableDefaultHover={hasSemanticSurface}
+              className={cn(
+                "tron-session-status-row group/session relative flex h-auto min-h-11 min-w-0 cursor-pointer items-center rounded-[var(--tron-session-status-radius,0.625rem)] py-2 pl-3",
+                !hasSemanticSurface && active && "bg-sidebar-accent text-sidebar-accent-foreground",
+              )}
               {...dragHandleProps}
               onClick={(event) => {
                 if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                 if ((event.target as HTMLElement).closest("a, button, [data-no-drag='true']")) return;
+                markReadNow();
                 openSessionTab();
                 onNavigate(sessionPath);
               }}
@@ -229,26 +288,61 @@ const MessageItem = ({
                 <Link
                   to={sessionPath}
                   draggable={false}
-                  title={session.title}
+                  title={statusLabel ? `${session.title} · ${statusLabel}` : session.title}
+                  aria-label={statusLabel ? `${session.title} (${statusLabel})` : session.title}
                   className="flex min-w-0 flex-1 items-center gap-1.5 text-base"
                   onClick={(event) => {
                     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    markReadNow();
                     openSessionTab();
                   }}
                 >
                   {pinned ? <Pin size={12} className="shrink-0 opacity-70" aria-label={t("shell:chatSidebar.session.pinned")} /> : null}
-                  {awaitingInput ? (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <span className="flex shrink-0 text-[var(--color-warning)]" role="img" aria-label={t("shell:chatSidebar.session.awaitingInput")}>
-                            <MessageCircleQuestion size={16} aria-hidden="true" />
-                          </span>
-                        }
-                      />
-                      <TooltipContent>{t("shell:chatSidebar.session.awaitingInput")}</TooltipContent>
-                    </Tooltip>
-                  ) : running ? <LoaderCircle aria-label={t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" /> : hasBackgroundTasks ? <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" /> : null}
+                  {!isCyberArc ? (
+                    visualStatus === "waiting-approval" ? (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <span className="flex shrink-0 text-[var(--_st-app-border)]" role="img" aria-label={statusLabel ?? undefined}>
+                              <ShieldAlert size={16} aria-hidden="true" />
+                            </span>
+                          }
+                        />
+                        <TooltipContent>{statusLabel}</TooltipContent>
+                      </Tooltip>
+                    ) : visualStatus === "waiting-answer" ? (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <span className="flex shrink-0 text-[var(--color-warning)]" role="img" aria-label={statusLabel ?? undefined}>
+                              <MessageCircleQuestion size={16} aria-hidden="true" />
+                            </span>
+                          }
+                        />
+                        <TooltipContent>{statusLabel}</TooltipContent>
+                      </Tooltip>
+                    ) : visualStatus === "running" ? (
+                      <LoaderCircle aria-label={statusLabel ?? t("common:status.running", "Running")} size={16} className="shrink-0 animate-spin" />
+                    ) : visualStatus === "error" ? (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <span className="flex shrink-0 text-[var(--color-error)]" role="img" aria-label={statusLabel ?? undefined}>
+                              <CircleAlert size={16} aria-hidden="true" />
+                            </span>
+                          }
+                        />
+                        <TooltipContent>{statusLabel}</TooltipContent>
+                      </Tooltip>
+                    ) : visualStatus === "background-tasks" ? (
+                      <span className="flex shrink-0 items-center gap-1" aria-hidden="true">
+                        {unread ? <span className="size-1.5 rounded-full bg-[var(--color-primary)]" /> : null}
+                        <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
+                      </span>
+                    ) : visualStatus === "completed-unread" ? (
+                      <span className="size-1.5 shrink-0 rounded-full bg-[var(--color-primary)]" aria-hidden="true" />
+                    ) : null
+                  ) : null}
                   <span className="min-w-0 line-clamp-2 break-words leading-snug" style={{ fontSize: "var(--tron-session-title-size, 1rem)" }}>{session.title}</span>
                   {isPackPage ? (
                     <span
@@ -266,26 +360,53 @@ const MessageItem = ({
               right={
                 <div
                   data-no-drag="true"
-                  className={cn(
-                    "pointer-events-none flex h-full shrink-0 items-center pl-1 opacity-0 transition-opacity",
-                    "group-hover/session:pointer-events-auto group-hover/session:opacity-100",
-                    "group-focus-within/session:pointer-events-auto group-focus-within/session:opacity-100",
-                    "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
-                  )}
+                  className="relative flex h-6 shrink-0 items-center justify-end pl-1"
                 >
-                  <ActionButton
-                    needHover
-                    disabled={running || Boolean(pendingAction)}
-                    className="size-6 justify-center rounded hover:bg-sidebar-accent disabled:pointer-events-none disabled:opacity-40"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      void archive();
-                    }}
-                    aria-label={t("common:actions.archive", "Archive")}
+                  {showRightStatusBadge ? (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <span
+                            data-kind={visualStatus === "waiting-approval" ? "approval" : "answer"}
+                            role="img"
+                            aria-label={statusLabel ?? undefined}
+                            className={cn(
+                              "tron-session-status-badge transition-opacity",
+                              "[@media(hover:hover)]:absolute [@media(hover:hover)]:right-0.5",
+                              "[@media(hover:hover)]:group-hover/session:pointer-events-none [@media(hover:hover)]:group-hover/session:opacity-0",
+                              "[@media(hover:hover)]:group-focus-within/session:pointer-events-none [@media(hover:hover)]:group-focus-within/session:opacity-0",
+                              "[@media(hover:none)]:mr-1",
+                            )}
+                          >
+                            {visualStatus === "waiting-approval" ? "!" : "?"}
+                          </span>
+                        }
+                      />
+                      <TooltipContent>{statusLabel}</TooltipContent>
+                    </Tooltip>
+                  ) : null}
+                  <div
+                    className={cn(
+                      "pointer-events-none flex h-full shrink-0 items-center opacity-0 transition-opacity",
+                      "group-hover/session:pointer-events-auto group-hover/session:opacity-100",
+                      "group-focus-within/session:pointer-events-auto group-focus-within/session:opacity-100",
+                      "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
+                    )}
                   >
-                    <Archive size={16} aria-hidden="true" />
-                  </ActionButton>
+                    <ActionButton
+                      needHover
+                      disabled={running || Boolean(pendingAction)}
+                      className="size-6 justify-center rounded hover:bg-sidebar-accent disabled:pointer-events-none disabled:opacity-40"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        void archive();
+                      }}
+                      aria-label={t("common:actions.archive", "Archive")}
+                    >
+                      <Archive size={16} aria-hidden="true" />
+                    </ActionButton>
+                  </div>
                 </div>
               }
             />
@@ -307,6 +428,13 @@ const MessageItem = ({
           </ContextMenuItem>
           <ContextMenuItem className={contextMenuItemClassName} disabled={running || Boolean(pendingAction)} onClick={() => void archive()}>
             <Archive aria-hidden="true" />{t("common:actions.archive", "Archive")}
+          </ContextMenuItem>
+          <ContextMenuItem
+            className={contextMenuItemClassName}
+            disabled={exporting}
+            onClick={() => void exportSession()}
+          >
+            <Download aria-hidden="true" />{t("shell:chatSidebar.session.export")}
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem

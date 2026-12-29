@@ -152,8 +152,7 @@ fn status_code(status: SessionPlanStatus) -> &'static str {
 
 fn single_line(title: &str) -> String {
     title
-        .replace('\n', " ")
-        .replace('\r', " ")
+        .replace(['\n', '\r'], " ")
         .trim()
         .to_owned()
 }

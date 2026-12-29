@@ -116,6 +116,7 @@ impl From<&AgentModelConfig> for sdk::AgentModelConfig {
             context_window_tokens: config.context_window_tokens,
             top_p: config.top_p,
             max_retries: config.max_retries,
+            max_request_bytes: config.max_request_bytes,
         }
     }
 }
@@ -140,6 +141,7 @@ impl From<&sdk::AgentModelConfig> for AgentModelConfig {
             context_window_tokens: config.context_window_tokens,
             top_p: config.top_p,
             max_retries: config.max_retries,
+            max_request_bytes: config.max_request_bytes,
         }
     }
 }

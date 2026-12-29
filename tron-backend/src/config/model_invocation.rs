@@ -78,6 +78,7 @@ impl Default for OpenCodeInvocationConfig {
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct ModelInvocationConfig {
     pub default_output_tokens: u32,
+    pub max_request_bytes: usize,
     pub text: ModelInvocationTimeouts,
     pub embedding: EmbeddingInvocationConfig,
     pub rerank: ModelInvocationTimeouts,
@@ -91,6 +92,7 @@ impl Default for ModelInvocationConfig {
     fn default() -> Self {
         Self {
             default_output_tokens: 65_536,
+            max_request_bytes: 16 * 1024 * 1024,
             text: ModelInvocationTimeouts {
                 call_timeout_seconds: 300,
                 operation_timeout_seconds: 900,
@@ -118,6 +120,11 @@ impl ModelInvocationConfig {
     pub(super) fn validate(&self) -> Result<(), String> {
         if self.default_output_tokens == 0 {
             return Err("defaultOutputTokens must be greater than zero".into());
+        }
+        if !(64 * 1024..=256 * 1024 * 1024).contains(&self.max_request_bytes) {
+            return Err(
+                "maxRequestBytes must be between 65536 (64 KiB) and 268435456 (256 MiB)".into(),
+            );
         }
         for (scope, limits) in [
             ("text", &self.text),
@@ -158,6 +165,7 @@ impl ModelInvocationConfig {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct ModelInvocationFileConfig {
     default_output_tokens: Option<u32>,
+    max_request_bytes: Option<usize>,
     text: Option<TimeoutFileConfig>,
     embedding: Option<EmbeddingFileConfig>,
     rerank: Option<TimeoutFileConfig>,
@@ -211,6 +219,9 @@ impl ModelInvocationConfig {
         let _ = file.agent_step_timeout_seconds;
         if let Some(value) = file.default_output_tokens {
             self.default_output_tokens = value;
+        }
+        if let Some(value) = file.max_request_bytes {
+            self.max_request_bytes = value;
         }
         for (overrides, current) in [
             (file.text, &mut self.text),

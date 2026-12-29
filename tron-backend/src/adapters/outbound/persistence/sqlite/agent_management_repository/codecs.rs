@@ -13,6 +13,7 @@ pub(super) fn runtime_type_to_storage(runtime_type: AgentRuntimeType) -> &'stati
         AgentRuntimeType::CodexAppServer => "CODEX_APP_SERVER",
         AgentRuntimeType::OpenCodeRun => "OPENCODE_RUN",
         AgentRuntimeType::DshHeadless => "DSH_HEADLESS",
+        AgentRuntimeType::AgyHeadless => "AGY_HEADLESS",
         AgentRuntimeType::OpenCodeServe => "OPENCODE_SERVE",
         AgentRuntimeType::OpenCodeAcp => "OPENCODE_ACP",
     }
@@ -25,6 +26,7 @@ pub(super) fn runtime_type_from_storage(value: &str) -> AgentRuntimeType {
         "CODEX_APP_SERVER" => AgentRuntimeType::CodexAppServer,
         "OPENCODE_RUN" => AgentRuntimeType::OpenCodeRun,
         "DSH_HEADLESS" => AgentRuntimeType::DshHeadless,
+        "AGY_HEADLESS" => AgentRuntimeType::AgyHeadless,
         "OPENCODE_SERVE" => AgentRuntimeType::OpenCodeServe,
         "OPENCODE_ACP" => AgentRuntimeType::OpenCodeAcp,
         _ => AgentRuntimeType::React,

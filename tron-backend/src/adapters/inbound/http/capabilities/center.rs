@@ -47,6 +47,7 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/capabilities/center/releases/{id}/install",
             post(install),
         )
+        .route("/api/v1/capabilities/center/updates", post(install_batch))
         .route(
             "/api/v1/capabilities/center/packs/{id}/versions",
             get(versions),
@@ -600,6 +601,127 @@ struct InstallResponse {
     enqueued: Vec<EnqueuedInstallResponse>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BatchInstallTarget {
+    release_id: String,
+    expected_installed_version: Option<String>,
+    expected_sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BatchInstallRequest {
+    targets: Vec<BatchInstallTarget>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchInstallResponse {
+    /// Installs always run through the durable dependency-aware queue.
+    status: &'static str,
+    /// Every install of the merged batch, dependencies first.
+    enqueued: Vec<EnqueuedInstallResponse>,
+}
+
+async fn resolve_install_release(
+    state: &AppState,
+    release_id: &str,
+    expected_sha256: &str,
+    locale: &str,
+) -> Result<
+    crate::application::capability::github_registry::ResolvedReleaseDetail,
+    Box<Response>,
+> {
+    let expected_sha256 = expected_sha256.trim().to_ascii_lowercase();
+    if !is_hex_sha256(&expected_sha256) {
+        return Err(Box::new(invalid_request(locale).into_response()));
+    }
+    let detail = match state
+        .capability_registry
+        .resolve_release_for_install(release_id, locale, &expected_sha256)
+        .await
+    {
+        Ok(detail) => detail,
+        Err(CapabilityCenterError::IntegrityMismatch(_)) => {
+            return Err(Box::new(rejected(
+                tron_i18n::t!("capabilities.center.release_changed", locale = locale).into_owned(),
+                locale,
+            )));
+        }
+        Err(error) => {
+            return Err(Box::new(
+                CapabilityCenterApiError(error, locale.to_owned()).into_response(),
+            ));
+        }
+    };
+    if detail
+        .expected_sha256
+        .as_deref()
+        .is_none_or(|sha| !sha.eq_ignore_ascii_case(&expected_sha256))
+    {
+        return Err(Box::new(rejected(
+            tron_i18n::t!("capabilities.center.release_changed", locale = locale).into_owned(),
+            locale,
+        )));
+    }
+    Ok(detail)
+}
+
+fn enqueue_install_requests(
+    state: &AppState,
+    requests: &[center::CapabilityInstallRequest<'_>],
+    locale: &str,
+) -> Result<Vec<(crate::application::capability::CapabilityQueueItem, bool)>, Box<Response>> {
+    state
+        .agent_framework
+        .enqueue_capability_install_batch(requests, locale)
+        .map_err(|error| match error {
+            CapabilityQueueEnqueueError::Full => (
+                StatusCode::CONFLICT,
+                Json(ApiResponse::protocol_error(
+                    "CAPABILITY_QUEUE_FULL",
+                    tron_i18n::t!("capabilities.queue.full", locale = locale).into_owned(),
+                )),
+            )
+                .into_response(),
+            CapabilityQueueEnqueueError::Conflict(message) => (
+                StatusCode::CONFLICT,
+                Json(ApiResponse::protocol_error(
+                    "CAPABILITY_QUEUE_CONFLICT",
+                    message,
+                )),
+            )
+                .into_response(),
+            CapabilityQueueEnqueueError::Unavailable(error) => {
+                tracing::warn!(%error, "capability install queue enqueue failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(ApiResponse::protocol_error(
+                        "CAPABILITY_QUEUE_UNAVAILABLE",
+                        tron_i18n::t!("capabilities.queue.unavailable", locale = locale)
+                            .into_owned(),
+                    )),
+                )
+                    .into_response()
+            }
+        })
+        .map_err(Box::new)
+}
+
+fn enqueued_install_responses(
+    enqueued: Vec<(crate::application::capability::CapabilityQueueItem, bool)>,
+) -> Vec<EnqueuedInstallResponse> {
+    enqueued
+        .into_iter()
+        .map(|(item, _)| EnqueuedInstallResponse {
+            pack_id: item.pack_id,
+            pack_name: item.pack_name,
+            queue_item_id: item.id,
+        })
+        .collect()
+}
+
 async fn install(
     auth: RequestAuthContext,
     State(state): State<AppState>,
@@ -610,36 +732,11 @@ async fn install(
         Ok(Json(request)) => request,
         Err(_) => return invalid_request(&auth.locale).into_response(),
     };
-    let expected_sha256 = request.expected_sha256.trim().to_ascii_lowercase();
-    if !is_hex_sha256(&expected_sha256) {
-        return invalid_request(&auth.locale).into_response();
-    }
-    let detail = match state
-        .capability_registry
-        .resolve_release_for_install(&id, &auth.locale, &expected_sha256)
-        .await
-    {
-        Ok(detail) => detail,
-        Err(CapabilityCenterError::IntegrityMismatch(_)) => {
-            return rejected(
-                tron_i18n::t!("capabilities.center.release_changed", locale = &auth.locale)
-                    .into_owned(),
-                &auth.locale,
-            );
-        }
-        Err(e) => return CapabilityCenterApiError(e, auth.locale).into_response(),
-    };
-    if detail
-        .expected_sha256
-        .as_deref()
-        .is_none_or(|sha| !sha.eq_ignore_ascii_case(&expected_sha256))
-    {
-        return rejected(
-            tron_i18n::t!("capabilities.center.release_changed", locale = &auth.locale)
-                .into_owned(),
-            &auth.locale,
-        );
-    }
+    let detail =
+        match resolve_install_release(&state, &id, &request.expected_sha256, &auth.locale).await {
+            Ok(detail) => detail,
+            Err(response) => return *response,
+        };
     let local = match center::installed(&state.agent_framework, &auth.locale).await {
         Ok(local) => local,
         Err(e) => return CapabilityCenterApiError(e, auth.locale).into_response(),
@@ -671,33 +768,9 @@ async fn install(
     let enabled = existing.is_some_and(|p| p.effective);
     // The plan is topological: dependencies first, the requested release last.
     let requests = plan.install_requests(&local);
-    let enqueued = match state
-        .agent_framework
-        .enqueue_capability_install_batch(&requests, &auth.locale)
-    {
-        Ok(result) => result,
-        Err(CapabilityQueueEnqueueError::Full) => {
-            return (
-                StatusCode::CONFLICT,
-                Json(ApiResponse::protocol_error(
-                    "CAPABILITY_QUEUE_FULL",
-                    tron_i18n::t!("capabilities.queue.full", locale = &auth.locale).into_owned(),
-                )),
-            )
-                .into_response();
-        }
-        Err(CapabilityQueueEnqueueError::Unavailable(error)) => {
-            tracing::warn!(%error, "capability install queue enqueue failed");
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ApiResponse::protocol_error(
-                    "CAPABILITY_QUEUE_UNAVAILABLE",
-                    tron_i18n::t!("capabilities.queue.unavailable", locale = &auth.locale)
-                        .into_owned(),
-                )),
-            )
-                .into_response();
-        }
+    let enqueued = match enqueue_install_requests(&state, &requests, &auth.locale) {
+        Ok(enqueued) => enqueued,
+        Err(response) => return *response,
     };
     let item_id = enqueued
         .iter()
@@ -711,14 +784,92 @@ async fn install(
         enabled,
         item_id,
         status: "pending",
-        enqueued: enqueued
-            .into_iter()
-            .map(|(item, _)| EnqueuedInstallResponse {
-                pack_id: item.pack_id,
-                pack_name: item.pack_name,
-                queue_item_id: item.id,
-            })
-            .collect(),
+        enqueued: enqueued_install_responses(enqueued),
+    }))
+    .into_response()
+}
+
+async fn install_batch(
+    auth: RequestAuthContext,
+    State(state): State<AppState>,
+    request: Result<Json<BatchInstallRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let request = match request {
+        Ok(Json(request)) => request,
+        Err(_) => return invalid_request(&auth.locale).into_response(),
+    };
+    if request.targets.is_empty() || request.targets.len() > 100 {
+        return invalid_request(&auth.locale).into_response();
+    }
+    let local = match center::installed(&state.agent_framework, &auth.locale).await {
+        Ok(local) => local,
+        Err(error) => return CapabilityCenterApiError(error, auth.locale.clone()).into_response(),
+    };
+    let mut plans = Vec::with_capacity(request.targets.len());
+    let mut requested_packs = std::collections::BTreeSet::new();
+    for target in &request.targets {
+        let detail = match resolve_install_release(
+            &state,
+            &target.release_id,
+            &target.expected_sha256,
+            &auth.locale,
+        )
+        .await
+        {
+            Ok(detail) => detail,
+            Err(response) => return *response,
+        };
+        if !requested_packs.insert(detail.pack_id.clone()) {
+            return invalid_request(&auth.locale).into_response();
+        }
+        let existing = local.iter().find(|p| p.id == detail.pack_id);
+        if existing.map(|p| &p.version) != target.expected_installed_version.as_ref() {
+            return rejected(
+                tron_i18n::t!("capabilities.center.version_changed", locale = &auth.locale)
+                    .into_owned(),
+                &auth.locale,
+            );
+        }
+        let plan = match center::resolve_install_plan(
+            &detail,
+            &state.capability_registry,
+            &local,
+        )
+        .await
+        {
+            Ok(plan) => plan,
+            Err(error) => {
+                return rejected(
+                    center::install_block_message(error, &auth.locale),
+                    &auth.locale,
+                );
+            }
+        };
+        if let Err(error) = center::validate_release_with_plan(&detail, &local, &plan) {
+            return rejected(
+                center::install_block_message(error, &auth.locale),
+                &auth.locale,
+            );
+        }
+        plans.push(plan);
+    }
+    let batch = match center::merge_install_plans(&plans, &local) {
+        Ok(batch) => batch,
+        Err(error) => {
+            return rejected(
+                center::install_block_message(error, &auth.locale),
+                &auth.locale,
+            );
+        }
+    };
+    let requests = batch.install_requests(&local);
+    let enqueued = match enqueue_install_requests(&state, &requests, &auth.locale) {
+        Ok(enqueued) => enqueued,
+        Err(response) => return *response,
+    };
+    Json(ApiResponse::protocol_success(BatchInstallResponse {
+        status: "pending",
+        enqueued: enqueued_install_responses(enqueued),
     }))
     .into_response()
 }

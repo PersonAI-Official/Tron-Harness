@@ -42,8 +42,8 @@ impl ModelProviderService {
         let this = self.clone();
         let worker_run_code = run_code.to_owned();
         let worker_workspace_code = workspace_code.to_owned();
-        let worker_quality_type = quality_type.clone();
-        let worker_now = now.clone();
+        let worker_quality_type = quality_type;
+        let worker_now = now;
         this.connection.clone().call(move |connection| { let run_code=worker_run_code.as_str(); let workspace_code=&worker_workspace_code; let quality_type=worker_quality_type;  let now=worker_now;
         connection
             .execute(
@@ -115,14 +115,14 @@ impl ModelProviderService {
             .filter(|value| !value.trim().is_empty())
             .map(|model_code| {
                 let this = self.clone();
-                let worker_quality_type = quality_type.clone();
+                let worker_quality_type = quality_type;
                 let worker_model_code = model_code.to_owned();
                 this.connection.clone().call(
                     move |connection| {
                         let quality_type = worker_quality_type;
                         let model_code = worker_model_code.as_str();
                         read_catalog_model(
-                            &connection,
+                            connection,
                             ModelProviderCode::PersonAi,
                             model_code,
                             quality_type,

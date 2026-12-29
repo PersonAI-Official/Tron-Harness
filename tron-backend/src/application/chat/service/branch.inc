@@ -98,7 +98,7 @@ impl ChatService {
                 }
                 let copied_plan =
                     crate::adapters::outbound::persistence::sqlite::SqliteChatRepository::copy_session_plan_record_in_transaction(
-                        &host,
+                        host,
                         &source.session_code,
                         &session.session_code,
                         &format!("plan_{}", fw::RunId::new_v4()),

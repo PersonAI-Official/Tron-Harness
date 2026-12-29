@@ -1,8 +1,10 @@
-import { LoaderCircle, MoreHorizontal } from "lucide-react";
+import { LoaderCircle, MoreHorizontal, MoreVertical } from "lucide-react";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
+  type ChangeEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
@@ -33,6 +35,7 @@ import { DataTable } from "@/components/data-table";
 import { SelectInput, ToggleSwitch } from "@/components/forms";
 import { SearchField } from "@/components/search-field";
 import { TablePagination } from "@/components/table-pagination";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   PageHeader,
   SurfaceCard,
@@ -42,6 +45,15 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 import {
   formatPlatformMcpEndpoint,
@@ -57,13 +69,46 @@ import {
 } from "./mcpAuthReadiness";
 import { SelectItem } from "@/components/ui/select";
 
-type StatusFilter = "all" | "enabled" | "disabled" | "healthy" | "unhealthy" | "never_checked";
+type StateFilter = "all" | "enabled" | "disabled";
+type HealthFilter = "all" | "healthy" | "unhealthy" | "never_checked";
+type BatchAction = "verify" | "disable" | "delete";
+type ConfirmableAction = "disable" | "delete";
+
+interface PendingConfirmation {
+  action: ConfirmableAction;
+  scope: "single" | "batch";
+  records: PlatformMcpServerRecord[];
+}
 
 interface RowMenuState {
   left: number;
   serverCode: string;
   top: number;
   triggerElement: HTMLButtonElement;
+}
+
+function matchesStateFilter(record: PlatformMcpServerRecord, filter: StateFilter) {
+  switch (filter) {
+    case "enabled":
+      return record.enabled;
+    case "disabled":
+      return !record.enabled;
+    default:
+      return true;
+  }
+}
+
+function matchesHealthFilter(record: PlatformMcpServerRecord, filter: HealthFilter) {
+  switch (filter) {
+    case "healthy":
+      return record.lastHealthStatus === "HEALTHY";
+    case "unhealthy":
+      return record.lastHealthStatus === "UNHEALTHY";
+    case "never_checked":
+      return record.lastHealthStatus === "NEVER_CHECKED";
+    default:
+      return true;
+  }
 }
 
 export function PlatformMcpServersPage() {
@@ -75,11 +120,18 @@ export function PlatformMcpServersPage() {
   const [gateway, setGateway] = useState<PlatformMcpGatewayConfig | null>(null);
   const [records, setRecords] = useState<PlatformMcpServerRecord[]>([]);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [stateFilter, setStateFilter] = useState<StateFilter>("all");
+  const [healthFilter, setHealthFilter] = useState<HealthFilter>("all");
+  const [selectedCodes, setSelectedCodes] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(false);
   const [savingModules, setSavingModules] = useState(false);
   const [rowBusyCode, setRowBusyCode] = useState("");
   const [verifyingCode, setVerifyingCode] = useState("");
+  const [batchVerifyingCodes, setBatchVerifyingCodes] = useState<Set<string>>(() => new Set());
+  const [batchBusy, setBatchBusy] = useState<BatchAction | null>(null);
+  const [batchTotal, setBatchTotal] = useState(0);
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
+  const batchInFlightRef = useRef(false);
   const verifyInFlightRef = useRef<string | null>(null);
   const [openRowMenu, setOpenRowMenu] = useState<RowMenuState | null>(null);
   const rowMenuRef = useRef<HTMLDivElement | null>(null);
@@ -87,6 +139,13 @@ export function PlatformMcpServersPage() {
   const pageT = (key: string, defaultValue: string, options?: Record<string, unknown>) => (
     t(`pages:settingsMcpServers.${key}`, { defaultValue, ...options })
   );
+  const batchStatusText = batchBusy === "verify"
+    ? pageT("table.batch.verifying", "Verifying {{count}} servers...", { count: batchTotal })
+    : batchBusy === "disable"
+      ? pageT("table.batch.disabling", "Disabling {{count}} servers...", { count: batchTotal })
+      : batchBusy === "delete"
+        ? pageT("table.batch.deletingMany", "Deleting {{count}} servers...", { count: batchTotal })
+        : "";
 
   function healthLabel(status: PlatformMcpServerRecord["lastHealthStatus"]) {
     switch (status) {
@@ -105,41 +164,123 @@ export function PlatformMcpServersPage() {
       : pageT("table.transport.streamableHttp", "Streamable HTTP");
   }
 
-  const pagination = useTablePagination(records);
+  const filteredRecords = useMemo(
+    () => records.filter((record) => (
+      matchesStateFilter(record, stateFilter) && matchesHealthFilter(record, healthFilter)
+    )),
+    [healthFilter, records, stateFilter],
+  );
+  const pagination = useTablePagination(filteredRecords);
+  const selectedRecords = useMemo(
+    () => records.filter((record) => selectedCodes.has(record.serverCode)),
+    [records, selectedCodes],
+  );
+  const visibleCodes = pagination.visibleItems.map((record) => record.serverCode);
+  const allVisibleSelected = visibleCodes.length > 0
+    && visibleCodes.every((serverCode) => selectedCodes.has(serverCode));
+  const someVisibleSelected = visibleCodes.some((serverCode) => selectedCodes.has(serverCode));
+  const selectionBusy = batchBusy !== null || rowBusyCode !== "" || verifyingCode !== "";
+  const enabledSelectedCount = selectedRecords.filter((record) => record.enabled).length;
+  const confirmationPending = pendingConfirmation !== null && (
+    pendingConfirmation.scope === "batch"
+      ? batchBusy === pendingConfirmation.action
+      : rowBusyCode === pendingConfirmation.records[0]?.serverCode
+  );
   const openMenuRow = openRowMenu
     ? records.find((record) => record.serverCode === openRowMenu.serverCode) ?? null
     : null;
+  const confirmationCount = pendingConfirmation?.records.length ?? 0;
+  const confirmationTitle = pendingConfirmation
+    ? pendingConfirmation.action === "disable"
+      ? pendingConfirmation.scope === "batch"
+        ? pageT("table.confirm.disableBatchTitle", "Disable selected MCP servers?")
+        : pageT(
+          "table.confirm.disableTitle",
+          "Disable {{name}}?",
+          { name: pendingConfirmation.records[0]?.name ?? "" },
+        )
+      : pendingConfirmation.scope === "batch"
+        ? pageT("table.confirm.deleteBatchTitle", "Delete selected MCP servers?")
+        : pageT(
+          "table.confirm.deleteTitle",
+          "Delete {{name}}?",
+          { name: pendingConfirmation.records[0]?.name ?? "" },
+        )
+    : "";
+  const confirmationDescription = pendingConfirmation
+    ? pendingConfirmation.action === "disable"
+      ? pendingConfirmation.scope === "batch"
+        ? pageT(
+          "table.confirm.disableBatchDescription",
+          "This disables the {{count}} selected MCP servers for new runs and disconnects their active connections.",
+          { count: confirmationCount },
+        )
+        : pageT(
+          "table.confirm.disableDescription",
+          "This server will no longer be used for new runs, and its active connections will be disconnected.",
+        )
+      : pendingConfirmation.scope === "batch"
+        ? pageT(
+          "table.confirm.deleteBatchDescription",
+          "This permanently deletes the {{count}} selected MCP servers with their policies and authorizations. This cannot be undone.",
+          { count: confirmationCount },
+        )
+        : pageT(
+          "table.confirm.deleteDescription",
+          "This permanently deletes this MCP server with its policies and authorizations. This cannot be undone.",
+        )
+    : "";
 
-  async function refreshPage() {
-    setLoading(true);
+  async function refreshPage(silent = false) {
+    if (!silent) setLoading(true);
     try {
       const [nextGateway, nextRecords] = dataSource === "api"
         ? await Promise.all([
           fetchPlatformMcpGateway(),
           fetchPlatformMcpServers({
             search,
-            status: statusFilter === "all" ? undefined : statusFilter,
           }),
         ])
         : await Promise.all([
           Promise.resolve(getPlatformMcpGatewayMock()),
           Promise.resolve(listPlatformMcpServersMock({
             search,
-            status: statusFilter === "all" ? undefined : statusFilter,
           })),
         ]);
       setGateway(nextGateway);
       setRecords(nextRecords);
+      setSelectedCodes((current) => {
+        const availableCodes = new Set(nextRecords.map((record) => record.serverCode));
+        const next = new Set([...current].filter((serverCode) => availableCodes.has(serverCode)));
+        return next.size === current.size ? current : next;
+      });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : pageT("errors.load", "Platform MCP settings could not be loaded"));
+      if (!silent) {
+        toast.error(error instanceof Error ? error.message : pageT("errors.load", "Platform MCP settings could not be loaded"));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
   useEffect(() => {
     void refreshPage();
-  }, [dataSource, search, statusFilter]);
+  }, [dataSource, search]);
+
+  useEffect(() => {
+    if (dataSource !== "api") return undefined;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void refreshPage(true);
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [dataSource, search]);
+
+  useEffect(() => {
+    setSelectedCodes(new Set());
+    setOpenRowMenu(null);
+  }, [healthFilter, search, stateFilter]);
 
   useEffect(() => {
     if (!openRowMenu) return undefined;
@@ -164,7 +305,7 @@ export function PlatformMcpServersPage() {
   }, [openRowMenu]);
 
   function toggleRowMenu(row: PlatformMcpServerRecord, trigger: HTMLButtonElement) {
-    if (rowBusyCode === row.serverCode) return;
+    if (batchBusy !== null || rowBusyCode === row.serverCode) return;
     if (openRowMenu?.serverCode === row.serverCode) {
       setOpenRowMenu(null);
       return;
@@ -181,6 +322,32 @@ export function PlatformMcpServersPage() {
       serverCode: row.serverCode,
       top,
       triggerElement: trigger,
+    });
+  }
+
+  function toggleRowSelection(serverCode: string) {
+    if (selectionBusy) return;
+    setSelectedCodes((current) => {
+      const next = new Set(current);
+      if (next.has(serverCode)) {
+        next.delete(serverCode);
+      } else {
+        next.add(serverCode);
+      }
+      return next;
+    });
+  }
+
+  function toggleVisibleSelection() {
+    if (selectionBusy || visibleCodes.length === 0) return;
+    setSelectedCodes((current) => {
+      const next = new Set(current);
+      if (visibleCodes.every((serverCode) => current.has(serverCode))) {
+        visibleCodes.forEach((serverCode) => next.delete(serverCode));
+      } else {
+        visibleCodes.forEach((serverCode) => next.add(serverCode));
+      }
+      return next;
     });
   }
 
@@ -207,7 +374,11 @@ export function PlatformMcpServersPage() {
   }
 
   async function handleVerify(row: PlatformMcpServerRecord) {
-    if (rowBusyCode === row.serverCode || verifyInFlightRef.current === row.serverCode) return;
+    if (
+      batchBusy !== null
+      || rowBusyCode === row.serverCode
+      || verifyInFlightRef.current === row.serverCode
+    ) return;
     verifyInFlightRef.current = row.serverCode;
     setVerifyingCode(row.serverCode);
     setRowBusyCode(row.serverCode);
@@ -235,7 +406,7 @@ export function PlatformMcpServersPage() {
   }
 
   async function handleToggleEnabled(row: PlatformMcpServerRecord) {
-    if (rowBusyCode === row.serverCode) return;
+    if (batchBusy !== null || rowBusyCode === row.serverCode) return;
     setRowBusyCode(row.serverCode);
     setOpenRowMenu(null);
 
@@ -260,11 +431,12 @@ export function PlatformMcpServersPage() {
       toast.error(error instanceof Error ? error.message : pageT("errors.toggle", "Status update failed"));
     } finally {
       setRowBusyCode("");
+      setPendingConfirmation(null);
     }
   }
 
   async function handleDelete(row: PlatformMcpServerRecord) {
-    if (rowBusyCode === row.serverCode) return;
+    if (batchBusy !== null || rowBusyCode === row.serverCode) return;
     setRowBusyCode(row.serverCode);
     setOpenRowMenu(null);
 
@@ -280,6 +452,188 @@ export function PlatformMcpServersPage() {
       toast.error(error instanceof Error ? error.message : pageT("errors.delete", "Platform MCP server could not be deleted"));
     } finally {
       setRowBusyCode("");
+      setPendingConfirmation(null);
+    }
+  }
+
+  async function handleBatchVerify() {
+    if (
+      batchInFlightRef.current
+      || selectionBusy
+      || selectedRecords.length === 0
+    ) return;
+
+    const targets = [...selectedRecords];
+    batchInFlightRef.current = true;
+    setBatchBusy("verify");
+    setBatchTotal(targets.length);
+    setBatchVerifyingCodes(new Set(targets.map((record) => record.serverCode)));
+    setOpenRowMenu(null);
+
+    try {
+      const results = await Promise.allSettled(targets.map(async (row) => (
+        dataSource === "api"
+          ? verifyPlatformMcpServer(row.serverCode)
+          : verifyPlatformMcpServerMock(row.serverCode)
+      )));
+      const failedCodes = new Set<string>();
+      results.forEach((result, index) => {
+        if (result.status === "rejected") failedCodes.add(targets[index].serverCode);
+      });
+      const failed = failedCodes.size;
+      const succeeded = targets.length - failed;
+      setSelectedCodes(failedCodes);
+      if (failed === 0) {
+        toast.success(pageT(
+          "table.batch.verified",
+          "Verified {{count}} MCP servers",
+          { count: succeeded },
+        ));
+      } else if (succeeded === 0) {
+        toast.error(pageT(
+          "table.batch.failed",
+          "Batch operation failed: {{count}} MCP servers could not be completed",
+          { count: failed },
+        ));
+      } else {
+        toast.error(pageT(
+          "table.batch.partial",
+          "Batch operation finished: {{succeeded}} succeeded, {{failed}} failed",
+          { failed, succeeded },
+        ));
+      }
+      await refreshPage();
+    } finally {
+      batchInFlightRef.current = false;
+      setBatchBusy(null);
+      setBatchTotal(0);
+      setBatchVerifyingCodes(new Set());
+    }
+  }
+
+  async function handleBatchDisable(targets: PlatformMcpServerRecord[]) {
+    if (
+      batchInFlightRef.current
+      || selectionBusy
+      || targets.length === 0
+    ) return;
+
+    batchInFlightRef.current = true;
+    setBatchBusy("disable");
+    setBatchTotal(targets.length);
+    setOpenRowMenu(null);
+
+    try {
+      const results = await Promise.allSettled(targets.map(async (row) => (
+        dataSource === "api"
+          ? disablePlatformMcpServer(row.serverCode)
+          : disablePlatformMcpServerMock(row.serverCode)
+      )));
+      const failedCodes = new Set<string>();
+      results.forEach((result, index) => {
+        if (result.status === "rejected") failedCodes.add(targets[index].serverCode);
+      });
+      const failed = failedCodes.size;
+      const succeeded = targets.length - failed;
+      setSelectedCodes(failedCodes);
+      if (failed === 0) {
+        toast.success(pageT(
+          "table.batch.disabled",
+          "Disabled {{count}} MCP servers",
+          { count: succeeded },
+        ));
+      } else if (succeeded === 0) {
+        toast.error(pageT(
+          "table.batch.failed",
+          "Batch operation failed: {{count}} MCP servers could not be completed",
+          { count: failed },
+        ));
+      } else {
+        toast.error(pageT(
+          "table.batch.partial",
+          "Batch operation finished: {{succeeded}} succeeded, {{failed}} failed",
+          { failed, succeeded },
+        ));
+      }
+      await refreshPage();
+    } finally {
+      batchInFlightRef.current = false;
+      setBatchBusy(null);
+      setBatchTotal(0);
+      setPendingConfirmation(null);
+    }
+  }
+
+  async function handleBatchDelete(targets: PlatformMcpServerRecord[]) {
+    if (
+      batchInFlightRef.current
+      || selectionBusy
+      || targets.length === 0
+    ) return;
+
+    batchInFlightRef.current = true;
+    setBatchBusy("delete");
+    setBatchTotal(targets.length);
+    setOpenRowMenu(null);
+
+    try {
+      const results = await Promise.allSettled(targets.map(async (row) => (
+        dataSource === "api"
+          ? deletePlatformMcpServer(row.serverCode)
+          : deletePlatformMcpServerMock(row.serverCode)
+      )));
+      const failedCodes = new Set<string>();
+      results.forEach((result, index) => {
+        if (result.status === "rejected") failedCodes.add(targets[index].serverCode);
+      });
+      const failed = failedCodes.size;
+      const succeeded = targets.length - failed;
+      setSelectedCodes(failedCodes);
+      if (failed === 0) {
+        toast.success(pageT(
+          "table.batch.deleted",
+          "Deleted {{count}} MCP servers",
+          { count: succeeded },
+        ));
+      } else if (succeeded === 0) {
+        toast.error(pageT(
+          "table.batch.failed",
+          "Batch operation failed: {{count}} MCP servers could not be completed",
+          { count: failed },
+        ));
+      } else {
+        toast.error(pageT(
+          "table.batch.partial",
+          "Batch operation finished: {{succeeded}} succeeded, {{failed}} failed",
+          { failed, succeeded },
+        ));
+      }
+      await refreshPage();
+    } finally {
+      batchInFlightRef.current = false;
+      setBatchBusy(null);
+      setBatchTotal(0);
+      setPendingConfirmation(null);
+    }
+  }
+
+  function confirmPendingAction() {
+    if (!pendingConfirmation || confirmationPending) return;
+    const { action, scope, records: targets } = pendingConfirmation;
+    if (scope === "batch") {
+      if (action === "disable") {
+        void handleBatchDisable(targets);
+      } else {
+        void handleBatchDelete(targets);
+      }
+      return;
+    }
+    const target = targets[0];
+    if (!target) return;
+    if (action === "disable") {
+      void handleToggleEnabled(target);
+    } else {
+      void handleDelete(target);
     }
   }
 
@@ -289,7 +643,7 @@ export function PlatformMcpServersPage() {
         title={pageT("title", "Platform MCP Servers")}
         actions={(
           <>
-            <Button variant="secondary" disabled={loading} aria-busy={loading} onClick={() => void refreshPage()}>
+            <Button variant="secondary" disabled={loading || batchBusy !== null} aria-busy={loading} onClick={() => void refreshPage()}>
 
               {loading ? pageT("actions.refreshing", "Refreshing...") : pageT("actions.refresh", "Refresh")}
             </Button>
@@ -341,31 +695,150 @@ export function PlatformMcpServersPage() {
               <SearchField
                 ariaLabel={pageT("table.searchAria", "Search MCP servers")}
                 className="min-w-0 grow basis-full sm:basis-0 sm:max-w-[360px]"
+                disabled={batchBusy !== null}
                 placeholder={pageT("table.searchPlaceholder", "Search MCP servers...")}
                 value={search}
                 onChange={setSearch}
               />
               <SelectInput
-                aria-label={pageT("table.statusAria", "Filter MCP server status")}
-                className="w-full sm:w-48"
-                value={statusFilter}
-                onValueChange={(event) => setStatusFilter(event as StatusFilter)}
+                aria-label={pageT("table.state.aria", "Filter MCP servers by state")}
+                className="w-full sm:w-40"
+                disabled={batchBusy !== null}
+                value={stateFilter}
+                onValueChange={(event) => setStateFilter(event as StateFilter)}
               >
-                <SelectItem value="all">{pageT("table.status.all", "All statuses")}</SelectItem>
+                <SelectItem value="all">{pageT("table.state.all", "All states")}</SelectItem>
                 <SelectItem value="enabled">{pageT("table.status.enabled", "Enabled")}</SelectItem>
                 <SelectItem value="disabled">{pageT("table.status.disabled", "Disabled")}</SelectItem>
+              </SelectInput>
+              <SelectInput
+                aria-label={pageT("table.health.aria", "Filter MCP servers by health status")}
+                className="w-full sm:w-48"
+                disabled={batchBusy !== null}
+                value={healthFilter}
+                onValueChange={(event) => setHealthFilter(event as HealthFilter)}
+              >
+                <SelectItem value="all">{pageT("table.health.all", "All health statuses")}</SelectItem>
                 <SelectItem value="healthy">{pageT("table.status.healthy", "Healthy")}</SelectItem>
                 <SelectItem value="unhealthy">{pageT("table.status.unhealthy", "Unhealthy")}</SelectItem>
                 <SelectItem value="never_checked">{pageT("table.status.neverChecked", "Never checked")}</SelectItem>
               </SelectInput>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={(
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      className="size-9 shrink-0"
+                      aria-label={pageT("table.batch.options", "Batch options")}
+                      disabled={batchBusy !== null}
+                      onClick={() => setOpenRowMenu(null)}
+                    >
+                      {batchBusy !== null ? (
+                        <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                      ) : (
+                        <MoreVertical size={16} aria-hidden="true" />
+                      )}
+                    </Button>
+                  )}
+                />
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="flex items-center justify-between gap-3 px-2 py-1.5">
+                      <span>{pageT("table.batch.options", "Batch options")}</span>
+                      <span className="text-[11px] font-normal text-[var(--color-on-surface-variant)]">
+                        {pageT("table.batch.selected", "{{count}} selected", { count: selectedCodes.size })}
+                      </span>
+                    </DropdownMenuLabel>
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    disabled={selectionBusy || selectedRecords.length === 0}
+                    onClick={() => void handleBatchVerify()}
+                  >
+                    {pageT("table.batch.verify", "Verify")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={selectionBusy || enabledSelectedCount === 0}
+                    onClick={() => {
+                      const targets = selectedRecords.filter((record) => record.enabled);
+                      if (targets.length > 0) {
+                        setPendingConfirmation({
+                          action: "disable",
+                          scope: "batch",
+                          records: targets,
+                        });
+                      }
+                    }}
+                  >
+                    {pageT("table.batch.disable", "Disable")}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={selectionBusy || selectedRecords.length === 0}
+                    onClick={() => {
+                      if (selectedRecords.length > 0) {
+                        setPendingConfirmation({
+                          action: "delete",
+                          scope: "batch",
+                          records: [...selectedRecords],
+                        });
+                      }
+                    }}
+                  >
+                    {pageT("table.batch.delete", "Delete")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {batchBusy !== null ? (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  aria-busy="true"
+                  className="inline-flex items-center gap-1.5 text-xs text-[var(--color-on-surface-variant)]"
+                >
+                  <LoaderCircle
+                    size={14}
+                    aria-hidden="true"
+                    className="animate-spin motion-reduce:animate-none"
+                  />
+                  {batchStatusText}
+                </span>
+              ) : null}
             </>
           )}
           emptyState={pageT("table.empty", "No MCP servers match the current filters.")}
           columns={[
             {
+              id: "selection",
+              width: "3rem",
+              headerClassName: "w-12 px-3",
+              cellClassName: "w-12 px-3",
+              header: (
+                <TableSelectionCheckbox
+                  checked={allVisibleSelected}
+                  indeterminate={!allVisibleSelected && someVisibleSelected}
+                  disabled={selectionBusy || pagination.visibleItems.length === 0}
+                  label={pageT("table.selection.allPage", "Select all MCP servers on this page")}
+                  onChange={toggleVisibleSelection}
+                />
+              ),
+              render: (row) => (
+                <TableSelectionCheckbox
+                  checked={selectedCodes.has(row.serverCode)}
+                  disabled={selectionBusy}
+                  label={pageT("table.selection.row", "Select {{name}}", { name: row.name })}
+                  onChange={() => toggleRowSelection(row.serverCode)}
+                />
+              ),
+            },
+            {
               id: "server",
               header: pageT("table.columns.server", "Server"),
-              width: "24%",
+              width: "23%",
               cellClassName: "overflow-hidden",
               render: (row) => (
                 <div className="min-w-0">
@@ -380,7 +853,7 @@ export function PlatformMcpServersPage() {
             {
               id: "transport",
               header: pageT("table.columns.transport", "Transport"),
-              width: "14%",
+              width: "13%",
               render: (row) => (
                 <Badge variant="info">
                   {transportLabel(row.transportKind)}
@@ -390,7 +863,7 @@ export function PlatformMcpServersPage() {
             {
               id: "endpoint",
               header: pageT("table.columns.endpoint", "Endpoint"),
-              width: "24%",
+              width: "23%",
               render: (row) => (
                 <span className="block max-w-full truncate font-mono text-[13px] text-[var(--color-on-surface-variant)]" title={formatPlatformMcpEndpoint(row)}>
                   {formatPlatformMcpEndpoint(row)}
@@ -400,9 +873,9 @@ export function PlatformMcpServersPage() {
             {
               id: "health",
               header: pageT("table.columns.health", "Health"),
-              width: "16%",
+              width: "15%",
               render: (row) => {
-                if (verifyingCode === row.serverCode) {
+                if (verifyingCode === row.serverCode || batchVerifyingCodes.has(row.serverCode)) {
                   return (
                     <span
                       role="status"
@@ -468,10 +941,11 @@ export function PlatformMcpServersPage() {
               header: pageT("table.columns.actions", "Actions"),
               headerClassName: "w-24",
               id: "actions",
-              width: "12%",
+              width: "10%",
               render: (row) => {
                 const isMenuOpen = openRowMenu?.serverCode === row.serverCode;
-                const isBusy = rowBusyCode === row.serverCode;
+                const isRowBusy = rowBusyCode === row.serverCode;
+                const isBusy = isRowBusy || batchBusy !== null;
 
                 return (
                   <div className="flex justify-end">
@@ -480,13 +954,22 @@ export function PlatformMcpServersPage() {
                       variant="ghost"
                       aria-label={pageT("table.actions.open", "Open actions for {{name}}", { name: row.name })}
                       aria-expanded={isMenuOpen}
+                      aria-busy={isRowBusy}
                       disabled={isBusy}
                       onClick={(event) => {
                         event.stopPropagation();
                         toggleRowMenu(row, event.currentTarget);
                       }}
                     >
-                      <MoreHorizontal size={16} aria-hidden="true" />
+                      {isRowBusy ? (
+                        <LoaderCircle
+                          size={16}
+                          aria-hidden="true"
+                          className="animate-spin motion-reduce:animate-none"
+                        />
+                      ) : (
+                        <MoreHorizontal size={16} aria-hidden="true" />
+                      )}
                     </Button>
                   </div>
                 );
@@ -525,7 +1008,18 @@ export function PlatformMcpServersPage() {
             <button
               className="flex w-full items-center gap-[12px] rounded-lg px-3 py-2 text-sm text-[var(--color-on-surface)] hover:bg-[var(--color-hover-surface)]"
               type="button"
-              onClick={() => void handleToggleEnabled(openMenuRow)}
+              onClick={() => {
+                setOpenRowMenu(null);
+                if (openMenuRow.enabled) {
+                  setPendingConfirmation({
+                    action: "disable",
+                    scope: "single",
+                    records: [openMenuRow],
+                  });
+                } else {
+                  void handleToggleEnabled(openMenuRow);
+                }
+              }}
             >
 
               {openMenuRow.enabled ? pageT("table.actions.disable", "Disable") : pageT("table.actions.enable", "Enable")}
@@ -533,7 +1027,14 @@ export function PlatformMcpServersPage() {
             <button
               className="flex w-full items-center gap-[12px] rounded-lg px-3 py-2 text-sm text-[var(--color-error)] hover:bg-[var(--color-error-container)]"
               type="button"
-              onClick={() => void handleDelete(openMenuRow)}
+              onClick={() => {
+                setOpenRowMenu(null);
+                setPendingConfirmation({
+                  action: "delete",
+                  scope: "single",
+                  records: [openMenuRow],
+                });
+              }}
             >
 
               {pageT("table.actions.delete", "Delete")}
@@ -542,7 +1043,74 @@ export function PlatformMcpServersPage() {
           document.body,
         )
         : null}
+
+      <ConfirmDialog
+        open={pendingConfirmation !== null}
+        title={confirmationTitle}
+        description={confirmationDescription}
+        cancelText={pageT("table.batch.cancel", "Cancel")}
+        confirmText={pendingConfirmation?.action === "disable"
+          ? pageT("table.actions.disable", "Disable")
+          : pageT("table.actions.delete", "Delete")}
+        pendingText={pendingConfirmation?.action === "disable"
+          ? pageT("table.confirm.disabling", "Disabling...")
+          : pageT("table.confirm.deleting", "Deleting...")}
+        pending={confirmationPending}
+        onCancel={() => {
+          if (!confirmationPending) setPendingConfirmation(null);
+        }}
+        onConfirm={confirmPendingAction}
+      >
+        <p
+          role="note"
+          className="mt-3 rounded-md border border-[var(--color-warning)]/30 bg-[var(--color-warning-container,var(--color-surface-container))] px-3 py-2 text-xs text-[var(--color-on-warning-container,var(--color-on-surface))]"
+        >
+          {pageT(
+            "table.confirm.impactWarning",
+            "This operation disconnects active MCP connections and may affect agents that are currently running.",
+          )}
+        </p>
+      </ConfirmDialog>
     </>
+  );
+}
+
+function TableSelectionCheckbox({
+  checked,
+  disabled = false,
+  indeterminate = false,
+  label,
+  onChange,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  indeterminate?: boolean;
+  label: string;
+  onChange: (event: ChangeEvent<HTMLInputElement>) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+
+  return (
+    <span
+      className="inline-flex"
+      data-table-selection="true"
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <input
+        ref={ref}
+        aria-label={label}
+        checked={checked}
+        className="size-4 cursor-pointer accent-[var(--color-primary)] disabled:cursor-not-allowed"
+        disabled={disabled}
+        type="checkbox"
+        onChange={onChange}
+      />
+    </span>
   );
 }
 

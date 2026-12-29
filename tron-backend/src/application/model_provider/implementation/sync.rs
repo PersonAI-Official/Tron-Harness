@@ -12,11 +12,11 @@ impl ModelProviderService {
         let sync_run_code = sync_run_code(now);
         {
             let this = self.clone();
-            let worker_provider_code = provider_code.clone();
-            let worker_now = now.clone();
+            let worker_provider_code = provider_code;
+            let worker_now = now;
             let worker_sync_run_code = sync_run_code.clone();
             this.connection.clone().call(move |connection| { let provider_code=worker_provider_code; let now=worker_now; let sync_run_code=worker_sync_run_code;
-            let row = read_connection(&connection, provider_code)?
+            let row = read_connection(connection, provider_code)?
                 .ok_or(ModelProviderError::ConnectionNotReady)?;
             if matches!(
                 row.status,
@@ -38,7 +38,7 @@ impl ModelProviderService {
                     ],
                 )
                 .map_err(|_| ModelProviderError::Storage)?;
-            trim_provider_sync_runs(&connection, provider_code)?;
+            trim_provider_sync_runs(connection, provider_code)?;
 
 Ok(()) },||ModelProviderError::Storage)?
         }
@@ -58,11 +58,11 @@ Ok(()) },||ModelProviderError::Storage)?
                 let completed_at = now_millis();
 
                 let this = self.clone();
-                let worker_provider_code = provider_code.clone();
-                let worker_now = now.clone();
+                let worker_provider_code = provider_code;
+                let worker_now = now;
                 let worker_sync_run_code = sync_run_code.clone();
                 this.connection.clone().call(move |connection| { let provider_code=worker_provider_code; let now=worker_now; let sync_run_code=worker_sync_run_code;
-                let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&connection, rusqlite::TransactionBehavior::Immediate)
+                let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
                     .map_err(|_| ModelProviderError::Storage)?;
                 apply_catalog_snapshot(&transaction, provider_code, &catalog, completed_at)?;
                 apply_multimedia_catalog_snapshot(
@@ -175,9 +175,9 @@ Ok(()) },||ModelProviderError::Storage)?
         let now = now_millis();
 
         let this = self.clone();
-        let worker_provider_code = provider_code.clone();
+        let worker_provider_code = provider_code;
         this.connection.clone().call(move |connection| { let provider_code=worker_provider_code;
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&connection, rusqlite::TransactionBehavior::Immediate)
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| ModelProviderError::Storage)?;
         transaction
             .execute(
@@ -221,10 +221,10 @@ Ok(()) },||ModelProviderError::Storage)?
         transaction
             .commit()
             .map_err(|_| ModelProviderError::Storage)?;
-        let row = read_connection(&connection, provider_code)?;
+        let row = read_connection(connection, provider_code)?;
         Ok(connection_view(
             row,
-            catalog_model_count(&connection, provider_code)?,
+            catalog_model_count(connection, provider_code)?,
         ))
      },||ModelProviderError::Storage)
     }

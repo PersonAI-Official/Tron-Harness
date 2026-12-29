@@ -31,14 +31,13 @@ fn redact_sensitive_line(line: &str) -> String {
         "client_secret",
         "secret",
     ];
-    if let Some(separator) = line.find([':', '=']) {
-        if SENSITIVE_KEYS
+    if let Some(separator) = line.find([':', '='])
+        && SENSITIVE_KEYS
             .iter()
             .any(|key| lowered[..separator].contains(key))
         {
             return format!("{}: [REDACTED]", line[..separator].trim_end());
         }
-    }
     if SENSITIVE_KEYS
         .iter()
         .any(|key| contains_sensitive_assignment(&lowered, key))

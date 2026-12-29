@@ -96,15 +96,14 @@ impl ReactAgent {
         if context.is_owning_assistant() {
             context.model.responses_stateful_enabled = false;
         }
-        if let Some(inspector) = self.directory_inspector.clone() {
-            if crate::application::agent::refresh_execution_context(context, inspector).await? {
+        if let Some(inspector) = self.directory_inspector.clone()
+            && crate::application::agent::refresh_execution_context(context, inspector).await? {
                 // Stateful providers must replay the updated prefix, not retain stale cwd facts.
                 *turn_state = TurnStateAdapter::new(
                     context.model.protocol,
                     context.model.responses_stateful_enabled,
                 );
             }
-        }
         let tool_schema = match turn_state.prepare_tool_schema(
             context.model.protocol,
             &context.tools,
@@ -204,7 +203,7 @@ impl ReactAgent {
         let request_estimate = request_estimate_snapshot(context, &prepared_context);
         let model_attempt_id = eliteforge_agent_core::RunId::new_v4().to_string();
         self.publish_with_payload(
-            &context,
+            context,
             "agent.model.requested",
             BusOutcome::Started,
             Some("model_requested"),
@@ -320,21 +319,20 @@ impl ReactAgent {
         }
         let next_token_usage = response.token_usage().map_or(token_usage, |usage| {
             Some(match token_usage {
-                Some(current) => current.add(usage),
+                Some(current) => current.saturating_add(usage),
                 None => usage,
             })
         });
         for part in &mut response.assistant.parts {
-            if let crate::domain::agent::AgentMessagePart::ToolCall { call_id, .. } = part {
-                if call_id.as_ref().is_none_or(|id| id.is_empty()) {
+            if let crate::domain::agent::AgentMessagePart::ToolCall { call_id, .. } = part
+                && call_id.as_ref().is_none_or(|id| id.is_empty()) {
                     *call_id = Some(format!("call-{}", eliteforge_agent_core::RunId::new_v4()));
                 }
-            }
         }
         let usage_audit =
             usage_audit_snapshot(request_estimate.clone(), &response, next_token_usage);
         self.publish_with_payload(
-            &context,
+            context,
             "agent.model.responded",
             BusOutcome::Completed,
             Some("model_responded"),
@@ -348,7 +346,7 @@ impl ReactAgent {
 
         if let Some(usage) = response.token_usage() {
             token_usage = Some(match token_usage {
-                Some(current) => current.add(usage),
+                Some(current) => current.saturating_add(usage),
                 None => usage,
             });
         }

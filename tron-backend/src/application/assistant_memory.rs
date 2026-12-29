@@ -4,7 +4,7 @@ mod candidates;
 mod service;
 
 pub use artifacts::{artifact_hash, materialize_artifact, read_artifact, validate_artifact};
-pub use candidates::SkillAuthoringContext;
+pub use candidates::{SkillAuthoringContext, SkillAuthoringRequest};
 pub use service::*;
 mod collector;
 pub use collector::AssistantMemorySourceCollector;

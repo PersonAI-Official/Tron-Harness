@@ -1,121 +1,318 @@
+struct PreparedSendAdmission {
+    session: ChatSession,
+    agent: AgentInvocationService,
+    active_run_reservation: crate::application::agent::ActiveRunGuard,
+    _session_run_guard: SessionRunGuard,
+    effective_agent_code: String,
+    assistant_code: Option<String>,
+    channel: ChatMessageChannel,
+    artifact_actions: Vec<crate::domain::chat::ArtifactAction>,
+    user_message: Option<ChatMessage>,
+    invocation: AgentInvocationCommand,
+    resumed_goal: Option<(String, u64)>,
+    context_compaction: bool,
+    supports_user_input_requests: bool,
+    task_code_for_invocation: Option<String>,
+    system_model_id_for_invocation: Option<String>,
+    tools_for_invocation: Vec<crate::domain::agent::EffectiveTool>,
+    resolved_model: AgentModelConfig,
+}
+
+struct PersistedSendOutcome {
+    run: AgentInvocationResult,
+    awaiting_user_input: bool,
+    result_messages: Vec<ChatMessage>,
+    user_input_request: Option<ChatUserInputRequest>,
+}
+
+/// Content and routing fields for a message persisted through `create_message*`.
+pub(super) struct NewChatMessage<'a> {
+    pub(super) session_code: &'a str,
+    pub(super) run_code: Option<String>,
+    pub(super) role: ChatMessageRole,
+    pub(super) channel: ChatMessageChannel,
+    pub(super) actor: &'a str,
+    pub(super) content: &'a str,
+    pub(super) attachments: Vec<ChatMessageAttachment>,
+    pub(super) token_usage: Option<ModelTokenUsage>,
+}
+
+/// Model, caller identity and agent runtime shared by every chat send entry point.
+pub struct SendMessageContext {
+    pub resolved_model: AgentModelConfig,
+    pub user_code: Option<String>,
+    pub locale: Option<String>,
+    pub llm_runtime: Option<LlmRuntimeService>,
+    pub agent: AgentInvocationService,
+}
+
+/// Streaming and background options layered on top of [`SendMessageContext`].
+pub(crate) struct SendStreamParams {
+    pub(crate) sink: Option<ModelStreamSink>,
+    pub(crate) admission_signal: Option<tokio::sync::oneshot::Sender<()>>,
+    pub(crate) goal_resume: Option<(String, u64)>,
+}
+
 impl ChatService {
-    pub async fn send_message(
+    pub fn send_message(
         &self,
         session_code: &str,
         command: SendChatMessageCommand,
-        resolved_model: AgentModelConfig,
-        user_code: Option<String>,
-        locale: Option<String>,
-        llm_runtime: Option<LlmRuntimeService>,
-        agent: AgentInvocationService,
-    ) -> Result<ChatSendResult, ChatSendError> {
-        self.send_message_inner(
+        context: SendMessageContext,
+    ) -> impl std::future::Future<Output = Result<ChatSendResult, ChatSendError>> {
+        self.send_message_inner::<()>(
             session_code,
             command,
-            resolved_model,
-            user_code,
-            locale,
-            llm_runtime,
-            agent,
-            None,
-            None,
+            context,
+            SendStreamParams {
+                sink: None,
+                admission_signal: None,
+                goal_resume: None,
+            },
             None,
         )
-        .await
     }
 
-    pub async fn send_message_stream(
+    pub fn send_message_stream(
         &self,
         session_code: &str,
         command: SendChatMessageCommand,
-        resolved_model: AgentModelConfig,
-        user_code: Option<String>,
-        locale: Option<String>,
-        llm_runtime: Option<LlmRuntimeService>,
-        agent: AgentInvocationService,
+        context: SendMessageContext,
         sink: ModelStreamSink,
-    ) -> Result<ChatSendResult, ChatSendError> {
-        self.send_message_inner(
+    ) -> impl std::future::Future<Output = Result<ChatSendResult, ChatSendError>> {
+        self.send_message_inner::<()>(
             session_code,
             command,
-            resolved_model,
-            user_code,
-            locale,
-            llm_runtime,
-            agent,
-            Some(sink),
-            None,
+            context,
+            SendStreamParams {
+                sink: Some(sink),
+                admission_signal: None,
+                goal_resume: None,
+            },
             None,
         )
-        .await
     }
 
-    pub(crate) async fn send_background_message(
-        &self, session_code: &str, command: SendChatMessageCommand,
-        resolved_model: AgentModelConfig, user_code: Option<String>, locale: String,
-        agent: AgentInvocationService,
+    pub(crate) fn send_background_message(
+        &self,
+        session_code: &str,
+        command: SendChatMessageCommand,
+        context: SendMessageContext,
         presentation: &crate::application::agent::AgentAguiStreamService,
         admission_signal: Option<tokio::sync::oneshot::Sender<()>>,
-    ) -> Result<ChatSendResult, ChatSendError> {
-        self.send_background_goal_message(session_code, command, resolved_model, user_code,
-            locale, agent, presentation, admission_signal, None).await
+    ) -> impl std::future::Future<Output = Result<ChatSendResult, ChatSendError>> {
+        self.send_background_goal_message(
+            session_code,
+            command,
+            context,
+            presentation,
+            admission_signal,
+            None,
+        )
     }
 
-    pub(crate) async fn send_background_goal_message(
+    pub(crate) fn send_background_goal_message(
         &self,
         session_code: &str,
         command: SendChatMessageCommand,
-        resolved_model: AgentModelConfig,
-        user_code: Option<String>,
-        locale: String,
-        agent: AgentInvocationService,
+        context: SendMessageContext,
         presentation: &crate::application::agent::AgentAguiStreamService,
         admission_signal: Option<tokio::sync::oneshot::Sender<()>>,
         goal_resume: Option<(String, u64)>,
-    ) -> Result<ChatSendResult, ChatSendError> {
-        let _watch = presentation.watch(session_code);
-        self.send_message_inner(
+    ) -> impl std::future::Future<Output = Result<ChatSendResult, ChatSendError>> {
+        self.send_streamed_message(
             session_code,
             command,
+            context,
+            Some(presentation),
+            SendStreamParams {
+                sink: Some(std::sync::Arc::new(|_| {})),
+                admission_signal,
+                goal_resume,
+            },
+        )
+    }
+
+    /// Unified streamed entry point for HTTP streaming, task execution and goal resume.
+    /// The presentation watch guard stays alive for the whole send, including continuations.
+    pub(crate) fn send_streamed_message(
+        &self,
+        session_code: &str,
+        command: SendChatMessageCommand,
+        context: SendMessageContext,
+        presentation: Option<&crate::application::agent::AgentAguiStreamService>,
+        stream: SendStreamParams,
+    ) -> impl std::future::Future<Output = Result<ChatSendResult, ChatSendError>> {
+        let watch = presentation.and_then(|service| service.watch(session_code));
+        self.send_message_inner(session_code, command, context, stream, watch)
+    }
+
+    async fn send_message_inner<W>(
+        &self,
+        session_code: &str,
+        command: SendChatMessageCommand,
+        context: SendMessageContext,
+        stream: SendStreamParams,
+        _watch: Option<W>,
+    ) -> Result<ChatSendResult, ChatSendError> {
+        let SendMessageContext {
             resolved_model,
             user_code,
-            Some(locale),
-            None,
+            locale,
+            llm_runtime,
             agent,
-            Some(std::sync::Arc::new(|_| {})),
+        } = context;
+        let SendStreamParams {
+            sink,
             admission_signal,
             goal_resume,
+        } = stream;
+        let PreparedSendAdmission {
+            session,
+            agent,
+            active_run_reservation,
+            _session_run_guard,
+            effective_agent_code,
+            assistant_code,
+            channel,
+            artifact_actions,
+            user_message,
+            invocation,
+            resumed_goal,
+            context_compaction,
+            supports_user_input_requests,
+            task_code_for_invocation,
+            system_model_id_for_invocation,
+            tools_for_invocation,
+            resolved_model,
+        } = self.prepare_send_admission(
+            session_code,
+            command,
+            SendMessageContext {
+                resolved_model,
+                user_code: user_code.clone(),
+                locale: locale.clone(),
+                llm_runtime,
+                agent,
+            },
+            goal_resume,
+        )?;
+        if let Some(signal) = admission_signal {
+            let _ = signal.send(());
+        }
+        let invocation_result = agent
+            .invoke_reserved_with_stream(
+                invocation,
+                user_code.clone(),
+                locale.clone(),
+                sink,
+                active_run_reservation,
+            )
+            .await;
+        let run = match invocation_result {
+            Ok(run) => run,
+            Err(error) => {
+                if let Some((goal_code, revision)) = resumed_goal
+                    && let Some(memory) = &self.execution_memory {
+                        // CAS prevents an old failure from undoing a later user decision.
+                        if let Err(pause_error) =
+                            memory.fail_goal_resume(session_code, &goal_code, revision)
+                        {
+                            tracing::warn!(
+                                session_code,
+                                ?pause_error,
+                                "could not pause failed goal resume"
+                            );
+                        }
+                    }
+                return Err(ChatSendError::Agent(error));
+            }
+        };
+        let PersistedSendOutcome {
+            mut run,
+            awaiting_user_input,
+            mut result_messages,
+            mut user_input_request,
+        } = self.persist_invocation_outcome(
+            session_code,
+            channel,
+            &artifact_actions,
+            user_message,
+            &effective_agent_code,
+            run,
+        )?;
+        let locale_str =
+            crate::shared::locale::SupportedLocale::from_request(locale.as_deref()).as_str();
+        if !awaiting_user_input
+            && !context_compaction
+            && let Some(short_term_memory) = agent.short_term_memory()
+        {
+            // The goal driver is an independent Agent subsystem with its own
+            // context preparation; keep its future behind a heap boundary so
+            // the chat send state machine only carries the send itself.
+            let goal_result = Box::pin(self.run_goal_continuations(
+                session_code,
+                &session,
+                &effective_agent_code,
+                task_code_for_invocation,
+                system_model_id_for_invocation,
+                resolved_model,
+                tools_for_invocation,
+                user_code,
+                locale,
+                agent,
+                short_term_memory,
+                run.clone(),
+                run.system_agent_session_id.clone(),
+                supports_user_input_requests,
+            ))
+            .await?;
+            goal_result.merge_into(&mut run, &mut result_messages, &mut user_input_request);
+        }
+        self.finalize_send_result(
+            session_code,
+            assistant_code.as_deref(),
+            run,
+            result_messages,
+            user_input_request,
+            locale_str,
         )
-        .await
     }
 
-    async fn send_message_inner(
+    /// Validate the request, admit the run and persist the user-side effects before invocation.
+    /// Pure synchronous work so the async state machine only carries what it needs across awaits.
+    fn prepare_send_admission(
         &self,
         session_code: &str,
         command: SendChatMessageCommand,
-        resolved_model: AgentModelConfig,
-        user_code: Option<String>,
-        locale: Option<String>,
-        llm_runtime: Option<LlmRuntimeService>,
-        agent: AgentInvocationService,
-        sink: Option<ModelStreamSink>,
-        admission_signal: Option<tokio::sync::oneshot::Sender<()>>,
+        context: SendMessageContext,
         goal_resume: Option<(String, u64)>,
-    ) -> Result<ChatSendResult, ChatSendError> {
-
+    ) -> Result<PreparedSendAdmission, ChatSendError> {
+        let SendMessageContext {
+            resolved_model,
+            user_code,
+            locale,
+            llm_runtime,
+            agent,
+        } = context;
         let artifact_actions = command
             .client_capabilities
             .as_ref()
             .and_then(|capabilities| capabilities.artifacts.as_ref())
             .map(|capabilities| capabilities.actions.clone())
             .unwrap_or_else(|| crate::domain::chat::ArtifactAction::PORTABLE.to_vec());
-        eliteforge_agent_core::validate_annotations(&command.annotations).map_err(|_| ChatSendError::Chat(ChatError::AnnotationsInvalid))?;
+        eliteforge_agent_core::validate_annotations(&command.annotations)
+            .map_err(|_| ChatSendError::Chat(ChatError::AnnotationsInvalid))?;
         let annotations = command.annotations;
         let content = normalized_optional(command.content).unwrap_or_default();
         let context_compaction = content.trim().eq_ignore_ascii_case("/compact");
         let attachments =
             normalize_chat_attachments(command.attachments).map_err(ChatSendError::Chat)?;
-        if content.is_empty() && attachments.is_empty() && annotations.is_empty() && command.resume.is_empty() {
+        if content.is_empty()
+            && attachments.is_empty()
+            && annotations.is_empty()
+            && command.resume.is_empty()
+        {
             return Err(ChatSendError::Chat(ChatError::MessageRequired));
         }
         let session = self
@@ -125,17 +322,30 @@ impl ChatService {
         if session.status != crate::domain::chat::ChatSessionStatus::Active {
             return Err(ChatSendError::Chat(ChatError::SessionArchived));
         }
-        self.repository().validate_annotation_sources(session_code, &annotations).map_err(ChatSendError::Chat)?;
+        self.repository()
+            .validate_annotation_sources(session_code, &annotations)
+            .map_err(ChatSendError::Chat)?;
         // Platform-special sessions (__assistant:*, __knowledge:*) stay bound to their persisted agent.
-        let assistant_code = session.source_code.as_deref().and_then(|source| source.strip_prefix("__assistant:"));
+        let assistant_code = session
+            .source_code
+            .as_deref()
+            .and_then(|source| source.strip_prefix("__assistant:"))
+            .map(str::to_owned);
         let goal = super::composer_input::goal_objective(&content).map_err(ChatSendError::Chat)?;
-        let autonomous_goal = goal.is_some() || goal_resume.is_some()
-            || self.execution_memory.as_ref().map(|memory| memory.get_active_goal(session_code))
-                .transpose().map_err(super::composer_input::goal_error).map_err(ChatSendError::Chat)?
-                .flatten().is_some();
+        let autonomous_goal = goal.is_some()
+            || goal_resume.is_some()
+            || self
+                .execution_memory
+                .as_ref()
+                .map(|memory| memory.get_active_goal(session_code))
+                .transpose()
+                .map_err(super::composer_input::goal_error)
+                .map_err(ChatSendError::Chat)?
+                .flatten()
+                .is_some();
         let execution_mode = if session.plan_mode {
             crate::domain::agent::ToolExecutionMode::Plan
-        } else if autonomous_goal || assistant_code == Some("memory-assistant") {
+        } else if autonomous_goal || assistant_code.as_deref() == Some("memory-assistant") {
             // Memory maintenance runs unattended; auto-approve Ask tools while
             // the platform policy continues to deny tools configured as No.
             crate::domain::agent::ToolExecutionMode::AutoApprove
@@ -143,17 +353,28 @@ impl ChatService {
             session.execution_mode
         };
         let agent = agent.with_tool_execution_mode(execution_mode);
-        let agent = if let Some(assistant_code) = assistant_code {
-            let service = agent.with_collaboration_owner(crate::domain::agent::AgentCollaborationOwner {
-                kind: "ASSISTANT".into(), code: assistant_code.into(), origin_session_code: Some(session.session_code.clone()), task_code: session.task_code.clone(),
-            });
+        let agent = if let Some(assistant_code) = assistant_code.as_deref() {
+            let service = agent.with_collaboration_owner(
+                crate::domain::agent::AgentCollaborationOwner {
+                    kind: "ASSISTANT".into(),
+                    code: assistant_code.into(),
+                    origin_session_code: Some(session.session_code.clone()),
+                    task_code: session.task_code.clone(),
+                },
+            );
             service.with_platform_scope()
-        } else { agent };
+        } else {
+            agent
+        };
         let (attachments, invocation_attachments) = self
             .prepare_session_attachments(&session, attachments)
             .map_err(ChatSendError::Chat)?;
         let prompt = if command.resume.is_empty() {
-            if !annotations.is_empty() { content.clone() } else { agent_prompt_for_content(&content) }
+            if !annotations.is_empty() {
+                content.clone()
+            } else {
+                agent_prompt_for_content(&content)
+            }
         } else {
             resume_prompt(&command.resume)
         };
@@ -177,10 +398,16 @@ impl ChatService {
             normalized_optional(command.agent_code.clone()).or(session.agent_code.clone())
         }
         .unwrap_or_else(|| MAIN_AGENT_CODE.to_string());
-        let requested_skills = self.authorize_requested_skills(&effective_agent_code, &command.requested_skills)
+        let requested_skills = self
+            .authorize_requested_skills(&effective_agent_code, &command.requested_skills)
             .map_err(ChatSendError::Chat)?;
-        if goal.is_some() { self.ensure_goal_agent(&effective_agent_code).map_err(ChatSendError::Chat)?; }
-        let runtime_type = agent.runtime_type_for_admission(&workspace_code, &effective_agent_code).map_err(ChatSendError::Agent)?;
+        if goal.is_some() {
+            self.ensure_goal_agent(&effective_agent_code)
+                .map_err(ChatSendError::Chat)?;
+        }
+        let runtime_type = agent
+            .runtime_type_for_admission(&workspace_code, &effective_agent_code)
+            .map_err(ChatSendError::Agent)?;
         let reservation = self.reserve_run(
             session_code,
             command.run_code.clone(),
@@ -193,33 +420,44 @@ impl ChatService {
         let _session_run_guard = acquire_session_run(self.coordinator_namespace, session_code)?;
         // The session was initially read before run admission. A location
         // change may have completed in that gap; never execute with that stale scope.
-        let admitted = self.repository().get_session(session_code).map_err(ChatSendError::Chat)?;
-        if admitted.status != session.status || admitted.project_code != session.project_code
+        let admitted = self
+            .repository()
+            .get_session(session_code)
+            .map_err(ChatSendError::Chat)?;
+        if admitted.status != session.status
+            || admitted.project_code != session.project_code
             || admitted.directory_code != session.directory_code
             || admitted.working_directory_code != session.working_directory_code
         {
             return Err(ChatSendError::Chat(ChatError::SessionLocationChanged));
         }
-        self.ensure_session_directory_available(session_code).map_err(ChatSendError::Chat)?;
+        self.ensure_session_directory_available(session_code)
+            .map_err(ChatSendError::Chat)?;
         let mapped_runtime_session_id = self
             .repository()
             .runtime_session_id(session_code, runtime_adapter_key, &effective_agent_code)
             .map_err(ChatSendError::Chat)?;
         if let Some(objective) = goal {
-            self.apply_goal_command(session_code, objective, user_code.clone()).map_err(ChatSendError::Chat)?;
+            self.apply_goal_command(session_code, objective, user_code.clone())
+                .map_err(ChatSendError::Chat)?;
         }
-        let user_message = if transcript_user_content.is_empty() && attachments.is_empty() && annotations.is_empty() {
+        let user_message = if transcript_user_content.is_empty()
+            && attachments.is_empty()
+            && annotations.is_empty()
+        {
             None
         } else {
             Some(self.create_message_with_skills(
-                session_code,
-                (!command.resume.is_empty()).then(|| run_code.clone()),
-                ChatMessageRole::User,
-                channel,
-                agent.runtime_input_actor().unwrap_or("User"),
-                &transcript_user_content,
-                attachments.clone(),
-                None,
+                NewChatMessage {
+                    session_code,
+                    run_code: (!command.resume.is_empty()).then(|| run_code.clone()),
+                    role: ChatMessageRole::User,
+                    channel,
+                    actor: agent.runtime_input_actor().unwrap_or("User"),
+                    content: &transcript_user_content,
+                    attachments: attachments.clone(),
+                    token_usage: None,
+                },
                 requested_skills.clone(),
                 annotations.clone(),
             )?)
@@ -249,7 +487,11 @@ impl ChatService {
             });
         }
         let project_scope = self
-            .invocation_execution_scope(&session, command.workspace_code.as_deref(), !command.resume.is_empty())
+            .invocation_execution_scope(
+                &session,
+                command.workspace_code.as_deref(),
+                !command.resume.is_empty(),
+            )
             .map_err(ChatSendError::Chat)?;
         let task_code_for_invocation = command.task_code.or(session.task_code.clone());
         let supports_user_input_requests = command
@@ -280,71 +522,79 @@ impl ChatService {
             tools: tools_for_invocation.clone(),
             attachments: invocation_attachments,
             page_context: command.page_context,
+            navigation_domain_code: command.navigation_domain_code,
             supports_user_input_requests,
             transcript_input_kind: None,
             transcript_input_metadata: Some(json!({"annotations": annotations, "requestedSkills": requested_skills, "resume": command.resume, "a2uiClientCapabilities":command.client_capabilities.and_then(|c|c.a2ui),"a2uiMetadata":command.a2ui_metadata,"contextCompaction": context_compaction})),
         };
         let resumed_goal = if let Some((goal_code, revision)) = goal_resume {
-            self.ensure_goal_agent(&effective_agent_code).map_err(ChatSendError::Chat)?;
-            let memory = self.execution_memory.as_ref().ok_or(ChatSendError::Chat(ChatError::GoalCommandUnavailable))?;
-            let view = memory.resume_goal_at_revision(crate::application::short_term_memory::GoalSessionCommand {
-                session_code: session_code.into(), goal_code: Some(goal_code.clone()),
-            }, revision).map_err(super::composer_input::goal_error).map_err(ChatSendError::Chat)?;
+            self.ensure_goal_agent(&effective_agent_code)
+                .map_err(ChatSendError::Chat)?;
+            let memory = self
+                .execution_memory
+                .as_ref()
+                .ok_or(ChatSendError::Chat(ChatError::GoalCommandUnavailable))?;
+            let view = memory
+                .resume_goal_at_revision(
+                    crate::application::short_term_memory::GoalSessionCommand {
+                        session_code: session_code.into(),
+                        goal_code: Some(goal_code.clone()),
+                    },
+                    revision,
+                )
+                .map_err(super::composer_input::goal_error)
+                .map_err(ChatSendError::Chat)?;
             Some((goal_code, view.goal.revision as u64))
-        } else { None };
-        if let Some(signal) = admission_signal {
-            let _ = signal.send(());
-        }
-        let invocation_result = if let Some(sink) = sink {
-            agent
-                .invoke_stream_reserved(
-                    invocation,
-                    user_code.clone(),
-                    locale.clone(),
-                    sink,
-                    active_run_reservation,
-                )
-                .await
         } else {
-            agent
-                .invoke_reserved(
-                    invocation,
-                    user_code.clone(),
-                    locale.clone(),
-                    active_run_reservation,
-                )
-                .await
+            None
         };
-        let mut run = match invocation_result {
-            Ok(run) => run,
-            Err(error) => {
-                if let Some((goal_code, revision)) = resumed_goal {
-                    if let Some(memory) = &self.execution_memory {
-                        // CAS prevents an old failure from undoing a later user decision.
-                        if let Err(pause_error) = memory.fail_goal_resume(session_code, &goal_code, revision) {
-                            tracing::warn!(session_code, ?pause_error, "could not pause failed goal resume");
-                        }
-                    }
-                }
-                return Err(ChatSendError::Agent(error));
-            }
-        };
+        Ok(PreparedSendAdmission {
+            session,
+            agent,
+            active_run_reservation,
+            _session_run_guard,
+            effective_agent_code,
+            assistant_code,
+            channel,
+            artifact_actions,
+            user_message,
+            invocation,
+            resumed_goal,
+            context_compaction,
+            supports_user_input_requests,
+            task_code_for_invocation,
+            system_model_id_for_invocation,
+            tools_for_invocation,
+            resolved_model,
+        })
+    }
+
+    /// Persist the assistant outcome and session run state after a successful invocation.
+    fn persist_invocation_outcome(
+        &self,
+        session_code: &str,
+        channel: ChatMessageChannel,
+        artifact_actions: &[crate::domain::chat::ArtifactAction],
+        user_message: Option<ChatMessage>,
+        effective_agent_code: &str,
+        run: AgentInvocationResult,
+    ) -> Result<PersistedSendOutcome, ChatSendError> {
         let awaiting_user_input = run.status == "AWAITING_USER_INPUT";
         let (assistant_content, user_input_request) = if awaiting_user_input {
             paused_run_presentation(&run)?
         } else {
             (run.final_output.clone(), None)
         };
-        let mut assistant_message = self.create_message(
+        let mut assistant_message = self.create_message(NewChatMessage {
             session_code,
-            Some(run.run_code.clone()),
-            ChatMessageRole::Assistant,
+            run_code: Some(run.run_code.clone()),
+            role: ChatMessageRole::Assistant,
             channel,
-            "Assistant",
-            &assistant_content,
-            Vec::new(),
-            run.token_usage,
-        )?;
+            actor: "Assistant",
+            content: &assistant_content,
+            attachments: Vec::new(),
+            token_usage: run.token_usage,
+        })?;
         if !run.artifact_records.is_empty() {
             self.repository()
                 .append_artifacts(
@@ -357,13 +607,18 @@ impl ChatService {
             assistant_message.artifacts =
                 crate::domain::chat::ChatArtifacts::from_records_with_actions(
                     &run.artifact_records,
-                    &artifact_actions,
+                    artifact_actions,
                 );
         }
         let mut result_messages = user_message.into_iter().collect::<Vec<_>>();
         result_messages.push(assistant_message.clone());
-        let mut user_input_request = if let Some(raw) = user_input_request {
-            Some(self.persist_user_input_request(session_code, &run, &assistant_message, raw)?)
+        let user_input_request = if let Some(raw) = user_input_request {
+            Some(self.persist_user_input_request(
+                session_code,
+                &run,
+                &assistant_message,
+                raw,
+            )?)
         } else {
             None
         };
@@ -373,7 +628,7 @@ impl ChatService {
                 .upsert_runtime_session(
                     session_code,
                     run.runtime_adapter_key.as_str(),
-                    &effective_agent_code,
+                    effective_agent_code,
                     runtime_session_id,
                     Some(run.run_code.as_str()),
                     &updated_at,
@@ -385,41 +640,37 @@ impl ChatService {
                 session_code,
                 &run.run_code,
                 run.status,
-                Some(effective_agent_code.as_str()),
+                Some(effective_agent_code),
                 run.system_agent_session_id.as_deref(),
                 &updated_at,
             )
             .map_err(ChatSendError::Chat)?;
-        let locale_str = crate::shared::locale::SupportedLocale::from_request(locale.as_deref()).as_str();
-        if !awaiting_user_input && !context_compaction && let Some(short_term_memory) = agent.short_term_memory() {
-            let goal_result = self
-                .run_goal_continuations(
-                    session_code,
-                    &session,
-                    &effective_agent_code,
-                    task_code_for_invocation,
-                    system_model_id_for_invocation,
-                    resolved_model,
-                    tools_for_invocation,
-                    user_code,
-                    locale,
-                    agent,
-                    short_term_memory,
-                    run.clone(),
-                    run.system_agent_session_id.clone(),
-                    supports_user_input_requests,
-                )
-                .await?;
-            goal_result.merge_into(&mut run, &mut result_messages, &mut user_input_request);
-        }
+        Ok(PersistedSendOutcome {
+            run,
+            awaiting_user_input,
+            result_messages,
+            user_input_request,
+        })
+    }
+
+    /// Reload the session and emit awaiting-input notifications before building the send result.
+    fn finalize_send_result(
+        &self,
+        session_code: &str,
+        assistant_code: Option<&str>,
+        run: AgentInvocationResult,
+        result_messages: Vec<ChatMessage>,
+        user_input_request: Option<ChatUserInputRequest>,
+        locale: &str,
+    ) -> Result<ChatSendResult, ChatSendError> {
         let updated_session = self
             .repository()
             .get_session(session_code)
             .map_err(ChatSendError::Chat)?;
         if let Some(assistants) = self.assistants.get() {
-            if let Err(error) = assistants
-                .resolve_notifications_by_dedup_prefix(&format!("chat-awaiting-input:{session_code}:"))
-            {
+            if let Err(error) = assistants.resolve_notifications_by_dedup_prefix(&format!(
+                "chat-awaiting-input:{session_code}:"
+            )) {
                 tracing::warn!(%error, session_code, "failed to resolve prior interaction notifications");
             }
             if run.status == "AWAITING_USER_INPUT" {
@@ -429,7 +680,7 @@ impl ChatService {
                     assistant_code,
                     &run,
                     user_input_request.as_ref(),
-                    locale_str,
+                    locale,
                 );
             }
         }
@@ -538,25 +789,27 @@ impl ChatService {
 
     pub(super) fn create_message(
         &self,
-        session_code: &str,
-        run_code: Option<String>,
-        role: ChatMessageRole,
-        channel: ChatMessageChannel,
-        actor: &str,
-        content: &str,
-        attachments: Vec<ChatMessageAttachment>,
-        token_usage: Option<ModelTokenUsage>,
+        message: NewChatMessage<'_>,
     ) -> Result<ChatMessage, ChatSendError> {
-        self.create_message_with_skills(session_code, run_code, role, channel, actor, content, attachments, token_usage, Vec::new(), Vec::new())
+        self.create_message_with_skills(message, Vec::new(), Vec::new())
     }
 
     pub(super) fn create_message_with_skills(
-        &self, session_code: &str, run_code: Option<String>, role: ChatMessageRole,
-        channel: ChatMessageChannel, actor: &str, content: &str,
-        attachments: Vec<ChatMessageAttachment>, token_usage: Option<ModelTokenUsage>,
+        &self,
+        message: NewChatMessage<'_>,
         requested_skills: Vec<String>,
         annotations: Vec<eliteforge_agent_core::MessageAnnotation>,
     ) -> Result<ChatMessage, ChatSendError> {
+        let NewChatMessage {
+            session_code,
+            run_code,
+            role,
+            channel,
+            actor,
+            content,
+            attachments,
+            token_usage,
+        } = message;
         let id = self
             .id_provider
             .next_id()

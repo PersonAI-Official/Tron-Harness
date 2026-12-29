@@ -1,5 +1,6 @@
 import { requestApi } from "@/shared/api/httpClient";
 import type {
+  DomainMainAgentPromptMode,
   NavigationAdminDomain,
   NavigationAdminMenu,
   NavigationAdminMenuTree,
@@ -55,6 +56,8 @@ export interface NavigationDomainPayload {
   enabled: boolean;
   isDefault: boolean;
   position: number;
+  mainAgentPromptMode: DomainMainAgentPromptMode;
+  mainAgentPrompt: string;
 }
 
 export interface NavigationMenuPayload {

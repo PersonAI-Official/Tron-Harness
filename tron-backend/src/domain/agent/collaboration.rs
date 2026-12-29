@@ -203,11 +203,13 @@ impl CollaborationRun {
         workspace_code: String,
         conversation_code: Option<String>,
         user_code: Option<String>,
-        objective: String,
         run_code: String,
         plan_step: AgentRunPlanStep,
         created_at: String,
     ) -> Self {
+        // The plan step's input is the same objective the orchestrator planned;
+        // deriving it here keeps the compatibility record from duplicating it.
+        let objective = plan_step.input.clone();
         let mut step = CollaborationStep::from_plan(plan_step, created_at.clone());
         step.mark_running(run_code, created_at.clone());
 

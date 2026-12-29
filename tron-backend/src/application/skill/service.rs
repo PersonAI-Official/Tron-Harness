@@ -14,6 +14,7 @@ use crate::{
 };
 
 mod approved_artifact;
+pub use approved_artifact::ApprovedArtifactInstall;
 mod assignments;
 mod lock_file;
 mod parser;

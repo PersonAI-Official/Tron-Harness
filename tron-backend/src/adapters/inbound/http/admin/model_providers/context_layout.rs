@@ -272,7 +272,7 @@ fn format_percentage(bps: u32) -> String {
     let frac = bps % 100;
     if frac == 0 {
         format!("{whole}%")
-    } else if frac % 10 == 0 {
+    } else if frac.is_multiple_of(10) {
         format!("{whole}.{}%", frac / 10)
     } else {
         format!("{whole}.{frac:02}%")
@@ -324,7 +324,10 @@ fn build_layout(
                     ),
                     None => {
                         let text = entry.metadata.resolve(locale.as_str());
-                        (text.display_name, text.description)
+                        (
+                            super::translate_metadata_text(locale.as_str(), text.display_name),
+                            super::translate_metadata_text(locale.as_str(), text.description),
+                        )
                     }
                 },
                 None => (id.clone(), String::new()),
@@ -341,8 +344,14 @@ fn build_layout(
                     let text = metadata.resolve(locale.as_str());
                     ContextLayoutCompressionVo {
                         id: metadata.id.clone(),
-                        display_name: text.display_name,
-                        description: text.description,
+                        display_name: super::translate_metadata_text(
+                            locale.as_str(),
+                            text.display_name,
+                        ),
+                        description: super::translate_metadata_text(
+                            locale.as_str(),
+                            text.description,
+                        ),
                     }
                 });
             if let Some(item) = contributors.get(&id) {

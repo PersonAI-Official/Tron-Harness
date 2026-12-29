@@ -233,6 +233,9 @@ async fn enqueue_capability_operation(
                 tron_i18n::t!("capabilities.queue.full", locale = &auth.locale).into_owned(),
             );
         }
+        Err(CapabilityQueueEnqueueError::Conflict(message)) => {
+            return failure(StatusCode::CONFLICT, "CAPABILITY_QUEUE_CONFLICT", message);
+        }
         Err(CapabilityQueueEnqueueError::Unavailable(error)) => {
             tracing::warn!(%error, "capability queue enqueue failed");
             return failure(
@@ -244,11 +247,10 @@ async fn enqueue_capability_operation(
     };
     // When the queue was empty and every Agent is idle this single pass keeps
     // the existing click-to-apply behaviour. A busy queue waits for the runner.
-    if was_empty && state.agent_framework.external_idle() {
-        if let Err(error) = state.agent_framework.process_capability_queue(1).await {
+    if was_empty && state.agent_framework.external_idle()
+        && let Err(error) = state.agent_framework.process_capability_queue(1).await {
             tracing::warn!(%error, "capability queue immediate pass failed");
         }
-    }
     let (status, error, code) = match state.agent_framework.capability_queue_outcome(&item.id) {
         Ok(CapabilityQueueOutcome::Succeeded) => ("succeeded", None, None),
         Ok(CapabilityQueueOutcome::Failed { error, code }) => ("failed", Some(error), code),

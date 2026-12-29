@@ -28,22 +28,42 @@ pub(super) struct ValidatedTransportDefinition {
     pub skills_enabled: bool,
 }
 
+pub(super) struct TransportDefinitionInput {
+    pub(super) transport_kind: McpServerTransportKind,
+    pub(super) url: String,
+    pub(super) auth_kind: McpServerAuthKind,
+    pub(super) auth_payload: Option<Value>,
+    pub(super) headers: BTreeMap<String, String>,
+    pub(super) headers_variable_refs: BTreeMap<String, String>,
+    pub(super) command: String,
+    pub(super) args: Vec<String>,
+    pub(super) env_variable_refs: BTreeMap<String, String>,
+    pub(super) env_passthrough_refs: Vec<String>,
+    pub(super) working_directory: Option<String>,
+    pub(super) fallback_url: Option<String>,
+    pub(super) elicitation_mode: McpElicitationMode,
+    pub(super) skills_enabled: bool,
+}
+
 pub(super) fn validate_transport_definition(
-    transport_kind: McpServerTransportKind,
-    url: String,
-    auth_kind: McpServerAuthKind,
-    auth_payload: Option<Value>,
-    headers: BTreeMap<String, String>,
-    headers_variable_refs: BTreeMap<String, String>,
-    command: String,
-    args: Vec<String>,
-    env_variable_refs: BTreeMap<String, String>,
-    env_passthrough_refs: Vec<String>,
-    working_directory: Option<String>,
-    fallback_url: Option<String>,
-    elicitation_mode: McpElicitationMode,
-    skills_enabled: bool,
+    input: TransportDefinitionInput,
 ) -> Result<ValidatedTransportDefinition, McpError> {
+    let TransportDefinitionInput {
+        transport_kind,
+        url,
+        auth_kind,
+        auth_payload,
+        headers,
+        headers_variable_refs,
+        command,
+        args,
+        env_variable_refs,
+        env_passthrough_refs,
+        working_directory,
+        fallback_url,
+        elicitation_mode,
+        skills_enabled,
+    } = input;
     match transport_kind {
         McpServerTransportKind::StreamableHttp => {
             if !command.trim().is_empty()
@@ -203,7 +223,9 @@ pub(super) fn resolve_http_headers(
         headers.insert(header_name.clone(), value);
     }
     match server.auth_kind {
-        McpServerAuthKind::None | McpServerAuthKind::ExternalAccount | McpServerAuthKind::McpOAuth => {}
+        McpServerAuthKind::None
+        | McpServerAuthKind::ExternalAccount
+        | McpServerAuthKind::McpOAuth => {}
         McpServerAuthKind::BearerStatic => {
             let token_ref = server
                 .auth_payload
@@ -353,7 +375,9 @@ fn validate_auth_payload(
         }
         McpServerAuthKind::ExternalAccount => {
             let payload = auth_payload.ok_or(McpError::InvalidServerDefinition)?;
-            let object = payload.as_object().ok_or(McpError::InvalidServerDefinition)?;
+            let object = payload
+                .as_object()
+                .ok_or(McpError::InvalidServerDefinition)?;
             let account_kind = object
                 .get("accountKind")
                 .and_then(Value::as_str)
@@ -361,10 +385,7 @@ fn validate_auth_payload(
                 .filter(|value| !value.is_empty())
                 .ok_or(McpError::InvalidServerDefinition)?;
             let mut normalized = serde_json::Map::new();
-            normalized.insert(
-                "accountKind".into(),
-                Value::String(account_kind.to_owned()),
-            );
+            normalized.insert("accountKind".into(), Value::String(account_kind.to_owned()));
             if let Some(scopes) = object.get("scopes") {
                 normalized.insert("scopes".into(), validate_scope_list(scopes)?);
             }
@@ -374,7 +395,9 @@ fn validate_auth_payload(
             let Some(payload) = auth_payload else {
                 return Ok(Some(serde_json::json!({})));
             };
-            let object = payload.as_object().ok_or(McpError::InvalidServerDefinition)?;
+            let object = payload
+                .as_object()
+                .ok_or(McpError::InvalidServerDefinition)?;
             // Server-managed discovery output is preserved across edits by the
             // service layer; validation only checks caller-controlled fields.
             let mut normalized = serde_json::Map::new();
@@ -434,5 +457,5 @@ fn validate_scope_list(value: &Value) -> Result<Value, McpError> {
             scopes.push(scope);
         }
     }
-    Ok(serde_json::to_value(scopes).map_err(|_| McpError::InvalidServerDefinition)?)
+    serde_json::to_value(scopes).map_err(|_| McpError::InvalidServerDefinition)
 }

@@ -1,6 +1,6 @@
 # Shared Chat, Composer, A2UI, and Motion
 
-Tron installs `@personai/agent-ui-*` public packages from npm; the current repository depends on `1.0.0-preview.41`, as specified by the unified version in `tron-frontend/package.json`. Theme packs can write colors and control variables into `variants.light`, `variants.dark`, or `layout` inside `skin.json`; for targeted appearance overrides, use version 3 in-pack CSS. The shared packages only render components, while skin installation, asset loading, CSS scoping, and cleanup are managed by Tron.
+Tron installs `@personai/agent-ui-*` public packages from npm; the current repository depends on `1.0.0-preview.49`, as specified by the unified version in `tron-frontend/package.json`. Theme packs can write colors and control variables into `variants.light`, `variants.dark`, or `layout` inside `skin.json`; for targeted appearance overrides, use version 3 in-pack CSS. The shared packages only render components, while skin installation, asset loading, CSS scoping, and cleanup are managed by Tron.
 
 This document describes only the public interfaces consumed by Tron. React/Vue source code, defaults, package exports, the full variable catalog, and release maintenance belong to `eliteforge-agent-ui-theme` and the Agent UI repository; this file does not replace that contract.
 
@@ -36,6 +36,8 @@ Fonts can use `--agent-ui-font` and `--font-sans`; `resources.font` is loaded by
 | `chat-history` | Left conversation history index rail |
 | `chat-input` | Input editor |
 | `chat-image-thumbnail` | User attachment and historical image thumbnails |
+| `mcp-elicitation-card` | Shared MCP elicitation confirmation card (`data-mode="form" \| "url"`) |
+| `mcp-step-up-auth-card` | Shared MCP `403 insufficient_scope` step-up authorization card |
 | `chat-mermaid` | Mermaid diagram container |
 | `composer` | Standalone or chat-embedded composer root |
 | `a2ui` | A2UI surface root |
@@ -152,4 +154,4 @@ Tron uses the `@personai/agent-ui-terminal` renderer directly, but maps only the
 
 Run `theme_pack.py validate` for static checks. In the real UI, inspect main chat, side chat, detached windows, unanswered/answered QuestionCard, approvals, charts/legends, statistics, standalone and embedded Composer, history rail, image thumbnails, input focus, and narrow viewports. When switching themes dynamically, confirm drafts are preserved, completed historical cards do not replay animations, controls remain usable when motion is reduced or off, and switching back to a built-in theme clears previous overrides.
 
-When updating this reference and `tokens.json`, verify against Agent UI source files `packages/chat-{react,vue}/src/styles.css`, `packages/chat-core/src/history-rail.css`, `packages/chat-theme/src/`, `packages/composer-core/src/styles.css`, `packages/a2ui-core/`, `packages/motion-core/`, `packages/terminal/`, as well as `docs/a2ui-theme.md`, `docs/a2ui-theme-tokens.json`, `docs/composer-theme.md`, `docs/composer-theme-tokens.json`, `docs/motion.md`, `docs/motion-tokens.json`, and `docs/integration-guide.md`; then cross-check Tron's actual dependency version and host configuration. Those paths are relative to the Agent UI repository, not the installed skill directory.
+When updating this reference and `tokens.json`, verify against Agent UI source files `packages/chat-{react,vue}/src/styles.css`, `packages/chat-core/src/history-rail.css`, `packages/chat-core/src/mcp-cards.css`, `packages/chat-theme/src/`, `packages/composer-core/src/styles.css`, `packages/a2ui-core/`, `packages/motion-core/`, `packages/terminal/`, as well as `docs/a2ui-theme.md`, `docs/a2ui-theme-tokens.json`, `docs/composer-theme.md`, `docs/composer-theme-tokens.json`, `docs/motion.md`, `docs/motion-tokens.json`, and `docs/integration-guide.md`; then cross-check Tron's actual dependency version and host configuration. Those paths are relative to the Agent UI repository, not the installed skill directory.

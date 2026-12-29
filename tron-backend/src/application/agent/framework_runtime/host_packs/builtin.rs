@@ -802,3 +802,115 @@ impl HostCapabilityPack for DevelopmentPack {
             .collect()
     }
 }
+
+pub(super) const MEDIA_HYDRATION_PACK_ID: &str =
+    eliteforge_agent_capability_official_local_first::tools::MEDIA_HYDRATION_PACK;
+pub(super) const MEDIA_HYDRATOR_DEFAULT_PLUGIN_ID: &str =
+    eliteforge_agent_capability_official_local_first::tools::DEFAULT_MEDIA_HYDRATOR_PLUGIN_ID;
+
+const MEDIA_HYDRATION_PLUGINS: &[HostPluginMeta] = &[HostPluginMeta {
+    id: MEDIA_HYDRATOR_DEFAULT_PLUGIN_ID,
+    name_key: "agent_runtime.capability.plugin.media_hydrator_default",
+    description: "Default image compression, deduplication, and recent-N retention hydrator",
+    provides: &["DefaultMediaHydrator"],
+    provider_id: None,
+    required: false,
+    fallback_context_assembler: false,
+    provides_pack_resources_and_skills: false,
+}];
+
+const MEDIA_HYDRATION_EXTENSIONS: &[HostExtensionMeta] = &[HostExtensionMeta {
+    implementation_id: MEDIA_HYDRATOR_DEFAULT_PLUGIN_ID,
+    raw_extension_point: fw::MEDIA_HYDRATOR_EXTENSION,
+    extension_name: "Media Hydrator",
+    implementation: "DefaultMediaHydrator",
+    description: "Default replaceable media compression and hydration pipeline",
+    description_key: Some("capabilities.extension.media_hydrator.default.description"),
+    provider: "EliteForge",
+    plugin_id: Some(MEDIA_HYDRATOR_DEFAULT_PLUGIN_ID),
+    required: false,
+}];
+
+pub(super) struct MediaHydrationPack;
+
+#[async_trait]
+impl HostCapabilityPack for MediaHydrationPack {
+    fn meta(&self) -> HostPackMeta {
+        HostPackMeta {
+            id: MEDIA_HYDRATION_PACK_ID,
+            name: "Media Hydration",
+            description: "Default image compression, deduplication, and retention policy for model requests",
+            name_key: "agent_runtime.capability.pack.media_hydration.name",
+            description_key: "agent_runtime.capability.pack.media_hydration.description",
+            readme_key: Some("agent_runtime.capability.pack.media_hydration.readme"),
+            provider: "EliteForge",
+            version: env!("TRON_FRAMEWORK_VERSION"),
+            updated_at: Some("2026-12-29"),
+            category: "media",
+            lifecycle: PackLifecycle::Builtin,
+        }
+    }
+
+    fn plugins(&self) -> &'static [HostPluginMeta] {
+        MEDIA_HYDRATION_PLUGINS
+    }
+
+    fn extensions(&self) -> &'static [HostExtensionMeta] {
+        MEDIA_HYDRATION_EXTENSIONS
+    }
+
+    fn config_schema(&self, locale: &str) -> Option<serde_json::Value> {
+        use eliteforge_agent_capability_official_local_first::tools::{
+            DEFAULT_MAX_IMAGE_EDGE_PX, DEFAULT_MAX_IMAGE_SIZE_KB, DEFAULT_MAX_RECENT_IMAGES,
+        };
+        Some(serde_json::json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "maxImageSizeKb": {
+                    "type": "integer",
+                    "default": DEFAULT_MAX_IMAGE_SIZE_KB,
+                    "minimum": 32,
+                    "maximum": 4096,
+                    "title": tron_i18n::translate(locale, "tron.capability.pack_config.media_hydration.max_image_size_kb.title").into_owned(),
+                    "description": tron_i18n::translate(locale, "tron.capability.pack_config.media_hydration.max_image_size_kb.description").into_owned()
+                },
+                "maxRecentImages": {
+                    "type": "integer",
+                    "default": DEFAULT_MAX_RECENT_IMAGES,
+                    "minimum": 1,
+                    "maximum": 100,
+                    "title": tron_i18n::translate(locale, "tron.capability.pack_config.media_hydration.max_recent_images.title").into_owned(),
+                    "description": tron_i18n::translate(locale, "tron.capability.pack_config.media_hydration.max_recent_images.description").into_owned()
+                },
+                "maxImageEdgePx": {
+                    "type": "integer",
+                    "default": DEFAULT_MAX_IMAGE_EDGE_PX,
+                    "minimum": 512,
+                    "maximum": 4096,
+                    "title": tron_i18n::translate(locale, "tron.capability.pack_config.media_hydration.max_image_edge_px.title").into_owned(),
+                    "description": tron_i18n::translate(locale, "tron.capability.pack_config.media_hydration.max_image_edge_px.description").into_owned()
+                }
+            }
+        }))
+    }
+
+    async fn install_into(
+        &self,
+        builder: FrameworkBuilder,
+        ctx: &HostPackBuildContext<'_>,
+    ) -> Result<FrameworkBuilder, String> {
+        if !ctx
+            .host
+            .is_implementation_enabled(MEDIA_HYDRATOR_DEFAULT_PLUGIN_ID)
+        {
+            return Ok(builder);
+        }
+        let host = ctx.host.clone();
+        let pack =
+            eliteforge_agent_capability_official_local_first::tools::media_hydration_pack_with_provider(
+                Arc::new(move || host.media_hydration_config()),
+            );
+        Ok(builder.capability_pack(pack))
+    }
+}

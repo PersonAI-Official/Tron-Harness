@@ -60,7 +60,7 @@ impl ResourceRepository for SqliteResourceRepository {
         let record = record.to_owned();
         self.connection.call(move |connection| {
             let record = &record;
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         claim_resource_code(
             &transaction,
             &record.workspace_code,
@@ -154,7 +154,7 @@ impl ResourceRepository for SqliteResourceRepository {
         self.connection.call(move |connection| {
             let workspace_code = &workspace_code;
             let resource_code = &resource_code;
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         let deleted = transaction
             .execute(
                 "DELETE FROM resource_files

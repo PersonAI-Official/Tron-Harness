@@ -23,6 +23,7 @@ pub struct ConfiguredProviderCommand {
     pub request_headers: BTreeMap<String, String>,
     pub enabled: bool,
     pub default_reasoning_efforts: Vec<ReasoningEffort>,
+    pub max_request_bytes: Option<usize>,
     pub models: Vec<ConfiguredProviderModel>,
 }
 
@@ -275,6 +276,11 @@ impl ModelProviderService {
                 config.model_code = Some(format!("MODEL-{:032x}", rand::random::<u128>()));
             }
         }
+        if let Some(max_bytes) = command.max_request_bytes
+            && !(64 * 1024..=256 * 1024 * 1024).contains(&max_bytes)
+        {
+            return Err(ConfiguredProviderError::InvalidModels);
+        }
         let provider = ConfiguredModelProvider {
             provider_id: provider_id.to_owned(),
             provider_type: command
@@ -290,6 +296,7 @@ impl ModelProviderService {
             default_reasoning_efforts: ReasoningEffort::normalize(
                 &command.default_reasoning_efforts,
             ),
+            max_request_bytes: command.max_request_bytes,
             models: command.models,
             created_at: previous
                 .as_ref()

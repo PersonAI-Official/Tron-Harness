@@ -1,3 +1,5 @@
+import { safeMcpElicitationOrigin } from "@personai/agent-ui-chat-core";
+
 /**
  * Chat-side MCP interaction payloads. Backend delivers these as AGUI CUSTOM
  * events (`tron.mcp.elicitation_requested` / `tron.mcp.step_up_auth_required`)
@@ -40,9 +42,17 @@ export interface McpStepUpAuthInteraction {
 
 export type McpInteractionEvent =
   | { kind: "elicitation"; request: McpElicitationInteraction }
+  | {
+      kind: "elicitation_resolved";
+      elicitationId: string;
+      sessionCode: string;
+      runCode: string | null;
+      reason: string | null;
+    }
   | { kind: "step_up"; request: McpStepUpAuthInteraction };
 
 export const MCP_ELICITATION_EVENT_NAME = "tron.mcp.elicitation_requested";
+export const MCP_ELICITATION_RESOLVED_EVENT_NAME = "tron.mcp.elicitation_resolved";
 export const MCP_STEP_UP_EVENT_NAME = "tron.mcp.step_up_auth_required";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -122,7 +132,7 @@ export function normalizeMcpElicitation(
     null;
   const origin =
     firstString(record, ["origin"]) ??
-    (rawUrl ? safeOrigin(rawUrl) : null);
+    (rawUrl ? safeMcpElicitationOrigin(rawUrl) : null);
   const explicitId = firstString(record, ["elicitationId", "elicitation_id", "id"]);
   const id =
     explicitId ??
@@ -214,12 +224,17 @@ export function parseMcpInteractionEvent(
     name.endsWith(".mcp.elicitation_requested") ||
     type === "MCP_ELICITATION_REQUESTED" ||
     type === "TRON.MCP.ELICITATION_REQUESTED";
+  const isElicitationResolved =
+    name === MCP_ELICITATION_RESOLVED_EVENT_NAME ||
+    name.endsWith(".mcp.elicitation_resolved") ||
+    type === "MCP_ELICITATION_RESOLVED" ||
+    type === "TRON.MCP.ELICITATION_RESOLVED";
   const isStepUp =
     name === MCP_STEP_UP_EVENT_NAME ||
     name.endsWith(".mcp.step_up_auth_required") ||
     type === "MCP_STEP_UP_AUTH_REQUIRED" ||
     type === "TRON.MCP.STEP_UP_AUTH_REQUIRED";
-  if (!isElicitation && !isStepUp) return null;
+  if (!isElicitation && !isElicitationResolved && !isStepUp) return null;
 
   const payload =
     recordPayload(record.value) ??
@@ -249,6 +264,18 @@ export function parseMcpInteractionEvent(
     const request = normalizeMcpElicitation(payload, context);
     return request ? { kind: "elicitation", request } : null;
   }
+  if (isElicitationResolved) {
+    const elicitationId = firstString(payload, ["elicitationId", "elicitation_id", "id"]);
+    if (!elicitationId) return null;
+    return {
+      kind: "elicitation_resolved",
+      elicitationId,
+      sessionCode:
+        firstString(payload, ["sessionCode", "session_code"]) ?? context.sessionCode ?? "",
+      runCode: firstString(payload, ["runCode", "run_code"]) ?? context.runCode ?? null,
+      reason: firstString(payload, ["reason"]),
+    };
+  }
   const request = normalizeMcpStepUpAuth(payload, context);
   return request ? { kind: "step_up", request } : null;
 }
@@ -263,182 +290,4 @@ function recordPayload(value: unknown): Record<string, unknown> | null {
   } catch {
     return null;
   }
-}
-
-/** Only https URLs are openable for URL-mode elicitations. */
-export function safeMcpUrl(raw: string | null | undefined): URL | null {
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function safeOrigin(raw: string | null | undefined): string | null {
-  return safeMcpUrl(raw)?.origin ?? null;
-}
-
-export type McpElicitationFieldType = "string" | "number" | "integer" | "boolean" | "enum";
-
-export interface McpElicitationField {
-  name: string;
-  title: string;
-  description: string | null;
-  type: McpElicitationFieldType;
-  required: boolean;
-  enumValues?: unknown[];
-  defaultValue?: unknown;
-  minLength?: number;
-  maxLength?: number;
-  minimum?: number;
-  maximum?: number;
-  pattern?: string;
-  format?: string;
-}
-
-export interface McpElicitationFieldSpec {
-  fields: McpElicitationField[];
-  unsupported: string[];
-}
-
-/**
- * MCP elicitation only permits a flat object of string/number/integer/boolean
- * (optionally enum) fields. Unknown or nested shapes are reported, never
- * silently coerced into a submission.
- */
-export function readMcpElicitationSchema(
-  schema: Record<string, unknown> | null | undefined
-): McpElicitationFieldSpec {
-  const fields: McpElicitationField[] = [];
-  const unsupported: string[] = [];
-  const properties = asRecord(schema?.properties);
-  if (!properties) return { fields, unsupported };
-  const required = new Set(
-    Array.isArray(schema?.required)
-      ? schema.required.filter((key): key is string => typeof key === "string")
-      : []
-  );
-  for (const [name, definition] of Object.entries(properties)) {
-    const field = asRecord(definition);
-    if (!field) {
-      unsupported.push(name);
-      continue;
-    }
-    const rawTypes = Array.isArray(field.type)
-      ? field.type.filter((entry): entry is string => typeof entry === "string")
-      : typeof field.type === "string"
-      ? [field.type]
-      : [];
-    const types = rawTypes.filter((entry) => entry !== "null");
-    const enumValues = Array.isArray(field.enum) ? field.enum : undefined;
-    let type: McpElicitationFieldType | null = null;
-    if (enumValues && enumValues.length > 0) {
-      type = "enum";
-    } else if (types.includes("string")) {
-      type = "string";
-    } else if (types.includes("integer")) {
-      type = "integer";
-    } else if (types.includes("number")) {
-      type = "number";
-    } else if (types.includes("boolean")) {
-      type = "boolean";
-    }
-    if (!type) {
-      unsupported.push(name);
-      continue;
-    }
-    fields.push({
-      name,
-      title: typeof field.title === "string" && field.title.trim() ? field.title : name,
-      description:
-        typeof field.description === "string" && field.description.trim()
-          ? field.description
-          : null,
-      type,
-      required: required.has(name),
-      enumValues,
-      defaultValue: field.default,
-      minLength: typeof field.minLength === "number" ? field.minLength : undefined,
-      maxLength: typeof field.maxLength === "number" ? field.maxLength : undefined,
-      minimum: typeof field.minimum === "number" ? field.minimum : undefined,
-      maximum: typeof field.maximum === "number" ? field.maximum : undefined,
-      pattern: typeof field.pattern === "string" ? field.pattern : undefined,
-      format: typeof field.format === "string" ? field.format : undefined,
-    });
-  }
-  return { fields, unsupported };
-}
-
-/** Initial form value from schema defaults; unknown fields stay untouched. */
-export function createMcpElicitationInitialValue(
-  spec: McpElicitationFieldSpec
-): Record<string, unknown> {
-  const value: Record<string, unknown> = {};
-  for (const field of spec.fields) {
-    if (field.defaultValue !== undefined) {
-      value[field.name] = field.defaultValue;
-    } else if (field.type === "boolean" && field.required) {
-      value[field.name] = false;
-    }
-  }
-  return value;
-}
-
-export type McpElicitationFieldError =
-  | "required"
-  | "number"
-  | "integer"
-  | "minLength"
-  | "maxLength"
-  | "minimum"
-  | "maximum"
-  | "pattern";
-
-export function validateMcpElicitationValue(
-  spec: McpElicitationFieldSpec,
-  value: Record<string, unknown>
-): Record<string, McpElicitationFieldError> {
-  const errors: Record<string, McpElicitationFieldError> = {};
-  for (const field of spec.fields) {
-    const current = value[field.name];
-    if (field.type === "boolean") {
-      if (field.required && current === undefined) errors[field.name] = "required";
-      continue;
-    }
-    if (current === undefined || current === null || current === "") {
-      if (field.required) errors[field.name] = "required";
-      continue;
-    }
-    if (field.type === "string" || field.type === "enum") {
-      const text = String(current);
-      if (field.minLength !== undefined && text.length < field.minLength) {
-        errors[field.name] = "minLength";
-      } else if (field.maxLength !== undefined && text.length > field.maxLength) {
-        errors[field.name] = "maxLength";
-      } else if (field.pattern) {
-        try {
-          if (!new RegExp(field.pattern).test(text)) errors[field.name] = "pattern";
-        } catch {
-          // An invalid server-side pattern cannot be enforced; the backend still validates.
-        }
-      }
-      continue;
-    }
-    const numeric = typeof current === "number" ? current : Number(current);
-    if (!Number.isFinite(numeric)) {
-      errors[field.name] = "number";
-    } else if (field.type === "integer" && !Number.isInteger(numeric)) {
-      errors[field.name] = "integer";
-    } else if (field.minimum !== undefined && numeric < field.minimum) {
-      errors[field.name] = "minimum";
-    } else if (field.maximum !== undefined && numeric > field.maximum) {
-      errors[field.name] = "maximum";
-    }
-  }
-  return errors;
 }

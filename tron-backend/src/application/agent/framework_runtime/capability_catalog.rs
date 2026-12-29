@@ -448,7 +448,7 @@ pub fn query_installed_capability_packs(
             .filter(|item| item.kind == "Plugin")
         {
             if let Some(name) = contents::plugin_display_name(&item.name, locale) {
-                item.display_name = name.into();
+                item.display_name = name;
             }
         }
         let descriptors = contents::builtin_tool_descriptors(&pack.id);
@@ -735,6 +735,7 @@ pub fn normalize_extension_point(raw: &str) -> String {
         | "framework.lifecycle-hook" => "observe",
         "framework.agent-loop" => "runtime",
         "framework.external-agent" => "external-agent",
+        "framework.media-hydrator" => "media-hydrator",
         other => other,
     }
     .to_owned()
@@ -750,6 +751,7 @@ fn extension_point_name(point: &str) -> &str {
         "observe" => "Observe",
         "runtime" => "Runtime",
         "external-agent" => "External Agent",
+        "media-hydrator" => "Media Hydrator",
         "oauth2-engine" => "OAuth",
         "storage" => "Storage",
         other => other,

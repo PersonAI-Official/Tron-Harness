@@ -421,11 +421,7 @@ fn inspect_headless_adoptability_stream<R: BufRead>(
     let mut is_subagent = false;
     let mut has_cwd = false;
     let mut line = Vec::new();
-    loop {
-        match super::types::read_jsonl_line(reader, &mut line) {
-            Ok(true) => {}
-            _ => break,
-        }
+    while let Ok(true) = super::types::read_jsonl_line(reader, &mut line) {
         let Ok(val) = serde_json::from_slice::<Value>(&line) else {
             continue;
         };

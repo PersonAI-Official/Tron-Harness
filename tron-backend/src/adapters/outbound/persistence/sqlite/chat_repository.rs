@@ -5,7 +5,10 @@ use super::in_lists::InList;
 use crate::{
     application::{
         agent::FrameworkHost,
-        chat::{ChatContainer, ChatContainerSnapshot, ChatRepository, ContainerMutation, CreateSessionFuture},
+        chat::{
+            ChatContainer, ChatContainerSnapshot, ChatRepository, ContainerMutation,
+            CreateSessionFuture, PendingInteractionCounts,
+        },
     },
     domain::{agent::ToolExecutionMode, chat::*},
     shared::time::{timestamp_from_millis, timestamp_to_millis},
@@ -490,7 +493,8 @@ enum Placement {
 
 /// Validate the placement and rewrite the link row in one business transaction.
 fn relocate_link(connection: &rusqlite::Connection, mut link: Link, placement: Placement) -> Result<(), ChatError> {
-    let result = (|| -> Result<(), ChatError> {
+    
+    (|| -> Result<(), ChatError> {
         let tx = business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| ChatError::StorageFailure)?;
         let mut moved_to_front = false;
@@ -542,8 +546,7 @@ fn relocate_link(connection: &rusqlite::Connection, mut link: Link, placement: P
         }
         update_link(&tx, &link).map_err(|_| ChatError::StorageFailure)?;
         tx.commit().map_err(|_| ChatError::StorageFailure)
-    })();
-    result
+    })()
 }
 
 /// One private delivery record appended to the session artifact list.
@@ -1123,18 +1126,18 @@ impl ChatRepository for SqliteChatRepository {
     fn sessions_by_codes(&mut self, codes: &[String]) -> Result<Vec<ChatSession>, ChatError> {
         blocking(async { self.project(self.links_by_codes(codes).await?).await })
     }
-    /// Unanswered question cards (`chat_ask_user`) per session: the sidebar
-    /// badge counts questions only, never approvals. The batched pending count
-    /// narrows the sessions that need the per-session question read.
-    fn pending_input_counts(
+    /// Pending user-input prompts, native approvals, and unapproved plan drafts
+    /// per session for sidebar status projection.
+    fn pending_interaction_counts(
         &mut self,
         codes: &[String],
-    ) -> Result<std::collections::BTreeMap<String, u32>, ChatError> {
+    ) -> Result<std::collections::BTreeMap<String, PendingInteractionCounts>, ChatError> {
         use std::collections::BTreeMap;
         if codes.is_empty() {
             return Ok(BTreeMap::new());
         }
         blocking(async {
+            let mut result = BTreeMap::<String, PendingInteractionCounts>::new();
             let framework = self.framework().await?;
             let pending = framework
                 .history()
@@ -1142,38 +1145,65 @@ impl ChatRepository for SqliteChatRepository {
                 .pending_interaction_counts(codes)
                 .await
                 .map_err(chat_error)?;
-            if pending.is_empty() {
-                return Ok(BTreeMap::new());
-            }
-            let interactions = framework
-                .services()
-                .map_err(|_| ChatError::StorageFailure)?
-                .get::<fw::InteractionStoreService>()
-                .ok_or(ChatError::StorageFailure)?;
-            let mut questions = BTreeMap::new();
-            for (session, _) in pending {
-                let records = interactions
-                    .0
-                    .pending(&session)
-                    .await
-                    .map_err(chat_error)?;
-                let count = records
-                    .iter()
-                    .filter(|record| {
-                        matches!(record.request.kind, fw::InteractionKind::Input)
-                            && is_ask_user(&record.request.presentation)
-                    })
-                    .count();
-                if count > 0 {
-                    questions.insert(session, u32::try_from(count).map_err(|_| ChatError::StorageFailure)?);
+            if !pending.is_empty() {
+                let interactions = framework
+                    .services()
+                    .map_err(|_| ChatError::StorageFailure)?
+                    .get::<fw::InteractionStoreService>()
+                    .ok_or(ChatError::StorageFailure)?;
+                for (session, _) in pending {
+                    let records = interactions
+                        .0
+                        .pending(&session)
+                        .await
+                        .map_err(chat_error)?;
+                    let mut input_count = 0usize;
+                    let mut approval_count = 0usize;
+                    for record in &records {
+                        match record.request.kind {
+                            fw::InteractionKind::Approval { .. } => approval_count += 1,
+                            fw::InteractionKind::Input => input_count += 1,
+                        }
+                    }
+                    if input_count > 0 || approval_count > 0 {
+                        let entry = result.entry(session).or_default();
+                        entry.input = u32::try_from(input_count)
+                            .map_err(|_| ChatError::StorageFailure)?;
+                        entry.approval = u32::try_from(approval_count)
+                            .map_err(|_| ChatError::StorageFailure)?;
+                    }
                 }
             }
-            Ok(questions)
+            let list = InList::new(1, codes.iter().map(String::as_str));
+            let sql = format!(
+                "SELECT session_id FROM chat_session_plans WHERE status = 'DRAFT' AND session_id IN ({})",
+                list.placeholders()
+            );
+            let values = list.into_values();
+            let draft_sessions = self
+                .host
+                .shared_database()
+                .await
+                .map_err(chat_error)?
+                .call_read(move |c| -> Result<Vec<String>, ChatError> {
+                    let mut statement = c.prepare(&sql).map_err(|_| ChatError::StorageFailure)?;
+                    statement
+                        .query_map(rusqlite::params_from_iter(values), |row| row.get::<_, String>(0))
+                        .map_err(|_| ChatError::StorageFailure)?
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|_| ChatError::StorageFailure)
+                })
+                .await
+                .map_err(|_| ChatError::StorageFailure)?;
+            for session in draft_sessions {
+                result.entry(session).or_default().draft_plan = true;
+            }
+            Ok(result)
         })
     }
     fn create_session(&mut self, session: &ChatSession) -> Result<(), ChatError> {
         let future = self.create_session_future(session.clone());
-        blocking(async move { future.await })
+        blocking(future)
     }
     fn create_session_future(&mut self, session: ChatSession) -> CreateSessionFuture {
         let mut record = fw::SessionRecord::new(&session.title);

@@ -60,6 +60,11 @@
   gap: 0.375rem;
 }
 
+/* Batch approval actions share the approval card's width so their right edge aligns. */
+.ef-chat .ef-chat__approval-batch {
+  max-width: var(--agent-ui-a2ui-surface-max-width, 56rem);
+}
+
 .ef-chat [data-theme-part="chat-message-user"] > .ef-chat__message-header,
 .ef-chat [data-theme-part="chat-message-assistant"] > .ef-chat__message-header {
   margin-bottom: 0.5rem;

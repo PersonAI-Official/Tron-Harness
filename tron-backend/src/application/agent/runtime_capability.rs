@@ -53,6 +53,9 @@ fn availability_for_descriptor(
         RuntimeAdapterKey::DshHeadless => {
             system_runtime_availability(entries, AgentRuntimeType::DshHeadless)
         }
+        RuntimeAdapterKey::AgyHeadless => {
+            system_runtime_availability(entries, AgentRuntimeType::AgyHeadless)
+        }
         RuntimeAdapterKey::OpenCodeRun => {
             system_runtime_availability(entries, AgentRuntimeType::OpenCodeRun)
         }

@@ -51,7 +51,7 @@ pub async fn resume_goal(
     let locale = SupportedLocale::from_raw(&auth.locale);
     let request = match super::short_term_memory::parse_json_command(request, locale) {
         Ok(request) => request,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if let Err(error) = state.chats.ensure_session_writable(&request.session_code) {
         return chat_error_response(error);

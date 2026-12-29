@@ -317,11 +317,10 @@ fn pack_tool_categories(
 ) -> BTreeSet<String> {
     let mut categories = BTreeSet::from([format!("pack.{}", manifest.id)]);
     for entry in &manifest.tools {
-        if let Some(category) = &entry.category {
-            if category_owned_by_pack(&manifest.id, &category.code) {
+        if let Some(category) = &entry.category
+            && category_owned_by_pack(&manifest.id, &category.code) {
                 categories.insert(category.code.clone());
             }
-        }
     }
     if let Some(management) = management {
         let locale = tron_i18n::DEFAULT_LOCALE.as_str();

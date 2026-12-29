@@ -143,7 +143,7 @@ fn load_or_create_keyring_master_key(database_url: &str) -> Result<Aes256GcmVari
         Err(keyring::Error::NoEntry) => {
             let mut key = Zeroizing::new([0u8; KEY_BYTES]);
             rand::rng().fill_bytes(&mut *key);
-            let encoded = Zeroizing::new(BASE64.encode(&*key));
+            let encoded = Zeroizing::new(BASE64.encode(*key));
             if let Err(error) = entry.set_password(encoded.as_str()) {
                 tracing::warn!(
                     %error,

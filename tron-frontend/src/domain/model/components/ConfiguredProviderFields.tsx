@@ -47,6 +47,11 @@ export function ConfiguredProviderFields({ draft, disabled, onChange }: {
             onFocus={() => setEditingApiKey(true)} onBlur={() => setEditingApiKey(false)}
             onChange={(event) => set({ apiKey: event.currentTarget.value })} />
         </Field>
+        <Field label={text("fields.maxRequestMb")} hint={text("hints.maxRequestMb")} hintAriaLabel={text("fields.maxRequestMb")}>
+          <TextInput aria-label={text("fields.maxRequestMb")} value={draft.maxRequestMb} disabled={disabled}
+            type="number" min={1} max={256} step={1} placeholder="16"
+            onChange={(event) => set({ maxRequestMb: event.currentTarget.value })} />
+        </Field>
         <div className="flex items-center">
           <ToggleSwitch label={text("fields.enabled")} ariaLabel={text("fields.enabled")} checked={draft.enabled} disabled={disabled}
             onCheckedChange={(enabled) => set({ enabled })} />

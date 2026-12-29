@@ -100,11 +100,10 @@ impl fw::ExternalAgent for HostExternalAgent {
         let (observation_sender, mut observation_receiver) = tokio::sync::mpsc::channel(1024);
         let observation_overflow = overflow.clone();
         let observations = Arc::new(move |observation| {
-            if let Some(event) = observation_event(&observation) {
-                if observation_sender.try_send(event).is_err() {
+            if let Some(event) = observation_event(&observation)
+                && observation_sender.try_send(event).is_err() {
                     observation_overflow.store(true, std::sync::atomic::Ordering::Release);
                 }
-            }
         });
         let invocation = execution.transport.run_observed(
             session.as_deref(),
@@ -147,13 +146,12 @@ impl fw::ExternalAgent for HostExternalAgent {
         }
         if let Ok(result) = &result {
             for observation in &result.observations {
-                if let Some(event) = observation_event(observation) {
-                    if observed_events
+                if let Some(event) = observation_event(observation)
+                    && observed_events
                         .insert(serde_json::to_string(&event).expect("serializable observation"))
                     {
                         sink.emit(event).await;
                     }
-                }
             }
         }
         if let Some(binding) = request

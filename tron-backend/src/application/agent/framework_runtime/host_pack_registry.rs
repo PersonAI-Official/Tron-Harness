@@ -408,6 +408,7 @@ pub(in crate::application::agent::framework_runtime) fn host_pack_registry()
             Arc::new(core::CoreRuntimePack),
             Arc::new(tron_harness::TronHarnessPack),
             Arc::new(builtin::LocalFirstPack),
+            Arc::new(builtin::MediaHydrationPack),
             Arc::new(builtin::ExternalAgentPack),
             Arc::new(builtin::AgentCollaborationPack),
             Arc::new(builtin::A2uiPack),

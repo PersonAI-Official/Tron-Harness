@@ -9,6 +9,10 @@ struct DomainVo {
     enabled: bool,
     is_default: bool,
     position: i64,
+    main_agent_prompt_mode: String,
+    main_agent_prompt: String,
+    pack_default_main_agent_prompt_mode: Option<String>,
+    pack_default_main_agent_prompt: Option<String>,
     created_at: i64,
     updated_at: i64,
 }

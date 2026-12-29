@@ -164,7 +164,7 @@ impl ModelService {
                         !supported.is_empty() && !supported.contains(&effort)
                     })
                     || !model.enabled
-                    || !model.context_window_tokens.is_some_and(|size| size > 0)
+                    || model.context_window_tokens.is_none_or(|size| size == 0)
                     || (!allowed.is_empty() && !allowed.iter().any(|value| value == code))
                 {
                     continue;
@@ -277,6 +277,7 @@ impl ModelService {
             context_window_tokens: model.context_window_tokens,
             top_p: None,
             max_retries: None,
+            max_request_bytes: provider.max_request_bytes,
         })
     }
 

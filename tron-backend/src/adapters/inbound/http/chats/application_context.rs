@@ -100,7 +100,7 @@ fn build_session_directory_context_response(
                     inspector
                         .list_child_git_directories(trimmed)
                         .into_iter()
-                        .filter_map(|child| {
+                        .map(|child| {
                             let child_path = child
                                 .working_directory
                                 .unwrap_or(child.configured_directory);
@@ -113,7 +113,7 @@ fn build_session_directory_context_response(
                             } else {
                                 child.name
                             };
-                            Some(SessionSubdirectoryResponse {
+                            SessionSubdirectoryResponse {
                                 name: child_name,
                                 path: child_path,
                                 branch_name: child.branch_name,
@@ -121,7 +121,7 @@ fn build_session_directory_context_response(
                                 worktree_path: child.worktree_path,
                                 is_worktree: child.is_worktree,
                                 status: child.status,
-                            })
+                            }
                         })
                         .collect()
                 } else {
@@ -347,8 +347,7 @@ pub async fn get_session_workspaces(
             .as_deref()
             .map(str::trim)
             .filter(|code| !code.is_empty())
-        {
-            if let Ok(memo) = state.topics.get(&user_code, project_code) {
+            && let Ok(memo) = state.topics.get(&user_code, project_code) {
                 for reference in memo.references {
                     if reference.kind == crate::domain::topic::TopicReferenceKind::Directory
                         && reference.available
@@ -365,7 +364,6 @@ pub async fn get_session_workspaces(
                     }
                 }
             }
-        }
 
         if base_workspaces.is_empty() {
             return Ok(Vec::new());

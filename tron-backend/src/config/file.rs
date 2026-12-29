@@ -39,7 +39,7 @@ impl AppConfig {
             .filter(|value| !value.trim().is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(default_application_config_path_from_home()));
-        if path == PathBuf::from(default_application_config_path_from_home()) {
+        if path == default_application_config_path_from_home() {
             Self::initialize_default_config(&path)?;
         }
         Self::from_yaml_file(path)
@@ -122,7 +122,6 @@ impl AppConfig {
 
     /// Parse without provisioning keys or writing configuration files.
     pub(crate) fn effective_config(content: &str, path: &Path) -> Result<Self, ConfigError> {
-        let path = path.as_ref();
         let file_config = AppConfigFile::from_content(content, path)?;
         let mut config = Self::runtime_defaults();
         config.application_config_path = path.display().to_string();
@@ -389,6 +388,7 @@ struct SystemAgentFileConfig {
     codex_command: Option<String>,
     opencode_command: Option<String>,
     dsh_command: Option<String>,
+    agy_command: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -419,6 +419,9 @@ impl SystemAgentConfig {
         }
         if let Some(value) = overrides.opencode_command {
             self.opencode_command = value;
+        }
+        if let Some(value) = overrides.agy_command {
+            self.agy_command = value;
         }
     }
 }

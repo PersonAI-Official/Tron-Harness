@@ -16,7 +16,8 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "csstype": ["./node_modules/csstype"]
     }
   },
   "include": ["src", "vite.config.ts"],

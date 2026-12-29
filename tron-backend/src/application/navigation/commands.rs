@@ -1,4 +1,6 @@
-use crate::domain::navigation::{LocalizedText, MenuType, NavigationMenuChildDisplay};
+use crate::domain::navigation::{
+    DomainMainAgentPromptMode, LocalizedText, MenuType, NavigationMenuChildDisplay,
+};
 
 #[derive(Debug, Clone)]
 pub struct CreateDomainCommand {
@@ -6,6 +8,8 @@ pub struct CreateDomainCommand {
     pub description: LocalizedText,
     pub enabled: bool,
     pub is_default: bool,
+    pub main_agent_prompt_mode: DomainMainAgentPromptMode,
+    pub main_agent_prompt: String,
 }
 
 #[derive(Debug, Clone)]
@@ -15,6 +19,8 @@ pub struct UpdateDomainCommand {
     pub enabled: bool,
     pub is_default: bool,
     pub position: i64,
+    pub main_agent_prompt_mode: DomainMainAgentPromptMode,
+    pub main_agent_prompt: String,
 }
 
 #[derive(Debug, Clone)]

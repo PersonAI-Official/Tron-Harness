@@ -103,13 +103,10 @@ pub async fn events(State(state): State<AppState>) -> Response {
     let stream = async_stream::stream! {
         // Refresh on every connection, including reconnects after a missed change.
         yield Ok::<_, Infallible>(Event::default().event("skin-changed").data("{}"));
-        loop {
-            match receiver.recv().await {
-                Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                    yield Ok(Event::default().event("skin-changed").data("{}"));
-                },
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            }
+        while let Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
+            receiver.recv().await
+        {
+            yield Ok(Event::default().event("skin-changed").data("{}"));
         }
     };
     Sse::new(stream)

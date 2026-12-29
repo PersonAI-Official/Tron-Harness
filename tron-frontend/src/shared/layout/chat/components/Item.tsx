@@ -5,12 +5,17 @@ interface ItemProps extends React.HTMLAttributes<HTMLDivElement> {
   left?: React.ReactNode;
   right?: React.ReactNode;
   className?: string;
+  disableDefaultHover?: boolean;
 }
 
-const Item = ({ left, right, className, onClick, ...rest }: ItemProps) => {
+const Item = ({ left, right, className, disableDefaultHover, onClick, ...rest }: ItemProps) => {
   return (
     <div
-      className={cn("px-2 h-8 flex text-base rounded hover:bg-sidebar-accent hover:text-sidebar-accent-foreground justify-between items-center", className)}
+      className={cn(
+        "px-2 h-8 flex text-base rounded justify-between items-center",
+        !disableDefaultHover && "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        className,
+      )}
       onClick={onClick}
       {...rest}
     >

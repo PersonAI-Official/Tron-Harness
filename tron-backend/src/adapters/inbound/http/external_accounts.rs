@@ -541,7 +541,7 @@ async fn oauth_callback(
         ),
     };
     let hint = t!("external_account.callback.close_hint", locale = locale).into_owned();
-    let page = callback_page(&locale.to_string(), &title, &body, &hint);
+    let page = callback_page(locale.as_ref(), &title, &body, &hint);
     (
         status,
         [(

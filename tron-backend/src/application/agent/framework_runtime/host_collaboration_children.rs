@@ -111,7 +111,7 @@ impl Runtime {
         request: fw::RunRequest,
         parent: &fw::RunContext,
     ) -> Result<fw::DetachedChildSummary, fw::AgentError> {
-        self.spawn_registered_child(request, parent, true).await
+        Box::pin(self.spawn_registered_child(request, parent, true)).await
     }
     pub(super) async fn spawn_registered_child(
         &self,
@@ -221,11 +221,11 @@ impl Runtime {
                 // them before refusing new work.
                 children.retain(|_, child| {
                     let state = child.state.lock().unwrap();
-                    !(state.delivered
-                        && !matches!(
+                    !state.delivered
+                        || matches!(
                             state.summary.status,
                             fw::ChildRunStatus::Running | fw::ChildRunStatus::AwaitingInput
-                        ))
+                        )
                 });
             }
             if children.len() >= MAX_DETACHED_CHILDREN {
@@ -577,8 +577,8 @@ impl FrameworkHost {
                 interactions =
                     serde_json::to_string(&result.result.interactions).unwrap_or_default()
             ),
-            Ok(result) => format!("{}", result.result.output).into(),
-            Err(error) => error.clone().into(),
+            Ok(result) => result.result.output.to_string(),
+            Err(error) => error.clone(),
         };
         let message = tron_i18n::t!(
             "agent_runtime.collaboration.child_finished",

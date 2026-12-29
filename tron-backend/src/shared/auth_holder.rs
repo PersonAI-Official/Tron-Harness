@@ -29,18 +29,11 @@ task_local! {
 pub struct AuthHolder;
 
 impl AuthHolder {
-    async fn scope_shared<Fut>(context: Arc<AuthHolderContext>, future: Fut) -> Fut::Output
+    pub fn scope<Fut>(context: AuthHolderContext, future: Fut) -> impl Future<Output = Fut::Output>
     where
         Fut: Future,
     {
-        CURRENT_AUTH_HOLDER.scope(context, future).await
-    }
-
-    pub async fn scope<Fut>(context: AuthHolderContext, future: Fut) -> Fut::Output
-    where
-        Fut: Future,
-    {
-        Self::scope_shared(Arc::new(context), future).await
+        CURRENT_AUTH_HOLDER.scope(Arc::new(context), future)
     }
 
     pub fn get() -> Option<Arc<AuthHolderContext>> {
@@ -52,12 +45,11 @@ impl AuthHolder {
         Fut: Future + Send + 'static,
         Fut::Output: Send + 'static,
     {
-        let context = Self::get();
-        crate::app::telemetry::spawn_traced(async move {
-            match context {
-                Some(context) => Self::scope_shared(context, future).await,
-                None => future.await,
+        match Self::get() {
+            Some(context) => {
+                crate::app::telemetry::spawn_traced(CURRENT_AUTH_HOLDER.scope(context, future))
             }
-        })
+            None => crate::app::telemetry::spawn_traced(future),
+        }
     }
 }

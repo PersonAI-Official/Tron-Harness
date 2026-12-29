@@ -51,6 +51,8 @@ export interface ChatSessionGroup {
   sessions: ChatSession[];
   pendingUserInputCount?: number;
   pendingUserInputSessionCodes?: string[];
+  pendingApprovalCount?: number;
+  pendingApprovalSessionCodes?: string[];
 }
 
 export interface CreateChatSessionInput {
@@ -196,6 +198,7 @@ export interface SendChatMessageInput {
   content: string;
   workspaceCode: string | null;
   pageContext?: ChatPageContext | null;
+  navigationDomainCode?: string | null;
   runCode?: string | null;
   taskExecution?: boolean;
   taskCode?: string | null;

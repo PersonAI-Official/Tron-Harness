@@ -260,18 +260,16 @@ impl FrameworkHost {
         if let Some(storage) = self.0.storage.get() {
             report.merge(storage.close().await);
         }
-        if let Some(database) = self.0.database.get() {
-            if let Err(error) = database.close().await {
+        if let Some(database) = self.0.database.get()
+            && let Err(error) = database.close().await {
                 report
                     .errors
                     .push(format!("application database close failed: {error}"));
             }
-        }
-        if let Some(telemetry) = self.0.telemetry.get() {
-            if let Err(error) = telemetry.close().await {
+        if let Some(telemetry) = self.0.telemetry.get()
+            && let Err(error) = telemetry.close().await {
                 report.errors.push(error);
             }
-        }
         report
     }
 }

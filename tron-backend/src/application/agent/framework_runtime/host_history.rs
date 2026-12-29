@@ -34,8 +34,7 @@ impl FrameworkHost {
                         .collect::<std::collections::HashSet<_>>();
                     if let Some((version, mut todos)) =
                         sessions.read_context(session, "tron.todos").await?
-                    {
-                        if let Some(items) = todos.as_array_mut() {
+                        && let Some(items) = todos.as_array_mut() {
                             items.retain(|item| {
                                 !["createdByRunCode", "updatedByRunCode"].iter().any(|key| {
                                     item[*key].as_str().is_some_and(|id| deleted.contains(id))
@@ -45,7 +44,6 @@ impl FrameworkHost {
                                 .write_context(session, "tron.todos", Some(version), todos)
                                 .await?;
                         }
-                    }
                     // `HistoryService::context_revision` is the edit marker:
                     // derived projections compare it instead of an event log.
                     let key = "tron.session-summary-view";

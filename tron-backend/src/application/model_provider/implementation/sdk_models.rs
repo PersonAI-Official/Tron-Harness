@@ -36,7 +36,7 @@ impl ModelProviderService {
         let this = self.clone();
         this.connection.clone().call(
             move |connection| {
-                let row = read_connection(&connection, ModelProviderCode::PersonAi)
+                let row = read_connection(connection, ModelProviderCode::PersonAi)
                     .map_err(|e| fw::ModelError::Fatal(e.to_string()))?
                     .ok_or_else(|| fw::ModelError::Fatal("provider connection missing".into()))?;
                 Ok(this.sdk_identity_scope(&row))
@@ -55,7 +55,7 @@ impl ModelProviderService {
             let this = self.clone();
             this.connection.clone().call(
                 move |connection| {
-                    let row = read_connection(&connection, ModelProviderCode::PersonAi)
+                    let row = read_connection(connection, ModelProviderCode::PersonAi)
                         .map_err(|e| fw::ModelError::Fatal(e.to_string()))?
                         .ok_or_else(|| {
                             fw::ModelError::Fatal("provider connection missing".into())
@@ -84,7 +84,7 @@ impl ModelProviderService {
             this.connection.clone().call(
                 move |connection| {
                     let credentials = worker_credentials;
-                    let row = read_connection(&connection, ModelProviderCode::PersonAi)
+                    let row = read_connection(connection, ModelProviderCode::PersonAi)
                         .map_err(|e| fw::ModelError::Fatal(e.to_string()))?
                         .ok_or_else(|| {
                             fw::ModelError::Fatal("provider connection missing".into())
@@ -136,7 +136,8 @@ impl ModelProviderService {
             credentials.context(),
             quality,
             conversation.map(str::to_owned),
-        )?;
+        )?
+        .with_max_request_bytes(config.max_request_bytes);
         Ok(Arc::new(SnapshotTransport {
             inner: Arc::new(transport),
             providers: self.clone(),
@@ -208,10 +209,10 @@ impl ModelProviderService {
             && error.category == fw::ProviderErrorCategory::Authentication
             && !rejected_key;
         let identity = identity.to_owned();
-        let result = (|| -> Result<(), ModelProviderError> {
+        let result = {
             let this = self.clone();
             this.connection.clone().call(move |connection| {
-            let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&connection, rusqlite::TransactionBehavior::Immediate)
+            let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
                 .map_err(|_| ModelProviderError::Storage)?;
             let Some(active) = read_connection(&transaction, ModelProviderCode::PersonAi)? else {
                 return Ok(());
@@ -254,7 +255,7 @@ impl ModelProviderService {
                 .map_err(|_| ModelProviderError::Storage)?;
             Ok(())
          },||ModelProviderError::Storage)
-        })();
+        };
         if let Err(error) = result {
             tracing::error!("[person-ai] scoped credential failure persistence failed: {error}");
         }

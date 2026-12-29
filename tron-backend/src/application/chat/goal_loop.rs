@@ -1,4 +1,6 @@
-use super::service::{ChatSendError, ChatService, GoalContinuationResult, paused_run_presentation};
+use super::service::{
+    ChatSendError, ChatService, GoalContinuationResult, NewChatMessage, paused_run_presentation,
+};
 use crate::{
     application::{
         agent::{
@@ -52,9 +54,8 @@ impl ChatService {
             return Ok(empty_result());
         }
         let active = memory.get_active_goal(session_code).map_err(memory_error)?;
-        if !active
-            .as_ref()
-            .is_some_and(|view| view.goal.status == "ACTIVE")
+        if active
+            .as_ref().is_none_or(|view| view.goal.status != "ACTIVE")
         {
             return Ok(empty_result());
         }
@@ -127,12 +128,12 @@ impl ChatService {
                     conversation_code: Some(session_code.into()),
                     agent_code: Some(effective_agent_code.into()),
                     system_agent_session_id: None,
-                    execution_scope_override: self.invocation_execution_scope(&session, None, true)
+                    execution_scope_override: self.invocation_execution_scope(session, None, true)
                         .map_err(ChatSendError::Chat)?,
                     task_code: policy.task_code.clone(),
                     model: Some(policy.resolved_model.clone()),
                     system_model_id: policy.system_model_id.clone(),
-                    limits: None, tools: vec![], attachments: vec![], page_context: None,
+                    limits: None, tools: vec![], attachments: vec![], page_context: None, navigation_domain_code: None,
                     supports_user_input_requests: false,
                     transcript_input_kind: None, transcript_input_metadata: None,
                 },
@@ -211,8 +212,8 @@ fn memory_error(error: impl std::fmt::Display) -> ChatSendError {
     ChatSendError::Agent(AgentInvocationError::RuntimeFailed(error.to_string()))
 }
 fn pause_goal(memory: &ShortTermMemoryService, session: &str) -> Result<(), ChatSendError> {
-    if let Some(active) = memory.get_active_goal(session).map_err(memory_error)? {
-        if active.goal.status == "ACTIVE" {
+    if let Some(active) = memory.get_active_goal(session).map_err(memory_error)?
+        && active.goal.status == "ACTIVE" {
             memory
                 .pause_goal(GoalSessionCommand {
                     session_code: session.into(),
@@ -220,7 +221,6 @@ fn pause_goal(memory: &ShortTermMemoryService, session: &str) -> Result<(), Chat
                 })
                 .map_err(memory_error)?;
         }
-    }
     Ok(())
 }
 struct GoalState {
@@ -394,6 +394,7 @@ impl GoalHarness {
             tools: self.tools.clone(),
             attachments: Vec::new(),
             page_context: None,
+            navigation_domain_code: None,
             supports_user_input_requests: self.supports_user_input_requests,
             transcript_input_kind: Some("CONTINUATION".into()),
             transcript_input_metadata: Some(json!({
@@ -424,16 +425,16 @@ impl GoalHarness {
         } else {
             ChatMessageChannel::MainAgent
         };
-        let assistant_message = self.chat.create_message(
-            &self.session_code,
-            Some(run.run_code.clone()),
-            ChatMessageRole::Assistant,
+        let assistant_message = self.chat.create_message(NewChatMessage {
+            session_code: &self.session_code,
+            run_code: Some(run.run_code.clone()),
+            role: ChatMessageRole::Assistant,
             channel,
-            "Assistant",
-            &assistant_output,
-            Vec::new(),
-            run.token_usage,
-        )?;
+            actor: "Assistant",
+            content: &assistant_output,
+            attachments: Vec::new(),
+            token_usage: run.token_usage,
+        })?;
         let user_input_request = if let Some(raw) = raw_user_input_request {
             Some(self.chat.persist_user_input_request(
                 &self.session_code,

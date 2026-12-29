@@ -58,6 +58,7 @@ fn initialize(
     transaction.execute_batch(ddl)?;
     if migrate_ownership {
         migrate_capability_resource_ownership(&transaction)?;
+        migrate_navigation_domains(&transaction)?;
     }
     let now_ms = chrono::Utc::now().timestamp_millis();
     transaction.execute(
@@ -118,4 +119,30 @@ fn migrate_capability_resource_ownership(connection: &Connection) -> rusqlite::R
              FROM capability_resource_ownership_legacy;
          DROP TABLE capability_resource_ownership_legacy;",
     )
+}
+
+/// Add the per-domain main-agent prompt columns introduced after older local
+/// business databases were created (`CREATE TABLE IF NOT EXISTS` does not add
+/// columns to an existing `navigation_domains` table).
+fn migrate_navigation_domains(connection: &Connection) -> rusqlite::Result<()> {
+    let mut statement = connection.prepare("PRAGMA table_info(navigation_domains)")?;
+    let columns = statement
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+    if columns.is_empty() {
+        return Ok(());
+    }
+    if !columns.contains("main_agent_prompt_mode") {
+        connection.execute(
+            "ALTER TABLE navigation_domains ADD COLUMN main_agent_prompt_mode TEXT NOT NULL DEFAULT 'Inherit' CHECK (main_agent_prompt_mode IN ('Inherit', 'Append', 'Override'))",
+            [],
+        )?;
+    }
+    if !columns.contains("main_agent_prompt") {
+        connection.execute(
+            "ALTER TABLE navigation_domains ADD COLUMN main_agent_prompt TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
+    }
+    Ok(())
 }

@@ -8,7 +8,8 @@ use crate::{
         chat::{
             ChatSendError,
             ChatSessionAttachmentUploadCommand, ChatSessionQuery, CreateChatSessionCommand,
-            SendChatMessageCommand, SteerChatMessageCommand, UpdateChatSessionCommand,
+            SendChatMessageCommand, SendMessageContext, SendStreamParams,
+            SteerChatMessageCommand, UpdateChatSessionCommand,
         },
     },
     domain::{

@@ -5,6 +5,10 @@ pub(super) fn default_main_agent_role_prompt() -> String {
     default_agent_role_prompt(MAIN_AGENT_CODE)
 }
 
+pub(super) fn default_main_assistant_role_prompt() -> String {
+    default_agent_role_prompt("main-assistant")
+}
+
 fn default_agent_role_prompt(agent_code: &str) -> String {
     static INSTRUCTIONS: std::sync::OnceLock<std::collections::BTreeMap<String, String>> =
         std::sync::OnceLock::new();
@@ -283,7 +287,7 @@ impl AgentManagementService {
             name: Some(command.name.trim().to_owned()),
             description: Some(validate_description(&command.description)?),
             role_prompt: Some(command.role_prompt),
-            avatar_id: Some(validate_avatar_id(command.avatar_id.as_deref())?),
+            avatar_id: Some(self.validate_avatar_id(command.avatar_id.as_deref())?),
             candidate_model_codes: Some(normalize_candidate_model_codes(
                 command.candidate_model_codes,
             )?),
@@ -303,10 +307,12 @@ impl AgentManagementService {
         command: UpdateWorkspaceInternalAgentDefinitionCommand,
     ) -> Result<InternalAgentToolPolicy, AgentManagementError> {
         ensure_editable_definition(agent_code)?;
-        if let Some(id) = &command.avatar_id {
-            validate_avatar_id(Some(id))?;
-        }
         let current = self.workspace_internal_agent_policy(workspace_code, agent_code)?;
+        if let Some(id) = &command.avatar_id
+            && id != &current.avatar_id
+        {
+            self.validate_avatar_id(Some(id))?;
+        }
         let name = command.name.clone().unwrap_or(current.name);
         let role_prompt = command.role_prompt.clone().unwrap_or(current.role_prompt);
         validate_definition(&name, &role_prompt)?;
@@ -389,52 +395,6 @@ pub(super) fn validate_definition(
     Ok(())
 }
 
-// Only built-in asset identifiers are stored, never arbitrary URLs or file paths.
-pub(super) fn validate_avatar_id(id: Option<&str>) -> Result<String, AgentManagementError> {
-    let id = id.unwrap_or("robot");
-    if matches!(
-        id,
-        "robot"
-            | "fox"
-            | "cat"
-            | "owl"
-            | "astronaut"
-            | "wizard"
-            | "panda"
-            | "frog"
-            | "penguin"
-            | "raccoon"
-            | "rabbit"
-            | "dragon"
-            | "neo"
-            | "kucha"
-            | "sun"
-            | "moon"
-            | "earth"
-            | "mars"
-            | "mercury"
-            | "jupiter"
-            | "pig"
-            | "dog"
-            | "cow"
-            | "sheep"
-            | "horse"
-            | "snake"
-            | "rat"
-            | "chinese-dragon"
-            | "black-hole"
-            | "red-blue-pills"
-            | "tibo"
-            | "codex"
-            | "deepseek"
-            | "opencode"
-    ) {
-        Ok(id.to_owned())
-    } else {
-        Err(AgentManagementError::InternalAgentDefinitionInvalid)
-    }
-}
-
 /// Identity comes from the authoritative built-in registry, never a naming convention.
 pub(super) fn is_builtin_agent(code: &str) -> bool {
     internal_agents()
@@ -510,18 +470,15 @@ impl AgentManagementService {
     /// Resolve saved display names without constructing tool policies or invoking agents.
     pub fn trace_agent_name(&self, workspace: &str, code: &str) -> Option<String> {
         let mut repository = self.repository();
-        if !workspace.is_empty() {
-            if let Some(agent) = repository
+        if !workspace.is_empty()
+            && let Some(agent) = repository
                 .list_workspace_internal_agent_definitions(workspace)
                 .ok()?
                 .into_iter()
                 .find(|a| a.agent_code == code)
-            {
-                if let Some(name) = agent.name {
+                && let Some(name) = agent.name {
                     return Some(name);
                 }
-            }
-        }
         if let Some(agent) = repository
             .list_platform_internal_agent_configs()
             .ok()?

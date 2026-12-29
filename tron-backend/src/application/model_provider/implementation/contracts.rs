@@ -61,7 +61,9 @@ impl std::fmt::Display for ModelProviderError {
             Self::InvalidServerBaseUrl => {
                 formatter.write_str("Person-AI serverBaseUrl must be an HTTP(S) URL")
             }
-            Self::InvalidEncryptionKey => formatter.write_str("encryption key is invalid"),
+            Self::InvalidEncryptionKey => {
+                formatter.write_str("vault master key is invalid or unavailable")
+            }
             Self::ConnectionNotReady => formatter.write_str("Person-AI connection is not ready"),
             Self::CatalogModelUnavailable(model_code) => {
                 write!(

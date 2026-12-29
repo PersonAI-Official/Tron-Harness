@@ -42,6 +42,13 @@ use runtime_model_request::prepared_context_event_payload;
 
 pub type ModelStreamSink = Arc<dyn Fn(ModelStreamEvent) + Send + Sync>;
 
+/// A model client bound to one immutable authorization scope for a run.
+pub type BoundModelClient = Option<Arc<dyn ModelClient>>;
+/// One authorized model's optional scope and bound client.
+pub type BoundModelClientEntry = (Option<String>, BoundModelClient);
+/// One authorized model's optional scope and required client for an agent run.
+pub type AuthorizedModelClientEntry = (Option<String>, Arc<dyn ModelClient>);
+
 pub trait ModelClient: Send + Sync {
     fn generate<'a>(
         &'a self,
@@ -56,7 +63,7 @@ pub trait ModelClient: Send + Sync {
     }
     /// Bind a catalog together so credential-backed adapters can share one
     /// account scope across candidate and compaction models.
-    fn bind_models_for_run(&self, configs: &[AgentModelConfig]) -> Result<Vec<(Option<String>, Option<Arc<dyn ModelClient>>)>, String> {
+    fn bind_models_for_run(&self, configs: &[AgentModelConfig]) -> Result<Vec<BoundModelClientEntry>, String> {
         configs.iter().map(|config| Ok((self.authorization_scope(config)?, self.bind_for_run(config)?))).collect()
     }
     fn authorization_scope(&self, _: &AgentModelConfig) -> Result<Option<String>, String> {

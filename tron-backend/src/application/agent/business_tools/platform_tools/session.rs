@@ -135,23 +135,20 @@ impl Tool for SessionPageTool {
             if !include_archived && session.status != ChatSessionStatus::Active {
                 return false;
             }
-            if let Some(target_status) = status {
-                if session.status != target_status {
+            if let Some(target_status) = status
+                && session.status != target_status {
                     return false;
                 }
-            }
-            if let Some(project) = project_filter.as_deref() {
-                if session.project_code.as_deref() != Some(project) {
+            if let Some(project) = project_filter.as_deref()
+                && session.project_code.as_deref() != Some(project) {
                     return false;
                 }
-            }
-            if let Some(directory) = directory_filter.as_deref() {
-                if session.directory_code.as_deref() != Some(directory)
+            if let Some(directory) = directory_filter.as_deref()
+                && session.directory_code.as_deref() != Some(directory)
                     && session.working_directory_code.as_deref() != Some(directory)
                 {
                     return false;
                 }
-            }
             if let Some(query) = search.as_deref() {
                 let haystack = format!(
                     "{} {} {} {} {} {}",

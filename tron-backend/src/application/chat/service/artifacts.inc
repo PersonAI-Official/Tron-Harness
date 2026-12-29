@@ -1,5 +1,4 @@
-/// One resolved delivered file, already re-authorized against the stored run
-/// root and checked against the delivery fingerprint.
+/// One resolved delivered file, re-authorized against the stored run root.
 pub struct ArtifactContent {
     pub path: std::path::PathBuf,
     pub file_name: String,
@@ -44,7 +43,14 @@ impl ChatService {
         if metadata.len() != record.fingerprint.size
             || modified_at_ns != record.fingerprint.modified_at_ns
         {
-            return Err(ChatError::ArtifactChanged);
+            tracing::debug!(
+                session_code,
+                run_code,
+                item_code,
+                expected_size = record.fingerprint.size,
+                actual_size = metadata.len(),
+                "serving latest workspace file after delivery modification"
+            );
         }
         Ok(ArtifactContent {
             path: resolved,

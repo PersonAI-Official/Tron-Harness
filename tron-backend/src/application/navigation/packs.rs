@@ -16,6 +16,18 @@ pub struct NavigationContribution {
     #[serde(default)]
     pub layouts: BTreeMap<String, Vec<PackItem>>,
 }
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PackDomainMainAgentPrompt {
+    #[serde(default = "default_pack_prompt_mode")]
+    pub mode: String,
+    pub content: String,
+}
+
+fn default_pack_prompt_mode() -> String {
+    "Append".into()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PackDomain {
@@ -23,6 +35,8 @@ pub struct PackDomain {
     pub name: PackText,
     #[serde(default)]
     pub description: PackText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_agent_prompt: Option<PackDomainMainAgentPrompt>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -87,6 +101,20 @@ impl NavigationContribution {
                 ));
             }
             validate_translations(&domain.name.localized()).map_err(|e| e.to_string())?;
+            if let Some(prompt) = &domain.main_agent_prompt {
+                let mode = match prompt.mode.as_str() {
+                    "Append" => crate::domain::navigation::DomainMainAgentPromptMode::Append,
+                    "Override" => crate::domain::navigation::DomainMainAgentPromptMode::Override,
+                    other => {
+                        return Err(format!(
+                            "domain {} mainAgentPrompt.mode must be Append or Override, got {other}",
+                            domain.code
+                        ));
+                    }
+                };
+                crate::domain::navigation::validate_main_agent_prompt(mode, &prompt.content)
+                    .map_err(|e| format!("domain {} mainAgentPrompt is invalid: {e}", domain.code))?;
+            }
         }
         for menu in &self.menus {
             if validate_menu_code(&menu.code).map_err(|e| e.to_string())? != menu.code

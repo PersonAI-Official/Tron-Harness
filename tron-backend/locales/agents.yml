@@ -49,8 +49,8 @@ tron.agent.code_conflict:
   zh-CN: "智能体编码已被使用，请更换编码"
 
 tron.agent.definition_invalid:
-  en: "Name must contain 1 to 100 characters; role prompt must not exceed 64 KB; select a built-in avatar"
-  zh-CN: "名称为 1–100 个字符，指令不超过 64 KB，头像必须从内置列表选择"
+  en: "Name must contain 1 to 100 characters; role prompt must not exceed 64 KB; select an available avatar"
+  zh-CN: "名称为 1–100 个字符，指令不超过 64 KB，请选择可用头像"
 
 tron.agent.internal_not_found:
   en: "Internal agent not found"
@@ -570,6 +570,34 @@ tron.capability.pack_config.harness.smart_tool_policy.description:
   en: "Use the conversation model to assess command risk. Unclear cases ask for confirmation; static assessment applies when disabled."
   zh-CN: "Use the conversation model to assess command risk. Unclear cases ask for confirmation; static assessment applies when disabled."
 
+tron.capability.pack_config.media_hydration.max_image_size_kb.title:
+  en: "Max image size (KB)"
+  zh-CN: "单张图片压缩上限 (KB)"
+
+tron.capability.pack_config.media_hydration.max_image_size_kb.description:
+  en: "Target maximum compressed size per image sent to the model (32–4096 KB). Defaults to 300 KB."
+  zh-CN: "发送给模型的单张图片默认压缩目标大小上限（32–4096 KB），默认 300 KB。"
+
+tron.capability.pack_config.media_hydration.max_recent_images.title:
+  en: "Max recent images"
+  zh-CN: "保留最近图片数量"
+
+tron.capability.pack_config.media_hydration.max_recent_images.description:
+  en: "Maximum number of most recent unique images attached to each model request (1–100). Older images are downgraded to re-readable text stubs without altering chat history."
+  zh-CN: "单次模型请求最多保留的最近唯一图片数量（1–100），默认 20 张。更早的图片仅在本次发包视图降级为可重读存根，不改数据库、不丢界面展示。"
+
+tron.capability.pack_config.media_hydration.max_image_edge_px.title:
+  en: "Max image edge (px)"
+  zh-CN: "图片最大长边 (px)"
+
+tron.capability.pack_config.media_hydration.max_image_edge_px.description:
+  en: "Maximum long-edge resolution in pixels when compressing images for the model (512–4096 px). Defaults to 1568 px."
+  zh-CN: "压缩图片时的最大长边像素（512–4096 px），默认 1568 px。"
+
+capabilities.extension.media_hydrator.default.description:
+  en: "Default replaceable media compression, deduplication, and recent-N retention pipeline"
+  zh-CN: "默认可替换的媒体压缩、去重与最近 N 张保留管道"
+
 tron.capability.pack_config.computer_use.lock_directory.title:
   en: "Lock directory"
   zh-CN: "锁文件目录"
@@ -955,10 +983,6 @@ agent.page_context.snapshot_label:
 assistant.awakening_title:
   en: "First awakening"
   zh-CN: "首次唤醒"
-
-capabilities.uninstall_referenced:
-  en: "Capability pack is still referenced by unfinished runs; force uninstall is available"
-  zh-CN: "能力包仍被未完成的运行引用，可以强制卸载"
 
 capabilities.queue.enabled_title:
   en: "Capability pack enabled"

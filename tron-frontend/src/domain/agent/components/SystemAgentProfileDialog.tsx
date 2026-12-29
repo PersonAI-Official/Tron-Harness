@@ -45,7 +45,7 @@ export function SystemAgentProfileDialog({ agents, record, onRefreshModels, onSa
   const modelValid = isBase || (Boolean(modelId.trim()) && (!["opencode", "dsh"].includes(baseAgentCode) || /^[^/\s]+\/\S+$/.test(modelId.trim())));
   const selectedModel = base?.models.find((model) => model.modelId === modelId.trim());
   const effortOptions: ReasoningEffort[] = selectedModel?.supportedReasoningEfforts?.length
-    ? selectedModel.supportedReasoningEfforts : baseAgentCode === "dsh" ? [] : ["None", "Minimal", "Low", "Medium", "High", "XHigh", "Max", "Ultra"];
+    ? selectedModel.supportedReasoningEfforts : ["dsh", "agy"].includes(baseAgentCode) ? [] : ["None", "Minimal", "Low", "Medium", "High", "XHigh", "Max", "Ultra"];
 
   async function refreshModels(targetBaseCode: string, force: boolean) {
     if (!onRefreshModels || !targetBaseCode) return;

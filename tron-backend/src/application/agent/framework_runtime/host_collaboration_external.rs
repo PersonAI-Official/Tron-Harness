@@ -76,6 +76,16 @@ impl FrameworkHost {
                 )
                 .with_dsh_workspace(Some(self.dsh_workspace_options())),
             ),
+            RuntimeAdapterSelection::AgyHeadless {
+                command_name,
+                working_directory,
+            } => Arc::new(SystemCliRuntime::new(
+                RuntimeAdapterKey::AgyHeadless,
+                RuntimeCapabilities::system_cli(),
+                SystemAgentCliKind::Agy,
+                command_name,
+                working_directory,
+            )),
             RuntimeAdapterSelection::OpenCodeRun {
                 command_name,
                 working_directory,

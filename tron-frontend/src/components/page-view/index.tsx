@@ -17,19 +17,27 @@ export interface PageViewProps {
 
 export function PageView({ inspectionMode = false, onInspectionConfirm, onUrlChange, pageId, partition, url }: PageViewProps) {
     const frameRef = useRef<TargetPageFrameHandle | null>(null);
-    const reportedUrlRef = useRef("");
+    const reportedUrlsRef = useRef<string[]>([]);
 
     useEffect(() => {
         const normalizedUrl = url.trim();
-        if (reportedUrlRef.current === normalizedUrl) {
-            reportedUrlRef.current = "";
+        const matchIndex = reportedUrlsRef.current.indexOf(normalizedUrl);
+        if (matchIndex !== -1) {
+            reportedUrlsRef.current.splice(0, matchIndex + 1);
             return;
         }
+        reportedUrlsRef.current = [];
         frameRef.current?.open(normalizedUrl);
     }, [url]);
 
     const handleUrlChange = useCallback((nextUrl: string) => {
-        reportedUrlRef.current = nextUrl.trim();
+        const normalized = nextUrl.trim();
+        if (normalized) {
+            reportedUrlsRef.current.push(normalized);
+            if (reportedUrlsRef.current.length > 10) {
+                reportedUrlsRef.current.splice(0, reportedUrlsRef.current.length - 10);
+            }
+        }
         onUrlChange?.(nextUrl);
     }, [onUrlChange]);
 

@@ -48,7 +48,7 @@ pub async fn page_resources(
     let locale = auth.locale.clone();
     let request = match json_body(request, &locale) {
         Ok(request) => request,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match resources.query_resources(&auth.user().user_code, request.into()) {
         Ok(page) => Json(ResourceHttpApiResponse::success(
@@ -70,7 +70,7 @@ pub async fn get_resource(
     let locale = auth.locale.clone();
     let request = match json_body(request, &locale) {
         Ok(request) => request,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match resources.get_resource(&auth.user().user_code, request.into()) {
         Ok(record) => Json(ResourceHttpApiResponse::success(ResourceResponse::from(
@@ -140,7 +140,7 @@ pub async fn update_resource(
     let locale = auth.locale.clone();
     let request = match json_body(request, &locale) {
         Ok(request) => request,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     let command = match request.try_into() {
         Ok(command) => command,
@@ -166,7 +166,7 @@ pub async fn delete_resource(
     let locale = auth.locale.clone();
     let request = match json_body(request, &locale) {
         Ok(request) => request,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     let command: ResourceDeleteCommand = request.into();
     match resources.delete_resource(&auth.user().user_code, command) {
@@ -246,7 +246,7 @@ pub async fn download_binary(
     let locale = auth.locale.clone();
     let request = match json_body(request, &locale) {
         Ok(request) => request,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     let command: ResourceBinaryDownloadCommand = request.into();
     let actor_user_code = auth.user().user_code.clone();
@@ -314,10 +314,10 @@ pub async fn download_binary(
 pub(super) fn json_body<T>(
     request: Result<Json<T>, JsonRejection>,
     locale: &str,
-) -> Result<T, Response> {
+) -> Result<T, Box<Response>> {
     request
         .map(|Json(value)| value)
-        .map_err(|error| malformed_json_request_response(&error, locale))
+        .map_err(|error| Box::new(malformed_json_request_response(&error, locale)))
 }
 
 struct UploadBinaryForm {

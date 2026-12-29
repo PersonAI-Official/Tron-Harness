@@ -115,15 +115,16 @@ impl<'a> SqliteTaskRepositorySql<'a> {
         task_code: &str,
         entries: &[TaskCodeLink],
     ) -> Result<(), TaskError> {
-        let mut next_id = self.next_id()?;
+        let first_id = self.next_id()?;
         let delete_sql = format!("DELETE FROM {table} WHERE task_code = ?1");
         let insert_sql = format!(
             "INSERT INTO {table} (id, task_code, {code_column}, linked_at) VALUES (?1, ?2, ?3, ?4)"
         );
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         tx.execute(&delete_sql, [task_code])
             .map_err(storage_error)?;
-        for entry in entries {
+        for (offset, entry) in entries.iter().enumerate() {
+            let next_id = first_id + offset as i64;
             tx.execute(
                 &insert_sql,
                 params![
@@ -134,7 +135,6 @@ impl<'a> SqliteTaskRepositorySql<'a> {
                 ],
             )
             .map_err(storage_error)?;
-            next_id += 1;
         }
         tx.commit().map_err(storage_error)
     }
@@ -177,7 +177,7 @@ impl<'a> SqliteTaskRepositorySql<'a> {
     }
 
     fn replace_task_flow_statuses(&mut self, flow: &TaskFlow) -> Result<(), TaskError> {
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         tx.execute(
             "DELETE FROM task_flow_statuses WHERE flow_code = ?1",
             [&flow.flow_code],
@@ -348,7 +348,7 @@ impl SqliteTaskRepositorySql<'_> {
     }
 
     fn delete_task_flow(&mut self, flow_code: &str) -> Result<(), TaskError> {
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         // 旧外键 `workspace_task_flows.flow_code → task_flows(flow_code)`（RESTRICT 语义）的显式实现：
         // 仍被工作区使用的流程不能删除，校验与删除在同一事务内完成。
         let assigned: bool = transaction
@@ -521,7 +521,7 @@ impl SqliteTaskRepositorySql<'_> {
         _user_assignments: &[TaskUserAssignment],
         agent_links: &[TaskCodeLink],
     ) -> Result<(), TaskError> {
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         insert_task_row(&transaction, task)?;
         let mut next_id = next_task_id(&transaction)?;
         replace_code_links_row(
@@ -540,7 +540,7 @@ impl SqliteTaskRepositorySql<'_> {
         _user_assignments: Option<&[TaskUserAssignment]>,
         agent_links: Option<&[TaskCodeLink]>,
     ) -> Result<(), TaskError> {
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         update_task_row(&transaction, task)?;
         if let Some(entries) = agent_links {
             let mut next_id = next_task_id(&transaction)?;

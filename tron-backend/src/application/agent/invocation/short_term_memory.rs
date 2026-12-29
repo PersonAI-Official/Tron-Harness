@@ -8,19 +8,36 @@ use crate::{
     },
 };
 
+pub(super) struct ShortTermMemoryActivation<'a> {
+    pub(super) short_term_memory: Option<&'a ShortTermMemoryService>,
+    pub(super) context: &'a mut AgentRunContext,
+    pub(super) runtime_selection: &'a RuntimeAdapterSelection,
+    pub(super) requested_conversation_code: Option<&'a str>,
+    pub(super) agent_code: &'a str,
+    pub(super) prompt: &'a str,
+    pub(super) prompt_prefix_messages: Vec<AgentMessage>,
+    pub(super) prompt_prefix_sources: Vec<Option<AgentPromptPrefixSource>>,
+    pub(super) user_prompt_message: Option<AgentMessage>,
+    pub(super) input_kind: Option<&'a str>,
+    pub(super) input_metadata: Option<serde_json::Value>,
+}
+
 pub(super) fn activate_short_term_memory(
-    short_term_memory: Option<&ShortTermMemoryService>,
-    context: &mut AgentRunContext,
-    runtime_selection: &RuntimeAdapterSelection,
-    requested_conversation_code: Option<&str>,
-    agent_code: &str,
-    prompt: &str,
-    prompt_prefix_messages: Vec<AgentMessage>,
-    prompt_prefix_sources: Vec<Option<AgentPromptPrefixSource>>,
-    mut user_prompt_message: Option<AgentMessage>,
-    input_kind: Option<&str>,
-    input_metadata: Option<serde_json::Value>,
+    activation: ShortTermMemoryActivation<'_>,
 ) -> Result<(), AgentInvocationError> {
+    let ShortTermMemoryActivation {
+        short_term_memory,
+        context,
+        runtime_selection,
+        requested_conversation_code,
+        agent_code,
+        prompt,
+        prompt_prefix_messages,
+        prompt_prefix_sources,
+        mut user_prompt_message,
+        input_kind,
+        input_metadata,
+    } = activation;
     // Carry structured answer identity in the user input for both persistent
     // and ephemeral runs. It is not promoted into trusted instructions.
     if let Some(metadata) = input_metadata.as_ref().filter(|metadata| {

@@ -255,8 +255,8 @@ impl AssistantDispatcher {
             }
             return;
         }
-        if let Err(error) = &result {
-            if event.attempts < 3 && matches!(self.executor.recover(&event).await, Ok(None)) {
+        if let Err(error) = &result
+            && event.attempts < 3 && matches!(self.executor.recover(&event).await, Ok(None)) {
                 let delay = 5_000 * i64::from(event.attempts.max(1)).pow(2);
                 if self
                     .service
@@ -271,7 +271,6 @@ impl AssistantDispatcher {
                     return;
                 }
             }
-        }
         self.finish_outcome(event, result).await;
     }
     async fn finish_outcome(
@@ -297,7 +296,6 @@ impl AssistantDispatcher {
             chrono::Utc::now().timestamp_millis(),
         ) {
             tracing::error!("PersonAI completion fence: {e}");
-            return;
         }
     }
 }

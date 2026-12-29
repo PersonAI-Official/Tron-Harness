@@ -4,8 +4,9 @@ use crate::application::capability::center::CapabilityInstallRequest;
 use crate::application::capability::{
     CAPABILITY_CENTER_INSTALL_INCOMPLETE, CAPABILITY_QUEUE_ERROR_LIMIT,
     CAPABILITY_QUEUE_NAME_LIMIT, CAPABILITY_UNINSTALL_BUSY, CAPABILITY_UNINSTALL_INCOMPLETE,
-    CAPABILITY_UNINSTALL_REFERENCED, CapabilityEnqueueRecord, CapabilityOperationRecord,
-    CapabilityQueueItem, CapabilityQueueOperation, CapabilityQueueOutcome, CapabilityQueueStatus,
+    CAPABILITY_UNINSTALL_REFERENCED, CapabilityBatchEnqueueItem, CapabilityBatchEnqueueRecord,
+    CapabilityEnqueueRecord, CapabilityOperationRecord, CapabilityQueueItem,
+    CapabilityQueueOperation, CapabilityQueueOutcome, CapabilityQueueStatus,
 };
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -24,6 +25,7 @@ const BUSY_MESSAGES: [&str; 3] = [
 #[derive(Debug)]
 pub enum CapabilityQueueEnqueueError {
     Full,
+    Conflict(String),
     Unavailable(String),
 }
 
@@ -53,23 +55,18 @@ struct QueueFailure {
     code: Option<String>,
 }
 
-/// Process-local linkage of queue items submitted as one dependency-aware
-/// install batch, so the runner can fail the rest of a batch when one item
-/// fails.
+/// Process-local dependency graph of queued install items, so the runner
+/// only skips items that directly or transitively depend on a failed item.
 ///
-/// `CapabilityQueueItem` is persisted with a fixed column set, so the linkage
-/// deliberately stays in memory: after a restart every pending item is retried
-/// on its own. Item IDs come from the process-wide identity generator, so one
-/// process-wide ledger serves every profile.
+/// Unrelated packs in the same batch continue installing normally.
 #[derive(Default)]
 struct InstallBatchLedger {
-    next_batch_id: u64,
-    /// Queued item id → batch id.
-    items: HashMap<String, u64>,
-    /// Batch id → item ids still expected to run.
-    batches: HashMap<u64, Vec<String>>,
-    /// Batch id → name of the pack whose install failed first.
-    failed: HashMap<u64, String>,
+    /// Dependency item id → direct dependent item ids.
+    dependents: HashMap<String, Vec<String>>,
+    /// Dependent item id → direct dependency item ids.
+    dependencies: HashMap<String, Vec<String>>,
+    /// Blocked item id → name of the root pack whose install failed.
+    failed_reason: HashMap<String, String>,
 }
 
 fn install_batch_ledger() -> &'static Mutex<InstallBatchLedger> {
@@ -78,54 +75,68 @@ fn install_batch_ledger() -> &'static Mutex<InstallBatchLedger> {
 }
 
 impl InstallBatchLedger {
-    fn register(&mut self, item_ids: Vec<String>) -> u64 {
-        self.next_batch_id += 1;
-        let batch_id = self.next_batch_id;
-        for item_id in &item_ids {
-            self.items.insert(item_id.clone(), batch_id);
-        }
-        self.batches.insert(batch_id, item_ids);
-        batch_id
-    }
-
-    fn forget(&mut self, item_id: &str) {
-        let Some(batch_id) = self.items.remove(item_id) else {
-            return;
-        };
-        if let Some(items) = self.batches.get_mut(&batch_id) {
-            items.retain(|id| id != item_id);
-            if items.is_empty() {
-                self.batches.remove(&batch_id);
-                self.failed.remove(&batch_id);
+    fn register_edges(&mut self, edges: &[(String, String)]) {
+        for (dep_id, consumer_id) in edges {
+            if dep_id == consumer_id {
+                continue;
+            }
+            let deps = self.dependents.entry(dep_id.clone()).or_default();
+            if !deps.contains(consumer_id) {
+                deps.push(consumer_id.clone());
+            }
+            let revs = self.dependencies.entry(consumer_id.clone()).or_default();
+            if !revs.contains(dep_id) {
+                revs.push(dep_id.clone());
             }
         }
     }
 
-    /// Marks the item's batch failed and lists its sibling item ids that are
-    /// still expected to run.
-    fn fail(&mut self, item_id: &str, pack_name: &str) -> Vec<String> {
-        let Some(batch_id) = self.items.get(item_id).copied() else {
-            return Vec::new();
-        };
-        self.failed
-            .entry(batch_id)
-            .or_insert_with(|| pack_name.to_owned());
-        self.batches
-            .get(&batch_id)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter(|id| id.as_str() != item_id)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
+    fn forget(&mut self, item_id: &str) {
+        if let Some(children) = self.dependents.remove(item_id) {
+            for child in children {
+                if let Some(revs) = self.dependencies.get_mut(&child) {
+                    revs.retain(|id| id != item_id);
+                    if revs.is_empty() {
+                        self.dependencies.remove(&child);
+                    }
+                }
+            }
+        }
+        if let Some(parents) = self.dependencies.remove(item_id) {
+            for parent in parents {
+                if let Some(children) = self.dependents.get_mut(&parent) {
+                    children.retain(|id| id != item_id);
+                    if children.is_empty() {
+                        self.dependents.remove(&parent);
+                    }
+                }
+            }
+        }
+        self.failed_reason.remove(item_id);
     }
 
-    /// Name of the pack whose failed install stopped the item's batch.
+    /// Marks every direct and transitive dependent of `item_id` as blocked by
+    /// `pack_name` and returns those item ids.
+    fn fail(&mut self, item_id: &str, pack_name: &str) -> Vec<String> {
+        let mut blocked = Vec::new();
+        let mut stack = self.dependents.get(item_id).cloned().unwrap_or_default();
+        while let Some(next_id) = stack.pop() {
+            if self.failed_reason.contains_key(&next_id) {
+                continue;
+            }
+            self.failed_reason
+                .insert(next_id.clone(), pack_name.to_owned());
+            blocked.push(next_id.clone());
+            if let Some(children) = self.dependents.get(&next_id) {
+                stack.extend(children.iter().cloned());
+            }
+        }
+        blocked
+    }
+
+    /// Name of the failed dependency blocking `item_id`, if any.
     fn failed_predecessor(&self, item_id: &str) -> Option<String> {
-        let batch_id = self.items.get(item_id)?;
-        self.failed.get(batch_id).cloned()
+        self.failed_reason.get(item_id).cloned()
     }
 }
 
@@ -336,50 +347,70 @@ impl FrameworkHost {
         self.enqueue_queue_item(item)
     }
 
-    /// Enqueue one dependency-aware install batch in the given topological
-    /// order and link its items so a failed install fails the rest of the batch.
-    /// The linkage is registered before anything is persisted, so the runner
-    /// sees it even when it picks up the first item immediately.
+    /// Atomically enqueue one dependency-aware install batch in the given
+    /// topological order and register exact dependency edges so a failed
+    /// package only blocks its direct and transitive dependents.
     pub fn enqueue_capability_install_batch(
         &self,
         requests: &[CapabilityInstallRequest<'_>],
         locale: &str,
     ) -> Result<Vec<(CapabilityQueueItem, bool)>, CapabilityQueueEnqueueError> {
+        let service = self
+            .capability_queue()
+            .map_err(CapabilityQueueEnqueueError::Unavailable)?;
         let mut items = Vec::with_capacity(requests.len());
         for request in requests {
-            items.push(self.install_queue_item(
-                request.pack_id,
-                request.pack_name,
-                request.release_id,
-                request.expected_installed_version.clone(),
-                request.expected_sha256,
-                locale,
-            )?);
+            items.push(CapabilityBatchEnqueueItem {
+                item: self.install_queue_item(
+                    request.pack_id,
+                    request.pack_name,
+                    request.release_id,
+                    request.expected_installed_version.clone(),
+                    request.expected_sha256,
+                    locale,
+                )?,
+                has_in_batch_dependency: !request.depends_on.is_empty(),
+            });
         }
-        let item_ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
-        lock_install_batches().register(item_ids.clone());
-        let mut enqueued = Vec::with_capacity(items.len());
-        for (index, item) in items.into_iter().enumerate() {
-            let item_id = item_ids[index].clone();
-            match self.enqueue_queue_item(item) {
-                Ok((existing, was_empty)) => {
-                    if existing.id != item_id {
-                        // A pending install for the pack already existed; the
-                        // freshly built item was never persisted.
-                        lock_install_batches().forget(&item_id);
+        // Hold the ledger mutex across SQLite commit + edge registration so the
+        // background runner can never observe a failed dependency before its
+        // dependent edges are registered. Lock order is always ledger -> repo.
+        let mut ledger = lock_install_batches();
+        let running_item_id = self
+            .0
+            .capability_queue_running
+            .lock()
+            .ok()
+            .and_then(|running| running.clone());
+        let enqueued = match service
+            .enqueue_batch(items, running_item_id.as_deref())
+            .map_err(CapabilityQueueEnqueueError::Unavailable)?
+        {
+            CapabilityBatchEnqueueRecord::Queued(enqueued) => enqueued,
+            CapabilityBatchEnqueueRecord::Full => return Err(CapabilityQueueEnqueueError::Full),
+            CapabilityBatchEnqueueRecord::Conflict(message) => {
+                return Err(CapabilityQueueEnqueueError::Conflict(message));
+            }
+        };
+        let pack_to_item: HashMap<&str, &str> = enqueued
+            .iter()
+            .map(|(item, _)| (item.pack_id.as_str(), item.id.as_str()))
+            .collect();
+        let mut edges = Vec::new();
+        for request in requests {
+            if let Some(consumer_id) = pack_to_item.get(request.pack_id) {
+                for dep_pack_id in &request.depends_on {
+                    if let Some(dep_id) = pack_to_item.get(dep_pack_id) {
+                        edges.push(((*dep_id).to_owned(), (*consumer_id).to_owned()));
                     }
-                    enqueued.push((existing, was_empty));
-                }
-                Err(error) => {
-                    // Queued items keep their linkage; forget the rest.
-                    let mut ledger = lock_install_batches();
-                    for item_id in &item_ids[index..] {
-                        ledger.forget(item_id);
-                    }
-                    return Err(error);
                 }
             }
         }
+        if !edges.is_empty() {
+            ledger.register_edges(&edges);
+        }
+        drop(ledger);
+        self.0.capability_queue_notify.notify_one();
         Ok(enqueued)
     }
 
@@ -412,6 +443,7 @@ impl FrameworkHost {
             .map_err(|e| LocalImportEnqueueError::Unavailable(e.to_string()))??;
         let sequence = self.next_sequence().map_err(|err| match err {
             CapabilityQueueEnqueueError::Full => LocalImportEnqueueError::Full,
+            CapabilityQueueEnqueueError::Conflict(msg) => LocalImportEnqueueError::Rejected(msg),
             CapabilityQueueEnqueueError::Unavailable(msg) => {
                 LocalImportEnqueueError::Unavailable(msg)
             }
@@ -466,6 +498,10 @@ impl FrameworkHost {
             Err(CapabilityQueueEnqueueError::Full) => {
                 self.remove_staged_download(&item_id);
                 Err(LocalImportEnqueueError::Full)
+            }
+            Err(CapabilityQueueEnqueueError::Conflict(err)) => {
+                self.remove_staged_download(&item_id);
+                Err(LocalImportEnqueueError::Rejected(err))
             }
             Err(CapabilityQueueEnqueueError::Unavailable(err)) => {
                 self.remove_staged_download(&item_id);
@@ -1220,12 +1256,7 @@ impl FrameworkHost {
             return (error.to_owned(), None);
         }
         let locale = item.locale.as_str();
-        if error.contains("referenced by a durable run") {
-            (
-                tron_i18n::t!("capabilities.uninstall_referenced", locale = locale).into_owned(),
-                Some(CAPABILITY_UNINSTALL_REFERENCED.into()),
-            )
-        } else if error.contains("Busy") || error.contains("busy") || error.contains("active") {
+        if error.contains("Busy") || error.contains("busy") || error.contains("active") {
             (
                 tron_i18n::t!("capabilities.uninstall_busy", locale = locale).into_owned(),
                 Some(CAPABILITY_UNINSTALL_BUSY.into()),

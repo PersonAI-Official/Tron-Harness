@@ -47,6 +47,7 @@ export interface ConfiguredProviderDraft {
   apiKeySummary: string | null;
   enabled: boolean;
   defaultReasoningEfforts: ReasoningEffort[];
+  maxRequestMb: string;
   headers: ProviderHeaderDraft[];
   models: ProviderModelDraft[];
 }
@@ -65,15 +66,16 @@ export function emptyProviderModel(): ProviderModelDraft {
 export function emptyProviderDraft(): ConfiguredProviderDraft {
   return {
     providerType: "custom", displayName: "", protocol: "OpenAiChatCompletions", baseUrl: "",
-    apiKey: "", hasApiKey: false, apiKeySummary: null, enabled: true, defaultReasoningEfforts: [], headers: [], models: [emptyProviderModel()],
+    apiKey: "", hasApiKey: false, apiKeySummary: null, enabled: true, defaultReasoningEfforts: [], maxRequestMb: "", headers: [], models: [emptyProviderModel()],
   };
 }
 
 export function configuredProviderToDraft(record: ConfiguredProvider): ConfiguredProviderDraft {
-  const { providerId: _providerId, ...connection } = record;
+  const { providerId: _providerId, maxRequestBytes, ...connection } = record;
   return {
     ...connection, providerType: record.providerType ?? null, apiKey: "",
     defaultReasoningEfforts: record.defaultReasoningEfforts ?? [],
+    maxRequestMb: maxRequestBytes ? String(Math.round(maxRequestBytes / (1024 * 1024))) : "",
     headers: Object.entries(record.requestHeaders).map(([name, value]) => ({ rowId: draftRowId(), name, value })),
     models: record.models.map((model) => ({
       ...model, dimension: model.dimension?.toString() ?? "", modelType: model.modelType ?? "Text", rowId: draftRowId(), contextWindowTokens: model.contextWindowTokens?.toString() ?? "",
@@ -117,7 +119,7 @@ const forbiddenHeaders = new Set([
   "host", "content-length", "connection", "transfer-encoding", "upgrade", "trailer", "te",
 ]);
 
-export type ProviderDraftError = "logicalModelCode" | "displayName" | "baseUrl" | "modelsRequired" | "modelId" | "modelName" | "duplicateModel" | "contextRequired" | "tokenLimit" | "outputLimit" | "headers" | "inputCapabilities" | "modelType" | "dimension" | "reasoningEfforts";
+export type ProviderDraftError = "logicalModelCode" | "displayName" | "baseUrl" | "maxRequestMb" | "modelsRequired" | "modelId" | "modelName" | "duplicateModel" | "contextRequired" | "tokenLimit" | "outputLimit" | "headers" | "inputCapabilities" | "modelType" | "dimension" | "reasoningEfforts";
 
 function tokenLimit(value: string): number | null {
   return value.trim() === "" ? null : Number(value);
@@ -130,6 +132,10 @@ export function validateProviderDraft(draft: ConfiguredProviderDraft): ProviderD
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) return "baseUrl";
   } catch { return "baseUrl"; }
   if (!draft.models.length) return "modelsRequired";
+  if (draft.maxRequestMb.trim() !== "") {
+    const mb = Number(draft.maxRequestMb.trim());
+    if (!Number.isSafeInteger(mb) || mb < 1 || mb > 256) return "maxRequestMb";
+  }
   const ids = new Set<string>();
   for (const model of draft.models) {
     const logicalCode = model.logicalModelCode?.trim();
@@ -171,6 +177,7 @@ export function providerDraftToPayload(draft: ConfiguredProviderDraft): Configur
     baseUrl: draft.baseUrl.trim(), apiKey: draft.apiKey.trim() || null, enabled: draft.enabled,
     requestHeaders: Object.fromEntries(draft.headers.map((header) => [header.name.trim(), header.value])),
     defaultReasoningEfforts: normalizeReasoningEfforts(draft.defaultReasoningEfforts),
+    maxRequestBytes: draft.maxRequestMb.trim() === "" ? null : Number(draft.maxRequestMb.trim()) * 1024 * 1024,
     models: draft.models.map(({ rowId: _rowId, dimension, contextWindowTokens, maxOutputTokens, ...model }) => {
       const supportedReasoningEfforts = normalizeReasoningEfforts(model.supportedReasoningEfforts);
       const effectiveEfforts = supportedReasoningEfforts.length ? supportedReasoningEfforts : draft.defaultReasoningEfforts;

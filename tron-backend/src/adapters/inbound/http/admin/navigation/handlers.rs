@@ -60,7 +60,7 @@ pub fn routes() -> Router<AppState> {
 
 async fn list_menu_trees(State(state): State<AppState>, auth: RequestAuthContext) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "R") {
-        return response;
+        return *response;
     }
     match state.navigation.list_menu_trees() {
         Ok(trees) => Json(ApiResponse::protocol_success(
@@ -77,7 +77,7 @@ async fn query_domains(
     Json(request): Json<DomainQueryRequest>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "R") {
-        return response;
+        return *response;
     }
     if request.current < 1 || request.size < 1 || request.size > 200 {
         return navigation_error_response(NavigationError::InvalidHierarchy, &auth.locale);
@@ -117,13 +117,15 @@ async fn create_domain(
     Json(request): Json<CreateDomainRequest>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "W") {
-        return response;
+        return *response;
     }
     let command = CreateDomainCommand {
         name: request_to_localized(request.name),
         description: request_to_localized(request.description),
         enabled: request.enabled,
         is_default: request.is_default,
+        main_agent_prompt_mode: request.main_agent_prompt_mode.into(),
+        main_agent_prompt: request.main_agent_prompt,
     };
     match state.navigation.create_domain(command) {
         Ok(item) => Json(ApiResponse::protocol_success(domain_vo(item))).into_response(),
@@ -137,7 +139,7 @@ async fn get_domain(
     Path(domain_code): Path<String>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "R") {
-        return response;
+        return *response;
     }
     match state.navigation.get_domain(&domain_code) {
         Ok(item) => Json(ApiResponse::protocol_success(domain_vo(item))).into_response(),
@@ -152,7 +154,7 @@ async fn update_domain(
     Json(request): Json<UpdateDomainRequest>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "W") {
-        return response;
+        return *response;
     }
     let command = UpdateDomainCommand {
         name: request_to_localized(request.name),
@@ -160,6 +162,8 @@ async fn update_domain(
         enabled: request.enabled,
         is_default: request.is_default,
         position: request.position,
+        main_agent_prompt_mode: request.main_agent_prompt_mode.into(),
+        main_agent_prompt: request.main_agent_prompt,
     };
     match state.navigation.update_domain(&domain_code, command) {
         Ok(item) => Json(ApiResponse::protocol_success(domain_vo(item))).into_response(),
@@ -173,7 +177,7 @@ async fn delete_domain(
     Path(domain_code): Path<String>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "D") {
-        return response;
+        return *response;
     }
     match state.navigation.delete_domain(&domain_code) {
         Ok(()) => Json(ApiResponse::protocol_success(serde_json::json!({}))).into_response(),
@@ -187,7 +191,7 @@ async fn query_menus(
     Json(request): Json<MenuQueryRequest>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "R") {
-        return response;
+        return *response;
     }
     let query = MenuQuery {
         current: request.current,
@@ -206,7 +210,7 @@ async fn create_menu(
     Json(request): Json<CreateMenuRequest>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "W") {
-        return response;
+        return *response;
     }
     let command = CreateMenuCommand {
         menu_code: request.menu_code,
@@ -230,7 +234,7 @@ async fn get_menu(
     Path(menu_code): Path<String>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "R") {
-        return response;
+        return *response;
     }
     match state.navigation.get_menu(&menu_code) {
         Ok(item) => Json(ApiResponse::protocol_success(menu_vo(item))).into_response(),
@@ -245,7 +249,7 @@ async fn update_menu(
     Json(request): Json<UpdateMenuRequest>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "W") {
-        return response;
+        return *response;
     }
     let command = UpdateMenuCommand {
         menu_type: request.menu_type.into(),
@@ -268,7 +272,7 @@ async fn delete_menu(
     Path(menu_code): Path<String>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "D") {
-        return response;
+        return *response;
     }
     match state.navigation.delete_menu(&menu_code) {
         Ok(()) => Json(ApiResponse::protocol_success(serde_json::json!({}))).into_response(),
@@ -282,7 +286,7 @@ async fn admin_tree(
     Path(domain_code): Path<String>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "R") {
-        return response;
+        return *response;
     }
     match state.navigation.admin_tree(&domain_code) {
         Ok(items) => Json(ApiResponse::protocol_success(
@@ -300,7 +304,7 @@ async fn add_item(
     Json(request): Json<AddMenuItemRequest>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "W") {
-        return response;
+        return *response;
     }
     let command = AddMenuItemCommand {
         menu_code: request.menu_code,
@@ -323,7 +327,7 @@ async fn update_item(
     Json(request): Json<UpdateMenuItemRequest>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "W") {
-        return response;
+        return *response;
     }
     let command = UpdateMenuItemCommand {
         parent_menu_code: request.parent_menu_code,
@@ -349,7 +353,7 @@ async fn remove_item(
     Path((domain_code, menu_code)): Path<(String, String)>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "D") {
-        return response;
+        return *response;
     }
     match state.navigation.remove_item(&domain_code, &menu_code) {
         Ok(items) => Json(ApiResponse::protocol_success(
@@ -367,7 +371,7 @@ async fn copy_tree(
     Json(request): Json<CopyMenuTreeRequest>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "A") {
-        return response;
+        return *response;
     }
     let command = CopyMenuTreeCommand {
         source_domain_code: request.source_tree_code,
@@ -389,7 +393,7 @@ async fn restore_default_menu_trees(
     auth: RequestAuthContext,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "A") {
-        return response;
+        return *response;
     }
     match state.navigation.restore_default_menu_trees() {
         Ok(result) => Json(ApiResponse::protocol_success(RestoreDefaultMenuTreesVo {
@@ -408,7 +412,7 @@ async fn update_menu_tree_pinned_top(
     Json(request): Json<UpdateMenuTreePinnedTopRequest>,
 ) -> Response {
     if let Err(response) = ensure_permission(&state, &auth, "W") {
-        return response;
+        return *response;
     }
     match state
         .navigation
@@ -423,7 +427,7 @@ fn ensure_permission(
     state: &AppState,
     auth: &RequestAuthContext,
     permission: &str,
-) -> Result<(), Response> {
+) -> Result<(), Box<Response>> {
     let _ = (state, auth, permission);
     Ok(())
 }
@@ -445,6 +449,12 @@ fn domain_vo(domain: NavigationDomain) -> DomainVo {
         enabled: domain.enabled,
         is_default: domain.is_default,
         position: domain.position,
+        main_agent_prompt_mode: domain.main_agent_prompt_mode.as_storage().into(),
+        main_agent_prompt: domain.main_agent_prompt,
+        pack_default_main_agent_prompt_mode: domain
+            .pack_default_main_agent_prompt_mode
+            .map(|mode| mode.as_storage().into()),
+        pack_default_main_agent_prompt: domain.pack_default_main_agent_prompt,
         created_at: timestamp_to_millis(&domain.created_at),
         updated_at: timestamp_to_millis(&domain.updated_at),
     }

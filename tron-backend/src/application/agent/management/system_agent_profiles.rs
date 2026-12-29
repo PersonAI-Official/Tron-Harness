@@ -21,6 +21,9 @@ impl AgentManagementService {
         self.update_system_agent_profile_with_settings(code, name, model, None, None, false, None)
     }
     /// A logical system Agent shares an installed CLI but pins its own model.
+    // Public settings entry called by HTTP handlers outside the agent scope;
+    // a parameter struct would require coordinated edits outside the agent scope.
+    #[allow(clippy::too_many_arguments)]
     pub fn create_system_agent_profile_with_settings(
         &self,
         code: &str,
@@ -48,7 +51,7 @@ impl AgentManagementService {
         validate_fast_mode(entry.runtime_type, fast_mode)?;
         self.validate_system_effort(&entry, model, reasoning_effort)?;
         if let Some(id) = avatar_id.as_deref() {
-            super::internal_definitions::validate_avatar_id(Some(id))?;
+            self.validate_avatar_id(Some(id))?;
         }
         entry.reasoning_effort = reasoning_effort;
         entry.avatar_id = avatar_id;
@@ -65,6 +68,9 @@ impl AgentManagementService {
         self.profile_record(&entry)
     }
 
+    // Public settings entry called by HTTP handlers outside the agent scope;
+    // a parameter struct would require coordinated edits outside the agent scope.
+    #[allow(clippy::too_many_arguments)]
     pub fn update_system_agent_profile_with_settings(
         &self,
         code: &str,
@@ -77,8 +83,10 @@ impl AgentManagementService {
     ) -> Result<ManagedSystemAgentRecord, AgentManagementError> {
         let mut entry = self.required_system_agent(code)?;
         validate_fast_mode(entry.runtime_type, fast_mode)?;
-        if let Some(id) = avatar_id.as_deref() {
-            super::internal_definitions::validate_avatar_id(Some(id))?;
+        if let Some(id) = avatar_id.as_deref()
+            && entry.avatar_id.as_deref() != Some(id)
+        {
+            self.validate_avatar_id(Some(id))?;
         }
         if entry.base_agent_code.is_none() {
             if avatar_id.is_none() {
@@ -114,6 +122,9 @@ impl AgentManagementService {
             .as_deref()
             .unwrap_or(&entry.agent_code);
         let models = self.system_agent_models_for_base(base);
+        if entry.runtime_type == AgentRuntimeType::AgyHeadless {
+            return Err(AgentManagementError::InternalAgentDefinitionInvalid);
+        }
         if entry.runtime_type == AgentRuntimeType::DshHeadless
             && !models.iter().any(|record| {
                 record.model_id == model.trim()
@@ -122,13 +133,12 @@ impl AgentManagementService {
         {
             return Err(AgentManagementError::InternalAgentDefinitionInvalid);
         }
-        if let Some(record) = models.iter().find(|record| record.model_id == model.trim()) {
-            if !record.supported_reasoning_efforts.is_empty()
+        if let Some(record) = models.iter().find(|record| record.model_id == model.trim())
+            && !record.supported_reasoning_efforts.is_empty()
                 && !record.supported_reasoning_efforts.contains(&effort)
             {
                 return Err(AgentManagementError::InternalAgentDefinitionInvalid);
             }
-        }
         Ok(())
     }
 

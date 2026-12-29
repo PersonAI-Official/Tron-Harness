@@ -59,6 +59,8 @@ pub struct SendChatMessageRequest {
     pub system_model_id: Option<String>,
     pub reasoning_effort: Option<crate::domain::reasoning::ReasoningEffort>,
     pub page_context: Option<crate::application::agent::AgentPageContext>,
+    #[serde(default)]
+    pub navigation_domain_code: Option<String>,
     pub limits: Option<crate::domain::agent::AgentRunLimits>,
     #[serde(default)]
     pub tools: Vec<crate::domain::agent::EffectiveTool>,
@@ -87,6 +89,7 @@ impl From<SendChatMessageRequest> for crate::application::chat::SendChatMessageC
             system_model_id: request.system_model_id,
             reasoning_effort: request.reasoning_effort,
             page_context: request.page_context,
+            navigation_domain_code: request.navigation_domain_code,
             limits: request.limits,
             tools: request.tools,
             attachments: request.attachments,
@@ -115,6 +118,8 @@ pub struct StreamChatMessageRequest {
     pub system_model_id: Option<String>,
     pub reasoning_effort: Option<crate::domain::reasoning::ReasoningEffort>,
     pub page_context: Option<crate::application::agent::AgentPageContext>,
+    #[serde(default)]
+    pub navigation_domain_code: Option<String>,
     pub limits: Option<crate::domain::agent::AgentRunLimits>,
     #[serde(default)]
     pub tools: Vec<crate::domain::agent::EffectiveTool>,
@@ -143,6 +148,7 @@ impl From<StreamChatMessageRequest> for crate::application::chat::SendChatMessag
             system_model_id: request.system_model_id,
             reasoning_effort: request.reasoning_effort,
             page_context: request.page_context,
+            navigation_domain_code: request.navigation_domain_code,
             limits: request.limits,
             tools: request.tools,
             attachments: request.attachments,

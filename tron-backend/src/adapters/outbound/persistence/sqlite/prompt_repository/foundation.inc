@@ -34,7 +34,7 @@ impl<'a> SqlitePromptRepositorySql<'a> {
 impl PromptRepository for SqlitePromptRepositorySql<'_> {
     fn list_prompts(&mut self) -> Result<Vec<Prompt>, PromptError> {
         let snapshot = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(
-            &self.connection, rusqlite::TransactionBehavior::Deferred,
+            self.connection, rusqlite::TransactionBehavior::Deferred,
         ).map_err(storage_error)?;
         let mut prompts =
             {
@@ -61,14 +61,14 @@ impl PromptRepository for SqlitePromptRepositorySql<'_> {
     }
 
     fn create_prompt(&mut self, prompt: &Prompt) -> Result<(), PromptError> {
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         insert_prompt(&transaction, prompt)?;
         replace_variables(&transaction, prompt)?;
         transaction.commit().map_err(storage_error)
     }
 
     fn update_prompt(&mut self, prompt: &Prompt, expected_version: u64) -> Result<(), PromptError> {
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         let updated = transaction
             .execute(
                 "UPDATE prompts
@@ -96,7 +96,7 @@ impl PromptRepository for SqlitePromptRepositorySql<'_> {
     }
 
     fn delete_prompt(&mut self, prompt_code: &str) -> Result<bool, PromptError> {
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         // 旧外键 `prompt_parameters/prompt_variables.prompt_code → prompts(prompt_code) ON DELETE CASCADE`
         // 的显式实现：子表先于父表删除。
         transaction

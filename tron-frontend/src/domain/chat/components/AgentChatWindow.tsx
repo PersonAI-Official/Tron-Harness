@@ -518,7 +518,13 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
           if (targetSession) {
             observeAgentTerminalEvent(targetSession, rawEvent, terminalTrackerRef.current, { revealPanel: false });
             observeSessionActivityEvent(targetSession, rawEvent, activityTrackerRef.current);
-            mcpInteractions.capture(targetSession, event);
+            const eventType = typeof rawEvent.type === "string" ? rawEvent.type.toUpperCase() : "";
+            if (eventType === "RUN_FINISHED" || eventType === "RUN_ERROR") {
+              const runId = typeof rawEvent.runId === "string" && rawEvent.runId ? rawEvent.runId : null;
+              mcpInteractions.clearElicitationsForRun(targetSession, runId);
+            } else {
+              mcpInteractions.capture(targetSession, event);
+            }
           }
           events.onAguiEvent?.(event);
         },
@@ -557,7 +563,7 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
         ? (s, i, events, signal) => baseUiAdapter.sendA2uiActionStream!(s, i, wrapHandlers(s.sessionId, events), signal)
         : undefined,
     };
-  }, [baseUiAdapter, observeExternalEvent, rememberHistoryFailureTraces, mcpInteractions.capture]);
+  }, [baseUiAdapter, observeExternalEvent, rememberHistoryFailureTraces, mcpInteractions.capture, mcpInteractions.clearElicitationsForRun]);
   const session = useMemo(() => initialSession ? toUiSession(initialSession,
     initialSession.agentCode === identityCode ? identityName : undefined) : initialSession, [initialSession, identityCode, identityName]);
   const attachments = useMemo(() => pendingAttachments?.map(toUiAttachment), [pendingAttachments]);
@@ -619,12 +625,15 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
       const queryKey = composerMetricsKey(value.sessionId);
       void queryClient.cancelQueries({ queryKey });
       void queryClient.invalidateQueries({ queryKey });
+      // Reconcile pending MCP elicitations once a run stops/finishes so no
+      // ghost card remains if the resolved SSE frame was missed.
+      mcpInteractions.reconcile(value.sessionId);
     }
     wasRunActiveRef.current = value.active;
     runStateCallback.current?.({
       loading: value.loading, active: value.active, runCode: value.runId, sessionCode: value.sessionId, supportsSteer: value.supportsSteer, operationKind: value.operationKind,
     });
-  }, [queryClient]);
+  }, [queryClient, mcpInteractions.reconcile]);
   const createInput = useCallback((value: Ui.ChatSession, content: string, files: Ui.ChatMessageAttachment[]) => {
     const hostSession = fromUiSession(value);
     if (onPlanCommand) {
@@ -709,7 +718,7 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
   const mcpInteractionTop = chatVisible
     && (mcpInteractions.elicitations.length > 0 || mcpInteractions.stepUps.length > 0)
     ? (
-      <div className="space-y-2" aria-live="polite">
+      <div className="mx-1 mb-2 max-h-[min(60dvh,34rem)] space-y-2 overflow-y-auto">
         {mcpInteractions.elicitations.map((request) => (
           <McpElicitationCard
             key={`mcp-elicitation:${request.id}`}
@@ -733,10 +742,10 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
     renderMessageActions={onBranchMessage || hasMessageActionEntries ? renderMessageActions : undefined}
     renderMessageAddon={props.renderMessageAddon || hasMessageAddonEntries ? renderMessageAddon : undefined}
     renderToolResult={renderToolResult} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
-    composerTop={(props.composerTop || composerSelectors || externalStatusNotice || mcpInteractionTop) ? <>
+    composerTop={(props.composerTop || composerSelectors || metrics || externalStatusNotice || mcpInteractionTop) ? <>
       {mcpInteractionTop}
       {props.composerTop}
-      {composerSelectors && (
+      {(composerSelectors || metrics) && (
         <div className="mx-1 flex min-w-0 items-center gap-1 pb-2">
           {composerSelectors}
           {metrics && <div className="flex min-w-0 flex-1">{metrics}</div>}
@@ -750,7 +759,6 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
     footerAddon={<>
       <ComposerControls disabled={sessionArchived}>{footerAddon}</ComposerControls>
       <ComposerCapabilityActions route={capabilityRoute} archived={sessionArchived} />
-      {!composerSelectors && metrics}
       <ChatSpeechButton
         composer={composerRef}
         active={chatVisible && !config.disabledInput}

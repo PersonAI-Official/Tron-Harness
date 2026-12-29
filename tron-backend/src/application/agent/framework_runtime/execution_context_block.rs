@@ -90,7 +90,7 @@ async fn truncate_lines_to_budget(
     let mut low = 0usize;
     let mut high = lines.len();
     while low < high {
-        let mid = (low + high + 1) / 2;
+        let mid = (low + high).div_ceil(2);
         let candidate_text = format!(
             "{}{}",
             lines[..mid].join("\n"),
@@ -262,11 +262,10 @@ fn build_scope_value(context: &AgentRunContext) -> Option<Value> {
     let mut value = serde_json::to_value(&normalized).ok()?;
     if let Some(obj) = value.as_object_mut() {
         obj.remove("pageContext");
-        if owns_assistant {
-            if let Some(user_code) = &context.user_code {
+        if owns_assistant
+            && let Some(user_code) = &context.user_code {
                 obj.insert("userCode".into(), json!(user_code));
             }
-        }
     }
     Some(value)
 }
@@ -316,11 +315,10 @@ fn render_execution_context(payload: &ExecutionContextPayload) -> Option<String>
              Use localDirectory as the default working directory{worktree_hint}\n{json}\n</execution-scope>"
         ));
     }
-    if let Some(page) = &payload.page {
-        if let Ok(json) = serde_json::to_string(page) {
+    if let Some(page) = &payload.page
+        && let Ok(json) = serde_json::to_string(page) {
             sections.push(format!("<page-context>\n{json}\n</page-context>"));
         }
-    }
     if payload.wakeup_event.is_some()
         || !payload.related_work.is_empty()
         || payload.related_work_truncated

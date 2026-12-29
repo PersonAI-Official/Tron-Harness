@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { BadgeCheck, Folder, Globe, Star } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -21,6 +22,7 @@ interface Props {
   records: CenterPack[];
   busy: boolean;
   queuedItems?: Map<string, CapabilityQueueItem>;
+  highlightedPackId?: string;
   onDetail: (pack: CenterPack) => void;
   onToggle: (pack: CenterPack) => void;
   onRemove: (pack: CenterPack) => void;
@@ -78,6 +80,7 @@ export function CapabilityCenterList({
   records,
   busy,
   queuedItems,
+  highlightedPackId,
   onDetail,
   onToggle,
   onRemove,
@@ -85,6 +88,15 @@ export function CapabilityCenterList({
   const { t } = useTranslation("pages");
   const { formatNumber } = useLocaleFormatters();
   const location = useLocation();
+  const highlightedRef = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    if (highlightedPackId && highlightedRef.current) {
+      highlightedRef.current.scrollIntoView({
+        block: "center",
+        behavior: "smooth",
+      });
+    }
+  }, [highlightedPackId, records]);
   const text = (key: string, options?: Record<string, unknown>) =>
     t(`capabilityCenter.${key}`, options);
   const assignSearch = new URLSearchParams(location.search);
@@ -122,8 +134,15 @@ export function CapabilityCenterList({
           : pack.releaseId
             ? pack.description
             : pack.description.trim() || text("localDescription");
+        const isHighlighted = Boolean(
+          highlightedPackId && pack.packId === highlightedPackId
+        );
         return (
-          <li key={pack.packId} className="min-w-0">
+          <li
+            key={pack.packId}
+            ref={isHighlighted ? highlightedRef : undefined}
+            className="min-w-0"
+          >
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -133,7 +152,9 @@ export function CapabilityCenterList({
                     data-source={pack.source}
                     className={cn(
                       "relative isolate h-full min-w-0 gap-3 p-4",
-                      sourceStyle.stripe
+                      sourceStyle.stripe,
+                      isHighlighted &&
+                        "ring-2 ring-[var(--color-primary)] ring-offset-2 ring-offset-[var(--color-surface)]"
                     )}
                   />
                 }

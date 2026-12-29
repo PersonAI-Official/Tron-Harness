@@ -30,7 +30,10 @@ import {
   updateNavigationDomain,
   type NavigationDomainPayload,
 } from "@/domain/navigation/api";
-import type { NavigationAdminDomain } from "@/shared/types/Navigation";
+import type {
+  DomainMainAgentPromptMode,
+  NavigationAdminDomain,
+} from "@/shared/types/Navigation";
 import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import { useNavigationAdminLocale, useNavigationAdminText } from "./navigationAdminText";
 
@@ -44,6 +47,8 @@ interface DomainFormState {
   enabled: boolean;
   isDefault: boolean;
   position: string;
+  mainAgentPromptMode: DomainMainAgentPromptMode;
+  mainAgentPrompt: string;
 }
 
 function emptyDomainForm(): DomainFormState {
@@ -55,6 +60,8 @@ function emptyDomainForm(): DomainFormState {
     enabled: true,
     isDefault: false,
     position: "0",
+    mainAgentPromptMode: "Inherit",
+    mainAgentPrompt: "",
   };
 }
 
@@ -67,6 +74,8 @@ function formFromDomain(domain: NavigationAdminDomain): DomainFormState {
     enabled: domain.enabled,
     isDefault: domain.isDefault,
     position: String(domain.position),
+    mainAgentPromptMode: domain.mainAgentPromptMode ?? "Inherit",
+    mainAgentPrompt: domain.mainAgentPrompt ?? "",
   };
 }
 
@@ -77,6 +86,8 @@ function domainPayload(form: DomainFormState): NavigationDomainPayload {
     enabled: form.enabled,
     isDefault: form.isDefault,
     position: Number(form.position) || 0,
+    mainAgentPromptMode: form.mainAgentPromptMode,
+    mainAgentPrompt: form.mainAgentPromptMode === "Inherit" ? "" : form.mainAgentPrompt.trim(),
   };
 }
 
@@ -87,6 +98,8 @@ function domainUpdatePayload(domain: NavigationAdminDomain, position = domain.po
     enabled: domain.enabled,
     isDefault: domain.isDefault,
     position,
+    mainAgentPromptMode: domain.mainAgentPromptMode ?? "Inherit",
+    mainAgentPrompt: domain.mainAgentPrompt ?? "",
   };
 }
 
@@ -159,6 +172,10 @@ export function NavigationDomainsPage() {
     event.preventDefault();
     if (!editor || !editor.nameZh.trim() || !editor.nameEn.trim()) {
       toast.error(text("errors.required", "请填写中英文名称", "Both localized names are required"));
+      return;
+    }
+    if (editor.mainAgentPromptMode !== "Inherit" && !editor.mainAgentPrompt.trim()) {
+      toast.error(text("errors.mainAgentPromptRequired", "选择增量或覆盖模式时请填写主智能体提示词", "Main Agent prompt is required for Append or Override mode"));
       return;
     }
 
@@ -250,6 +267,63 @@ export function NavigationDomainsPage() {
                 <Field label={text("fields.descriptionZh", "中文描述", "Chinese description")}><TextArea value={editor.descriptionZh} onChange={(event) => setEditor({ ...editor, descriptionZh: event.target.value })} /></Field>
                 <Field label={text("fields.descriptionEn", "英文描述", "English description")}><TextArea value={editor.descriptionEn} onChange={(event) => setEditor({ ...editor, descriptionEn: event.target.value })} /></Field>
                 <div className="flex flex-wrap items-center gap-5 lg:col-span-2"><ToggleSwitch checked={editor.enabled} disabled={editingCode === "ADVANCED" || Boolean(editingDomain?.providerPackId)} label={text("fields.enabled", "启用", "Enabled")} onCheckedChange={(enabled) => setEditor({ ...editor, enabled })} /><ToggleSwitch checked={editor.isDefault} label={text("fields.default", "默认领域", "Default domain")} onCheckedChange={(isDefault) => setEditor({ ...editor, isDefault })} /></div>
+                <div className="grid gap-3 border-t border-[var(--color-outline-variant)] pt-4 lg:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-medium">{text("fields.mainAgentPromptTitle", "主智能体提示词", "Main Agent Prompt")}</div>
+                    {editingDomain?.packDefaultMainAgentPrompt && editingDomain.packDefaultMainAgentPromptMode ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditor({
+                          ...editor,
+                          mainAgentPromptMode: editingDomain.packDefaultMainAgentPromptMode ?? "Append",
+                          mainAgentPrompt: editingDomain.packDefaultMainAgentPrompt ?? "",
+                        })}
+                      >
+                        {text("actions.restorePackPrompt", "恢复能力包默认", "Restore pack default")}
+                      </Button>
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-[var(--color-on-surface-variant)]">
+                    {text(
+                      "fields.mainAgentPromptHint",
+                      "仅作用于 main-agent，不影响 PersonAI（main-assistant）及其他智能体。",
+                      "Applies only to main-agent; does not affect PersonAI (main-assistant) or other agents.",
+                    )}
+                  </p>
+                  <Field label={text("fields.mainAgentPromptMode", "生效模式", "Prompt mode")}>
+                    <SelectInput
+                      value={editor.mainAgentPromptMode}
+                      onValueChange={(value) => {
+                        if (value) {
+                          setEditor({
+                            ...editor,
+                            mainAgentPromptMode: value as DomainMainAgentPromptMode,
+                          });
+                        }
+                      }}
+                    >
+                      <SelectItem value="Inherit">{text("promptMode.inherit", "继承默认（不自定义）", "Inherit default")}</SelectItem>
+                      <SelectItem value="Append">{text("promptMode.append", "增量追加（推荐）", "Append to default (Recommended)")}</SelectItem>
+                      <SelectItem value="Override">{text("promptMode.override", "覆盖角色提示词", "Override role prompt")}</SelectItem>
+                    </SelectInput>
+                  </Field>
+                  {editor.mainAgentPromptMode !== "Inherit" ? (
+                    <Field label={text("fields.mainAgentPrompt", "领域提示词内容", "Domain prompt content")} required>
+                      <TextArea
+                        className="min-h-36 font-mono text-xs"
+                        value={editor.mainAgentPrompt}
+                        onChange={(event) => setEditor({ ...editor, mainAgentPrompt: event.target.value })}
+                        placeholder={text(
+                          "fields.mainAgentPromptPlaceholder",
+                          "填写该领域专属的操作规则、流程偏好或输出要求…",
+                          "Enter domain-specific workflows, guidelines, or output requirements…",
+                        )}
+                      />
+                    </Field>
+                  ) : null}
+                </div>
                 <div className="flex justify-end gap-2 lg:col-span-2">
                   <Button type="button" variant="ghost" disabled={saving} onClick={() => setEditor(null)}>{text("actions.cancel", "取消", "Cancel")}</Button>
                   <Button type="submit" disabled={saving} aria-busy={saving}>{saving ? text("actions.saving", "保存中…", "Saving…") : text("actions.save", "保存", "Save")}</Button>
@@ -286,7 +360,7 @@ export function NavigationDomainsPage() {
         pagination={<TablePagination page={current} pageCount={pageCount} pageSize={pageSize} totalItems={total} startItem={startItem} endItem={endItem} itemLabel={text("domains.itemLabel", "个领域", "domains")} onPageChange={setCurrent} onPageSizeChange={(size) => { setPageSize(size); setCurrent(1); }} />}
         columns={[
           { id: "domain", header: text("columns.domain", "领域", "Domain"), render: (row) => <div><div className="font-medium">{row.name[locale]}</div><div className="font-mono text-xs text-[var(--color-on-surface-variant)]">{row.domainCode}</div></div> },
-          { id: "status", header: text("columns.status", "状态", "Status"), render: (row) => <div className="flex flex-wrap gap-1.5"><Badge variant={row.enabled ? "success" : "default"}>{row.enabled ? text("status.enabled", "启用", "Enabled") : text("status.disabled", "禁用", "Disabled")}</Badge>{row.builtIn ? <Badge variant="info">{text("status.builtIn", "内置", "Built-in")}</Badge> : null}{row.providerPackId ? <Badge>{text("status.capabilityPack", "能力包", "Capability pack")} · {row.providerPackId}</Badge> : null}{row.isDefault ? <Badge variant="warning">{text("status.default", "默认", "Default")}</Badge> : null}</div> },
+          { id: "status", header: text("columns.status", "状态", "Status"), render: (row) => <div className="flex flex-wrap gap-1.5"><Badge variant={row.enabled ? "success" : "default"}>{row.enabled ? text("status.enabled", "启用", "Enabled") : text("status.disabled", "禁用", "Disabled")}</Badge>{row.builtIn ? <Badge variant="info">{text("status.builtIn", "内置", "Built-in")}</Badge> : null}{row.providerPackId ? <Badge>{text("status.capabilityPack", "能力包", "Capability pack")} · {row.providerPackId}</Badge> : null}{row.isDefault ? <Badge variant="warning">{text("status.default", "默认", "Default")}</Badge> : null}{row.mainAgentPromptMode === "Append" ? <Badge variant="info">{text("promptMode.badgeAppend", "提示词: 增量", "Prompt: Append")}</Badge> : row.mainAgentPromptMode === "Override" ? <Badge variant="warning">{text("promptMode.badgeOverride", "提示词: 覆盖", "Prompt: Override")}</Badge> : null}</div> },
           {
             id: "actions",
             header: text("columns.actions", "操作", "Actions"),

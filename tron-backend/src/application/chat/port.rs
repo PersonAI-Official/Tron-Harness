@@ -42,6 +42,13 @@ pub struct ChatContainerSnapshot {
     pub attachment_codes: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PendingInteractionCounts {
+    pub input: u32,
+    pub approval: u32,
+    pub draft_plan: bool,
+}
+
 pub trait ChatRepository: Send {
     fn validate_annotation_sources(
         &mut self,
@@ -50,10 +57,10 @@ pub trait ChatRepository: Send {
     ) -> Result<(), ChatError>;
     fn session_titles(&mut self, codes: &[String]) -> Result<Vec<ChatSessionTitle>, ChatError>;
     fn sessions_by_codes(&mut self, codes: &[String]) -> Result<Vec<ChatSession>, ChatError>;
-    fn pending_input_counts(
+    fn pending_interaction_counts(
         &mut self,
         codes: &[String],
-    ) -> Result<std::collections::BTreeMap<String, u32>, ChatError>;
+    ) -> Result<std::collections::BTreeMap<String, PendingInteractionCounts>, ChatError>;
     fn create_session(&mut self, session: &ChatSession) -> Result<(), ChatError>;
     /// `create_session` as a future for callers that already hold the storage
     /// transaction. Implementations must not block internally.

@@ -19,6 +19,7 @@ export const common = {
     more: "更多",
     remove: "移除",
     cancel: "取消",
+    confirm: "确认",
 
     close: "关闭",
     logout: "退出登录",

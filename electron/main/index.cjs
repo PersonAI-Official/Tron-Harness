@@ -1,4 +1,5 @@
 const { readStartupColorMode, startupTheme } = require("./startup-theme.cjs");
+const { readStartupLocale, translateStartupMessage } = require("./startup-i18n.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
@@ -204,7 +205,12 @@ function configureBrowserTabHost(window) {
     guestContents.setWindowOpenHandler(({ url }) => {
       const targetUrl = sanitizeUrl(url);
       if (isHttpUrl(targetUrl)) {
-        void guestContents.loadURL(targetUrl);
+        void guestContents.loadURL(targetUrl).catch((error) => {
+          if (error?.errno === -3 || error?.code === "ERR_ABORTED") {
+            return;
+          }
+          console.warn(`webview navigation failed for ${targetUrl}: ${describeError(error)}`);
+        });
       }
       return { action: "deny" };
     });
@@ -388,18 +394,25 @@ function watchStorageOptimization(window) {
   };
   const dismiss = () => {
     if (!overlay) return;
-    if (!window.isDestroyed()) {
-      window.contentView.removeChildView(overlay);
-      if (restoreWindowedMode) window.setFullScreen(false);
-      if (window.isFocused()) window.webContents.focus();
-    }
-    overlay.webContents.close();
+    const dismissedOverlay = overlay;
     overlay = null;
+    dismissedOverlay.setVisible(false);
+    if (!window.isDestroyed()) {
+      window.contentView.removeChildView(dismissedOverlay);
+      if (restoreWindowedMode) window.setFullScreen(false);
+      if (!window.webContents.isDestroyed()) {
+        if (window.isFocused()) window.webContents.focus();
+        window.webContents.invalidate();
+      }
+    }
+    setTimeout(() => {
+      if (!dismissedOverlay.webContents.isDestroyed()) dismissedOverlay.webContents.close();
+    }, 150);
     restoreWindowedMode = false;
   };
   const show = async () => {
-    const zh = app.getLocale().startsWith("zh");
-    const title = zh ? "正在优化本地数据" : "Optimizing local data";
+    const locale = currentStartupLocale();
+    const title = translateStartupMessage(locale, "startup.storage.optimizing");
     const theme = startupTheme(readStartupColorMode(app), nativeTheme);
     const { background, foreground } = startupPalette(theme);
     overlay = new WebContentsView({ webPreferences: { sandbox: true } });
@@ -408,7 +421,7 @@ function watchStorageOptimization(window) {
     resize();
     restoreWindowedMode = window.isVisible() && !window.isFullScreen();
     if (restoreWindowedMode) window.setFullScreen(true);
-    const html = `<!doctype html><html lang="${zh ? "zh-CN" : "en"}"><meta charset="utf-8"><title>${title}</title>
+    const html = `<!doctype html><html lang="${locale}"><meta charset="utf-8"><title>${title}</title>
       <body style="margin:0;min-height:100vh;display:grid;place-items:center;background:${background};color:${foreground};font:500 24px system-ui;user-select:none;-webkit-user-select:none">
       <main role="status">${title}</main></body></html>`;
     try {
@@ -449,22 +462,28 @@ function watchStorageOptimization(window) {
   timer = setTimeout(poll, 1000);
 }
 
-async function showStartupMessage(message, { failed = false } = {}) {
+async function showStartupMessage(message, { failed = false, messageKey, messageParams } = {}) {
   if (!state.mainWindow) {
     return;
   }
-  const html = startupPageHtml(message, { failed });
+  const html = startupPageHtml(message, { failed, messageKey, messageParams });
   await startupScene.show(html);
 }
 
-function startupPageHtml(message, { failed = false } = {}) {
+function currentStartupLocale() {
+  return startupScene?.getLocale?.() ?? readStartupLocale(app);
+}
+
+function startupPageHtml(message, { failed = false, messageKey, messageParams } = {}) {
   return require("./startup-page.cjs").startupPageHtml({
     message,
+    messageKey,
+    messageParams,
     dataDir: state.appDataDir,
     logPath: state.backendLogPath,
     logs: state.startupLogs,
     logOffset: Math.max(0, state.startupLogSeq - state.startupLogs.length),
-    locale: app.getLocale(),
+    locale: currentStartupLocale(),
     theme: startupTheme(readStartupColorMode(app), nativeTheme),
     failed
   });
@@ -682,7 +701,7 @@ async function bootstrapRuntime() {
   state.backendExited = false;
   state.backendExitInfo = null;
   const mainWindow = createMainWindow();
-  await showStartupMessage(app.getLocale().startsWith("zh") ? "正在启动本地服务…" : "Starting local services…");
+  await showStartupMessage("", { messageKey: "startup.status.startingLocal" });
   if (!residentDesktop?.isResident() || !app.isPackaged || !process.argv.includes(STARTUP_ARG) || mainWindowRequested) {
     mainWindow.show();
   }
@@ -690,9 +709,10 @@ async function bootstrapRuntime() {
   try {
     if (state.environment.mode === "wsl") {
       state.backendLogPath = `${state.environment.distribution}:~/.tron/logs/tron-backend.log`;
-      const wslMessage = app.getLocale().startsWith("zh") ? `正在连接 WSL：${state.environment.distribution}` : `Connecting to WSL: ${state.environment.distribution}`;
+      const wslParams = { distribution: state.environment.distribution };
+      const wslMessage = translateStartupMessage(currentStartupLocale(), "startup.status.connectingWsl", wslParams);
       pushStartupLog(`[${new Date().toISOString()}] [wsl] ${wslMessage}`);
-      await showStartupMessage(wslMessage);
+      await showStartupMessage("", { messageKey: "startup.status.connectingWsl", messageParams: wslParams });
       const session = await state.wsl.start(state.environment.distribution, state.backendPort);
       state.backendPort = session.port;
       state.backendUrl = session.backendUrl;
@@ -762,15 +782,16 @@ async function selectBackendEnvironment(selection) {
 }
 
 async function chooseBackendEnvironment() {
-  const zh = app.getLocale().startsWith("zh");
+  const locale = currentStartupLocale();
+  const t = (key) => translateStartupMessage(locale, key);
   let distributions = [], detail = "";
   try { distributions = (await state.wsl.list()).filter((item) => item.wslVersion === 2); }
   catch (error) { detail = describeError(error); }
   const result = await dialog.showMessageBox({
     type: "info", title: "Tron",
-    message: zh ? "选择后端环境" : "Choose backend environment",
-    detail: detail || (zh ? "WSL 模式会下载 Linux 后端，安装运行依赖，并将数据保存在所选发行版内。支持 Ubuntu 24.04+、Debian 13+。切换会重启 Tron，正在运行的任务会停止，已有数据保留在原环境。" : "WSL mode downloads the Linux backend, installs runtime dependencies and stores data in the selected distribution. Requires Ubuntu 24.04+ or Debian 13+. Switching restarts Tron and stops active tasks. Existing data stays in its original environment."),
-    buttons: [zh ? "本机" : "Local", ...distributions.map((item) => `WSL: ${item.name}`), zh ? "取消" : "Cancel"],
+    message: t("startup.wsl.chooseTitle"),
+    detail: detail || t("startup.wsl.chooseDetail"),
+    buttons: [t("startup.wsl.localButton"), ...distributions.map((item) => `WSL: ${item.name}`), t("startup.wsl.cancelButton")],
     cancelId: distributions.length + 1
   });
   if (result.response === distributions.length + 1) return false;
@@ -781,14 +802,19 @@ async function chooseBackendEnvironment() {
 async function handleBackendFailure(error) {
   state.backendReady = false;
   stopBackend();
-  await showStartupMessage(`Backend failed to start. ${describeError(error)}\nLogs: ${state.backendLogPath}`, { failed: true });
+  await showStartupMessage("", {
+    failed: true,
+    messageKey: "startup.status.failedDetail",
+    messageParams: { error: describeError(error), logPath: state.backendLogPath },
+  });
   if (!state.wsl) return;
-  const zh = app.getLocale().startsWith("zh");
+  const locale = currentStartupLocale();
+  const t = (key) => translateStartupMessage(locale, key);
   const result = await dialog.showMessageBox({
     type: "error", title: "Tron",
-    message: zh ? "无法连接后端" : "Could not connect to backend",
+    message: t("startup.errorDialog.message"),
     detail: `${describeError(error)}\n${state.backendLogPath}`,
-    buttons: [zh ? "选择后端环境" : "Choose environment", zh ? "重试" : "Retry", zh ? "退出" : "Quit"], cancelId: 2
+    buttons: [t("startup.errorDialog.chooseEnvironment"), t("startup.errorDialog.retry"), t("startup.errorDialog.quit")], cancelId: 2
   });
   if (result.response === 0) {
     try { if (!await chooseBackendEnvironment()) await handleBackendFailure(error); }
@@ -1319,6 +1345,53 @@ async function handleArtifactSave(payload, browserWindow) {
   }
 }
 
+const MAX_SESSION_EXPORT_BYTES = 50 * 1024 * 1024;
+
+function markdownExportFileName(value) {
+  const sanitized = artifactFileName(value);
+  if (!sanitized) return "chat-session.md";
+  return /\.md$/i.test(sanitized) ? sanitized : `${sanitized.slice(0, 197)}.md`;
+}
+
+async function handleSessionExportMarkdown(payload, browserWindow) {
+  if (typeof payload.content !== "string") {
+    return { status: "failed", message: "invalid markdown content" };
+  }
+  const buffer = Buffer.from(payload.content, "utf8");
+  if (buffer.byteLength > MAX_SESSION_EXPORT_BYTES) {
+    return { status: "failed", message: "exported markdown exceeds size limit" };
+  }
+  const suggestedName = markdownExportFileName(payload.suggestedName);
+  const options = {
+    defaultPath: suggestedName,
+    filters: [{ name: "Markdown", extensions: ["md"] }],
+  };
+  const result = browserWindow
+    ? await dialog.showSaveDialog(browserWindow, options)
+    : await dialog.showSaveDialog(options);
+  if (result.canceled || !result.filePath) {
+    return { status: "cancelled" };
+  }
+
+  let backupPath;
+  try {
+    const candidate = path.join(path.dirname(result.filePath), `.tron-export-${crypto.randomUUID()}.backup`);
+    try {
+      await fs.promises.rename(result.filePath, candidate);
+      backupPath = candidate;
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+    }
+    await fs.promises.writeFile(result.filePath, buffer, { flag: "wx" });
+    if (backupPath) await fs.promises.rm(backupPath, { force: true }).catch(() => {});
+    return { status: "saved" };
+  } catch (error) {
+    await fs.promises.rm(result.filePath, { force: true }).catch(() => {});
+    if (backupPath) await fs.promises.rename(backupPath, result.filePath).catch(() => {});
+    throw error;
+  }
+}
+
 function registerIpcHandlers() {
   ipcMain.handle("tron-desktop:invoke", async (_event, command, payload = {}) => {
     if (_event.sender !== state.mainWindow?.webContents || _event.senderFrame !== _event.sender.mainFrame
@@ -1329,6 +1402,9 @@ function registerIpcHandlers() {
 
     if (command === "artifact:save") {
       return handleArtifactSave(request, BrowserWindow.fromWebContents(_event.sender) || undefined);
+    }
+    if (command === "session:exportMarkdown") {
+      return handleSessionExportMarkdown(request, BrowserWindow.fromWebContents(_event.sender) || undefined);
     }
     if (command === "artifact:open" || command === "artifact:reveal") {
       return handleArtifactOpen(command, request);

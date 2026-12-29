@@ -32,11 +32,9 @@ fn find_latest_state_sqlite(root: &Path) -> Option<PathBuf> {
         if let Some(rest) = name.strip_prefix("state_")
             && let Some(num_str) = rest.strip_suffix(".sqlite")
             && let Ok(num) = num_str.parse::<u64>()
-        {
-            if best.as_ref().map(|(n, _)| num > *n).unwrap_or(true) {
+            && best.as_ref().map(|(n, _)| num > *n).unwrap_or(true) {
                 best = Some((num, path));
             }
-        }
     }
     best.map(|(_, p)| p)
 }
@@ -525,8 +523,8 @@ fn load_projects_from_sqlite(
     }
     let has_roots = table_exists(conn, "project_roots");
     let mut roots_map: HashMap<String, String> = HashMap::new();
-    if has_roots {
-        if let Ok(mut stmt) =
+    if has_roots
+        && let Ok(mut stmt) =
             conn.prepare("SELECT project_id, path FROM project_roots ORDER BY position ASC")
             && let Ok(rows) = stmt.query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -536,7 +534,6 @@ fn load_projects_from_sqlite(
                 roots_map.entry(pid).or_insert(path);
             }
         }
-    }
 
     let mut stmt = conn
         .prepare("SELECT id, name FROM projects ORDER BY position ASC")

@@ -166,6 +166,9 @@ pub(super) fn resolve_config_identity(agent_code: &str, command_name: &str) -> C
         "dsh" => {
             hash_dsh_identity(&mut hasher);
         }
+        "agy" => {
+            hash_agy_identity(&mut hasher);
+        }
         _ => {}
     }
 
@@ -519,6 +522,19 @@ fn hash_dsh_identity(hasher: &mut Sha256) {
     }
 }
 
+fn hash_agy_identity(hasher: &mut Sha256) {
+    if let Some(home) = user_home_dir() {
+        let agy_dir = home.join(".gemini").join("antigravity-cli");
+        update_hash_field(hasher, "agy_dir", &agy_dir.to_string_lossy());
+        hash_file_if_present(hasher, "agy_settings", &agy_dir.join("settings.json"));
+        hash_file_if_present(
+            hasher,
+            "agy_jetski_state",
+            &agy_dir.join("jetski_state.pbtxt"),
+        );
+    }
+}
+
 fn hash_file_if_present(hasher: &mut Sha256, label: &str, path: &Path) {
     if let Ok(bytes) = fs::read(path) {
         update_hash_bytes(hasher, label, &bytes);
@@ -532,7 +548,7 @@ fn update_hash_field(hasher: &mut Sha256, label: &str, value: &str) {
 fn update_hash_bytes(hasher: &mut Sha256, label: &str, bytes: &[u8]) {
     hasher.update(label.as_bytes());
     hasher.update(b":");
-    hasher.update(&(bytes.len() as u64).to_le_bytes());
+    hasher.update((bytes.len() as u64).to_le_bytes());
     hasher.update(bytes);
     hasher.update(b";");
 }

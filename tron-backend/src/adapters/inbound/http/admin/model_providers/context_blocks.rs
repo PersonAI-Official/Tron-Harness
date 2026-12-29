@@ -73,8 +73,9 @@ pub(super) async fn list(
             ),
             None => {
                 let text = entry.metadata.resolve(locale.as_str());
-                let display_name = translate_framework_metadata(locale.as_str(), text.display_name);
-                let description = translate_framework_metadata(locale.as_str(), text.description);
+                let display_name =
+                    super::translate_metadata_text(locale.as_str(), text.display_name);
+                let description = super::translate_metadata_text(locale.as_str(), text.description);
                 (display_name, description)
             }
         };
@@ -83,8 +84,8 @@ pub(super) async fn list(
             let text = compression.resolve(locale.as_str());
             ContextBlockCompressionVo {
                 id: compression.id.clone(),
-                display_name: translate_framework_metadata(locale.as_str(), text.display_name),
-                description: translate_framework_metadata(locale.as_str(), text.description),
+                display_name: super::translate_metadata_text(locale.as_str(), text.display_name),
+                description: super::translate_metadata_text(locale.as_str(), text.description),
             }
         });
         ContextBlockMetadataVo {
@@ -98,12 +99,4 @@ pub(super) async fn list(
     })
     .collect();
     Ok(Json(ApiResponse::protocol_success(blocks)))
-}
-
-fn translate_framework_metadata(locale: &str, text: String) -> String {
-    if text.starts_with("framework.") || text.starts_with("plugin.") {
-        tron_i18n::translate(locale, &text).into_owned()
-    } else {
-        text
-    }
 }

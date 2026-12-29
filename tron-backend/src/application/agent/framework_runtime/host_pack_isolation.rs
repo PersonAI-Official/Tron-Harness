@@ -88,6 +88,78 @@ impl FrameworkHost {
         }
     }
 
+    /// Clear failures on `id` and every installed package that directly or
+    /// transitively depends on `id`, so reinstalling, upgrading, enabling, or
+    /// reconfiguring a base package automatically re-evaluates its isolated
+    /// dependents on the next reconciliation and framework rebuild.
+    ///
+    /// Returns the dependent pack IDs whose failures were cleared (excluding `id`).
+    pub(super) fn clear_pack_and_dependent_failures(&self, id: &str) -> Vec<String> {
+        self.clear_pack_failure(id);
+        let dependents = self.transitive_installed_dependents(id);
+        if dependents.is_empty() {
+            return Vec::new();
+        }
+        let mut cleared = Vec::new();
+        let snapshot = {
+            let mut failures = self.0.pack_failures.write().unwrap();
+            for dep_id in &dependents {
+                if failures.remove(dep_id).is_some() {
+                    cleared.push(dep_id.clone());
+                }
+            }
+            failures.clone()
+        };
+        if cleared.is_empty() {
+            return cleared;
+        }
+        if let Err(error) = capability_state::persist_pack_failures(&self.0.state_path, snapshot) {
+            tracing::error!(
+                %error,
+                pack = id,
+                "failed to clear dependent capability package failures"
+            );
+        }
+        for dep_id in &cleared {
+            self.pack_event_hub().publish_invalidated(dep_id);
+            if let Some(pack) = super::host_pack_registry::host_pack_registry().get(dep_id) {
+                pack.on_availability_changed(self);
+            }
+        }
+        cleared
+    }
+
+    fn transitive_installed_dependents(&self, id: &str) -> Vec<String> {
+        let Ok(manifests) = latest_installed_manifests(&self.0.pack_root) else {
+            return Vec::new();
+        };
+        let mut reverse: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (_, _, manifest) in &manifests {
+            for dep in &manifest.dependencies {
+                reverse
+                    .entry(dep.id.clone())
+                    .or_default()
+                    .push(manifest.id.clone());
+            }
+        }
+        let mut visited = std::collections::BTreeSet::new();
+        let mut queue = std::collections::VecDeque::new();
+        visited.insert(id.to_owned());
+        queue.push_back(id.to_owned());
+        let mut dependents = Vec::new();
+        while let Some(current) = queue.pop_front() {
+            if let Some(children) = reverse.get(&current) {
+                for child in children {
+                    if visited.insert(child.clone()) {
+                        dependents.push(child.clone());
+                        queue.push_back(child.clone());
+                    }
+                }
+            }
+        }
+        dependents
+    }
+
     pub(super) fn isolate_plugin_error(&self, error: &fw::AgentError) -> bool {
         use eliteforge_agent_plugin_core::PluginError;
         if let fw::AgentError::WithCleanup { primary, .. } = error {

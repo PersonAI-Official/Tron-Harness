@@ -1,5 +1,5 @@
 //! Always-on memory uses the native Agent engine for reasoning, then host-owned writes and installation.
-use super::{AssistantMemoryService, AssistantMemorySourceCollector};
+use super::{AssistantMemoryService, AssistantMemorySourceCollector, SkillAuthoringRequest};
 use crate::{
     application::agent::{
         AgentInvocationCommand, AgentInvocationError, AgentInvocationService, FrameworkHost,
@@ -78,6 +78,7 @@ impl AssistantMemoryAgentRuntime for NativeAssistantMemoryAgentRuntime {
                     tools: Vec::new(),
                     attachments: Vec::new(),
                     page_context: None,
+                    navigation_domain_code: None,
                     supports_user_input_requests: false,
                     transcript_input_kind: Some("ASSISTANT_MEMORY_BATCH".into()),
                     transcript_input_metadata: Some(
@@ -371,13 +372,15 @@ impl AssistantMemoryRunner {
             .await?;
         let session = author_session.as_str();
         let context = self.service.begin_skill_authoring_for_sources(
-            user,
-            &batch.batch_code,
-            &experience.skill_name,
-            session,
-            &experience.source_codes,
-            experience.assignment_scope,
-            &experience.target_agent_codes,
+            SkillAuthoringRequest {
+                user,
+                batch_code: &batch.batch_code,
+                skill_name: &experience.skill_name,
+                session,
+                source_codes: &experience.source_codes,
+                assignment_scope: experience.assignment_scope,
+                target_agent_codes: &experience.target_agent_codes,
+            },
         )?;
         let Some(creator) = context.creator_markdown else {
             return Ok(());

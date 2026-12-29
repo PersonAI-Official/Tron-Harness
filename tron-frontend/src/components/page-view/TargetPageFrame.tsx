@@ -49,6 +49,7 @@ interface TronWebviewElement extends HTMLElement {
   getURL: () => string;
   goBack: () => void;
   goForward: () => void;
+  loadURL: (url: string) => Promise<void>;
   reload: () => void;
   send: (channel: string, ...args: unknown[]) => Promise<void>;
 }
@@ -144,9 +145,12 @@ export const TargetPageFrame = forwardRef<
   const addressSubmitPendingRef = useRef(false);
   const injectionEnabledRef = useRef(false);
   const webviewReadyRef = useRef(false);
+  const activeUrlRef = useRef("");
+  const webviewRef = useRef<TronWebviewElement | null>(null);
   const [webview, setWebview] = useState<TronWebviewElement | null>(null);
   const [visible, setVisible] = useState(!hasInitialUrl);
   const [activeUrl, setActiveUrl] = useState("");
+  const [webviewInitialUrl, setWebviewInitialUrl] = useState("");
   const [injectionEnabled, setInjectionEnabled] = useState(false);
   const [frameVersion, setFrameVersion] = useState(0);
   const [historyEntries, setHistoryEntries] = useState<string[]>([]);
@@ -159,6 +163,7 @@ export const TargetPageFrame = forwardRef<
   const [addressEditing, setAddressEditing] = useState(!hasInitialUrl);
   const isDesktopHost = bridge.isDesktop();
   const targetPreloadUrl = resolveTargetWebviewPreloadUrl();
+  const usesWebview = isDesktopHost && Boolean(targetPreloadUrl);
   const panelVisible = useTabVisibility();
   const activeDisplayAddress = displayAddress(activeUrl);
 
@@ -200,15 +205,32 @@ export const TargetPageFrame = forwardRef<
         return;
       }
 
+      const changed = activeUrlRef.current !== normalized;
+      activeUrlRef.current = normalized;
       setActiveUrl(normalized);
       setAddressDraft(displayAddress(normalized));
       setAddressEditing(false);
-      if (notify) {
+      if (notify && changed) {
         onUrlChange?.(normalized);
       }
     },
     [onUrlChange],
   );
+
+  const navigateWebview = useCallback((url: string) => {
+    const element = webviewRef.current;
+    if (!element) {
+      setWebviewInitialUrl(url);
+      return;
+    }
+
+    try {
+      void element.loadURL(url).catch(() => undefined);
+    } catch {
+      // Guest view is not attached yet; fall back to updating the initial src attribute.
+      setWebviewInitialUrl(url);
+    }
+  }, []);
 
   const checkEmbeddingSupport = useCallback(
     async (url: string) => {
@@ -229,7 +251,9 @@ export const TargetPageFrame = forwardRef<
       setNavigation({ canGoBack: false, canGoForward: false });
 
       if (!normalized) {
+        activeUrlRef.current = "";
         setActiveUrl("");
+        setWebviewInitialUrl("");
         setAddressDraft("");
         setAddressEditing(true);
         setHistoryEntries([]);
@@ -245,9 +269,15 @@ export const TargetPageFrame = forwardRef<
         return;
       }
 
+      activeUrlRef.current = normalized;
       setActiveUrl(normalized);
       setAddressDraft(normalized);
       setAddressEditing(false);
+
+      if (usesWebview) {
+        navigateWebview(normalized);
+        return;
+      }
 
       if (isDesktopHost) {
         return;
@@ -257,20 +287,23 @@ export const TargetPageFrame = forwardRef<
       setHistoryIndex(0);
       void checkEmbeddingSupport(normalized).then((result) => {
         if (!result.blocked) {
+          activeUrlRef.current = result.url;
           setActiveUrl(result.url);
           setHistoryEntries([result.url]);
           setFrameVersion((current) => current + 1);
         }
       });
     },
-    [checkEmbeddingSupport, isDesktopHost],
+    [checkEmbeddingSupport, isDesktopHost, navigateWebview, usesWebview],
   );
 
   useImperativeHandle(ref, () => ({ open }), [open]);
 
   const handleWebviewRef = useCallback((element: HTMLElement | null) => {
     webviewReadyRef.current = false;
-    setWebview(element as TronWebviewElement | null);
+    const nextWebview = element as TronWebviewElement | null;
+    webviewRef.current = nextWebview;
+    setWebview(nextWebview);
   }, []);
 
   const syncWebviewInspection = useCallback(
@@ -312,7 +345,7 @@ export const TargetPageFrame = forwardRef<
         canGoBack: current.canGoBack,
         canGoForward: current.canGoForward,
       });
-      if (nextUrl) {
+      if (nextUrl && nextUrl !== activeUrlRef.current) {
         setCurrentUrl(nextUrl);
       }
     };
@@ -421,29 +454,39 @@ export const TargetPageFrame = forwardRef<
 
   const handleBack = () => {
     if (isDesktopHost) {
-      if (webview?.canGoBack()) webview.goBack();
+      try {
+        if (webview?.canGoBack()) webview.goBack();
+      } catch {}
       return;
     }
     if (historyIndex <= 0) return;
     const nextIndex = historyIndex - 1;
     setHistoryIndex(nextIndex);
-    setActiveUrl(historyEntries[nextIndex] ?? "");
+    const nextUrl = historyEntries[nextIndex] ?? "";
+    activeUrlRef.current = nextUrl;
+    setActiveUrl(nextUrl);
   };
 
   const handleForward = () => {
     if (isDesktopHost) {
-      if (webview?.canGoForward()) webview.goForward();
+      try {
+        if (webview?.canGoForward()) webview.goForward();
+      } catch {}
       return;
     }
     if (historyIndex >= historyEntries.length - 1) return;
     const nextIndex = historyIndex + 1;
     setHistoryIndex(nextIndex);
-    setActiveUrl(historyEntries[nextIndex] ?? "");
+    const nextUrl = historyEntries[nextIndex] ?? "";
+    activeUrlRef.current = nextUrl;
+    setActiveUrl(nextUrl);
   };
 
   const handleRefresh = () => {
     if (isDesktopHost) {
-      webview?.reload();
+      try {
+        webview?.reload();
+      } catch {}
       return;
     }
     setFrameVersion((current) => current + 1);
@@ -462,7 +505,9 @@ export const TargetPageFrame = forwardRef<
 
     setInjectionEnabled(false);
     setCurrentUrl(normalized);
-    if (!isDesktopHost) {
+    if (usesWebview) {
+      navigateWebview(normalized);
+    } else if (!isDesktopHost) {
       const nextIndex = historyIndex + 1;
       setHistoryEntries((current) => [
         ...current.slice(0, nextIndex),
@@ -552,14 +597,14 @@ export const TargetPageFrame = forwardRef<
         }}
       />
       {activeUrl ? (
-        isDesktopHost && targetPreloadUrl ? (
+        usesWebview ? (
           <webview
             key={pageId}
             ref={handleWebviewRef}
             style={{ display: "inline-flex", height: "100%" }}
             partition={partition}
             preload={targetPreloadUrl}
-            src={activeUrl}
+            src={webviewInitialUrl}
           />
         ) : (
           <iframe

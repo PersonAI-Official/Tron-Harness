@@ -35,6 +35,8 @@ pub struct AgentInvocationCommand {
     pub attachments: Vec<ChatMessageAttachment>,
     #[serde(default)]
     pub(crate) page_context: Option<AgentPageContext>,
+    #[serde(default)]
+    pub(crate) navigation_domain_code: Option<String>,
     #[serde(skip)]
     pub supports_user_input_requests: bool,
     #[serde(skip)]

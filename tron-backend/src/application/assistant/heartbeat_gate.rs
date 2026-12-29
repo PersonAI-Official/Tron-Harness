@@ -239,15 +239,14 @@ impl HeartbeatGatePipeline {
         previous: Option<&AssistantHeartbeatCheckState>,
         now_ms: i64,
     ) {
-        if let Some(notice_id) = previous.and_then(|s| s.active_error_notification_id.as_deref()) {
-            if let Err(error) = self.assistants.resolve_notification(notice_id, now_ms) {
+        if let Some(notice_id) = previous.and_then(|s| s.active_error_notification_id.as_deref())
+            && let Err(error) = self.assistants.resolve_notification(notice_id, now_ms) {
                 tracing::warn!(
                     notification_id = %notice_id,
                     %error,
                     "Failed to resolve previous heartbeat check error notification"
                 );
             }
-        }
     }
 
     fn notify_check_error(

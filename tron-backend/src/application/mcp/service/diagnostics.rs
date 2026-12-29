@@ -25,28 +25,28 @@ const MODERN_PROTOCOL_VERSION: &str = "2026-07-28";
 /// A classifiable Google MCP setup problem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum McpDiagnostic {
-    GoogleServiceDisabled,
-    GoogleOAuthClientNotEnabledForAgent,
+    ServiceDisabled,
+    OAuthClientNotEnabledForAgent,
     /// Locally the account looked granted, but the remote API still rejected
     /// the token for missing OAuth scopes (for example a partial consent or a
     /// scope revoked at the provider).
-    GoogleInsufficientScopes,
+    InsufficientScopes,
 }
 
 impl McpDiagnostic {
     pub(crate) fn message(self, locale: &str) -> String {
         match self {
-            Self::GoogleServiceDisabled => tron_i18n::t!(
+            Self::ServiceDisabled => tron_i18n::t!(
                 "tron.mcp.diagnostic.google_service_disabled",
                 locale = locale
             )
             .into_owned(),
-            Self::GoogleOAuthClientNotEnabledForAgent => tron_i18n::t!(
+            Self::OAuthClientNotEnabledForAgent => tron_i18n::t!(
                 "tron.mcp.diagnostic.google_oauth_client_not_ai_agent",
                 locale = locale
             )
             .into_owned(),
-            Self::GoogleInsufficientScopes => tron_i18n::t!(
+            Self::InsufficientScopes => tron_i18n::t!(
                 "tron.mcp.diagnostic.google_insufficient_scopes",
                 locale = locale
             )
@@ -79,7 +79,7 @@ pub(crate) fn classify_google_mcp_failure(status: u16, body: &str) -> Option<Mcp
         || lower.contains("api has not been used")
         || (status == 403 && lower.contains("disabled"));
     if service_disabled {
-        return Some(McpDiagnostic::GoogleServiceDisabled);
+        return Some(McpDiagnostic::ServiceDisabled);
     }
     let client_rejected = lower.contains("ai-powered agent")
         || lower.contains("ai powered agent")
@@ -94,7 +94,7 @@ pub(crate) fn classify_google_mcp_failure(status: u16, body: &str) -> Option<Mcp
                 || lower.contains("client_id")
                 || lower.contains("client id")));
     if client_rejected {
-        return Some(McpDiagnostic::GoogleOAuthClientNotEnabledForAgent);
+        return Some(McpDiagnostic::OAuthClientNotEnabledForAgent);
     }
     // Remote fallback for an account that appears locally granted (or was
     // granted through an older consent) but whose token is rejected for missing
@@ -110,7 +110,7 @@ pub(crate) fn classify_google_mcp_failure(status: u16, body: &str) -> Option<Mcp
         || lower.contains("scope was not granted")
         || lower.contains("scopes not granted");
     if insufficient_scopes {
-        return Some(McpDiagnostic::GoogleInsufficientScopes);
+        return Some(McpDiagnostic::InsufficientScopes);
     }
     None
 }
@@ -225,7 +225,7 @@ async fn probe_google_modern_failure(
     // body). Scope problems carry `WWW-Authenticate: insufficient_scope` and
     // are classified above.
     if status == 403 && challenge.is_empty() {
-        return Some(McpDiagnostic::GoogleServiceDisabled);
+        return Some(McpDiagnostic::ServiceDisabled);
     }
     None
 }

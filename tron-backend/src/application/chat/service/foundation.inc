@@ -6,7 +6,6 @@ use std::{
     },
 };
 
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde_json::{Value, json};
 
 use crate::{
@@ -49,7 +48,6 @@ use super::{
 };
 
 const MAIN_AGENT_CODE: &str = "main-agent";
-const MAX_AGENT_ATTACHMENT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_AGENT_ATTACHMENT_TEXT_CHARS: usize = 256 * 1024;
 static SESSION_RUN_COORDINATOR: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
 static CHAT_SERVICE_COORDINATOR_NAMESPACE: AtomicU64 = AtomicU64::new(1);

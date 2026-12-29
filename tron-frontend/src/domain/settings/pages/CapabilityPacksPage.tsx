@@ -7,6 +7,7 @@ import { SelectItem } from "@/components/ui/select";
 import { SearchField } from "@/components/search-field/SearchField";
 import { TablePagination } from "@/components/table-pagination";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useToast } from "@/components/ui/toast";
 import { useLocaleFormatters } from "@/shared/hooks/useLocaleFormatters";
 import { cn } from "@/shared/lib/utils";
 import { useCapabilityCenter } from "../hooks/useCapabilityCenter";
@@ -22,12 +23,34 @@ import {
 import { CapabilityCenterSettingsDialog } from "../components/CapabilityCenterSettingsDialog";
 import { CapabilityReleaseDialog } from "../components/CapabilityReleaseDialog";
 import { GithubInstallDialog } from "../components/GithubInstallDialog";
-import type { CenterPack, CenterStatus } from "../api/capabilityCenterApi";
+import {
+  getCenterDetail,
+  listCenterPacks,
+  listPendingConfigPacks,
+  type CenterPack,
+  type CenterStatus,
+} from "../api/capabilityCenterApi";
+import { SkillAgentGrants } from "@/domain/skill/components/SkillAgentGrants";
+import {
+  fetchRegistrySkills,
+  notifyCapabilityResourcesChanged,
+} from "@/domain/skill/api";
+import type { RegistrySkillRecord } from "@/domain/skill/model";
+
+interface BatchUpdateTarget {
+  packId: string;
+  name: string;
+  releaseId: string;
+  installedVersion: string | null;
+  version: string;
+  expectedSha256: string;
+}
 
 export function CapabilityPacksPage() {
   const { t } = useTranslation("pages");
+  const toast = useToast();
   const { formatNumber } = useLocaleFormatters();
-  const text = (key: string, options?: { defaultValue?: string }) =>
+  const text = (key: string, options?: Record<string, unknown>) =>
     t(`capabilityCenter.${key}`, options);
   const [selected, setSelected] = useState<CenterPack | null>(null);
   const [remove, setRemove] = useState<CenterPack | null>(null);
@@ -40,6 +63,14 @@ export function CapabilityPacksPage() {
   const [logOpen, setLogOpen] = useState(false);
   const [githubOpen, setGithubOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [assignTargets, setAssignTargets] = useState<
+    RegistrySkillRecord[] | null
+  >(null);
+  const [batchAssignLoading, setBatchAssignLoading] = useState(false);
+  const [batchUpdateTargets, setBatchUpdateTargets] = useState<
+    BatchUpdateTarget[] | null
+  >(null);
+  const [batchUpdatePreparing, setBatchUpdatePreparing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const queue = useCapabilityQueue({
     onForceUninstallRequired: (entry) => {
@@ -51,29 +82,123 @@ export function CapabilityPacksPage() {
   });
   const {
     query,
+    focusPackId,
     filters,
     search,
     page,
+    pendingConfigCount,
+    updatableCount,
     categories,
     mutation,
     execute,
+    updateMany,
+    batchUpdatePending,
     refresh,
   } = useCapabilityCenter({
     onLocalImportQueued: queue.markLocalImport,
   });
-  const busy = mutation.isPending || queue.pending;
+  const busy = mutation.isPending || batchUpdatePending || queue.pending;
   const data = page.data;
   const records = data?.records ?? [];
   const total = data?.total ?? 0;
   const activeView =
     query.status === "updatable"
       ? "updatable"
-      : ["enabled", "disabled", "installed"].includes(query.status)
-        ? "installed"
-        : "all";
+      : query.status === "pending_config"
+        ? "pending_config"
+        : ["enabled", "disabled", "installed"].includes(query.status)
+          ? "installed"
+          : "all";
   const openDetail = (pack: CenterPack) => {
     mutation.reset();
     setSelected(pack);
+  };
+  const openBatchAssign = async () => {
+    if (batchAssignLoading || busy) return;
+    setBatchAssignLoading(true);
+    try {
+      const [packs, skills] = await Promise.all([
+        listPendingConfigPacks(),
+        fetchRegistrySkills(),
+      ]);
+      const pendingPackIds = new Set(packs.map((pack) => pack.packId));
+      const targets = skills.filter(
+        (skill) =>
+          skill.available &&
+          skill.assignedAgentCount === 0 &&
+          Boolean(
+            skill.providerPackId && pendingPackIds.has(skill.providerPackId)
+          )
+      );
+      if (targets.length === 0) {
+        toast.info(text("noPendingSkills"));
+        return;
+      }
+      setAssignTargets(targets);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : String(error),
+        { title: text("batchAssignFailed") }
+      );
+    } finally {
+      setBatchAssignLoading(false);
+    }
+  };
+  const openBatchUpdate = async () => {
+    if (batchUpdatePreparing || busy) return;
+    setBatchUpdatePreparing(true);
+    try {
+      const packs = await listCenterPacks({
+        keyword: query.keyword,
+        category: query.category,
+        source: query.source,
+        status: "updatable",
+      });
+      const resolved = await Promise.all(
+        packs.map(async (pack): Promise<BatchUpdateTarget | null> => {
+          if (!pack.releaseId) return null;
+          try {
+            const detail = await getCenterDetail(pack.releaseId);
+            if (
+              !detail.installable ||
+              !detail.sha256.trim() ||
+              !detail.pack.installedVersion
+            ) {
+              return null;
+            }
+            return {
+              packId: detail.pack.packId,
+              name: detail.pack.name,
+              releaseId: pack.releaseId,
+              installedVersion: detail.pack.installedVersion,
+              version: detail.pack.version,
+              expectedSha256: detail.sha256,
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+      const MAX_BATCH_UPDATE_TARGETS = 100;
+      const targets = resolved
+        .filter((item): item is BatchUpdateTarget => item !== null)
+        .slice(0, MAX_BATCH_UPDATE_TARGETS);
+      const skipped = packs.length - targets.length;
+      if (skipped > 0) {
+        toast.warning(text("batchUpdateSkipped", { count: skipped }));
+      }
+      if (targets.length === 0) {
+        toast.info(text("batchUpdateEmpty"));
+        return;
+      }
+      setBatchUpdateTargets(targets);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error), {
+        title: text("batchUpdateFailed"),
+      });
+    } finally {
+      setBatchUpdatePreparing(false);
+    }
   };
 
   return (
@@ -84,7 +209,9 @@ export function CapabilityPacksPage() {
           aria-label={text("view")}
           className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-1"
         >
-          {(["all", "installed", "updatable"] as const).map((status) => {
+          {(
+            ["all", "installed", "pending_config", "updatable"] as const
+          ).map((status) => {
             const active = activeView === status;
             return (
               <Button
@@ -100,7 +227,23 @@ export function CapabilityPacksPage() {
                     : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] hover:text-[var(--color-on-surface)]"
                 )}
               >
-                {text(status === "all" ? "discover" : status)}
+                {text(
+                  status === "all"
+                    ? "discover"
+                    : status === "pending_config"
+                      ? "pendingConfig"
+                      : status
+                )}
+                {status === "pending_config" &&
+                pendingConfigCount != null &&
+                pendingConfigCount > 0
+                  ? ` (${formatNumber(pendingConfigCount)})`
+                  : null}
+                {status === "updatable" &&
+                updatableCount != null &&
+                updatableCount > 0
+                  ? ` (${formatNumber(updatableCount)})`
+                  : null}
               </Button>
             );
           })}
@@ -193,10 +336,23 @@ export function CapabilityPacksPage() {
           className="w-full"
         >
           {(
-            ["all", "installed", "updatable", "enabled", "disabled"] as const
+            [
+              "all",
+              "installed",
+              "pending_config",
+              "updatable",
+              "enabled",
+              "disabled",
+            ] as const
           ).map((s) => (
             <SelectItem key={s} value={s}>
-              {text(s === "all" ? "allStatuses" : s)}
+              {text(
+                s === "all"
+                  ? "allStatuses"
+                  : s === "pending_config"
+                    ? "pendingConfig"
+                    : s
+              )}
             </SelectItem>
           ))}
         </SelectInput>
@@ -206,9 +362,6 @@ export function CapabilityPacksPage() {
           aria-label={text("categories")}
           className="flex min-w-0 flex-wrap content-start gap-1 self-start rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-2 xl:flex-col xl:items-stretch"
         >
-          <p className="w-full px-2 pb-1 text-xs font-medium text-[var(--color-on-surface-variant)]">
-            {text("categories")}
-          </p>
           <Button
             variant="ghost"
             size="sm"
@@ -264,6 +417,35 @@ export function CapabilityPacksPage() {
               {text("incomplete")}
             </p>
           )}
+          {activeView === "pending_config" && (
+            <div className="mb-4 flex justify-end">
+              <Button
+                size="sm"
+                disabled={
+                  busy || page.isFetching || batchAssignLoading || total === 0
+                }
+                onClick={() => void openBatchAssign()}
+              >
+                {text(batchAssignLoading ? "working" : "batchAssign")}
+              </Button>
+            </div>
+          )}
+          {activeView === "updatable" && (
+            <div className="mb-4 flex justify-end">
+              <Button
+                size="sm"
+                disabled={
+                  busy ||
+                  page.isFetching ||
+                  batchUpdatePreparing ||
+                  total === 0
+                }
+                onClick={() => void openBatchUpdate()}
+              >
+                {text(batchUpdatePreparing ? "working" : "batchUpdate")}
+              </Button>
+            </div>
+          )}
           {page.isError ? (
             <div role="alert" className="space-y-3 py-8">
               <p className="text-sm text-[var(--color-error)]">
@@ -292,7 +474,13 @@ export function CapabilityPacksPage() {
                 aria-hidden="true"
               />
               <p className="text-sm">
-                {text(query.status === "updatable" ? "noUpdates" : "empty")}
+                {text(
+                  query.status === "updatable"
+                    ? "noUpdates"
+                    : query.status === "pending_config"
+                      ? "noPendingConfig"
+                      : "empty"
+                )}
               </p>
               {(query.keyword || query.category || query.source) && (
                 <Button
@@ -311,6 +499,7 @@ export function CapabilityPacksPage() {
               records={records}
               busy={busy}
               queuedItems={queue.pendingItemsByPack}
+              highlightedPackId={focusPackId}
               onDetail={openDetail}
               onToggle={(pack) => queue.toggle(pack)}
               onRemove={(pack) => {
@@ -448,6 +637,49 @@ export function CapabilityPacksPage() {
         onRetry={() => void queue.query.refetch()}
       />
       <ConfirmDialog
+        open={!!batchUpdateTargets}
+        title={text("batchUpdateTitle")}
+        tone="default"
+        description={text("batchUpdateNotice", {
+          count: batchUpdateTargets?.length ?? 0,
+        })}
+        pending={batchUpdatePending}
+        cancelText={text("cancel")}
+        confirmText={text("confirmUpdate")}
+        pendingText={text("working")}
+        onCancel={() => setBatchUpdateTargets(null)}
+        onConfirm={() => {
+          const targets = batchUpdateTargets;
+          if (!targets) return;
+          void updateMany(
+            targets.map((target) => ({
+              releaseId: target.releaseId,
+              installedVersion: target.installedVersion,
+              expectedSha256: target.expectedSha256,
+              packName: target.name,
+            }))
+          ).then(({ ok }) => {
+            if (ok) setBatchUpdateTargets(null);
+          });
+        }}
+      >
+        <ul className="mt-3 max-h-64 space-y-1.5 overflow-y-auto">
+          {batchUpdateTargets?.map((target) => (
+            <li
+              key={target.packId}
+              className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-[var(--color-outline-variant)] px-3 py-2 text-sm"
+            >
+              <span className="min-w-0 break-words font-medium">
+                {target.name}
+              </span>
+              <span className="break-all font-mono text-xs text-[var(--color-on-surface-variant)]">
+                {target.installedVersion ?? "—"} → {target.version}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </ConfirmDialog>
+      <ConfirmDialog
         open={!!pendingImport}
         title={text("import")}
         tone="default"
@@ -476,6 +708,16 @@ export function CapabilityPacksPage() {
           </div>
         ) : null}
       </ConfirmDialog>
+      {assignTargets && assignTargets.length > 0 && (
+        <SkillAgentGrants
+          skills={assignTargets}
+          onClose={() => setAssignTargets(null)}
+          onSaved={() => {
+            setAssignTargets(null);
+            notifyCapabilityResourcesChanged();
+          }}
+        />
+      )}
     </div>
   );
 }

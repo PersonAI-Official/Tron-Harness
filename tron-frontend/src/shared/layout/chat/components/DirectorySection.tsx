@@ -230,7 +230,7 @@ function DirectoryNode({
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-      {open ? <div className="pl-3">
+      {open ? <div className="flex flex-col gap-1 pl-3">
         {node.children.map((child) => (
           <DirectoryNode
             key={child.directory.directoryCode}

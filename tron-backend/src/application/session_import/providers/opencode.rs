@@ -13,11 +13,10 @@ pub fn default_root() -> Option<PathBuf> {
     if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(xdg).join("opencode"));
     }
-    if cfg!(windows) {
-        if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+    if cfg!(windows)
+        && let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
             return Some(PathBuf::from(local_app_data).join("opencode"));
         }
-    }
     user_home_dir().map(|home| home.join(".local").join("share").join("opencode"))
 }
 
@@ -580,13 +579,12 @@ fn extract_v2_message_text(msg_type: &str, data_json: &str) -> String {
         return String::new();
     };
 
-    if msg_type == "user" {
-        if let Some(text) = val.get("text").and_then(Value::as_str)
+    if msg_type == "user"
+        && let Some(text) = val.get("text").and_then(Value::as_str)
             && !text.trim().is_empty()
         {
             return text.trim().to_owned();
         }
-    }
 
     if let Some(content) = val.get("content") {
         if let Some(s) = content.as_str()

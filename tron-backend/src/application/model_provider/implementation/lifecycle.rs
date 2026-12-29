@@ -8,7 +8,7 @@ impl ModelProviderService {
     ) -> Result<Self, ModelProviderError> {
         let connection=crate::adapters::outbound::persistence::sqlite::framework_storage::SharedDatabase::open(database_url).map_err(|_|ModelProviderError::Storage)?;
         let device_id=connection.call(move |connection| {
-        trim_provider_sync_runs(&connection, ModelProviderCode::PersonAi)?;
+        trim_provider_sync_runs(connection, ModelProviderCode::PersonAi)?;
         let saved_device_id = connection
             .query_row(
                 "SELECT device_id FROM person_ai_device_identity WHERE singleton_id = 1",
@@ -72,10 +72,10 @@ impl ModelProviderService {
         let this = self.clone();
         this.connection.clone().call(
             move |connection| {
-                let existing = read_connection(&connection, ModelProviderCode::PersonAi)?;
+                let existing = read_connection(connection, ModelProviderCode::PersonAi)?;
                 Ok(vec![connection_view(
                     existing,
-                    catalog_model_count(&connection, ModelProviderCode::PersonAi)?,
+                    catalog_model_count(connection, ModelProviderCode::PersonAi)?,
                 )])
             },
             || ModelProviderError::Storage,
@@ -140,14 +140,14 @@ impl ModelProviderService {
         provider_code: ModelProviderCode,
     ) -> Result<ProviderConnectionView, ModelProviderError> {
         let this = self.clone();
-        let worker_provider_code = provider_code.clone();
+        let worker_provider_code = provider_code;
         this.connection.clone().call(
             move |connection| {
                 let provider_code = worker_provider_code;
-                let row = read_connection(&connection, provider_code)?;
+                let row = read_connection(connection, provider_code)?;
                 Ok(connection_view(
                     row,
-                    catalog_model_count(&connection, provider_code)?,
+                    catalog_model_count(connection, provider_code)?,
                 ))
             },
             || ModelProviderError::Storage,
@@ -189,11 +189,11 @@ impl ModelProviderService {
         provider_code: ModelProviderCode,
     ) -> Result<Vec<ProviderCatalogModelView>, ModelProviderError> {
         let this = self.clone();
-        let worker_provider_code = provider_code.clone();
+        let worker_provider_code = provider_code;
         this.connection.clone().call(
             move |connection| {
                 let provider_code = worker_provider_code;
-                read_catalog_models(&connection, provider_code)
+                read_catalog_models(connection, provider_code)
             },
             || ModelProviderError::Storage,
         )
@@ -204,11 +204,11 @@ impl ModelProviderService {
         provider_code: ModelProviderCode,
     ) -> Result<Vec<ProviderSyncRunView>, ModelProviderError> {
         let this = self.clone();
-        let worker_provider_code = provider_code.clone();
+        let worker_provider_code = provider_code;
         this.connection.clone().call(
             move |connection| {
                 let provider_code = worker_provider_code;
-                read_sync_runs(&connection, provider_code)
+                read_sync_runs(connection, provider_code)
             },
             || ModelProviderError::Storage,
         )
@@ -223,7 +223,7 @@ impl ModelProviderService {
         this.connection.clone().call(
             move |connection| {
                 let run_code = &worker_run_code;
-                read_run_snapshot(&connection, run_code)
+                read_run_snapshot(connection, run_code)
             },
             || ModelProviderError::Storage,
         )
@@ -238,7 +238,7 @@ impl ModelProviderService {
         this.connection.clone().call(
             move |connection| {
                 let session_id = &worker_session_id;
-                Ok(read_authorization_session(&connection, session_id)?.to_view())
+                Ok(read_authorization_session(connection, session_id)?.to_view())
             },
             || ModelProviderError::Storage,
         )

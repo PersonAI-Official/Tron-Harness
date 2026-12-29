@@ -96,11 +96,9 @@ async fn consume_native_projected(
                 .get("code")
                 .and_then(Value::as_str)
                 .is_some_and(|code| code.starts_with("AGUI_"))
-        {
-            if let Some(service) = &service {
+            && let Some(service) = &service {
                 service.mark_incomplete(stream_key, "native AG-UI output is incomplete");
             }
-        }
         let Some(service) = &service else {
             continue;
         };

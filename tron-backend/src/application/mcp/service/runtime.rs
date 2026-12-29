@@ -20,15 +20,17 @@ use eliteforge_agent_core as fw;
 use eliteforge_agent_official_plugin_tools_mcp::{
     ElicitResult, ElicitationAction, MCP_ELICITATION_PRESENTATION_KIND, McpClient, McpConfig,
     McpElicitationError, McpElicitationHandler, McpElicitationMode as PluginElicitationMode,
-    McpElicitationPresentation, McpElicitationRequest, McpHttpAuthProvider, McpMrtrMode, McpSkill,
-    McpSkillProvider, McpStdioFraming, McpTransport, input_responses_from_value, mcp_tool_failure,
+    McpElicitationPresentation, McpElicitationRequest, McpError as PluginMcpError,
+    McpHttpAuthProvider, McpMrtrMode, McpSkill, McpSkillCatalog, McpSkillProvider,
+    McpStdioFraming, McpTransport, input_responses_from_value, mcp_tool_failure,
 };
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 use crate::application::mcp::{
-    McpElicitationDecision, McpElicitationHub, McpElicitationRequestMode, McpPendingElicitation,
+    McpElicitationDecision, McpElicitationEventPublisher, McpElicitationHub,
+    McpElicitationRequestMode, McpPendingElicitation,
 };
 
 /// Budget for establishing an MCP connection: spawning a stdio child and
@@ -38,6 +40,11 @@ use crate::application::mcp::{
 /// slow-starting hosted and legacy-protocol servers get one consistent
 /// allowance. Per-request and elicitation budgets are configured separately.
 const MCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Lifetime of one pending in-flight MCP elicitation prompt in the hub.
+const MCP_ELICITATION_TTL: Duration = Duration::from_secs(600);
+/// Grace window so the hub's TTL branch fires before the MCP client's outer
+/// `run_elicitation` timeout, preserving the `Expired` vs `Cancelled` reason.
+const MCP_ELICITATION_CLIENT_TIMEOUT_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub(crate) struct RuntimeToolMaterialization {
@@ -445,16 +452,28 @@ fn encode_query_component(value: &str) -> String {
     encoded
 }
 
-fn readiness_not_ready(
-    server: &PlatformMcpServerRecord,
+struct ReadinessNotReady<'a> {
+    server: &'a PlatformMcpServerRecord,
     status: McpAuthReadinessStatus,
     account_kind: Option<String>,
     provider_id: Option<String>,
     provider_name: Option<String>,
     missing_scopes: Vec<String>,
-    detail: Option<&str>,
-    locale: &str,
-) -> McpAuthReadiness {
+    detail: Option<&'a str>,
+    locale: &'a str,
+}
+
+fn readiness_not_ready(input: ReadinessNotReady<'_>) -> McpAuthReadiness {
+    let ReadinessNotReady {
+        server,
+        status,
+        account_kind,
+        provider_id,
+        provider_name,
+        missing_scopes,
+        detail,
+        locale,
+    } = input;
     let label = readiness_provider_label(
         provider_name.as_deref(),
         provider_id.as_deref(),
@@ -493,46 +512,54 @@ fn readiness_from_account(
         ExternalAccountReadinessStatus::Ready => {
             readiness_ready(account_kind, provider_id, provider_name)
         }
-        ExternalAccountReadinessStatus::OAuthClientRequired => readiness_not_ready(
-            server,
-            McpAuthReadinessStatus::OAuthClientRequired,
-            account_kind,
-            provider_id,
-            provider_name,
-            Vec::new(),
-            None,
-            locale,
-        ),
-        ExternalAccountReadinessStatus::AccountNotConnected => readiness_not_ready(
-            server,
-            McpAuthReadinessStatus::AccountNotConnected,
-            account_kind,
-            provider_id,
-            provider_name,
-            Vec::new(),
-            None,
-            locale,
-        ),
-        ExternalAccountReadinessStatus::MissingScopes => readiness_not_ready(
-            server,
-            McpAuthReadinessStatus::MissingScopes,
-            account_kind,
-            provider_id,
-            provider_name,
-            readiness.missing_scopes.clone(),
-            None,
-            locale,
-        ),
-        ExternalAccountReadinessStatus::ReauthRequired => readiness_not_ready(
-            server,
-            McpAuthReadinessStatus::ReauthRequired,
-            account_kind,
-            provider_id,
-            provider_name,
-            Vec::new(),
-            None,
-            locale,
-        ),
+        ExternalAccountReadinessStatus::OAuthClientRequired => {
+            readiness_not_ready(ReadinessNotReady {
+                server,
+                status: McpAuthReadinessStatus::OAuthClientRequired,
+                account_kind,
+                provider_id,
+                provider_name,
+                missing_scopes: Vec::new(),
+                detail: None,
+                locale,
+            })
+        }
+        ExternalAccountReadinessStatus::AccountNotConnected => {
+            readiness_not_ready(ReadinessNotReady {
+                server,
+                status: McpAuthReadinessStatus::AccountNotConnected,
+                account_kind,
+                provider_id,
+                provider_name,
+                missing_scopes: Vec::new(),
+                detail: None,
+                locale,
+            })
+        }
+        ExternalAccountReadinessStatus::MissingScopes => {
+            readiness_not_ready(ReadinessNotReady {
+                server,
+                status: McpAuthReadinessStatus::MissingScopes,
+                account_kind,
+                provider_id,
+                provider_name,
+                missing_scopes: readiness.missing_scopes.clone(),
+                detail: None,
+                locale,
+            })
+        }
+        ExternalAccountReadinessStatus::ReauthRequired => {
+            readiness_not_ready(ReadinessNotReady {
+                server,
+                status: McpAuthReadinessStatus::ReauthRequired,
+                account_kind,
+                provider_id,
+                provider_name,
+                missing_scopes: Vec::new(),
+                detail: None,
+                locale,
+            })
+        }
     }
 }
 
@@ -628,43 +655,43 @@ impl McpService {
                 .then(|| mcp_oauth_provider_id(&server.server_code));
             let provider_name =
                 (server.auth_kind == McpServerAuthKind::McpOAuth).then(|| server.name.clone());
-            return readiness_not_ready(
+            return readiness_not_ready(ReadinessNotReady {
                 server,
-                McpAuthReadinessStatus::CredentialsMissing,
+                status: McpAuthReadinessStatus::CredentialsMissing,
                 account_kind,
                 provider_id,
                 provider_name,
-                Vec::new(),
-                Some(detail.as_str()),
+                missing_scopes: Vec::new(),
+                detail: Some(detail.as_str()),
                 locale,
-            );
+            });
         }
         match server.auth_kind {
             McpServerAuthKind::None | McpServerAuthKind::BearerStatic => McpAuthReadiness::ready(),
             McpServerAuthKind::ExternalAccount => {
                 let Some(account_kind) = account_kind else {
-                    return readiness_not_ready(
+                    return readiness_not_ready(ReadinessNotReady {
                         server,
-                        McpAuthReadinessStatus::CredentialsMissing,
-                        None,
-                        None,
-                        None,
-                        Vec::new(),
-                        Some("accountKind"),
+                        status: McpAuthReadinessStatus::CredentialsMissing,
+                        account_kind: None,
+                        provider_id: None,
+                        provider_name: None,
+                        missing_scopes: Vec::new(),
+                        detail: Some("accountKind"),
                         locale,
-                    );
+                    });
                 };
                 let Ok(service) = self.external_accounts() else {
-                    return readiness_not_ready(
+                    return readiness_not_ready(ReadinessNotReady {
                         server,
-                        McpAuthReadinessStatus::AccountNotConnected,
-                        Some(account_kind),
-                        None,
-                        None,
-                        Vec::new(),
-                        None,
+                        status: McpAuthReadinessStatus::AccountNotConnected,
+                        account_kind: Some(account_kind),
+                        provider_id: None,
+                        provider_name: None,
+                        missing_scopes: Vec::new(),
+                        detail: None,
                         locale,
-                    );
+                    });
                 };
                 let scopes = payload_scopes(server);
                 let readiness = service
@@ -689,28 +716,28 @@ impl McpService {
                     .as_ref()
                     .is_some_and(|payload| payload.get("oauth").is_some());
                 if !discovered {
-                    return readiness_not_ready(
+                    return readiness_not_ready(ReadinessNotReady {
                         server,
-                        McpAuthReadinessStatus::AccountNotConnected,
-                        Some(account_kind_value),
-                        Some(provider_id),
-                        Some(server.name.clone()),
-                        Vec::new(),
-                        None,
+                        status: McpAuthReadinessStatus::AccountNotConnected,
+                        account_kind: Some(account_kind_value),
+                        provider_id: Some(provider_id),
+                        provider_name: Some(server.name.clone()),
+                        missing_scopes: Vec::new(),
+                        detail: None,
                         locale,
-                    );
+                    });
                 }
                 let Ok(service) = self.external_accounts() else {
-                    return readiness_not_ready(
+                    return readiness_not_ready(ReadinessNotReady {
                         server,
-                        McpAuthReadinessStatus::AccountNotConnected,
-                        Some(account_kind_value),
-                        Some(provider_id),
-                        Some(server.name.clone()),
-                        Vec::new(),
-                        None,
+                        status: McpAuthReadinessStatus::AccountNotConnected,
+                        account_kind: Some(account_kind_value),
+                        provider_id: Some(provider_id),
+                        provider_name: Some(server.name.clone()),
+                        missing_scopes: Vec::new(),
+                        detail: None,
                         locale,
-                    );
+                    });
                 };
                 let scopes = payload_scopes(server);
                 let readiness = service
@@ -913,9 +940,10 @@ impl McpService {
         // answer, so a user's form/URL interaction cannot be killed by a
         // request timeout. 60s is active-time allowance for the tool itself.
         config.request_timeout = Duration::from_secs(60);
-        // Each prompt is bounded separately by the MCP client and by the hub's
-        // pending TTL (see `ttl_seconds` below).
-        config.elicitation_timeout = Duration::from_secs(600);
+        // Each prompt is bounded by the hub's pending TTL (600s); the MCP
+        // client gets a small grace margin so expiry is recorded as `Expired`
+        // rather than racing into `Cancelled`.
+        config.elicitation_timeout = MCP_ELICITATION_TTL + MCP_ELICITATION_CLIENT_TIMEOUT_GRACE;
         config.headless = headless;
         // `disabled` never falls back even for an unattended run; `auto` and
         // `fallback_on_headless` use the declared fallback while headless.
@@ -951,7 +979,7 @@ impl McpService {
                 server_name: server.name.clone(),
                 provider_id,
                 account_kind,
-                ttl_seconds: config.elicitation_timeout.as_secs(),
+                ttl_seconds: MCP_ELICITATION_TTL.as_secs(),
             }));
         }
         Ok(config)
@@ -1013,31 +1041,13 @@ impl McpService {
                 }
                 continue;
             }
-            let discovered = async {
-                let config = self
-                    .connection_config(&server, variable_values, runtime)
-                    .await?;
-                let client = McpClient::connect(config).await.map_err(mcp_error)?;
-                let cancellation = CancellationToken::new();
-                let skills_requested = server.skills_enabled;
-                let (bindings, skills) = tokio::join!(
-                    client.discover(&cancellation),
-                    async {
-                        if skills_requested {
-                            client.list_skills(&cancellation).await
-                        } else {
-                            Ok(Default::default())
-                        }
-                    }
-                );
-                match bindings {
-                    Ok(bindings) => Ok((client, bindings, skills)),
-                    Err(error) => {
-                        let _ = client.close().await;
-                        Err(mcp_error(error))
-                    }
-                }
-            }
+            // Connection/discovery is a heap-bounded seam: keep the handshake
+            // future off this materialization state machine.
+            let discovered = Box::pin(self.discover_server_runtime(
+                &server,
+                variable_values,
+                runtime,
+            ))
             .await;
             let (client, bindings, skills) = match discovered {
                 Ok(value) => value,
@@ -1159,12 +1169,18 @@ impl McpService {
                 descriptors.push(binding.descriptor.clone());
                 public_bindings.push(binding);
             }
-            let close = client.clone();
+            let client_handle = Arc::new(client);
+            self.register_runtime_client(
+                &server.server_code,
+                Arc::downgrade(&client_handle),
+            );
+            let cancel_client = client_handle.clone();
+            let close = client_handle;
             registry.register_framework_lease(
                 &runtime.run_code,
                 fw::ToolLease::new(public_bindings)
                     .with_cleanup(move || {
-                        client.cancel();
+                        cancel_client.cancel();
                     })
                     .with_shutdown(move || async move {
                         close.close().await.map_err(|error| error.to_string())
@@ -1180,6 +1196,46 @@ impl McpService {
             pack_owners,
             categories,
         })
+    }
+
+    /// Connects to one MCP server and discovers its tools and (when enabled)
+    /// skills. On a failed discovery the client is closed before returning.
+    async fn discover_server_runtime(
+        &self,
+        server: &PlatformMcpServerRecord,
+        variable_values: &HashMap<String, String>,
+        runtime: &McpRuntimeEventIdentity,
+    ) -> Result<
+        (
+            McpClient,
+            Vec<fw::ToolBinding>,
+            Result<McpSkillCatalog, PluginMcpError>,
+        ),
+        McpError,
+    > {
+        let config = self
+            .connection_config(server, variable_values, runtime)
+            .await?;
+        let client = McpClient::connect(config).await.map_err(mcp_error)?;
+        let cancellation = CancellationToken::new();
+        let skills_requested = server.skills_enabled;
+        let (bindings, skills) = tokio::join!(
+            client.discover(&cancellation),
+            async {
+                if skills_requested {
+                    client.list_skills(&cancellation).await
+                } else {
+                    Ok(Default::default())
+                }
+            }
+        );
+        match bindings {
+            Ok(bindings) => Ok((client, bindings, skills)),
+            Err(error) => {
+                let _ = client.close().await;
+                Err(mcp_error(error))
+            }
+        }
     }
 }
 
@@ -1485,6 +1541,7 @@ impl McpService {
         user_code: Option<&str>,
         workspace_code: Option<&str>,
         locale: &str,
+        notify: bool,
     ) {
         let normalized = normalized_locale(locale);
         let locale = normalized.as_str();
@@ -1498,20 +1555,21 @@ impl McpService {
                 .evaluate_auth_readiness(&server, owner.as_deref(), workspace_code, locale)
                 .await;
             if !readiness.ready {
-                self.notify_readiness(&server, &readiness, locale);
+                if notify {
+                    self.notify_readiness(&server, &readiness, locale);
+                }
                 continue;
             }
-            let outcome = self
-                .verify_platform_server(
-                    &server.server_code,
-                    crate::domain::mcp::VerifyPlatformMcpServerCommand {
-                        workspace_code: probe_workspace.map(str::to_owned),
-                        definition: None,
-                    },
-                    owner.as_deref(),
-                    locale,
-                )
-                .await;
+            let outcome = Box::pin(self.verify_platform_server(
+                &server.server_code,
+                crate::domain::mcp::VerifyPlatformMcpServerCommand {
+                    workspace_code: probe_workspace.map(str::to_owned),
+                    definition: None,
+                },
+                owner.as_deref(),
+                locale,
+            ))
+            .await;
             match outcome {
                 Ok(_) => {
                     // The server is healthy and ready: retire stale guide and
@@ -1530,10 +1588,106 @@ impl McpService {
                             String::new()
                         }
                     };
-                    self.notify_health_failure(&server, &detail, locale);
+                    if notify {
+                        self.notify_health_failure(&server, &detail, locale);
+                    }
                 }
             }
         }
+    }
+
+    /// Periodic/startup sweep: silently refresh the persisted health of every
+    /// enabled server. Disabled servers are not contacted; notifications are
+    /// left untouched because the guide/failure notices are driven by explicit
+    /// triggers (account authorization, capability-pack enable, manual verify).
+    pub async fn auto_verify_enabled_servers(
+        &self,
+        user_code: Option<&str>,
+        workspace_code: Option<&str>,
+        locale: &str,
+    ) {
+        let servers = match self
+            .repository
+            .lock()
+            .expect("MCP repository mutex poisoned")
+            .list_platform_servers()
+        {
+            Ok(servers) => servers,
+            Err(error) => {
+                tracing::warn!(%error, "MCP health sweep could not list servers");
+                return;
+            }
+        };
+        let enabled: Vec<PlatformMcpServerRecord> = servers
+            .into_iter()
+            .filter(|server| server.enabled && self.capability_available(&server.server_code))
+            .collect();
+        if enabled.is_empty() {
+            return;
+        }
+        self.evaluate_and_probe_servers(enabled, user_code, workspace_code, locale, false)
+            .await;
+    }
+
+    /// Re-check one enabled server off the request path after it was created,
+    /// updated or enabled.
+    pub async fn auto_verify_server(
+        &self,
+        server_code: &str,
+        user_code: Option<&str>,
+        workspace_code: Option<&str>,
+        locale: &str,
+    ) {
+        let server = match self
+            .repository
+            .lock()
+            .expect("MCP repository mutex poisoned")
+            .get_platform_server(server_code.trim())
+        {
+            Ok(Some(server)) => server,
+            Ok(None) => return,
+            Err(error) => {
+                tracing::warn!(%error, server_code, "MCP auto verify could not read server");
+                return;
+            }
+        };
+        if !server.enabled || !self.capability_available(&server.server_code) {
+            return;
+        }
+        self.evaluate_and_probe_servers(vec![server], user_code, workspace_code, locale, true)
+            .await;
+    }
+
+    /// Fire-and-forget probe used by HTTP mutations (create/update/enable).
+    /// The response returns immediately; the persisted health is refreshed in
+    /// the background, matching the existing OAuth-callback and pack-enable
+    /// hooks.
+    pub fn schedule_auto_health_check(
+        &self,
+        server_code: &str,
+        user_code: Option<&str>,
+        locale: &str,
+    ) {
+        let server_code = server_code.trim();
+        if server_code.is_empty() {
+            return;
+        }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            tracing::warn!(
+                server_code,
+                "MCP auto health check skipped: no async runtime"
+            );
+            return;
+        };
+        let service = self.clone();
+        let server_code = server_code.to_owned();
+        let user_code = user_code.map(str::to_owned);
+        let locale = locale.to_owned();
+        runtime.spawn(async move {
+            service
+                .auto_verify_server(&server_code, user_code.as_deref(), None, &locale)
+                .await;
+        });
     }
 
     /// OAuth-callback hook: after an account of `account_kind` is authorized,
@@ -1587,7 +1741,7 @@ impl McpService {
         if matched.is_empty() {
             return;
         }
-        self.evaluate_and_probe_servers(matched, user_code, workspace_code, locale)
+        self.evaluate_and_probe_servers(matched, user_code, workspace_code, locale, true)
             .await;
     }
 
@@ -1633,7 +1787,7 @@ impl McpService {
         if matched.is_empty() {
             return;
         }
-        self.evaluate_and_probe_servers(matched, user_code, workspace_code, locale)
+        self.evaluate_and_probe_servers(matched, user_code, workspace_code, locale, true)
             .await;
     }
 }
@@ -1916,14 +2070,14 @@ impl McpService {
         let identity = self.surface_mcp_identity(workspace_code, locale, user_code);
         let variables = self.readiness_variable_values(workspace_code);
         let registry = ToolRegistry::default();
-        self.materialize_runtime_tools(
+        Box::pin(self.materialize_runtime_tools(
             &identity,
             McpAccessMode::SelectedServers,
             &servers,
             &variables,
             &registry,
             "",
-        )
+        ))
         .await
         .map_err(|error| error.to_string())?;
         let leases = registry.take_framework_leases(&identity.run_code);
@@ -2024,6 +2178,11 @@ impl McpElicitationHandler for HubMcpElicitationHandler {
             PluginElicitationMode::Form => McpElicitationRequestMode::Form,
             PluginElicitationMode::Url => McpElicitationRequestMode::Url,
         };
+        let event_publisher = McpElicitationEventPublisher::new(
+            self.event_bus.clone(),
+            self.runtime.workspace_code.clone(),
+            self.runtime.user_code.clone(),
+        );
         let (view, receiver) = self.hub.register(McpPendingElicitation {
             run_code: self.runtime.run_code.clone(),
             session_code: self.runtime.conversation_code.clone(),
@@ -2038,8 +2197,22 @@ impl McpElicitationHandler for HubMcpElicitationHandler {
             url: request.url.clone(),
             origin: request.origin.clone(),
             ttl_seconds: self.ttl_seconds,
+            event_publisher: Some(event_publisher),
         });
         let elicitation_id = view.elicitation_id.clone();
+        struct ElicitationCleanupGuard {
+            hub: Arc<McpElicitationHub>,
+            elicitation_id: String,
+        }
+        impl Drop for ElicitationCleanupGuard {
+            fn drop(&mut self) {
+                self.hub.cancel_one(&self.elicitation_id, "handler_dropped");
+            }
+        }
+        let _cleanup_guard = ElicitationCleanupGuard {
+            hub: Arc::clone(&self.hub),
+            elicitation_id: elicitation_id.clone(),
+        };
         let value = serde_json::to_value(&view).unwrap_or_else(|_| json!({}));
         publish_mcp_runtime_event(
             &self.event_bus,
@@ -2071,11 +2244,11 @@ impl McpElicitationHandler for HubMcpElicitationHandler {
                 Err(_) => Err(McpElicitationError::Cancelled),
             },
             _ = cancellation.cancelled() => {
-                self.hub.forget(&elicitation_id);
+                self.hub.cancel_one(&elicitation_id, "client_cancelled");
                 Err(McpElicitationError::Cancelled)
             }
             _ = tokio::time::sleep(ttl) => {
-                self.hub.forget(&elicitation_id);
+                self.hub.expire(&elicitation_id);
                 Ok(ElicitResult::new(ElicitationAction::Cancel))
             }
         }

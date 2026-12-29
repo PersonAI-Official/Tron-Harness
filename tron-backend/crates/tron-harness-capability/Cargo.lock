@@ -269,8 +269,8 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "eliteforge-agent-capability-macros"
-version = "1.1.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.1.0#4824b6e2ca05a912caed124943a449add5be9d8f"
+version = "1.2.0"
+source = "git+https://github.com/PersonAI-Official/eliteforge-agent-framework.git?tag=1.2.0#456899d8d0a4abc1be5f7101d877790883448df8"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -280,8 +280,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-context-contracts"
-version = "1.1.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.1.0#4824b6e2ca05a912caed124943a449add5be9d8f"
+version = "1.2.0"
+source = "git+https://github.com/PersonAI-Official/eliteforge-agent-framework.git?tag=1.2.0#456899d8d0a4abc1be5f7101d877790883448df8"
 dependencies = [
  "async-trait",
  "eliteforge-agent-core",
@@ -294,8 +294,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-core"
-version = "1.1.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.1.0#4824b6e2ca05a912caed124943a449add5be9d8f"
+version = "1.2.0"
+source = "git+https://github.com/PersonAI-Official/eliteforge-agent-framework.git?tag=1.2.0#456899d8d0a4abc1be5f7101d877790883448df8"
 dependencies = [
  "async-trait",
  "eliteforge-agent-capability-macros",
@@ -313,16 +313,16 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-file-access"
-version = "1.1.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.1.0#4824b6e2ca05a912caed124943a449add5be9d8f"
+version = "1.2.0"
+source = "git+https://github.com/PersonAI-Official/eliteforge-agent-framework.git?tag=1.2.0#456899d8d0a4abc1be5f7101d877790883448df8"
 dependencies = [
  "eliteforge-agent-core",
 ]
 
 [[package]]
 name = "eliteforge-agent-official-plugin-tools-local"
-version = "1.1.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.1.0#4824b6e2ca05a912caed124943a449add5be9d8f"
+version = "1.2.0"
+source = "git+https://github.com/PersonAI-Official/eliteforge-agent-framework.git?tag=1.2.0#456899d8d0a4abc1be5f7101d877790883448df8"
 dependencies = [
  "async-trait",
  "base64",
@@ -349,8 +349,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-plugin-core"
-version = "1.1.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.1.0#4824b6e2ca05a912caed124943a449add5be9d8f"
+version = "1.2.0"
+source = "git+https://github.com/PersonAI-Official/eliteforge-agent-framework.git?tag=1.2.0#456899d8d0a4abc1be5f7101d877790883448df8"
 dependencies = [
  "async-trait",
  "futures",
@@ -360,8 +360,8 @@ dependencies = [
 
 [[package]]
 name = "eliteforge-agent-process"
-version = "1.1.0"
-source = "git+https://gitee.com/person-ai/eliteforge-agent-framework.git?tag=1.1.0#4824b6e2ca05a912caed124943a449add5be9d8f"
+version = "1.2.0"
+source = "git+https://github.com/PersonAI-Official/eliteforge-agent-framework.git?tag=1.2.0#456899d8d0a4abc1be5f7101d877790883448df8"
 dependencies = [
  "libc",
  "tokio",

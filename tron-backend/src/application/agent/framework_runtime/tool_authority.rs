@@ -408,11 +408,11 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
                 state.context.tools.push(tool);
             }
         }
-        if (!state.product_tool_authority.contains(name)
-            && !framework_a2ui_binding(&run.extensions, &binding.descriptor)
-            && !framework_artifact_binding(&run.extensions, &binding.descriptor)
-            && !framework_session_plan_binding(&run.extensions, &binding.descriptor)
-            && !(self.skills.is_some() && native_skill_descriptor(&binding.descriptor)))
+        if !(state.product_tool_authority.contains(name)
+            || framework_a2ui_binding(&run.extensions, &binding.descriptor)
+            || framework_artifact_binding(&run.extensions, &binding.descriptor)
+            || framework_session_plan_binding(&run.extensions, &binding.descriptor)
+            || self.skills.is_some() && native_skill_descriptor(&binding.descriptor))
             || overridden_native_skill(&host, &state, &binding.descriptor)
         {
             return Ok(fw::ToolBindingAdmission::Exclude);
@@ -671,8 +671,8 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
                 .into_owned(),
             ));
         }
-        if let Some(management) = &self.management {
-            if !management
+        if let Some(management) = &self.management
+            && !management
                 .platform_tool_allowed(&invocation.descriptor.call_name)
                 .map_err(|_| {
                     fw::AgentError::Run("Could not read platform tool permission".into())
@@ -681,11 +681,9 @@ impl fw::ToolPolicy for ToolCatalogPolicy {
                 return Ok(fw::ToolPolicyDecision::Deny(
                     tron_harness_capability::permission_denied_message(
                         tron_harness_capability::run_locale(invocation.run),
-                    )
-                    .into(),
+                    ),
                 ));
             }
-        }
         if self.skills.is_some() && native_skill_descriptor(invocation.descriptor) {
             if let Some(skills) = self
                 .skills

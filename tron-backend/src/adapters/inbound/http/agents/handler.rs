@@ -290,7 +290,7 @@ pub async fn list_tools(
                         let names = if let Some(key) = &name_key {
                             [(
                                 "en-US".to_string(),
-                                tron_i18n::translate("en-US", *key).into_owned(),
+                                tron_i18n::translate("en-US", key).into_owned(),
                             )]
                             .into_iter()
                             .collect()

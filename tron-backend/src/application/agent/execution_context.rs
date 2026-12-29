@@ -116,14 +116,13 @@ pub(crate) fn sync_execution_context(context: &mut crate::domain::agent::AgentRu
         }
     }
     let inserted = replace(
-        &mut std::sync::Arc::make_mut(&mut context.messages),
+        std::sync::Arc::make_mut(&mut context.messages),
         &message,
     );
-    if let Some(memory) = context.short_term_memory.as_mut() {
-        if replace(&mut memory.prompt_prefix, &message) {
+    if let Some(memory) = context.short_term_memory.as_mut()
+        && replace(&mut memory.prompt_prefix, &message) {
             memory.prompt_prefix_sources.insert(0, None);
         }
-    }
     inserted
 }
 

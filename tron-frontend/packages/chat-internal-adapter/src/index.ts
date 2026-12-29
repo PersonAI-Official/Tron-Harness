@@ -302,6 +302,7 @@ export function createInternalChatAdapter(options: InternalChatAdapterOptions): 
         body: {
           ...input,
           pageContext: input.pageContext ?? null,
+          navigationDomainCode: input.navigationDomainCode ?? null,
           annotations: input.annotations ?? [],
           clientCapabilities: {
             ...input.clientCapabilities,

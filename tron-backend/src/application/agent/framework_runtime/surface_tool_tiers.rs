@@ -283,20 +283,18 @@ impl SurfaceToolTier for WasmToolTier {
         if !is_wasm_backend(manifest) {
             return false;
         }
-        if let Some(rest) = name.strip_prefix(&format!("{}__", manifest.id)) {
-            if !rest.is_empty()
+        if let Some(rest) = name.strip_prefix(&format!("{}__", manifest.id))
+            && !rest.is_empty()
                 && rest
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
             {
                 return true;
             }
-        }
-        if let Some(rest) = name.strip_prefix(&format!("wasm/{}/", manifest.id)) {
-            if !rest.is_empty() {
+        if let Some(rest) = name.strip_prefix(&format!("wasm/{}/", manifest.id))
+            && !rest.is_empty() {
                 return true;
             }
-        }
         false
     }
 
@@ -364,8 +362,8 @@ impl SurfaceToolTier for WasmToolTier {
                 eliteforge_agent_capability_runtime::CapabilityInstanceDirectory::from_services(
                     services,
                 );
-            if let Some(instance) = directory.find_by_pack_id(context.pack_id) {
-                if let Ok(definitions) = instance.wasm_list_tools().await {
+            if let Some(instance) = directory.find_by_pack_id(context.pack_id)
+                && let Ok(definitions) = instance.wasm_list_tools().await {
                     for definition in definitions {
                         tools.push(SurfaceToolInfo {
                             id: format!("wasm/{}/{}", context.pack_id, definition.name),
@@ -376,7 +374,6 @@ impl SurfaceToolTier for WasmToolTier {
                         });
                     }
                 }
-            }
         }
         tools
     }
@@ -467,9 +464,9 @@ impl SurfaceToolTier for WasmToolTier {
             eliteforge_agent_capability_runtime::CapabilityInstanceDirectory::from_services(
                 services,
             );
-        if let Some(instance) = directory.find_by_pack_id(context.pack_id) {
-            if let Ok(definitions) = instance.wasm_list_tools().await {
-                if let Some(definition) = definitions.iter().find(|definition| {
+        if let Some(instance) = directory.find_by_pack_id(context.pack_id)
+            && let Ok(definitions) = instance.wasm_list_tools().await
+                && let Some(definition) = definitions.iter().find(|definition| {
                     definition.name == invocation.requested
                         || wasm_model_call_name(context.pack_id, &definition.name)
                             == invocation.requested
@@ -496,8 +493,6 @@ impl SurfaceToolTier for WasmToolTier {
                         Err(error) => Err(surface_tool_error(error)),
                     };
                 }
-            }
-        }
         Ok(None)
     }
 }
@@ -658,11 +653,10 @@ fn wasm_binding_matches(pack_id: &str, descriptor: &fw::ToolDescriptor, requeste
         return true;
     }
     if wasm_guest_tool_name(pack_id, descriptor).is_some() {
-        if let Some((_, bare)) = descriptor.call_name.rsplit_once("__") {
-            if bare == requested {
+        if let Some((_, bare)) = descriptor.call_name.rsplit_once("__")
+            && bare == requested {
                 return true;
             }
-        }
         if descriptor
             .id
             .rsplit('/')

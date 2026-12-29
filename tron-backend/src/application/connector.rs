@@ -135,6 +135,8 @@ impl IntegrationService {
         !user_code.is_empty() && self.repository.get(code).is_ok()
     }
 
+    // Called from the HTTP adapter outside this task's write scope; keep the public signature stable.
+    #[allow(clippy::too_many_arguments)]
     pub fn save(
         &self,
         workspace_code: &str,

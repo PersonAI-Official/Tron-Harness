@@ -545,6 +545,9 @@ fn page_session_groups(
         if let Some(codes) = group["pendingUserInputSessionCodes"].as_array_mut() {
             codes.retain(|code| code.as_str().is_some_and(|code| selected.contains(code)));
         }
+        if let Some(codes) = group["pendingApprovalSessionCodes"].as_array_mut() {
+            codes.retain(|code| code.as_str().is_some_and(|code| selected.contains(code)));
+        }
     }
     groups_array.retain(|group| {
         group["sessions"]

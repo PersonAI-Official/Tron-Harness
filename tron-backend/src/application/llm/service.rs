@@ -113,6 +113,16 @@ pub struct LlmRuntimeService {
     pub(super) client: Arc<dyn LlmRuntimeClient>,
 }
 
+struct AuxiliaryModelRequest<'a> {
+    workspace: &'a str,
+    kind: crate::domain::model::AutoRouterKind,
+    model_code: Option<String>,
+    provider_id: Option<String>,
+    required_modalities: Vec<eliteforge_agent_core::Modality>,
+    inputs: &'a [eliteforge_agent_core::Content],
+    dimensions: Option<usize>,
+}
+
 impl LlmRuntimeService {
     pub async fn transcribe_with_config(
         &self,
@@ -225,15 +235,15 @@ impl LlmRuntimeService {
         dimensions: usize,
     ) -> Result<String, LlmRuntimeError> {
         use sha2::{Digest, Sha256};
-        let config = self.resolve_auxiliary(
+        let config = self.resolve_auxiliary(AuxiliaryModelRequest {
             workspace,
-            crate::domain::model::AutoRouterKind::Embedding,
-            model.map(str::to_owned),
-            None,
-            vec![eliteforge_agent_core::Modality::Text],
-            &[],
-            Some(dimensions),
-        )?;
+            kind: crate::domain::model::AutoRouterKind::Embedding,
+            model_code: model.map(str::to_owned),
+            provider_id: None,
+            required_modalities: vec![eliteforge_agent_core::Modality::Text],
+            inputs: &[],
+            dimensions: Some(dimensions),
+        })?;
         let identity =
             if let Some(route) = config.route.as_ref().filter(|route| route.shared_identity) {
                 serde_json::to_vec(&(
@@ -267,15 +277,15 @@ impl LlmRuntimeService {
             required_trimmed(command.workspace_code, LlmRuntimeError::WorkspaceRequired)?;
         let input = required_trimmed(command.input, LlmRuntimeError::InputRequired)?;
         let model = optional_trimmed(command.model_code);
-        let config = self.resolve_auxiliary(
-            &workspace,
-            crate::domain::model::AutoRouterKind::Embedding,
-            model,
-            command.provider_id,
-            command.required_modalities,
-            &[input.clone().into()],
-            Some(dimensions),
-        )?;
+        let config = self.resolve_auxiliary(AuxiliaryModelRequest {
+            workspace: &workspace,
+            kind: crate::domain::model::AutoRouterKind::Embedding,
+            model_code: model,
+            provider_id: command.provider_id,
+            required_modalities: command.required_modalities,
+            inputs: &[input.clone().into()],
+            dimensions: Some(dimensions),
+        })?;
         if let Some(allowance) = run.extensions.get::<ContextQueryAllowance>() {
             allowance
                 .admit()
@@ -310,15 +320,15 @@ impl LlmRuntimeService {
             required_trimmed(command.workspace_code, LlmRuntimeError::WorkspaceRequired)?;
         let input = required_trimmed(command.input, LlmRuntimeError::InputRequired)?;
         let model = optional_trimmed(command.model_code);
-        let config = self.resolve_auxiliary(
-            &workspace,
-            crate::domain::model::AutoRouterKind::Embedding,
-            model,
-            command.provider_id,
-            command.required_modalities,
-            &[input.clone().into()],
-            Some(dimensions),
-        )?;
+        let config = self.resolve_auxiliary(AuxiliaryModelRequest {
+            workspace: &workspace,
+            kind: crate::domain::model::AutoRouterKind::Embedding,
+            model_code: model,
+            provider_id: command.provider_id,
+            required_modalities: command.required_modalities,
+            inputs: &[input.clone().into()],
+            dimensions: Some(dimensions),
+        })?;
         let (embedding, provider_model) = self
             .client
             .embed_query_with_model(&config, &input, dimensions)
@@ -346,15 +356,15 @@ impl LlmRuntimeService {
             required_trimmed(command.workspace_code, LlmRuntimeError::WorkspaceRequired)?;
         let input = required_trimmed(command.input, LlmRuntimeError::InputRequired)?;
         let model_code = optional_trimmed(command.model_code);
-        let config = self.resolve_auxiliary(
-            &workspace_code,
-            crate::domain::model::AutoRouterKind::Embedding,
+        let config = self.resolve_auxiliary(AuxiliaryModelRequest {
+            workspace: &workspace_code,
+            kind: crate::domain::model::AutoRouterKind::Embedding,
             model_code,
-            command.provider_id,
-            command.required_modalities,
-            &[input.clone().into()],
-            None,
-        )?;
+            provider_id: command.provider_id,
+            required_modalities: command.required_modalities,
+            inputs: &[input.clone().into()],
+            dimensions: None,
+        })?;
 
         let (embedding, provider_model) = self
             .client
@@ -395,15 +405,15 @@ impl LlmRuntimeService {
             .cloned()
             .map(Into::into)
             .collect::<Vec<eliteforge_agent_core::Content>>();
-        let config = self.resolve_auxiliary(
-            &workspace,
-            crate::domain::model::AutoRouterKind::Embedding,
-            model,
-            command.provider_id,
-            command.required_modalities,
-            &contents,
-            Some(command.dimensions),
-        )?;
+        let config = self.resolve_auxiliary(AuxiliaryModelRequest {
+            workspace: &workspace,
+            kind: crate::domain::model::AutoRouterKind::Embedding,
+            model_code: model,
+            provider_id: command.provider_id,
+            required_modalities: command.required_modalities,
+            inputs: &contents,
+            dimensions: Some(command.dimensions),
+        })?;
         let (vectors, provider_model) = self
             .client
             .embed_batch_with_model(&config, &inputs, command.dimensions)
@@ -449,15 +459,15 @@ impl LlmRuntimeService {
             return Err(LlmRuntimeError::InputRequired);
         }
         let model = optional_trimmed(command.model_code);
-        let config = self.resolve_auxiliary(
-            &workspace,
-            crate::domain::model::AutoRouterKind::Embedding,
-            model,
-            command.provider_id,
-            command.required_modalities,
-            &inputs,
-            Some(command.dimensions),
-        )?;
+        let config = self.resolve_auxiliary(AuxiliaryModelRequest {
+            workspace: &workspace,
+            kind: crate::domain::model::AutoRouterKind::Embedding,
+            model_code: model,
+            provider_id: command.provider_id,
+            required_modalities: command.required_modalities,
+            inputs: &inputs,
+            dimensions: Some(command.dimensions),
+        })?;
         let (vectors, provider_model) = self
             .client
             .embed_content_batch_with_model(&config, &inputs, command.dimensions)
@@ -496,15 +506,15 @@ impl LlmRuntimeService {
             required_trimmed(command.workspace_code, LlmRuntimeError::WorkspaceRequired)?;
         let input = required_trimmed(command.input, LlmRuntimeError::InputRequired)?;
         let model_code = optional_trimmed(command.model_code);
-        let config = self.resolve_auxiliary(
-            &workspace_code,
-            crate::domain::model::AutoRouterKind::Embedding,
+        let config = self.resolve_auxiliary(AuxiliaryModelRequest {
+            workspace: &workspace_code,
+            kind: crate::domain::model::AutoRouterKind::Embedding,
             model_code,
-            command.provider_id,
-            command.required_modalities,
-            &[input.clone().into()],
-            None,
-        )?;
+            provider_id: command.provider_id,
+            required_modalities: command.required_modalities,
+            inputs: &[input.clone().into()],
+            dimensions: None,
+        })?;
         let chunks = chunk_strategy
             .split(input.as_str())
             .map_err(LlmRuntimeError::invalid_chunk_strategy)?;
@@ -542,28 +552,31 @@ impl LlmRuntimeService {
         workspace_code: &str,
         model_code: Option<&str>,
     ) -> Result<RuntimeModelConfig, LlmRuntimeError> {
-        let config = self.resolve_auxiliary(
-            workspace_code,
-            crate::domain::model::AutoRouterKind::Embedding,
-            model_code.map(str::to_owned),
-            None,
-            vec![eliteforge_agent_core::Modality::Text],
-            &[],
-            Some(crate::domain::model::DEFAULT_EMBEDDING_DIMENSION),
-        )?;
+        let config = self.resolve_auxiliary(AuxiliaryModelRequest {
+            workspace: workspace_code,
+            kind: crate::domain::model::AutoRouterKind::Embedding,
+            model_code: model_code.map(str::to_owned),
+            provider_id: None,
+            required_modalities: vec![eliteforge_agent_core::Modality::Text],
+            inputs: &[],
+            dimensions: Some(crate::domain::model::DEFAULT_EMBEDDING_DIMENSION),
+        })?;
         Ok(config)
     }
 
     fn resolve_auxiliary(
         &self,
-        workspace: &str,
-        kind: crate::domain::model::AutoRouterKind,
-        model_code: Option<String>,
-        provider_id: Option<String>,
-        mut required_modalities: Vec<eliteforge_agent_core::Modality>,
-        inputs: &[eliteforge_agent_core::Content],
-        dimensions: Option<usize>,
+        request: AuxiliaryModelRequest<'_>,
     ) -> Result<RuntimeModelConfig, LlmRuntimeError> {
+        let AuxiliaryModelRequest {
+            workspace,
+            kind,
+            model_code,
+            provider_id,
+            mut required_modalities,
+            inputs,
+            dimensions,
+        } = request;
         for modality in inputs
             .iter()
             .flat_map(eliteforge_agent_core::Content::modalities)
@@ -630,15 +643,15 @@ impl LlmRuntimeService {
         }
         let mut inputs = command.documents.clone();
         inputs.push(command.query.clone());
-        let config = self.resolve_auxiliary(
-            &workspace,
-            crate::domain::model::AutoRouterKind::Rerank,
-            command.model_code,
-            command.provider_id,
-            command.required_modalities,
-            &inputs,
-            None,
-        )?;
+        let config = self.resolve_auxiliary(AuxiliaryModelRequest {
+            workspace: &workspace,
+            kind: crate::domain::model::AutoRouterKind::Rerank,
+            model_code: command.model_code,
+            provider_id: command.provider_id,
+            required_modalities: command.required_modalities,
+            inputs: &inputs,
+            dimensions: None,
+        })?;
         self.client
             .rerank_content_with_model(&config, &command.query, &command.documents, command.top_n)
             .await
@@ -669,15 +682,15 @@ impl LlmRuntimeService {
             .map(Into::into)
             .collect::<Vec<eliteforge_agent_core::Content>>();
         contents.push(query.clone().into());
-        let config = self.resolve_auxiliary(
-            &workspace_code,
-            crate::domain::model::AutoRouterKind::Rerank,
+        let config = self.resolve_auxiliary(AuxiliaryModelRequest {
+            workspace: &workspace_code,
+            kind: crate::domain::model::AutoRouterKind::Rerank,
             model_code,
-            command.provider_id,
-            command.required_modalities,
-            &contents,
-            None,
-        )?;
+            provider_id: command.provider_id,
+            required_modalities: command.required_modalities,
+            inputs: &contents,
+            dimensions: None,
+        })?;
         let hits = self
             .client
             .rerank(&config, query.as_str(), documents.as_slice(), command.top_n)

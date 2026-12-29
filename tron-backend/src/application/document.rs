@@ -327,7 +327,7 @@ pub fn decode_plain_text(bytes: &[u8]) -> Result<String, LocalDocumentError> {
         return Err(failed("document.preflight.text_too_large"));
     }
     let text = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
-        if bytes.len() % 2 != 0 {
+        if !bytes.len().is_multiple_of(2) {
             return Err(failed("document.preflight.utf16_invalid"));
         }
         let little = bytes[0] == 0xff;

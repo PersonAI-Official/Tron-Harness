@@ -337,6 +337,8 @@ async fn clone_repository(
     Ok(())
 }
 
+// Called from the HTTP adapter outside this task's write scope; keep the public signature stable.
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare(
     integrations: &IntegrationService,
     directories: &DirectoryService,

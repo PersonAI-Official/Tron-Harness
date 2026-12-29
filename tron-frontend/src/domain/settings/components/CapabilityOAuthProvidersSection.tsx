@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SurfaceCard } from "@/shared";
 import type { CapabilityOAuthProviderRecord } from "../api/capabilityApi";
+import { scopeDisplayDescription, scopeDisplayName } from "../model/scopeDescription";
 
 const EXTERNAL_ACCOUNTS_HREF = "/settings/external-accounts";
 
@@ -97,31 +98,34 @@ export function CapabilityOAuthProvidersSection({
               </p>
             ) : (
               <ul className="mt-3 space-y-2">
-                {provider.scopes.map((scope) => (
-                  <li
-                    key={scope.id}
-                    className="min-w-0 border-t border-[var(--color-outline-variant)] pt-2 first:border-t-0 first:pt-0"
-                  >
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                      <h4 className="break-words text-sm font-medium">
-                        {scope.name || scope.id}
-                      </h4>
-                      <code className="break-all font-mono text-[11px] text-[var(--color-on-surface-variant)]">
-                        <span className="sr-only">{text("scopeId")}: </span>
-                        {scope.id}
-                      </code>
-                    </div>
-                    {scope.description ? (
-                      <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-[var(--color-on-surface-variant)]">
-                        {scope.description}
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
-                        {t("capabilityManagement.noDescription")}
-                      </p>
-                    )}
-                  </li>
-                ))}
+                {provider.scopes.map((scope) => {
+                  const description = scopeDisplayDescription(t, scope);
+                  return (
+                    <li
+                      key={scope.id}
+                      className="min-w-0 border-t border-[var(--color-outline-variant)] pt-2 first:border-t-0 first:pt-0"
+                    >
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <h4 className="break-words text-sm font-medium">
+                          {scopeDisplayName(t, scope)}
+                        </h4>
+                        <code className="break-all font-mono text-[11px] text-[var(--color-on-surface-variant)]">
+                          <span className="sr-only">{text("scopeId")}: </span>
+                          {scope.id}
+                        </code>
+                      </div>
+                      {description ? (
+                        <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-[var(--color-on-surface-variant)]">
+                          {description}
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-xs text-[var(--color-on-surface-variant)]">
+                          {t("capabilityManagement.noDescription")}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </li>

@@ -45,11 +45,11 @@ fn owner(
     state: &AppState,
     auth: &RequestAuthContext,
     session_code: &str,
-) -> Result<String, Response> {
+) -> Result<String, Box<Response>> {
     let session = state
         .chats
         .get_session(session_code)
-        .map_err(chat_error_response)?;
+        .map_err(|error| Box::new(chat_error_response(error)))?;
     Ok(terminal_owner(
         &session.workspace_code,
         Some(&auth.user().user_code),
@@ -71,7 +71,7 @@ pub async fn list(
     auth: RequestAuthContext,
     Path(session): Path<String>,
 ) -> Result<Json<ApiResponse<Vec<TerminalListItem>>>, Response> {
-    let owner = owner(&state, &auth, &session)?;
+    let owner = owner(&state, &auth, &session).map_err(|response| *response)?;
     let locale = SupportedLocale::from_raw(&auth.locale);
     let items = state
         .agent_terminal
@@ -108,7 +108,7 @@ pub async fn read(
         )
             .into_response()
     })?;
-    let owner = owner(&state, &auth, &session)?;
+    let owner = owner(&state, &auth, &session).map_err(|response| *response)?;
     let TerminalSnapshot {
         terminal_id,
         cwd,
@@ -139,7 +139,7 @@ pub async fn stop(
     auth: RequestAuthContext,
     Path((session, id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<EmptyData>>, Response> {
-    let owner = owner(&state, &auth, &session)?;
+    let owner = owner(&state, &auth, &session).map_err(|response| *response)?;
     let locale = SupportedLocale::from_raw(&auth.locale);
     crate::app::telemetry::spawn_blocking_traced(move || state.agent_terminal.stop(&owner, &id))
         .await

@@ -21,14 +21,12 @@ impl FrameworkHost {
         };
         let host = self.clone();
         let parent = eliteforge_agent_framework::current_continuation_parent();
-        let result = crate::app::telemetry::spawn_traced(async move {
-            let execution = host.run_inner(harness, context, sink, steering, registration);
-            if let Some(parent) = parent {
-                eliteforge_agent_framework::with_continuation_parent(&parent, execution).await
-            } else {
-                execution.await
-            }
-        })
+        let execution = async move {
+            Box::pin(host.run_inner(harness, context, sink, steering, registration)).await
+        };
+        let result = crate::application::agent::run_executor::spawn_with_continuation_parent(
+            parent, execution,
+        )
         .await
         .map_err(|error| {
             AgentError::InvalidConfiguration(format!("native host owner failed: {error}"))

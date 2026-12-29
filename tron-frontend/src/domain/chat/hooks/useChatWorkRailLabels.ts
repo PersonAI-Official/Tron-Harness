@@ -58,9 +58,12 @@ export function useChatWorkRailLabels() {
       const toolArgs = gatewayTarget && unwrapped.toolName === "tool_execute" ? undefined : unwrapped.args;
       if (toolName === "tool_execute") return t("chat.management.tool.unknownTarget");
       if (!isValidToolIdentifier(toolName)) return t("chat.management.tool.invalidCall");
-      if (viaGateway && catalog.tools.size > 0 && !catalog.tools.has(toolName)) {
-        return t("chat.management.tool.invalidCall");
-      }
+      // The catalog is only a best-effort display-name snapshot fetched when the
+      // chat view mounts. Runtime tools (MCP capability packs, skills, etc.) are
+      // materialized and persisted during a run, so a legitimate gateway call can
+      // target a tool that is missing from this stale snapshot. Never treat
+      // catalog absence as an invalid call; the backend already rejected or
+      // executed the target, and a failed call is surfaced through its status.
       const commandLine = toolCommandLinePreview(toolName, toolArgs);
       if (commandLine) {
         return t("chat.management.tool.commandSummary", { command: commandLine });

@@ -1,20 +1,20 @@
 //! Project authorized endpoint bindings into generic Framework registrations.
 use super::*;
 use sdk::ModelTransportFactory as _;
+
+type AuxiliaryPool = (
+    Arc<eliteforge_agent_framework::ModelRuntime>,
+    fw::ModelChoice,
+    Vec<Arc<sdk::HttpRerankModel>>,
+);
+
 impl HttpLlmRuntimeClient {
     pub(super) fn auxiliary_pool(
         &self,
         config: &RuntimeModelConfig,
         dimensions: Option<usize>,
         rerank: bool,
-    ) -> Result<
-        (
-            Arc<eliteforge_agent_framework::ModelRuntime>,
-            fw::ModelChoice,
-            Vec<Arc<sdk::HttpRerankModel>>,
-        ),
-        fw::AgentError,
-    > {
+    ) -> Result<AuxiliaryPool, fw::AgentError> {
         let legacy;
         let endpoints = if let Some(route) = &config.route {
             &route.candidates

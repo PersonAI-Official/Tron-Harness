@@ -400,6 +400,27 @@ impl FrameworkHost {
         Ok((format!("{:x}", Sha256::digest(bytes)), configuration))
     }
 
+    pub(crate) fn media_hydration_config(
+        &self,
+    ) -> eliteforge_agent_capability_official_local_first::tools::MediaHydrationConfig {
+        use eliteforge_agent_capability_official_local_first::tools::{
+            MEDIA_HYDRATION_PACK, MediaHydrationConfig,
+        };
+        let mut cfg = MediaHydrationConfig::default();
+        if let Ok(value) = self.pack_configuration(MEDIA_HYDRATION_PACK) {
+            if let Some(kb) = value.get("maxImageSizeKb").and_then(Value::as_u64) {
+                cfg.max_image_size_bytes = (kb as usize).saturating_mul(1024);
+            }
+            if let Some(recent) = value.get("maxRecentImages").and_then(Value::as_u64) {
+                cfg.max_recent_images = recent as usize;
+            }
+            if let Some(edge) = value.get("maxImageEdgePx").and_then(Value::as_u64) {
+                cfg.max_image_edge_px = edge as u32;
+            }
+        }
+        cfg.normalized()
+    }
+
     pub(crate) fn pack_configuration_snapshot(
         &self,
         id: &str,
@@ -514,7 +535,7 @@ impl FrameworkHost {
                 next.clone(),
             )
             .map_err(PackConfigurationError::SaveFailed)?;
-            self.clear_pack_failure(id);
+            self.clear_pack_and_dependent_failures(id);
             return self.pack_configuration_snapshot(id, locale);
         }
         self.ensure_external_idle()
@@ -522,7 +543,7 @@ impl FrameworkHost {
         super::capability_state::persist_pack_configuration(&self.0.state_path, id, next.clone())
             .map_err(PackConfigurationError::SaveFailed)?;
         let reloaded = async {
-            self.clear_pack_failure(id);
+            self.clear_pack_and_dependent_failures(id);
             self.invalidate_environment().await?;
             self.framework().await.map_err(|error| error.to_string())?;
             if self.pack_unavailable(id) {

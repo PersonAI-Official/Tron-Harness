@@ -205,11 +205,9 @@ impl eliteforge_agent_core::FileFormatDecoder for XlsxFormatDecoder {
             let rows = spreadsheet.rows.unwrap_or(50).clamp(1, 200) as u64;
             let column = spreadsheet.start_column.unwrap_or(1) as u64;
             let columns = spreadsheet.columns.unwrap_or(20).clamp(1, 100) as u64;
-            if row < 1
-                || row > 1_048_576
+            if !(1..=1_048_576).contains(&row)
                 || row + rows - 1 > 1_048_576
-                || column < 1
-                || column > 16_384
+                || !(1..=16_384).contains(&column)
                 || column + columns - 1 > 16_384
             {
                 return Err(active_error("spreadsheet range out of bounds"));
@@ -785,11 +783,9 @@ fn excel(
         let rows = input["rows"].as_u64().unwrap_or(50).clamp(1, 200);
         let column = input["startColumn"].as_u64().unwrap_or(1);
         let columns = input["columns"].as_u64().unwrap_or(20).clamp(1, 100);
-        if row < 1
-            || row > 1_048_576
+        if !(1..=1_048_576).contains(&row)
             || row + rows - 1 > 1_048_576
-            || column < 1
-            || column > 16_384
+            || !(1..=16_384).contains(&column)
             || column + columns - 1 > 16_384
         {
             return Err(error(

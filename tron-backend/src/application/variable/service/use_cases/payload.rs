@@ -118,7 +118,7 @@ fn updated_payload(
         }
         VariableValueMode::Preserve => Ok(copy_payload(existing, target_sensitive)),
         VariableValueMode::Replace => {
-            let value = value.ok_or_else(|| {
+            let value = value.ok_or({
                 if !existing.is_sensitive && target_sensitive {
                     VariableError::SensitiveUpgradeValueRequired
                 } else if existing.is_sensitive && !target_sensitive {

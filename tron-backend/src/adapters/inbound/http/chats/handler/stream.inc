@@ -15,7 +15,7 @@ pub async fn send_message(
         return chat_error_response(error);
     }
     if let Err(response) = ensure_no_active_run(&state, &session_code) {
-        return response;
+        return *response;
     }
     if let Err(response) = ensure_native_resume(&state, &session_code, &request.resume).await {
         return response;
@@ -72,44 +72,50 @@ pub async fn send_message(
     .with_short_term_memory(state.short_term_memory.clone())
     .with_active_runs(state.active_runs.clone())
     .with_prompt_service(state.prompts.clone())
+    .with_navigation(state.navigation.clone())
     .with_auto_model_route(auto_model_route, auto_model_router);
     match state
         .chats
         .send_message(
             &session_code,
             request,
-            resolved_model,
-            Some(auth.user().user_code.clone()),
-            Some(auth.locale.clone()),
-            Some(state.llm_runtime.clone()),
-            agent_service,
+            SendMessageContext {
+                resolved_model,
+                user_code: Some(auth.user().user_code.clone()),
+                locale: Some(auth.locale.clone()),
+                llm_runtime: Some(state.llm_runtime.clone()),
+                agent: agent_service,
+            },
         )
         .await
     {
         Ok(result) => {
             if result.session.source_code.as_deref().is_some_and(|source| source.starts_with("__assistant:"))
                 && result.run.status == "COMPLETED"
-            {
-                if let Err(error) = state.assistants.resolve_awaiting_input(&session_code, &result.run.final_output) {
+                && let Err(error) = state.assistants.resolve_awaiting_input(&session_code, &result.run.final_output) {
                     tracing::error!("PersonAI human response resolution: {error}");
                     return chat_send_error_response(ChatSendError::Agent(crate::application::agent::AgentInvocationError::RuntimeFailed(error.to_string())));
                 }
-            }
             Json(ApiResponse::success(result)).into_response()
         },
         Err(error) => chat_send_error_response(error),
     }
 }
 
-pub(crate) fn ensure_no_active_run(state: &AppState, session_code: &str) -> Result<(), Response> {
+pub(crate) fn ensure_no_active_run(
+    state: &AppState,
+    session_code: &str,
+) -> Result<(), Box<Response>> {
     match state.active_runs.snapshot(session_code) {
         Ok(None) => Ok(()),
-        Ok(Some(active_run)) => Err(chat_send_error_response(ChatSendError::RunAlreadyActive {
+        Ok(Some(active_run)) => Err(Box::new(chat_send_error_response(
+            ChatSendError::RunAlreadyActive {
             active_run_code: Some(active_run.run_code),
-        })),
-        Err(error) => Err(chat_send_error_response(ChatSendError::Agent(
-            crate::application::agent::AgentInvocationError::RuntimeFailed(error.to_string()),
+            },
         ))),
+        Err(error) => Err(Box::new(chat_send_error_response(ChatSendError::Agent(
+            crate::application::agent::AgentInvocationError::RuntimeFailed(error.to_string()),
+        )))),
     }
 }
 
@@ -200,12 +206,8 @@ async fn start_chat_run(
     if let Err(error) = state.chats.ensure_session_directory_available(&session_code) {
         return Err(chat_error_response(error));
     }
-    if let Err(response) = ensure_no_active_run(state, &session_code) {
-        return Err(response);
-    }
-    if let Err(response) = ensure_native_resume(state, &session_code, &request.resume).await {
-        return Err(response);
-    }
+    ensure_no_active_run(state, &session_code).map_err(|response| *response)?;
+    ensure_native_resume(state, &session_code, &request.resume).await?;
     let resolved_runtime = match resolve_chat_agent_runtime(state, &session, &request) {
         Ok(runtime) => runtime,
         Err(error) => return Err(chat_send_error_response(error)),
@@ -299,6 +301,7 @@ async fn start_chat_run(
     .with_short_term_memory(state.short_term_memory.clone())
     .with_active_runs(state.active_runs.clone())
     .with_prompt_service(state.prompts.clone())
+    .with_navigation(state.navigation.clone())
     .with_auto_model_route(auto_model_route, auto_model_router);
     let sink = Arc::new(|_event: ModelStreamEvent| {});
 
@@ -307,38 +310,26 @@ async fn start_chat_run(
     let a2ui_host = state.agent_framework.clone();
     let assistants = state.assistants.clone();
     let (admitted, admission) = tokio::sync::oneshot::channel();
-    // The MCP materialization path is stack-heavy in debug builds. Keep the
-    // spawned task's large future on the heap instead of moving it by value
-    // through every AuthHolder/telemetry wrapper.
-    let run_task = AuthHolder::spawn(Box::pin(async move {
-        let result = if background {
-            chats
-                .send_background_goal_message(
-                    &session_code_for_task,
-                    request,
+    let run_task = AuthHolder::spawn(async move {
+        let result = chats
+            .send_streamed_message(
+                &session_code_for_task,
+                request,
+                SendMessageContext {
                     resolved_model,
                     user_code,
-                    auth.locale.clone(),
-                    agent_service,
-                    &agui_stream,
-                    Some(admitted),
+                    locale: Some(auth.locale.clone()),
+                    llm_runtime: (!background).then_some(llm_runtime),
+                    agent: agent_service,
+                },
+                background.then_some(&agui_stream),
+                SendStreamParams {
+                    sink: Some(sink),
+                    admission_signal: background.then_some(admitted),
                     goal_resume,
-                )
-                .await
-        } else {
-            chats
-                .send_message_stream(
-                    &session_code_for_task,
-                    request,
-                    resolved_model,
-                    user_code,
-                    Some(auth.locale.clone()),
-                    Some(llm_runtime),
-                    agent_service,
-                    sink,
-                )
-                .await
-        };
+                },
+            )
+            .await;
         if let Some((task_code, execution_code)) = task_execution_record {
             let completion = match &result {
                 Ok(result) => tasks.finish_task_execution(
@@ -364,11 +355,11 @@ async fn start_chat_run(
                     && result.run.status == "COMPLETED"
                 {
                     match assistants.resolve_awaiting_input(&session_code_for_task, &result.run.final_output) {
-                        Ok(()) => ChatStreamCompletion::Success(result),
+                        Ok(()) => ChatStreamCompletion::Success(Box::new(result)),
                         Err(error) => ChatStreamCompletion::Error { code: "101031004".into(), message: super::error_messages::message("101031004", &error.to_string(), stream_locale) },
                     }
                 } else {
-                    ChatStreamCompletion::Success(result)
+                    ChatStreamCompletion::Success(Box::new(result))
                 }
             },
             Err(error) => match &error {
@@ -392,19 +383,16 @@ async fn start_chat_run(
         let mut done_payload = completion.payload(&session_code_for_task, &run_code_for_task, stream_locale);
         if let Some(id)=a2ui_action_id {
             done_payload.data["productCompletion"]=json!(true);
-            if let Ok(framework)=a2ui_host.storage_framework().await {
-                if let Ok(services)=framework.services() {
-                    if let Some(service)=services.get::<eliteforge_agent_official_plugin_a2ui::A2uiService>() {
-                        if let Err(error)=service.complete_action(&session_code_for_task,&id,done_payload.data.clone()).await {
+            if let Ok(framework)=a2ui_host.storage_framework().await
+                && let Ok(services)=framework.services()
+                    && let Some(service)=services.get::<eliteforge_agent_official_plugin_a2ui::A2uiService>()
+                        && let Err(error)=service.complete_action(&session_code_for_task,&id,done_payload.data.clone()).await {
                             done_payload.data["productCompletionError"]=json!({"code":"101031004","message":super::error_messages::message("101031004", "", stream_locale)});
                             let _ = error;
                         }
-                    }
-                }
-            }
         }
         let _ = completion_sender.send(done_payload).await;
-    }));
+    });
 
     if background && admission.await.is_err() {
         let completion = completion_receiver.recv().await;
@@ -799,7 +787,7 @@ impl ChatStreamRouter {
         if let Some(terminal_event) = self.resolve_routes_and_continuation(&route_items) {
             out.push(terminal_event);
         }
-        for (event, meta) in events.into_iter().zip(metas.into_iter()) {
+        for (event, meta) in events.into_iter().zip(metas) {
             if !meta_belongs_to_invocation_tree(
                 &meta,
                 &self.stream_run_code,
@@ -922,13 +910,12 @@ fn product_completion_payload(
                 // generic error must not erase the native failure code/message.
                 // Enrich interrupt metadata with product question IDs, retaining native
                 // interaction records in the result rather than reconstructing execution.
-                if native.sse_event == "RUN_FINISHED" {
-                    if let Some(outcome) = completion.data.get("outcome").filter(|outcome| {
+                if native.sse_event == "RUN_FINISHED"
+                    && let Some(outcome) = completion.data.get("outcome").filter(|outcome| {
                         outcome.get("type").and_then(Value::as_str) == Some("interrupt")
                     }) {
                         object.insert("outcome".into(), outcome.clone());
                     }
-                }
                 object.insert("productCompletion".into(), json!(true));
                 object.insert("presentationIncomplete".into(), json!(incomplete));
             }

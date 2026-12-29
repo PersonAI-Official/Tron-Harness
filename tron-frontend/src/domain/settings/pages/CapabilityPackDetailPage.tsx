@@ -72,6 +72,11 @@ function packHref(packId: string) {
   return `/settings/capability-packs/${encodeURIComponent(packId)}`;
 }
 
+function discoverPackHref(packId: string) {
+  const params = new URLSearchParams({ keyword: packId, focus: packId });
+  return `/settings/capability-packs?${params.toString()}`;
+}
+
 const LINK_ROW_CLASS =
   "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -546,13 +551,26 @@ export function CapabilityPackDetailPage() {
         {dependencies.length > 0 && <SurfaceCard className="min-w-0 p-4" aria-labelledby="capability-pack-dependencies">
           <h2 id="capability-pack-dependencies" className="text-sm font-medium">{pageT("dependencies")}</h2>
           <ul className="mt-1 divide-y divide-[var(--color-outline-variant)]">
-            {dependencies.map((dependency) => <li key={dependency.packId} className="min-w-0">
-              <Link to={packHref(dependency.packId)} className={LINK_ROW_CLASS}>
-                <span className="min-w-0 flex-1 basis-40 break-words font-medium">{dependency.name || dependency.packId}</span>
-                <span className="font-mono text-xs text-[var(--color-on-surface-variant)]">{dependency.requiredVersion ?? "—"}{dependency.installedVersion ? ` · ${pageT("installedVersion")} ${dependency.installedVersion}` : ""}</span>
-                {isDependencyStatus(dependency.status) ? <Badge variant={DEPENDENCY_BADGE_VARIANT[dependency.status]}>{pageT(`dependencyStatus.${dependency.status}`)}</Badge> : <Badge variant="outline">{dependency.status}</Badge>}
-              </Link>
-            </li>)}
+            {dependencies.map((dependency) => {
+              const isMissing =
+                dependency.status === "missing" || !dependency.installedVersion;
+              return (
+                <li key={dependency.packId} className="min-w-0">
+                  <Link
+                    to={
+                      isMissing
+                        ? discoverPackHref(dependency.packId)
+                        : packHref(dependency.packId)
+                    }
+                    className={LINK_ROW_CLASS}
+                  >
+                    <span className="min-w-0 flex-1 basis-40 break-words font-medium">{dependency.name || dependency.packId}</span>
+                    <span className="font-mono text-xs text-[var(--color-on-surface-variant)]">{dependency.requiredVersion ?? "—"}{dependency.installedVersion ? ` · ${pageT("installedVersion")} ${dependency.installedVersion}` : ""}</span>
+                    {isDependencyStatus(dependency.status) ? <Badge variant={DEPENDENCY_BADGE_VARIANT[dependency.status]}>{pageT(`dependencyStatus.${dependency.status}`)}</Badge> : <Badge variant="outline">{dependency.status}</Badge>}
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </SurfaceCard>}
         {dependents.length > 0 && <SurfaceCard className="min-w-0 p-4" aria-labelledby="capability-pack-dependents">

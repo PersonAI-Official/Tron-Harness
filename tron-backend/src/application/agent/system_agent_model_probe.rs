@@ -106,7 +106,11 @@ impl SystemCommandProbe for ProcessSystemCommandProbe {
                 continue;
             }
             let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-            let models = parse_system_agent_models_output(&stdout);
+            let models = if agent_code == "agy" {
+                parse_agy_models_output(&stdout)
+            } else {
+                parse_system_agent_models_output(&stdout)
+            };
             if !models.is_empty() {
                 let cli_version = if agent_code == "codex" {
                     probe_cli_version(effective_command.as_ref())
@@ -325,8 +329,45 @@ fn command_plans_for_agent(agent_code: &str) -> Vec<Vec<&'static str>> {
             vec!["models", "--format", "json"],
             vec!["models", "--json"],
         ],
+        "agy" => vec![vec!["models"]],
         _ => Vec::new(),
     }
+}
+
+pub(super) fn parse_agy_models_output(output: &str) -> Vec<SystemAgentModelRecord> {
+    let mut records = Vec::new();
+    for raw_line in output.lines() {
+        let line = raw_line.rsplit('\r').next().unwrap_or(raw_line).trim();
+        if line.is_empty()
+            || line.starts_with('[')
+            || line.eq_ignore_ascii_case("model")
+            || line.eq_ignore_ascii_case("models")
+            || line.eq_ignore_ascii_case("id")
+        {
+            continue;
+        }
+        let (model_id, display_name) = match line.split_once('\t') {
+            Some((id, name)) => (id.trim(), name.trim()),
+            None => match line.split_once(char::is_whitespace) {
+                Some((id, name)) => (id.trim(), name.trim()),
+                None => (line, line),
+            },
+        };
+        if model_id.is_empty() {
+            continue;
+        }
+        records.push(SystemAgentModelRecord {
+            supported_reasoning_efforts: Vec::new(),
+            model_id: model_id.to_string(),
+            display_name: if display_name.is_empty() {
+                model_id.to_string()
+            } else {
+                display_name.to_string()
+            },
+            context_window_tokens: None,
+        });
+    }
+    deduplicate_models(records)
 }
 
 pub(super) fn parse_system_agent_models_output(output: &str) -> Vec<SystemAgentModelRecord> {

@@ -1063,14 +1063,16 @@ CREATE INDEX IF NOT EXISTS idx_resource_chat_session_attachments_workspace
 
 -- Default navigation definitions and arrangement.
 CREATE TABLE IF NOT EXISTS navigation_domains (
-    id         INTEGER PRIMARY KEY CHECK (id > 0),
-    domain_code TEXT NOT NULL UNIQUE,
-    built_in   INTEGER NOT NULL DEFAULT 0 CHECK (built_in IN (0, 1)),
-    enabled    INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
-    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
-    position   INTEGER NOT NULL DEFAULT 0 CHECK (position >= 0),
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    id                     INTEGER PRIMARY KEY CHECK (id > 0),
+    domain_code            TEXT NOT NULL UNIQUE,
+    built_in               INTEGER NOT NULL DEFAULT 0 CHECK (built_in IN (0, 1)),
+    enabled                INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    is_default             INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+    position               INTEGER NOT NULL DEFAULT 0 CHECK (position >= 0),
+    main_agent_prompt_mode TEXT NOT NULL DEFAULT 'Inherit' CHECK (main_agent_prompt_mode IN ('Inherit', 'Append', 'Override')),
+    main_agent_prompt      TEXT NOT NULL DEFAULT '',
+    created_at             TEXT NOT NULL,
+    updated_at             TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS navigation_domain_translations (
@@ -1252,7 +1254,7 @@ CREATE TABLE IF NOT EXISTS capability_pack_surface_grants (
 -- PersonAI platform identities.
 INSERT INTO assistant_souls (assistant_code, name, state, record_json) VALUES
     ('main-assistant', 'PersonAI', 'Ready', '{"assistantCode":"main-assistant","name":"PersonAI","nameConfirmed":true,"markdown":"# 性格与相处方式\n真诚、友善、好奇，清晰直接地沟通；尊重用户的选择，主动协助解决问题。","state":"Ready","sessionCode":null,"userCode":null,"pendingInteractionId":null,"awakeningStarted":false,"awakeningDeferred":false}'),
-    ('memory-assistant', '自主学习', 'Ready', '{"assistantCode":"memory-assistant","name":"自主学习","nameConfirmed":true,"markdown":"谨慎、诚实、简洁。区分事实、推测和经验，保留不确定性。尊重用户选择，不将观察到的偏好擅自升级为稳定约定。","state":"Ready","sessionCode":null,"userCode":null,"pendingInteractionId":null,"awakeningStarted":false,"awakeningDeferred":false}')
+    ('memory-assistant', 'Self-learning Agent', 'Ready', '{"assistantCode":"memory-assistant","name":"Self-learning Agent","nameConfirmed":true,"markdown":"谨慎、诚实、简洁。区分事实、推测和经验，保留不确定性。尊重用户选择，不将观察到的偏好擅自升级为稳定约定。","state":"Ready","sessionCode":null,"userCode":null,"pendingInteractionId":null,"awakeningStarted":false,"awakeningDeferred":false}')
 ON CONFLICT DO NOTHING;
 
 -- Default platform agent groups.

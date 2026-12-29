@@ -22,6 +22,18 @@ use crate::{
 
 use super::ResourceService;
 
+pub(super) struct StoreFileResource<'a> {
+    pub(super) workspace_code: &'a str,
+    pub(super) resource_code: &'a str,
+    pub(super) kind: ResourceKind,
+    pub(super) name: &'a str,
+    pub(super) description: &'a str,
+    pub(super) category: &'a str,
+    pub(super) provenance: ResourceProvenance,
+    pub(super) allow_inheritance: bool,
+    pub(super) file_name: &'a str,
+}
+
 impl ResourceService {
     pub fn create_file_resource_from_agent_path(
         &self,
@@ -276,17 +288,20 @@ impl ResourceService {
 
     pub(super) fn store_file_resource(
         &self,
-        workspace_code: &str,
-        resource_code: &str,
-        kind: ResourceKind,
-        name: &str,
-        description: &str,
-        category: &str,
-        provenance: ResourceProvenance,
-        allow_inheritance: bool,
-        file_name: &str,
+        resource: StoreFileResource<'_>,
         source: &mut dyn Read,
     ) -> Result<ResourceFileRecord, ResourceError> {
+        let StoreFileResource {
+            workspace_code,
+            resource_code,
+            kind,
+            name,
+            description,
+            category,
+            provenance,
+            allow_inheritance,
+            file_name,
+        } = resource;
         validate_binary_name(
             file_name,
             self.effective_config().limits.max_binary_name_length,

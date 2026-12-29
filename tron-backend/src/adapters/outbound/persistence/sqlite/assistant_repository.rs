@@ -1287,11 +1287,10 @@ impl SqliteAssistantRepository {
                 .map_err(storage)?
             };
             for (code, cadence, scheduled) in rows {
-                if let Some(allowed) = &allowed_codes {
-                    if !allowed.iter().any(|candidate| candidate == &code) {
+                if let Some(allowed) = &allowed_codes
+                    && !allowed.iter().any(|candidate| candidate == &code) {
                         continue;
                     }
-                }
                 let busy: bool = tx
                     .query_row(
                         "SELECT EXISTS(SELECT 1 FROM assistant_events WHERE assistant_code=?1 AND source='Heartbeat' AND status IN ('Queued','Running'))",

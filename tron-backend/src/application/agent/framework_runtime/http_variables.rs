@@ -94,13 +94,12 @@ impl HttpVariableProvider for TronHttpVariableProvider {
                 }
             },
         };
-        if let Some(allowed) = allowed.as_ref() {
-            if !allowed.contains(variable) {
+        if let Some(allowed) = allowed.as_ref()
+            && !allowed.contains(variable) {
                 return Err(format!(
                     "variable `{variable}` is not available in this run's scope"
                 ));
             }
-        }
         let values = if scope.is_empty() {
             self.variables.platform_runtime_variables()
         } else {

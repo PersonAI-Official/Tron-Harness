@@ -12,7 +12,7 @@ mod react_runtime;
 mod service_mode_runtime;
 mod system_cli_runtime;
 
-use react_runtime::ReactRuntime;
+use react_runtime::{ReactRuntime, ReactRuntimeParts};
 use service_mode_runtime::ServiceModeRuntime;
 pub(crate) use system_cli_runtime::SystemCliRuntime;
 
@@ -25,6 +25,7 @@ pub enum RuntimeAdapterKey {
     CodexAppServer,
     OpenCodeRun,
     DshHeadless,
+    AgyHeadless,
     OpenCodeServe,
     OpenCodeAcp,
 }
@@ -37,6 +38,7 @@ impl RuntimeAdapterKey {
             Self::CodexAppServer => "CODEX_APP_SERVER",
             Self::OpenCodeRun => "OPENCODE_RUN",
             Self::DshHeadless => "DSH_HEADLESS",
+            Self::AgyHeadless => "AGY_HEADLESS",
             Self::OpenCodeServe => "OPENCODE_SERVE",
             Self::OpenCodeAcp => "OPENCODE_ACP",
         }
@@ -49,6 +51,7 @@ impl RuntimeAdapterKey {
             "CODEX_APP_SERVER" => Some(Self::CodexAppServer),
             "OPENCODE_RUN" => Some(Self::OpenCodeRun),
             "DSH_HEADLESS" => Some(Self::DshHeadless),
+            "AGY_HEADLESS" => Some(Self::AgyHeadless),
             "OPENCODE_SERVE" => Some(Self::OpenCodeServe),
             "OPENCODE_ACP" => Some(Self::OpenCodeAcp),
             _ => None,
@@ -78,6 +81,12 @@ impl RuntimeAdapterKey {
             Self::DshHeadless => RuntimeAdapterDescriptor {
                 key: self,
                 name: "DeepSeek Harness Headless Runtime",
+                stage: RuntimeAdapterStage::Ga,
+                capabilities: RuntimeCapabilities::system_cli(),
+            },
+            Self::AgyHeadless => RuntimeAdapterDescriptor {
+                key: self,
+                name: "Antigravity Headless Runtime",
                 stage: RuntimeAdapterStage::Ga,
                 capabilities: RuntimeCapabilities::system_cli(),
             },
@@ -132,6 +141,7 @@ pub fn runtime_adapter_descriptors() -> Vec<RuntimeAdapterDescriptor> {
         RuntimeAdapterKey::CodexExec,
         RuntimeAdapterKey::CodexAppServer,
         RuntimeAdapterKey::DshHeadless,
+        RuntimeAdapterKey::AgyHeadless,
         RuntimeAdapterKey::OpenCodeRun,
         RuntimeAdapterKey::OpenCodeServe,
         RuntimeAdapterKey::OpenCodeAcp,
@@ -251,6 +261,10 @@ pub enum RuntimeAdapterSelection {
         command_name: String,
         working_directory: Option<String>,
     },
+    AgyHeadless {
+        command_name: String,
+        working_directory: Option<String>,
+    },
     OpenCodeRun {
         command_name: String,
         working_directory: Option<String>,
@@ -344,18 +358,18 @@ impl AgentRuntimeRegistry {
         selection: RuntimeAdapterSelection,
     ) -> Arc<dyn AgentRuntime> {
         match selection {
-            RuntimeAdapterSelection::React => Arc::new(ReactRuntime::new(
-                RuntimeAdapterKey::React,
-                RuntimeCapabilities::react(),
-                self.framework_host.clone(),
-                self.default_model_client.clone(),
-                self.tool_registry.clone(),
-                self.event_bus.clone(),
-                self.short_term_memory.clone(),
-                self.active_runs.clone(),
-                self.auto_model_router.clone(),
-                self.directory_inspector.clone(),
-            )),
+            RuntimeAdapterSelection::React => Arc::new(ReactRuntime::new(ReactRuntimeParts {
+                key: RuntimeAdapterKey::React,
+                capabilities: RuntimeCapabilities::react(),
+                framework_host: self.framework_host.clone(),
+                model_client: self.default_model_client.clone(),
+                tool_registry: self.tool_registry.clone(),
+                event_bus: self.event_bus.clone(),
+                short_term_memory: self.short_term_memory.clone(),
+                active_runs: self.active_runs.clone(),
+                auto_model_router: self.auto_model_router.clone(),
+                directory_inspector: self.directory_inspector.clone(),
+            })),
             RuntimeAdapterSelection::CodexExec {
                 command_name,
                 working_directory,
@@ -383,6 +397,16 @@ impl AgentRuntimeRegistry {
                         .map(|host| host.dsh_workspace_options()),
                 ),
             ),
+            RuntimeAdapterSelection::AgyHeadless {
+                command_name,
+                working_directory,
+            } => Arc::new(SystemCliRuntime::new(
+                RuntimeAdapterKey::AgyHeadless,
+                RuntimeCapabilities::system_cli(),
+                SystemAgentCliKind::Agy,
+                command_name,
+                working_directory,
+            )),
             RuntimeAdapterSelection::OpenCodeRun {
                 command_name,
                 working_directory,

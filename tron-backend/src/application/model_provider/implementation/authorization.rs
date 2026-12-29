@@ -11,7 +11,7 @@ impl ModelProviderService {
             this.connection.clone().call(
                 move |connection| {
                     let command = worker_command;
-                    let row = read_connection(&connection, command.provider_code)?;
+                    let row = read_connection(connection, command.provider_code)?;
                     let server_base_url = match command
                         .server_base_url
                         .as_deref()
@@ -68,7 +68,7 @@ impl ModelProviderService {
         let this = self.clone();
         let worker_command = command.clone();
         let worker_server_base_url = server_base_url.clone();
-        let worker_now = now.clone();
+        let worker_now = now;
         this.connection.clone().call(move |connection| { let command=worker_command;  let server_base_url=worker_server_base_url; let now=worker_now;
         connection
             .execute(
@@ -141,10 +141,10 @@ impl ModelProviderService {
             this.connection.clone().call(
                 move |connection| {
                     let command = worker_command;
-                    Ok(read_authorization_session(
-                        &connection,
+                    read_authorization_session(
+                        connection,
                         &command.session_id,
-                    )?)
+                    )
                 },
                 || ModelProviderError::Storage,
             )?
@@ -167,7 +167,7 @@ impl ModelProviderService {
 
                 let this = self.clone();
                 let worker_stored = stored.clone();
-                let worker_now = now.clone();
+                let worker_now = now;
                 this.connection.clone().call(move |connection| { let stored=worker_stored;  let now=worker_now;
                 connection
                     .execute(
@@ -183,7 +183,7 @@ impl ModelProviderService {
 
                 let this = self.clone();
                 let worker_stored = stored.clone();
-                let worker_now = now.clone();
+                let worker_now = now;
                 this.connection.clone().call(move |connection| { let stored=worker_stored;  let now=worker_now;
                 connection
                     .execute(
@@ -221,28 +221,28 @@ impl ModelProviderService {
 
                 let this = self.clone();
                 this.connection.clone().call(move |connection| {
-                let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&connection, rusqlite::TransactionBehavior::Immediate)
+                let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
                     .map_err(|_| ModelProviderError::Storage)?;
-                replace_authorized_connection(
-                    &transaction,
-                    stored.provider_code,
-                    &credentials,
-                    &person_ai_user_id,
-                    &person_ai_username,
-                    &encrypted,
-                    &stored.session_id,
-                    &catalog,
-                    &multimedia_catalog,
-                    &run_code,
+                replace_authorized_connection(AuthorizedConnectionWrite {
+                    transaction: &transaction,
+                    provider_code: stored.provider_code,
+                    credentials: &credentials,
+                    person_ai_user_id: &person_ai_user_id,
+                    person_ai_username: &person_ai_username,
+                    encrypted: &encrypted,
+                    authorization_session_id: &stored.session_id,
+                    catalog: &catalog,
+                    multimedia_catalog: &multimedia_catalog,
+                    sync_run_code: &run_code,
                     now,
-                )?;
+                })?;
                 transaction
                     .commit()
                     .map_err(|_| ModelProviderError::Storage)?;
                 let session =
-                    read_authorization_session(&connection, &stored.session_id)?.to_view();
-                let row = read_connection(&connection, stored.provider_code)?;
-                let count = catalog_model_count(&connection, stored.provider_code)?;
+                    read_authorization_session(connection, &stored.session_id)?.to_view();
+                let row = read_connection(connection, stored.provider_code)?;
+                let count = catalog_model_count(connection, stored.provider_code)?;
                 Ok(CompleteProviderAuthorizationResult {
                     session,
                     connection: connection_view(row, count),

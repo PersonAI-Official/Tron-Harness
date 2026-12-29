@@ -23,7 +23,7 @@ use surface_tool_tiers::{SURFACE_TOOL_TIERS, SurfaceToolContext, SurfaceToolInvo
 pub const SURFACES_RESOURCE_PATH: &str = "tron/surfaces.json";
 pub const MAX_SURFACES: usize = 32;
 pub const MAX_JS_BYTES: u64 = 4 * 1024 * 1024;
-pub const MAX_CSS_BYTES: u64 = 1 * 1024 * 1024;
+pub const MAX_CSS_BYTES: u64 = 1024 * 1024;
 pub const MAX_SURFACE_ASSET_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SURFACE_ASSET_FILES: usize = 256;
 const MAX_SURFACES_FILE_BYTES: u64 = 1024 * 1024;
@@ -310,11 +310,10 @@ impl CapabilitySurface {
             vec!["zh-CN", "zh", "en-US", "en"]
         };
         for key in candidates {
-            if let Some(value) = self.title.get(key) {
-                if !value.trim().is_empty() {
+            if let Some(value) = self.title.get(key)
+                && !value.trim().is_empty() {
                     return value.clone();
                 }
-            }
         }
         self.title
             .values()
@@ -395,7 +394,7 @@ pub struct SurfacePackEntry {
     pub agents: Vec<super::host_agents::CapabilityPackAgentInfo>,
 }
 
-fn relative_path(value: &str) -> Result<(), String> {
+pub(super) fn relative_path(value: &str) -> Result<(), String> {
     if value.is_empty()
         || value.len() > 512
         || value.contains(['\\', ':', '?', '#', '%', '\0'])
@@ -409,7 +408,7 @@ fn relative_path(value: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn inside(root: &Path, name: &str) -> Result<PathBuf, String> {
+pub(super) fn inside(root: &Path, name: &str) -> Result<PathBuf, String> {
     inside_entry(root, name, true)
 }
 
@@ -480,13 +479,13 @@ fn under_root(name: &str, root: &str) -> bool {
 /// manager verifies them at install/load time; the runtime asset path checks
 /// them again per request so a file changed on disk after installation is
 /// never served to a capability surface.
-fn installed_checksums(root: &Path) -> Result<BTreeMap<String, String>, String> {
+pub(super) fn installed_checksums(root: &Path) -> Result<BTreeMap<String, String>, String> {
     let path = inside(root, "checksums.json")?;
     let raw = fs::read(&path).map_err(|error| error.to_string())?;
     serde_json::from_slice(&raw).map_err(|error| error.to_string())
 }
 
-fn verify_installed_checksum(
+pub(super) fn verify_installed_checksum(
     name: &str,
     bytes: &[u8],
     checksums: &BTreeMap<String, String>,
@@ -664,11 +663,10 @@ fn validate_surface(
             ));
         }
     }
-    if let Some(icon) = surface.icon.as_deref() {
-        if icon.trim().is_empty() || icon.len() > 128 {
+    if let Some(icon) = surface.icon.as_deref()
+        && (icon.trim().is_empty() || icon.len() > 128) {
             return Err(format!("surface `{id}` has an invalid icon name"));
         }
-    }
     match surface.mode.as_str() {
         "native" => {
             if surface.entry.is_some() {
@@ -951,6 +949,7 @@ pub struct ValidatedCapabilityPack {
     pub version: String,
     pub surfaces: usize,
     pub agents: usize,
+    pub avatars: usize,
     pub navigation_menus: usize,
 }
 
@@ -1030,6 +1029,7 @@ pub fn validate_capability_pack_dir(path: &Path) -> Result<ValidatedCapabilityPa
         .map(|declaration| declaration.surfaces)
         .unwrap_or_default();
     let agents = super::host_agents::read_agent_infos(&root, &manifest)?;
+    let avatars = super::host_avatars::validate_avatars_source(&root, &manifest)?;
     let navigation_menus =
         super::host_navigation::validate_navigation_source(&root, &manifest, &surfaces)?;
 
@@ -1038,11 +1038,12 @@ pub fn validate_capability_pack_dir(path: &Path) -> Result<ValidatedCapabilityPa
         version: manifest.version.to_string(),
         surfaces: surfaces.len(),
         agents: agents.len(),
+        avatars,
         navigation_menus,
     })
 }
 
-fn content_type(path: &str) -> Option<&'static str> {
+pub(super) fn content_type(path: &str) -> Option<&'static str> {
     let extension = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
         "js" => "text/javascript; charset=utf-8",
@@ -1349,11 +1350,10 @@ impl FrameworkHost {
         // tracks.
         let cacheable =
             !surface_mcp_sensitive_name(tool_id) && !surface_mcp_sensitive_name(call_name);
-        if cacheable {
-            if let Some(cached) = cache.owners.get(&key) {
+        if cacheable
+            && let Some(cached) = cache.owners.get(&key) {
                 return cached.clone();
             }
-        }
         let owner =
             match super::super::capability_catalog::latest_installed_manifests(&self.0.pack_root) {
                 Ok(manifests) => {
@@ -1366,8 +1366,8 @@ impl FrameworkHost {
                             known_servers.insert(declaration.id.clone());
                         }
                     }
-                    if let Some(mcp) = self.0.mcp.get() {
-                        if let Ok(servers) = mcp.list_platform_servers(
+                    if let Some(mcp) = self.0.mcp.get()
+                        && let Ok(servers) = mcp.list_platform_servers(
                             crate::domain::mcp::PlatformMcpServerListQuery {
                                 search: None,
                                 status: None,
@@ -1377,7 +1377,6 @@ impl FrameworkHost {
                                 known_servers.insert(server.server_code);
                             }
                         }
-                    }
                     let mcp_owner = longest_mcp_server_for_tool(call_name, &known_servers)
                         .or_else(|| longest_mcp_server_for_tool(tool_id, &known_servers));
                     manifests.into_iter().find_map(|(_, _, manifest)| {
@@ -1390,7 +1389,7 @@ impl FrameworkHost {
                             call_name,
                             mcp_owner.as_deref(),
                         )
-                        .then(|| manifest.id)
+                        .then_some(manifest.id)
                     })
                 }
                 Err(_) => None,
@@ -1646,11 +1645,10 @@ impl FrameworkHost {
         if !self.is_pack_active(pack_id) {
             return Err("capability pack is not active".into());
         }
-        if let Some(existing) = cached.get(pack_id) {
-            if existing.generation == generation {
+        if let Some(existing) = cached.get(pack_id)
+            && existing.generation == generation {
                 return Ok(existing.session.clone());
             }
-        }
         if let Some(previous) = cached.remove(pack_id) {
             previous.session.close();
         }
@@ -1833,11 +1831,10 @@ fn longest_mcp_server_for_tool(name: &str, servers: &BTreeSet<String>) -> Option
         match best {
             None => best = Some((prefix.len(), Some(server))),
             Some((length, _)) if prefix.len() > length => best = Some((prefix.len(), Some(server))),
-            Some((length, current)) if prefix.len() == length => {
-                if current.is_some_and(|existing| existing != server) {
+            Some((length, current)) if prefix.len() == length
+                && current.is_some_and(|existing| existing != server) => {
                     best = Some((length, None));
                 }
-            }
             _ => {}
         }
     }

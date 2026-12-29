@@ -25,7 +25,13 @@ pub(super) fn encrypt_credentials(
     .map_err(|_| ModelProviderError::Storage)?;
     let encrypted = cipher
         .encrypt(&payload, b"model_provider.credentials")
-        .map_err(|_| ModelProviderError::Storage)?;
+        .map_err(|error| {
+            tracing::error!(
+                %error,
+                "failed to encrypt model provider credentials; the vault master key is unavailable or invalid"
+            );
+            ModelProviderError::InvalidEncryptionKey
+        })?;
     serde_json::to_string(&encrypted)
         .map(|value| format!("enc:v1:{value}"))
         .map_err(|_| ModelProviderError::Storage)
@@ -42,7 +48,13 @@ pub(super) fn decrypt_credentials(
     let encrypted = serde_json::from_str(payload).map_err(|_| ModelProviderError::Storage)?;
     let plain = cipher
         .decrypt(&encrypted, b"model_provider.credentials")
-        .map_err(|_| ModelProviderError::Storage)?;
+        .map_err(|error| {
+            tracing::error!(
+                %error,
+                "failed to decrypt model provider credentials; the vault master key is unavailable or invalid"
+            );
+            ModelProviderError::InvalidEncryptionKey
+        })?;
     let payload: EncryptedCredentialsPayload =
         serde_json::from_str(&plain).map_err(|_| ModelProviderError::Storage)?;
     Ok(ProviderCredentials {

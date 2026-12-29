@@ -93,26 +93,6 @@ impl NativeRegistration {
     }
 }
 impl FrameworkHost {
-    /// Runs this process is executing right now. Persisted `RUNNING` state is
-    /// not enough: an interrupted process leaves it behind forever.
-    pub(super) fn executing_run_ids(&self) -> Vec<fw::RunId> {
-        self.0
-            .control
-            .entries
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .values()
-            .filter_map(|control| {
-                control
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .sdk
-                    .as_ref()
-                    .map(|(_, control)| control.run_id())
-            })
-            .collect()
-    }
-
     pub(crate) fn native_run_observer(&self) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
         let host = Arc::downgrade(&self.0);
         Arc::new(move |key| {

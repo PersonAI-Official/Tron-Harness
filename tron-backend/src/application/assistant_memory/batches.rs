@@ -23,13 +23,12 @@ impl AssistantMemoryService {
         for source in sources.into_iter().filter(|s| s.eligible_for(assistant)) {
             if cursors.get(&source.identity()) != Some(&source.version) {
                 let key = source.identity();
-                if let Some(previous) = unique.insert(key, source.clone()) {
-                    if previous != source {
+                if let Some(previous) = unique.insert(key, source.clone())
+                    && previous != source {
                         return Err(AssistantMemoryError::Invalid(
                             "source snapshot contains conflicting versions".into(),
                         ));
                     }
-                }
             }
         }
         let mut source_bytes = 0;

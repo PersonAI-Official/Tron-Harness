@@ -193,6 +193,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     document.documentElement.style.setProperty("--tron-sidebar-bg-opacity", `${100 - sidebarAppearanceSettings.opacity}%`);
     document.documentElement.style.setProperty("--tron-sidebar-bg-blur", `${sidebarAppearanceSettings.blur}px`);
+    document.documentElement.dataset.tronSessionStatusStyle = sidebarAppearanceSettings.sessionStatusStyle;
   }, [sidebarAppearanceSettings]);
 
   const stopPreviewSkin = useCallback(() => {

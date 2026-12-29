@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useToast } from "@/components/ui/toast";
 import { useLocaleFormatters } from "@/shared";
 import { queryLogs } from "../api/observabilityApi";
-import type { ApplicationLog, LogQuery } from "../model/ApplicationLog";
+import { applicationLogSource, type ApplicationLog, type LogQuery } from "../model/ApplicationLog";
 import { LogMessage } from "./LogMessage";
 
 /** Read physical neighbours, without keyword/level/identifier filters hiding context. */
@@ -89,7 +89,7 @@ export function LogContextDialog({ anchor, scope, onClose }: {
           className={`mb-3 break-words border-l-2 px-3 py-2 ${row.logId === anchor.logId ? "border-foreground bg-muted rounded-r-md ring-1 ring-border" : "border-[var(--color-outline-variant)]"}`}>
           <div className="flex flex-wrap gap-x-3 text-muted-foreground">
             <time>{formatDateTime(row.timestamp, { dateStyle: "short", timeStyle: "medium" })}</time>
-            <span className="font-semibold text-foreground">{row.level.toUpperCase()}</span><span className="break-all">{row.target}</span>
+            <span className="font-semibold text-foreground">{row.level.toUpperCase()}</span><span className="break-all" title={row.target}>{applicationLogSource(row)}</span>
           </div>
           <LogMessage message={row.message} continuous />
           {(row.traceId || row.spanId) && <p className="break-all text-muted-foreground">{row.traceId && `trace_id=${row.traceId}  `}{row.spanId && `span_id=${row.spanId}`}</p>}

@@ -1,3 +1,16 @@
+/// Product audit fields for one tool lifecycle event.
+struct ToolAuditEvent<'a> {
+    context: &'a AgentRunContext,
+    event_name: &'static str,
+    outcome: BusOutcome,
+    summary: Option<&'a str>,
+    tool_call_id: &'a str,
+    tool_name: &'a str,
+    tool_input: Option<&'a serde_json::Value>,
+    tool_output: Option<&'a str>,
+    batch: Option<&'a eliteforge_agent_core::ToolBatchItem>,
+}
+
 impl ReactAgent {
     pub async fn run(&self, mut context: AgentRunContext) -> Result<AgentRunResult, AgentError> {
         self.run_with_model(&mut context, None, None).await
@@ -44,18 +57,18 @@ impl ReactAgent {
         Ok(())
     }
 
-    fn publish_tool(
-        &self,
-        context: &AgentRunContext,
-        event_name: &'static str,
-        outcome: BusOutcome,
-        summary: Option<&str>,
-        tool_call_id: &str,
-        tool_name: &str,
-        tool_input: Option<&serde_json::Value>,
-        tool_output: Option<&str>,
-        batch: Option<&eliteforge_agent_core::ToolBatchItem>,
-    ) -> Result<(), AgentError> {
+    fn publish_tool(&self, event: ToolAuditEvent<'_>) -> Result<(), AgentError> {
+        let ToolAuditEvent {
+            context,
+            event_name,
+            outcome,
+            summary,
+            tool_call_id,
+            tool_name,
+            tool_input,
+            tool_output,
+            batch,
+        } = event;
         let mut payload_fields = vec![
             (
                 "tool_call_id".to_string(),

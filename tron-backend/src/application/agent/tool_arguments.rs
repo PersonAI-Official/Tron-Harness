@@ -64,15 +64,13 @@ fn normalize_arguments(value: &mut Value, schema: &Value) {
 fn normalize_value(value: &mut Value, schema: &Value) {
     if let Some(text) = value.as_str() {
         let expected = schema.get("type").and_then(Value::as_str);
-        if matches!(expected, Some("object" | "array")) {
-            if let Ok(parsed) = serde_json::from_str::<Value>(text) {
-                if (expected == Some("object") && parsed.is_object())
-                    || (expected == Some("array") && parsed.is_array())
+        if matches!(expected, Some("object" | "array"))
+            && let Ok(parsed) = serde_json::from_str::<Value>(text)
+                && ((expected == Some("object") && parsed.is_object())
+                    || (expected == Some("array") && parsed.is_array()))
                 {
                     *value = parsed;
                 }
-            }
-        }
     }
     if let (Some(object), Some(properties)) = (
         value.as_object_mut(),

@@ -310,6 +310,7 @@ export interface SendChatMessageInput {
   taskExecution?: boolean;
   workspaceCode: string | null;
   pageContext?: ChatPageContext | null;
+  navigationDomainCode?: string | null;
   taskCode?: string | null;
   agentCode?: string | null;
   modelSelection?: ChatModelSelection | null;

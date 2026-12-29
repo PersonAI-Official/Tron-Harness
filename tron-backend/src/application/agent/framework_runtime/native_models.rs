@@ -90,25 +90,29 @@ impl NativeModelScope {
             let main = add_binding(
                 &runtime,
                 &mut bindings.models,
-                main_scope.clone(),
-                main_client,
-                context,
-                config.clone(),
-                false,
-                fallback_context_window,
-                main_calibration,
+                AddBindingRequest {
+                    scope: main_scope.clone(),
+                    client: main_client,
+                    context,
+                    config: config.clone(),
+                    auxiliary: false,
+                    fallback_context_window,
+                    calibration: main_calibration,
+                },
             )?;
             let summary_config = harness.framework_compaction_model_config(&config);
             let summary = add_binding(
                 &runtime,
                 &mut bindings.models,
-                summary_scope,
-                summary_client,
-                context,
-                summary_config,
-                true,
-                fallback_context_window,
-                Arc::new(crate::domain::agent::TokenCalibration::new()),
+                AddBindingRequest {
+                    scope: summary_scope,
+                    client: summary_client,
+                    context,
+                    config: summary_config,
+                    auxiliary: true,
+                    fallback_context_window,
+                    calibration: Arc::new(crate::domain::agent::TokenCalibration::new()),
+                },
             )?;
             bindings.summaries.insert(main.clone(), summary);
             refreshers.push(Arc::new(AuthorizedRefresh {
@@ -173,17 +177,30 @@ impl NativeModelScope {
         request.extensions.insert(self.bindings);
     }
 }
-fn add_binding(
-    runtime: &sdk::ModelRuntime,
-    bindings: &mut BTreeMap<fw::ModelRef, Binding>,
+struct AddBindingRequest<'a> {
     scope: Option<String>,
     client: Arc<dyn crate::application::agent::ModelClient>,
-    context: &AgentRunContext,
+    context: &'a AgentRunContext,
     config: AgentModelConfig,
     auxiliary: bool,
     fallback_context_window: u32,
     calibration: Arc<crate::domain::agent::TokenCalibration>,
+}
+
+fn add_binding(
+    runtime: &sdk::ModelRuntime,
+    bindings: &mut BTreeMap<fw::ModelRef, Binding>,
+    request: AddBindingRequest<'_>,
 ) -> Result<fw::ModelRef, AgentError> {
+    let AddBindingRequest {
+        scope,
+        client,
+        context,
+        config,
+        auxiliary,
+        fallback_context_window,
+        calibration,
+    } = request;
     if config.model_code.starts_with("PERSON_AI:")
         && let Some(expected) = context
             .auto_model_route
@@ -201,23 +218,7 @@ fn add_binding(
     }
     let wire = crate::adapters::outbound::model::http_model_client::sdk_config(&config)
         .map_err(AgentError::InvalidConfiguration)?;
-    let mut descriptor = eliteforge_agent_official_plugin_model_http::model_descriptor(&wire);
-    if !config.supports_image_input {
-        descriptor
-            .input_modalities
-            .retain(|modality| *modality != fw::Modality::Image);
-    }
-    let window = config
-        .context_window_tokens
-        .unwrap_or(fallback_context_window);
-    if descriptor.context_window_tokens.is_none() {
-        descriptor.context_window_tokens = Some(window as usize);
-    }
-    if descriptor.max_output_tokens.is_none() {
-        // An unspecified output limit must leave room for instructions and tools,
-        // including when the model catalog has no context-window metadata.
-        descriptor.max_output_tokens = Some((window / 4).max(1));
-    }
+    let descriptor = build_model_descriptor(&config, &wire, fallback_context_window);
     let connection = fw::ModelConnection::new(
         &model.connection,
         Arc::new(TronChatModel {
@@ -246,6 +247,34 @@ fn add_binding(
     bindings.insert(model.clone(), Binding { config });
     Ok(model)
 }
+fn build_model_descriptor(
+    config: &AgentModelConfig,
+    wire: &eliteforge_agent_official_plugin_model_http::AgentModelConfig,
+    fallback_context_window: u32,
+) -> fw::ModelDescriptor {
+    let mut descriptor = eliteforge_agent_official_plugin_model_http::model_descriptor(wire);
+    if !config.supports_image_input {
+        descriptor
+            .input_modalities
+            .retain(|modality| *modality != fw::Modality::Image);
+    }
+    let window = config
+        .context_window_tokens
+        .unwrap_or(fallback_context_window);
+    if descriptor.context_window_tokens.is_none() {
+        descriptor.context_window_tokens = Some(window as usize);
+    }
+    if descriptor.max_output_tokens.is_none() {
+        // An unspecified output limit must leave room for instructions and tools,
+        // including when the model catalog has no context-window metadata.
+        descriptor.max_output_tokens = Some((window / 4).max(1));
+    }
+    if descriptor.max_request_bytes.is_none() {
+        descriptor.max_request_bytes = config.max_request_bytes;
+    }
+    descriptor
+}
+
 pub(crate) fn synchronize_selected_model(
     state: &mut HostRunState,
     reference: &fw::ModelRef,
@@ -365,6 +394,12 @@ impl sdk::ModelCatalogRefresh for AuthorizedRefresh {
             let calibration = self
                 .harness
                 .framework_token_calibration(&self.context, &config);
+            let fallback_context_window = self
+                .harness
+                .framework_context_config()
+                .context
+                .default_context_window_tokens;
+            let descriptor = build_model_descriptor(&config, &wire, fallback_context_window);
             chat.push(
                 fw::ModelConnection::new(
                     &self.reference.connection,
@@ -375,7 +410,7 @@ impl sdk::ModelCatalogRefresh for AuthorizedRefresh {
                         auxiliary: false,
                         calibration: calibration.clone(),
                     }),
-                    vec![eliteforge_agent_official_plugin_model_http::model_descriptor(&wire)],
+                    vec![descriptor],
                 )
                 .with_protocol(protocol(&config))
                 .with_token_estimator(Arc::new(

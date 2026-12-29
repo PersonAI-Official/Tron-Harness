@@ -280,7 +280,7 @@ impl ResponsesItemState {
     fn chain_digest_hex(&self) -> String {
         self.chain
             .as_ref()
-            .map(|digest| hex_digest(digest))
+            .map(hex_digest)
             .unwrap_or_else(|| hex_digest(&empty_chain()))
     }
 

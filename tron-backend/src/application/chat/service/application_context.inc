@@ -84,8 +84,8 @@ impl ChatService {
             );
         }
 
-        if let Some(project_code) = session.project_code.as_deref() {
-            if let Some(topics) = &self.topics
+        if let Some(project_code) = session.project_code.as_deref()
+            && let Some(topics) = &self.topics
                 && let Ok(memo) = topics.get(session.user_code.as_deref().unwrap_or(""), project_code)
             {
                 for reference in memo.references {
@@ -104,9 +104,6 @@ impl ChatService {
                     }
                 }
             }
-
-
-        }
 
         Ok(items)
     }
@@ -154,9 +151,8 @@ impl ChatService {
             if let Some(topics) = &self.topics {
                 let memo = topics.get(session.user_code.as_deref().unwrap_or(""), project_code).map_err(|_| ChatError::ProjectInvalid)?;
                 for reference in memo.references {
-                    if let Some(path) = reference.directory_path {
-                        if !scope.allowed_local_directories.contains(&path) { scope.allowed_local_directories.push(path); }
-                    }
+                    if let Some(path) = reference.directory_path
+                        && !scope.allowed_local_directories.contains(&path) { scope.allowed_local_directories.push(path); }
                 }
             }
             scope

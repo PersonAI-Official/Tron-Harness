@@ -499,16 +499,14 @@ fn automation_mutation_schema(create: bool) -> serde_json::Value {
         },
         "additionalProperties": false
     });
-    if !create {
-        if let serde_json::Value::Object(map) = &mut value {
-            if let Some(serde_json::Value::Object(properties)) = map.get_mut("properties") {
+    if !create
+        && let serde_json::Value::Object(map) = &mut value
+            && let Some(serde_json::Value::Object(properties)) = map.get_mut("properties") {
                 properties.insert(
                     "automationCode".to_string(),
                     json!({ "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.automation.common.params.automationCode" }),
                 );
             }
-        }
-    }
     value
 }
 

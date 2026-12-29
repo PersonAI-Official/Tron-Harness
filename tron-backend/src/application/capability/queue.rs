@@ -113,6 +113,21 @@ pub enum CapabilityEnqueueRecord {
     Full,
 }
 
+/// One item in a dependency-ordered batch submission.
+#[derive(Debug, Clone)]
+pub struct CapabilityBatchEnqueueItem {
+    pub item: CapabilityQueueItem,
+    /// Whether this item depends on an earlier item in the same batch.
+    pub has_in_batch_dependency: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum CapabilityBatchEnqueueRecord {
+    Queued(Vec<(CapabilityQueueItem, bool)>),
+    Full,
+    Conflict(String),
+}
+
 /// Storage port. Every mutation that must stay consistent is one call so the
 /// adapter can keep it inside a single SQLite transaction.
 pub trait CapabilityQueueRepository: Send {
@@ -126,6 +141,12 @@ pub trait CapabilityQueueRepository: Send {
     /// non-forced uninstall in place. The returned `was_empty` reports the queue
     /// state before insertion so the caller can attempt an immediate drain.
     fn enqueue(&mut self, item: CapabilityQueueItem) -> Result<CapabilityEnqueueRecord, String>;
+    /// Atomically enqueue a dependency-ordered install batch in one transaction.
+    fn enqueue_batch(
+        &mut self,
+        items: Vec<CapabilityBatchEnqueueItem>,
+        running_item_id: Option<&str>,
+    ) -> Result<CapabilityBatchEnqueueRecord, String>;
     /// Atomically remove the item, append its result and trim the log.
     fn complete(&mut self, item_id: &str, record: &CapabilityOperationRecord)
     -> Result<(), String>;
@@ -164,6 +185,14 @@ impl CapabilityQueueService {
 
     pub fn enqueue(&self, item: CapabilityQueueItem) -> Result<CapabilityEnqueueRecord, String> {
         self.repo()?.enqueue(item)
+    }
+
+    pub fn enqueue_batch(
+        &self,
+        items: Vec<CapabilityBatchEnqueueItem>,
+        running_item_id: Option<&str>,
+    ) -> Result<CapabilityBatchEnqueueRecord, String> {
+        self.repo()?.enqueue_batch(items, running_item_id)
     }
 
     pub fn complete(

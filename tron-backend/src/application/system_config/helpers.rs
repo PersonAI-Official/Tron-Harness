@@ -332,6 +332,10 @@ pub(super) fn effective_context_value(
             "systemAgents.dshCommand",
             effective.system_agents.dsh_command,
         ),
+        (
+            "systemAgents.agyCommand",
+            effective.system_agents.agy_command,
+        ),
     ] {
         set_value_at_path(&mut value, field, json!(command))?;
     }

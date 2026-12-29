@@ -53,6 +53,7 @@ pub struct AgentInvocationService {
         Option<Arc<dyn crate::application::project::ApplicationDirectoryInspector>>,
     short_term_memory: Option<ShortTermMemoryService>,
     prompt_service: Option<PromptService>,
+    navigation: Option<crate::application::navigation::NavigationService>,
     auto_model_route: Option<AutoModelRouteContext>,
     auto_model_router: Option<crate::application::model_router::AgentModelRouter>,
     active_runs: ActiveRunRegistry,
@@ -80,6 +81,9 @@ impl AgentInvocationService {
             })
     }
 
+    // Public service constructor called from app bootstrap and HTTP handlers;
+    // a parameter struct would require coordinated edits outside the agent scope.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         workspaces: WorkspaceService,
         variables: VariableService,
@@ -111,6 +115,7 @@ impl AgentInvocationService {
             directory_inspector: None,
             short_term_memory: None,
             prompt_service: None,
+            navigation: None,
             auto_model_route: None,
             auto_model_router: None,
             active_runs: ActiveRunRegistry::new(),
@@ -187,6 +192,14 @@ impl AgentInvocationService {
         self
     }
 
+    pub fn with_navigation(
+        mut self,
+        service: crate::application::navigation::NavigationService,
+    ) -> Self {
+        self.navigation = Some(service);
+        self
+    }
+
     pub fn with_auto_model_route(
         mut self,
         route: Option<AutoModelRouteContext>,
@@ -238,7 +251,8 @@ impl AgentInvocationService {
         .with_framework_host(self.framework_host.clone())
         .with_execution_identity(self.platform_scope, self.collaboration_owner.clone())
         .with_tool_execution_mode(self.tool_execution_mode)
-        .with_assistant_work_context(self.assistant_work_context.clone());
+        .with_assistant_work_context(self.assistant_work_context.clone())
+        .with_navigation(self.navigation.clone());
         match &self.auto_model_router {
             Some(router) => builder.with_model_router(router.clone()),
             None => builder,
@@ -262,8 +276,7 @@ impl AgentInvocationService {
         user_code: Option<String>,
         locale: Option<String>,
     ) -> Result<AgentInvocationResult, AgentInvocationError> {
-        self.invoke_with_stream(command, user_code, locale, None, None)
-            .await
+        Box::pin(self.invoke_with_stream(command, user_code, locale, None, None)).await
     }
 
     pub async fn invoke_stream(
@@ -273,10 +286,12 @@ impl AgentInvocationService {
         locale: Option<String>,
         sink: ModelStreamSink,
     ) -> Result<AgentInvocationResult, AgentInvocationError> {
-        self.invoke_with_stream(command, user_code, locale, Some(sink), None)
-            .await
+        Box::pin(self.invoke_with_stream(command, user_code, locale, Some(sink), None)).await
     }
 
+    // Kept for callers that still hold an `ActiveRunGuard` and never stream;
+    // new call sites should use `invoke_reserved_with_stream`.
+    #[allow(dead_code)]
     pub(crate) async fn invoke_reserved(
         &self,
         command: AgentInvocationCommand,
@@ -284,10 +299,12 @@ impl AgentInvocationService {
         locale: Option<String>,
         reservation: ActiveRunGuard,
     ) -> Result<AgentInvocationResult, AgentInvocationError> {
-        self.invoke_with_stream(command, user_code, locale, None, Some(reservation))
-            .await
+        Box::pin(self.invoke_with_stream(command, user_code, locale, None, Some(reservation))).await
     }
 
+    // Kept for callers that stream with an `ActiveRunGuard`; new call sites
+    // should use `invoke_reserved_with_stream`.
+    #[allow(dead_code)]
     pub(crate) async fn invoke_stream_reserved(
         &self,
         command: AgentInvocationCommand,
@@ -296,8 +313,22 @@ impl AgentInvocationService {
         sink: ModelStreamSink,
         reservation: ActiveRunGuard,
     ) -> Result<AgentInvocationResult, AgentInvocationError> {
-        self.invoke_with_stream(command, user_code, locale, Some(sink), Some(reservation))
+        Box::pin(self.invoke_with_stream(command, user_code, locale, Some(sink), Some(reservation)))
             .await
+    }
+
+    /// Unified reserved entry point for callers that may or may not stream.
+    /// The whole agent execution runs behind a single boxed future so callers
+    /// only keep this method's small arguments on their own stack frames.
+    pub(crate) async fn invoke_reserved_with_stream(
+        &self,
+        command: AgentInvocationCommand,
+        user_code: Option<String>,
+        locale: Option<String>,
+        sink: Option<ModelStreamSink>,
+        reservation: ActiveRunGuard,
+    ) -> Result<AgentInvocationResult, AgentInvocationError> {
+        Box::pin(self.invoke_with_stream(command, user_code, locale, sink, Some(reservation))).await
     }
 
     async fn invoke_with_stream(
@@ -497,5 +528,6 @@ pub(crate) fn build_system_runtime_model_config(
         context_window_tokens,
         top_p: None,
         max_retries: Some(0),
+        max_request_bytes: None,
     }
 }

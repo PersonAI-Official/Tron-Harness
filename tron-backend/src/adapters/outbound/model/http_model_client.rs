@@ -76,10 +76,23 @@ pub(crate) fn error(error: fw::AgentError) -> String {
         _ => error.to_string(),
     }
 }
+
+type ModelBinding = (Option<String>, Option<Arc<dyn ModelClient>>);
+
 fn sanitized_sdk_request(request: &ModelRequest) -> sdk::ModelRequest {
     let mut sanitized = request.clone();
     for message in &mut sanitized.messages {
         if message.has_image_parts() {
+            for part in &mut message.parts {
+                if let crate::domain::agent::AgentMessagePart::Image { data, .. } = part
+                    && (data.starts_with("local-media:") || data.starts_with("artifact:"))
+                {
+                    *part = crate::domain::agent::AgentMessagePart::Text {
+                        text: "[Deferred image reference omitted in legacy direct HTTP request.]"
+                            .into(),
+                    };
+                }
+            }
             message.sanitize_invalid_images();
         }
     }
@@ -153,11 +166,23 @@ impl HttpModelClient {
             &sdk::AgentModelConfig::from(config),
         )?))
     }
+    fn effective_sdk_config(
+        &self,
+        config: &AgentModelConfig,
+    ) -> Result<sdk::AgentModelConfig, String> {
+        let mut wire = sdk_config(config)?;
+        if wire.max_request_bytes.is_none() {
+            wire.max_request_bytes = Some(self.invocation_config().max_request_bytes);
+        }
+        Ok(wire)
+    }
     fn chat_binding(
         &self,
         config: &AgentModelConfig,
     ) -> Result<(eliteforge_agent_framework::ModelClient, fw::ModelRef), fw::AgentError> {
-        let wire = sdk_config(config).map_err(fw::AgentError::InvalidConfiguration)?;
+        let wire = self
+            .effective_sdk_config(config)
+            .map_err(fw::AgentError::InvalidConfiguration)?;
         let reference = fw::ModelRef::new("http-model", &wire.model_code);
         let connection = fw::ModelConnection::new(
             &reference.connection,
@@ -262,9 +287,10 @@ impl ModelClient for HttpModelClient {
             input.system_agent_session_id = product.system_agent_session_id.clone();
             input.previous_response_id = product.previous_response_id.clone();
             input.response_input_items = product.response_input_items.clone();
+            let wire = self.effective_sdk_config(config)?;
             let transport = self
                 .factory
-                .create(&sdk::AgentModelConfig::from(config))
+                .create(&wire)
                 .await
                 .map_err(|e| sdk::encode_model_error(&e))?;
             let client = sdk::HttpProtocolClient::new(transport);
@@ -272,7 +298,7 @@ impl ModelClient for HttpModelClient {
                 Some(sink) => {
                     client
                         .generate_stream(
-                            &sdk_config(config)?,
+                            &wire,
                             &input,
                             Arc::new(move |event| {
                                 sink(crate::domain::agent::ModelStreamEvent::from(event));
@@ -280,7 +306,7 @@ impl ModelClient for HttpModelClient {
                         )
                         .await
                 }
-                None => client.generate(&sdk_config(config)?, &input).await,
+                None => client.generate(&wire, &input).await,
             }
             .map_err(|e| sdk::encode_model_error(&e))?;
             Ok(crate::domain::agent::ModelResponse::from(response))
@@ -307,8 +333,8 @@ impl ModelClient for HttpModelClient {
     fn bind_models_for_run(
         &self,
         configs: &[AgentModelConfig],
-    ) -> Result<Vec<(Option<String>, Option<Arc<dyn ModelClient>>)>, String> {
-        let mut person_ai: Option<(Option<String>, Option<Arc<dyn ModelClient>>)> = None;
+    ) -> Result<Vec<ModelBinding>, String> {
+        let mut person_ai: Option<ModelBinding> = None;
         configs
             .iter()
             .map(|config| {

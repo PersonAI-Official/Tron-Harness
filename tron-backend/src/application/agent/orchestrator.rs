@@ -46,22 +46,25 @@ impl AgentOrchestrator {
         }
     }
 
-    pub(crate) async fn execute(
+    /// Dispatches directly on the execution mode without an extra async frame.
+    pub(crate) fn execute(
         &self,
         command: AgentInvocationCommand,
         user_code: Option<String>,
         locale: Option<String>,
         sink: Option<ModelStreamSink>,
         reservation: Option<ActiveRunGuard>,
-    ) -> Result<AgentOrchestrationRun, AgentInvocationError> {
+    ) -> impl std::future::Future<Output = Result<AgentOrchestrationRun, AgentInvocationError>> + Send + '_
+    {
         match self.execution_mode_for(&command) {
-            AgentExecutionMode::SingleAgent => {
-                self.execute_single_agent(command, user_code, locale, sink, reservation)
-                    .await
-            }
-            AgentExecutionMode::Collaboration => Err(AgentInvocationError::RuntimeFailed(
-                "collaboration execution is not enabled yet".into(),
-            )),
+            AgentExecutionMode::SingleAgent => futures_util::future::Either::Left(
+                self.execute_single_agent(command, user_code, locale, sink, reservation),
+            ),
+            AgentExecutionMode::Collaboration => futures_util::future::Either::Right(
+                std::future::ready(Err(AgentInvocationError::RuntimeFailed(
+                    "collaboration execution is not enabled yet".into(),
+                ))),
+            ),
         }
     }
 
@@ -92,7 +95,7 @@ impl AgentOrchestrator {
             context,
         } = prepared;
         let step_code = single_agent_step_code(&run_code);
-        let plan_step = AgentRunPlanStep::serial(step_code, agent_code, objective.clone());
+        let plan_step = AgentRunPlanStep::serial(step_code, agent_code, objective);
         let mut metadata = AgentRunExecutionMetadata {
             run_code: run_code.clone(),
             conversation_code,
@@ -108,7 +111,6 @@ impl AgentOrchestrator {
             workspace_code,
             metadata.conversation_code.clone(),
             metadata.user_code.clone(),
-            objective,
             run_code.clone(),
             plan_step.clone(),
             context.started_at.clone(),
@@ -123,12 +125,11 @@ impl AgentOrchestrator {
                 reservation,
             )
             .await;
-        if let Ok(result) = &execution {
-            if let Some(model) = &result.run.effective_model {
+        if let Ok(result) = &execution
+            && let Some(model) = &result.run.effective_model {
                 metadata.model_code = model.model_code.clone();
                 metadata.reasoning_effort = model.reasoning_effort;
             }
-        }
         let finished_at = current_timestamp();
         match &execution {
             Ok(result) => collaboration.complete_first_step(

@@ -149,15 +149,14 @@ impl FrameworkHost {
                     metadata: Some(metadata),
                     ..
                 } = part
+                    && kind == "tron_interaction_response"
                 {
-                    if kind == "tron_interaction_response" {
-                        return metadata.get("a2uiClientCapabilities").and_then(|v| {
-                            serde_json::from_value::<
-                                eliteforge_agent_official_plugin_a2ui::A2uiClientCapabilities,
-                            >(v.clone())
-                            .ok()
-                        });
-                    }
+                    return metadata.get("a2uiClientCapabilities").and_then(|v| {
+                        serde_json::from_value::<
+                            eliteforge_agent_official_plugin_a2ui::A2uiClientCapabilities,
+                        >(v.clone())
+                        .ok()
+                    });
                 }
                 None
             })
@@ -407,8 +406,8 @@ impl FrameworkHost {
         // Context capacity is not a cumulative usage quota. Tron does not
         // configure a run-wide token ceiling.
         request.limits.max_total_tokens = fw::RunLimits::UNLIMITED_TOKENS;
-        let invocation = self.invocation_config();
-        request.limits.run_timeout = Duration::from_secs(invocation.agent_run_timeout_seconds);
+        request.limits.run_timeout =
+            Duration::from_secs(self.invocation_config().agent_run_timeout_seconds);
         request.limits.model_timeout = request.limits.run_timeout;
         request.limits.max_model_retries = if context.auto_model_route.is_some() {
             2
@@ -481,10 +480,11 @@ impl FrameworkHost {
             .extensions
             .insert(super::super::tools::native_tool_whitelist(native_ids));
         self.attach_memory_backend(&context, &mut request.extensions);
+        let summaries = self.summary_store().await.map_err(map_error)?;
         request.extensions.insert(HostExecution {
             harness: harness.clone(),
             state: state.clone(),
-            summaries: self.summary_store().await.map_err(map_error)?,
+            summaries,
             sink,
         });
         // Capability packs resolve `Arc<dyn ExternalAccountBroker>` from the
@@ -594,18 +594,19 @@ impl FrameworkHost {
             .attach(&mut request);
         self.ensure_open()
             .map_err(AgentError::InvalidConfiguration)?;
-        let trace_guard = self
+        let telemetry = self
             .telemetry()
             .await
-            .map_err(|_| AgentError::InvalidConfiguration("telemetry unavailable".into()))?
+            .map_err(|_| AgentError::InvalidConfiguration("telemetry unavailable".into()))?;
+        let trace_guard = telemetry
             .begin(&context, &mut request)
             .map_err(|_| AgentError::InvalidConfiguration("trace registration failed".into()))?;
-        let parent = eliteforge_agent_framework::current_continuation_parent();
-        let result = if let Some(parent) = parent {
+        let result = if let Some(parent) = eliteforge_agent_framework::current_continuation_parent()
+        {
             let started = agent
-                .start_continuation_with_output_owned::<eliteforge_agent_official_plugin_agui::AgUiStream>(
-                    request, &parent,
-                )
+                .start_continuation_with_output_owned::<
+                    eliteforge_agent_official_plugin_agui::AgUiStream,
+                >(request, &parent)
                 .await;
             drop(admission);
             match started {

@@ -75,7 +75,7 @@ impl ModelProviderService {
         // Stable account identity across process restarts; never hash or persist credentials.
         self.connection.call(
             move |connection| {
-                let row = read_connection(&connection, ModelProviderCode::PersonAi)
+                let row = read_connection(connection, ModelProviderCode::PersonAi)
                     .map_err(|_| ModelError::StorageFailure)?
                     .ok_or(ModelError::StorageFailure)?;
                 let account = row
@@ -131,12 +131,27 @@ fn runtime_resolution_error(error: ModelProviderError) -> ModelError {
     }
 }
 
+pub(super) fn person_ai_tags_support_image(tags: &[String]) -> bool {
+    tags.is_empty()
+        || tags.iter().any(|tag| {
+            matches!(
+                tag.trim().to_ascii_lowercase().as_str(),
+                "visual_understanding"
+                    | "omni"
+                    | "image_understanding"
+                    | "vision"
+                    | "multimodal"
+            )
+        })
+}
+
 pub(super) fn person_ai_agent_config(
     runtime_model_code: impl Into<String>,
     model_name: impl Into<String>,
     context_window_tokens: Option<u32>,
     reasoning_effort: Option<crate::domain::reasoning::ReasoningEffort>,
     protocol: AgentModelProtocol,
+    supports_image_input: bool,
 ) -> AgentModelConfig {
     AgentModelConfig {
         model_code: runtime_model_code.into(),
@@ -158,7 +173,7 @@ pub(super) fn person_ai_agent_config(
         model_name: model_name.into(),
         thinking_enabled: reasoning_effort.is_some(),
         supports_developer_role: false,
-        supports_image_input: true,
+        supports_image_input,
         reasoning_effort,
         responses_stateful_enabled: false,
         temperature: None,
@@ -166,6 +181,7 @@ pub(super) fn person_ai_agent_config(
         context_window_tokens,
         top_p: None,
         max_retries: Some(0),
+        max_request_bytes: None,
     }
 }
 

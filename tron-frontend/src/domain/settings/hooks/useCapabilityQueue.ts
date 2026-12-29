@@ -15,7 +15,7 @@ import {
 const QUEUE_KEY = ["capability-queue"] as const;
 const CENTER_KEY = ["capability-center"] as const;
 
-/** Backend `uninstall_pack` code for a package still pinned by unfinished runs or dependents. */
+/** Backend `uninstall_pack` code for a package still required by enabled dependents. */
 export const DURABLE_PACK_IN_USE = "101031002";
 
 interface EnqueueInput {

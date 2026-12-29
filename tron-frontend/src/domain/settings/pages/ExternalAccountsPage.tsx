@@ -37,6 +37,7 @@ import {
   type ExternalAccountProviderView,
   type ExternalAccountView,
 } from "../api/externalAccountApi";
+import { scopeDisplayDescription, scopeDisplayName } from "../model/scopeDescription";
 
 /** Poll interval while waiting for the browser authorization to finish. */
 const AUTHORIZATION_POLL_INTERVAL_MS = 1500;
@@ -674,6 +675,8 @@ function ProviderCard({
                   {providerStatus.label}
                 </Badge>
               ) : null}
+            </div>
+            <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
               <Button
                 type="button"
                 size="sm"
@@ -684,29 +687,34 @@ function ProviderCard({
               >
                 {t("externalAccounts.scopesDialog.open", { count: provider.scopes.length })}
               </Button>
+              {orphan ? null : (
+                <>
+                  {!managed && credentialsReady ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-expanded={credentialsExpanded}
+                      aria-controls={credentialsFormVisible ? credentialsPanelId : undefined}
+                      onClick={toggleCredentials}
+                    >
+                      {t("externalAccounts.oauthClient.configure")}
+                    </Button>
+                  ) : null}
+                  {credentialsReady ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={connectDisabled}
+                      onClick={() => void onStartAuthorization(provider)}
+                    >
+                      {starting ? <LoaderCircle className="animate-spin" size={16} aria-hidden="true" /> : null}
+                      {accounts.length > 0 ? t("externalAccounts.addAccount") : t("externalAccounts.connect")}
+                    </Button>
+                  ) : null}
+                </>
+              )}
             </div>
-            {orphan ? null : (
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
-                {!managed && credentialsReady ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    aria-expanded={credentialsExpanded}
-                    aria-controls={credentialsFormVisible ? credentialsPanelId : undefined}
-                    onClick={toggleCredentials}
-                  >
-                    {t("externalAccounts.oauthClient.configure")}
-                  </Button>
-                ) : null}
-                {credentialsReady ? (
-                  <Button type="button" disabled={connectDisabled} onClick={() => void onStartAuthorization(provider)}>
-                    {starting ? <LoaderCircle className="animate-spin" size={16} aria-hidden="true" /> : null}
-                    {accounts.length > 0 ? t("externalAccounts.addAccount") : t("externalAccounts.connect")}
-                  </Button>
-                ) : null}
-              </div>
-            )}
           </div>
 
           {credentialsFormVisible ? (
@@ -942,21 +950,24 @@ function ScopesDialog({ provider, accounts, open, onOpenChange }: ScopesDialogPr
               aria-label={title}
               className="divide-y divide-[var(--color-outline-variant)] overflow-hidden rounded-md border border-[var(--color-outline-variant)]"
             >
-              {provider.scopes.map((scope) => (
-                <li key={scope.id} className="space-y-1 px-3 py-2.5">
-                  <p className="break-words text-sm font-medium text-[var(--color-on-surface)]">
-                    {scope.name || scope.id}
-                  </p>
-                  {scope.description ? (
-                    <p className="break-words text-xs leading-5 text-[var(--color-on-surface-variant)]">
-                      {scope.description}
+              {provider.scopes.map((scope) => {
+                const description = scopeDisplayDescription(t, scope);
+                return (
+                  <li key={scope.id} className="space-y-1 px-3 py-2.5">
+                    <p className="break-words text-sm font-medium text-[var(--color-on-surface)]">
+                      {scopeDisplayName(t, scope)}
                     </p>
-                  ) : null}
-                  <code className="block break-all font-mono text-[11px] leading-4 text-[var(--color-on-surface-variant)]">
-                    {scope.id}
-                  </code>
-                </li>
-              ))}
+                    {description ? (
+                      <p className="break-words text-xs leading-5 text-[var(--color-on-surface-variant)]">
+                        {description}
+                      </p>
+                    ) : null}
+                    <code className="block break-all font-mono text-[11px] leading-4 text-[var(--color-on-surface-variant)]">
+                      {scope.id}
+                    </code>
+                  </li>
+                );
+              })}
             </ul>
           )}
           <section aria-labelledby={accountsHeadingId} className="space-y-2">
@@ -998,7 +1009,7 @@ function ScopesDialog({ provider, accounts, open, onOpenChange }: ScopesDialogPr
                       {missing.length > 0 ? (
                         <p className="mt-1 break-words text-xs text-[var(--color-warning)]">
                           {t("externalAccounts.missingScopes", {
-                            scopes: missing.map((scope) => scope.name || scope.id).join(", "),
+                            scopes: missing.map((scope) => scopeDisplayName(t, scope)).join(", "),
                           })}
                         </p>
                       ) : null}

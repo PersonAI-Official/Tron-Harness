@@ -116,7 +116,7 @@ impl ApplicationDirectoryInspector for GitApplicationDirectoryInspector {
     fn list_worktrees(&self, directory: &str) -> Vec<crate::domain::agent::GitWorktreeContext> {
         let path = Path::new(directory);
         let mut worktrees = Vec::new();
-        if let Ok(Some(list)) = git(&path, &["worktree", "list", "--porcelain", "-z"]) {
+        if let Ok(Some(list)) = git(path, &["worktree", "list", "--porcelain", "-z"]) {
             let mut current: Option<crate::domain::agent::GitWorktreeContext> = None;
             for field in list.split('\0') {
                 if let Some(path) = field.strip_prefix("worktree ") {

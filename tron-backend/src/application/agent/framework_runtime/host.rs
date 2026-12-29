@@ -87,12 +87,12 @@ pub use host_pack_registry::PackLifecycle;
 pub(super) mod builtin_packs;
 #[path = "host_agents.rs"]
 pub(super) mod host_agents;
+#[path = "host_avatars.rs"]
+pub(super) mod host_avatars;
 #[path = "host_pack_contributions.rs"]
 mod host_pack_contributions;
 #[path = "host_pack_isolation.rs"]
 mod host_pack_isolation;
-#[path = "host_pack_pins.rs"]
-mod host_pack_pins;
 #[path = "host_run.rs"]
 mod host_run;
 #[path = "host_shutdown.rs"]
@@ -129,6 +129,8 @@ impl FrameworkHost {
     }
 }
 
+type InternalAgentCache = std::sync::RwLock<BTreeMap<(String, String), Arc<OnceCell<Agent>>>>;
+
 struct Host {
     /// Process-wide identity generator; the app binds its shared instance so
     /// every persisted order key comes from one generator.
@@ -163,7 +165,7 @@ struct Host {
     telemetry_traces_enabled: Arc<std::sync::atomic::AtomicBool>,
     telemetry_metrics_enabled: Arc<std::sync::atomic::AtomicBool>,
     agent: RuntimeCell<Agent>,
-    internal_agents: std::sync::RwLock<BTreeMap<(String, String), Arc<OnceCell<Agent>>>>,
+    internal_agents: InternalAgentCache,
     mcp: OnceCell<crate::application::mcp::McpService>,
     skill_registry: OnceCell<crate::application::skill::SkillRegistryService>,
     prompt_service: OnceCell<crate::application::prompt::PromptService>,
@@ -177,6 +179,8 @@ struct Host {
     /// Per-capability-pack realtime events shared by SSE handlers, the Agent
     /// tool middleware and direct surface tool invocation.
     pack_event_hub: Arc<crate::application::capability::PackEventHub>,
+    /// Active capability-pack-contributed agent avatars.
+    pack_avatars: Arc<host_avatars::PackAvatarCatalog>,
     /// Persisted capability surface host permission grants, bound from app bootstrap.
     surface_grants: OnceCell<crate::application::capability::CapabilitySurfaceGrantService>,
     /// Persistent Tier 3 sidecar `PageSession`s, one per active pack. Closed
@@ -814,7 +818,7 @@ impl FrameworkHost {
     > {
         use crate::domain::external_account::ExternalAccountServiceError;
         self.ensure_open()
-            .map_err(|error| ExternalAccountServiceError::EngineUnavailable(error))?;
+            .map_err(ExternalAccountServiceError::EngineUnavailable)?;
         let generation = self.runtime_generation();
         let packs = self.capability_packs();
         let selected_engine = self
@@ -1377,17 +1381,13 @@ impl FrameworkHost {
         let bytes = self
             .validate_pack_import(bytes, policy, enable_after_install)
             .await?;
-        self.check_pack_references(package_id).await?;
+        // No durable run pins exist; active execution is guarded by
+        // `ensure_external_idle()` and runtime version locks.
         // A new disabled pack stays unloaded: adding its files must not close the
         // conversations' current assembly. Replacements or packs enabled on
         // install must release old locks and rebuild the framework catalog.
         if !previous.is_empty() || enable_after_install {
             self.invalidate_environment().await?;
-        }
-        for version in &previous {
-            manager
-                .check_remove(package_id, &version.manifest.version)
-                .map_err(|e| e.to_string())?;
         }
         self.invalidate_tool_metadata();
         let root = self.0.pack_root.clone();
@@ -1402,7 +1402,7 @@ impl FrameworkHost {
         })
         .await
         .map_err(|e| e.to_string())??;
-        self.clear_pack_failure(&pack.id);
+        let recovered_dependents = self.clear_pack_and_dependent_failures(&pack.id);
         capability_state::persist_pack_configuration(
             &self.0.state_path,
             &pack.id,
@@ -1433,25 +1433,67 @@ impl FrameworkHost {
                 .await?;
             pack.effective = true;
         }
-        Ok(pack)
-    }
-    async fn check_pack_references(&self, id: &str) -> Result<(), String> {
-        self.ensure_external_idle()?;
-        // Interrupted runs never release their pins. Reconcile them first so a
-        // dead pin cannot block every later removal of the package.
-        self.prune_durable_pins(Some(id)).await?;
-        let manager =
-            eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
-                .map_err(|e| e.to_string())?;
-        if manager
-            .durable_pins()
-            .map_err(|e| e.to_string())?
-            .iter()
-            .any(|p| p.versions.iter().any(|v| v.package == id))
-        {
-            return Err("capability pack is referenced by a durable run".into());
+        if let Some(mcp) = self.0.mcp.get().cloned() {
+            for dep_id in recovered_dependents {
+                if self.is_pack_active(&dep_id) {
+                    let mcp = mcp.clone();
+                    let locale = locale.clone();
+                    tokio::spawn(async move {
+                        mcp.evaluate_and_probe_pack_servers(&dep_id, None, None, &locale)
+                            .await;
+                    });
+                }
+            }
         }
-        Ok(())
+        let old_versions: Vec<semver::Version> = previous
+            .into_iter()
+            .map(|old| old.manifest.version)
+            .filter(|version| version.to_string() != pack.version)
+            .collect();
+        if !old_versions.is_empty() {
+            let root = self.0.pack_root.clone();
+            let pack_id = pack.id.clone();
+            let new_version = pack.version.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let Ok(manager) =
+                    eliteforge_agent_capability_runtime::CapabilityPackManager::new(&root)
+                else {
+                    return;
+                };
+                // Keep an older version when another installed pack's latest
+                // manifest depends on this package and cannot be satisfied by
+                // the newly installed version (e.g. cross-major upgrades).
+                let new_semver = semver::Version::parse(&new_version).ok();
+                let manifests = latest_installed_manifests(&root).unwrap_or_default();
+                for old_version in old_versions {
+                    let needed_by_other = manifests.iter().any(|(_, _, manifest)| {
+                        manifest.id != pack_id
+                            && manifest.dependencies.iter().any(|dep| {
+                                dep.id == pack_id
+                                    && dep.version.matches(&old_version)
+                                    && !new_semver
+                                        .as_ref()
+                                        .is_some_and(|v| dep.version.matches(v))
+                            })
+                    });
+                    if needed_by_other {
+                        continue;
+                    }
+                    if manager.check_remove(&pack_id, &old_version).is_ok()
+                        && let Err(error) = manager.remove(&pack_id, &old_version)
+                    {
+                        tracing::warn!(
+                            %error,
+                            pack = %pack_id,
+                            version = %old_version,
+                            "old capability pack version could not be removed"
+                        );
+                    }
+                }
+            })
+            .await;
+        }
+        Ok(pack)
     }
     pub async fn set_pack_enabled(
         &self,
@@ -1480,9 +1522,11 @@ impl FrameworkHost {
         let previous_enabled = self.is_pack_active(id);
         let mut packs = previous_packs.clone();
         packs.insert(id.into(), enabled);
-        if enabled {
-            self.clear_pack_failure(id);
-        }
+        let recovered_dependents = if enabled {
+            self.clear_pack_and_dependent_failures(id)
+        } else {
+            Vec::new()
+        };
         let agents = if let Some(m) = self.0.agent_management.get() {
             m.persist_internal_agent_defaults()
                 .map_err(|e| format!("{e:?}"))?;
@@ -1535,26 +1579,30 @@ impl FrameworkHost {
             return Err(error);
         }
         if enabled {
-            // Probe the pack's MCP servers after a successful enable without
-            // holding up the enable response. Errors are logged by the MCP
-            // service; this task only owns the scheduling.
+            // Probe the pack's MCP servers (and any recovered active dependents)
+            // after a successful enable without holding up the enable response.
             if let Some(mcp) = self.0.mcp.get().cloned() {
-                let pack_id = id.to_owned();
+                let mut to_probe = vec![id.to_owned()];
+                for dep_id in recovered_dependents {
+                    if self.is_pack_active(&dep_id) && !to_probe.contains(&dep_id) {
+                        to_probe.push(dep_id);
+                    }
+                }
                 let locale = locale.to_owned();
                 tokio::spawn(async move {
-                    mcp.evaluate_and_probe_pack_servers(&pack_id, None, None, &locale)
-                        .await;
+                    for pack_id in to_probe {
+                        mcp.evaluate_and_probe_pack_servers(&pack_id, None, None, &locale)
+                            .await;
+                    }
                 });
             }
         }
         Ok(())
     }
 
-    /// Remove every installed version of an external package `id`. Without
-    /// `force`, a resumable run still pinned to the package blocks removal;
-    /// `force` releases those pins first so the package can always be removed
-    /// on explicit request.
-    pub async fn uninstall_pack(&self, id: &str, force: bool) -> Result<(), String> {
+    /// Remove every installed version of an external package `id`. Active
+    /// executions block removal via `ensure_external_idle()` and version locks.
+    pub async fn uninstall_pack(&self, id: &str, _force: bool) -> Result<(), String> {
         let _guard = self.0.config_lock.lock().await;
         if !self.is_pack_installed(id) {
             return Err("capability pack is not installed".into());
@@ -1562,12 +1610,7 @@ impl FrameworkHost {
         if !self.pack_can_uninstall(id) {
             return Err("built-in and system capability packs cannot be uninstalled".into());
         }
-        if force {
-            self.ensure_external_idle()?;
-            self.release_pack_pins(id)?;
-        } else {
-            self.check_pack_references(id).await?;
-        }
+        self.ensure_external_idle()?;
         let manager =
             eliteforge_agent_capability_runtime::CapabilityPackManager::new(&self.0.pack_root)
                 .map_err(|e| e.to_string())?;
@@ -1587,18 +1630,16 @@ impl FrameworkHost {
         }
         let mut packs = self.0.capability_state.read().unwrap().clone();
         packs.remove(id);
-        if let Some(navigation) = self.0.navigation.get() {
-            if let Err(error) = navigation.set_pack_enabled(id, false) {
+        if let Some(navigation) = self.0.navigation.get()
+            && let Err(error) = navigation.set_pack_enabled(id, false) {
                 tracing::warn!(%error, pack = id, "capability navigation could not be disabled");
             }
-        }
         persist_pack_state(&self.0.state_path, &packs)?;
         *self.0.capability_state.write().unwrap() = packs;
-        if let Some(resources) = self.0.capability_resources.get() {
-            if let Err(error) = resources.transition(id, false, &[]) {
+        if let Some(resources) = self.0.capability_resources.get()
+            && let Err(error) = resources.transition(id, false, &[]) {
                 tracing::warn!(%error, pack = id, "capability resources could not be disabled");
             }
-        }
         self.invalidate_environment().await?;
         self.invalidate_tool_metadata();
         // Package files are the deliverable: a failed auxiliary cleanup (skill
@@ -1665,11 +1706,10 @@ impl FrameworkHost {
                 }
             }
         }
-        if let Some(resources) = self.0.capability_resources.get() {
-            if let Err(error) = resources.remove(id) {
+        if let Some(resources) = self.0.capability_resources.get()
+            && let Err(error) = resources.remove(id) {
                 tracing::warn!(%error, pack = id, "capability resources could not be removed");
             }
-        }
         let cleanup = host_pack_contributions::PackCleanupContext {
             owner_plugins: &owner_plugins,
             declared_tool_codes: &declared_tool_codes,
@@ -1700,11 +1740,10 @@ impl FrameworkHost {
     fn purge_pack_artifacts(&self, id: &str) {
         let root = &self.0.pack_root;
         for path in [root.join("packs").join(id), root.join("data").join(id)] {
-            if path.exists() {
-                if let Err(error) = fs::remove_dir_all(&path) {
+            if path.exists()
+                && let Err(error) = fs::remove_dir_all(&path) {
                     tracing::warn!(path = %path.display(), %error, "capability pack files remain");
                 }
-            }
         }
         let locks = root.join("locks");
         if let Ok(entries) = fs::read_dir(&locks) {
@@ -1731,11 +1770,10 @@ impl FrameworkHost {
                 .join(&component),
         ];
         for path in caches {
-            if path.exists() {
-                if let Err(error) = fs::remove_dir_all(&path) {
+            if path.exists()
+                && let Err(error) = fs::remove_dir_all(&path) {
                     tracing::warn!(path = %path.display(), %error, "capability skill cache remains");
                 }
-            }
         }
     }
 
@@ -2000,6 +2038,7 @@ impl FrameworkHost {
             capability_queue_running: std::sync::Mutex::new(None),
             capability_queue_notify: tokio::sync::Notify::new(),
             pack_event_hub: Arc::new(crate::application::capability::PackEventHub::new()),
+            pack_avatars: Arc::new(host_avatars::PackAvatarCatalog::new()),
             surface_grants: OnceCell::new(),
             surface_sidecar_sessions: Default::default(),
             surface_tool_pack_cache: Default::default(),
@@ -2083,6 +2122,7 @@ impl FrameworkHost {
             capability_queue_running: std::sync::Mutex::new(None),
             capability_queue_notify: tokio::sync::Notify::new(),
             pack_event_hub: Arc::new(crate::application::capability::PackEventHub::new()),
+            pack_avatars: Arc::new(host_avatars::PackAvatarCatalog::new()),
             surface_grants: OnceCell::new(),
             surface_sidecar_sessions: Default::default(),
             surface_tool_pack_cache: Default::default(),

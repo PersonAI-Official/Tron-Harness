@@ -668,6 +668,22 @@ agent_runtime.capability.plugin.media_local_resolver:
   en: "Local Media Resolver"
   zh-CN: "本地媒体引用解析器"
 
+agent_runtime.capability.plugin.media_hydrator_default:
+  en: "Default Media Hydrator"
+  zh-CN: "默认媒体水合与压缩器"
+
+agent_runtime.capability.pack.media_hydration.name:
+  en: "Media Hydration"
+  zh-CN: "媒体水合与压缩"
+
+agent_runtime.capability.pack.media_hydration.description:
+  en: "Default replaceable image compression, deduplication, and retention policy for model requests"
+  zh-CN: "默认可替换的模型请求图片压缩、去重与最近 N 张保留策略"
+
+agent_runtime.capability.pack.media_hydration.readme:
+  en: "# Media Hydration\n\nProvides the default `framework.media-hydrator` implementation that compresses images, deduplicates repeated turns, and retains the most recent N images before model dispatch.\n\n## Settings\n- Max image size (KB): default 300 KB.\n- Max recent images: default 20.\n- Max image edge (px): default 1568 px."
+  zh-CN: "# 媒体水合与压缩\n\n提供默认的 `framework.media-hydrator` 扩展点实现，在每次模型请求前统一执行图片压缩、跨轮去重及最近 N 张保留。\n\n## 设置项\n- 单张图片压缩上限 (KB)：默认 300 KB。\n- 保留最近图片数量：默认 20 张。\n- 图片最大长边 (px)：默认 1568 px。"
+
 agent_runtime.capability.plugin.artifact_delivery_guidance:
   en: "Artifact Delivery Guidance"
   zh-CN: "制品交付指引"

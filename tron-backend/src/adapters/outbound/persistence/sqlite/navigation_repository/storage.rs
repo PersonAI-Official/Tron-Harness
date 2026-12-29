@@ -10,35 +10,72 @@ impl<'a> SqliteNavigationRepositorySql<'a> {
 
     fn all_domains(&self) -> Result<Vec<NavigationDomain>, NavigationError> {
         let mut statement = self.connection.prepare(
-            "SELECT id, domain_code, built_in, enabled, is_default, position, created_at, updated_at,
+            "SELECT id, domain_code, built_in, enabled, is_default, position, main_agent_prompt_mode, main_agent_prompt, created_at, updated_at,
                     (SELECT name FROM navigation_domain_translations WHERE domain_id = d.id AND locale = 'zh-CN'),
                     (SELECT name FROM navigation_domain_translations WHERE domain_id = d.id AND locale = 'en-US'),
                     (SELECT description FROM navigation_domain_translations WHERE domain_id = d.id AND locale = 'zh-CN'),
                     (SELECT description FROM navigation_domain_translations WHERE domain_id = d.id AND locale = 'en-US'),
-                    (SELECT pack_id FROM navigation_pack_ownership WHERE kind='Domain' AND code=d.domain_code)
+                    (SELECT pack_id FROM navigation_pack_ownership WHERE kind='Domain' AND code=d.domain_code),
+                    (SELECT s.manifest_json FROM navigation_pack_ownership o JOIN navigation_pack_state s ON s.pack_id = o.pack_id WHERE o.kind='Domain' AND o.code=d.domain_code)
              FROM navigation_domains d
              WHERE d.domain_code <> 'CHAT'
              ORDER BY position ASC, domain_code ASC",
         ).map_err(storage_error)?;
         statement
             .query_map([], |row| {
+                let domain_code: String = row.get(1)?;
+                let mode_raw: String = row.get(6)?;
+                let main_agent_prompt_mode =
+                    crate::domain::navigation::DomainMainAgentPromptMode::from_storage(&mode_raw)
+                        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+                let manifest_json: Option<String> = row.get(15)?;
+                let (pack_default_main_agent_prompt_mode, pack_default_main_agent_prompt) =
+                    manifest_json
+                        .as_deref()
+                        .and_then(|raw| {
+                            serde_json::from_str::<
+                                crate::application::navigation::packs::NavigationContribution,
+                            >(raw)
+                            .ok()
+                        })
+                        .and_then(|manifest| {
+                            manifest
+                                .domains
+                                .into_iter()
+                                .find(|d| d.code == domain_code)
+                                .and_then(|d| d.main_agent_prompt)
+                        })
+                        .and_then(|prompt| {
+                            let mode =
+                                crate::domain::navigation::DomainMainAgentPromptMode::from_storage(
+                                    &prompt.mode,
+                                )
+                                .ok()?;
+                            let content = prompt.content.trim().to_owned();
+                            (!content.is_empty()).then_some((Some(mode), Some(content)))
+                        })
+                        .unwrap_or((None, None));
                 Ok(NavigationDomain {
                     id: SnowflakeId::new(row.get(0)?),
-                    domain_code: row.get(1)?,
-                    provider_pack_id: row.get(12)?,
+                    domain_code,
+                    provider_pack_id: row.get(14)?,
                     built_in: row.get::<_, i64>(2)? == 1,
                     enabled: row.get::<_, i64>(3)? == 1,
                     is_default: row.get::<_, i64>(4)? == 1,
                     position: row.get(5)?,
-                    created_at: row.get(6)?,
-                    updated_at: row.get(7)?,
+                    main_agent_prompt_mode,
+                    main_agent_prompt: row.get(7)?,
+                    pack_default_main_agent_prompt_mode,
+                    pack_default_main_agent_prompt,
+                    created_at: row.get(8)?,
+                    updated_at: row.get(9)?,
                     name: LocalizedText {
-                        zh_cn: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
-                        en_us: row.get::<_, Option<String>>(9)?.unwrap_or_default(),
-                    },
-                    description: LocalizedText {
                         zh_cn: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
                         en_us: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
+                    },
+                    description: LocalizedText {
+                        zh_cn: row.get::<_, Option<String>>(12)?.unwrap_or_default(),
+                        en_us: row.get::<_, Option<String>>(13)?.unwrap_or_default(),
                     },
                 })
             })

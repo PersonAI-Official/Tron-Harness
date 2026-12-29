@@ -129,6 +129,10 @@ pub struct ChatSessionGroup {
     pub source_code: Option<String>,
     pub pending_user_input_count: u32,
     pub pending_user_input_session_codes: Vec<String>,
+    #[serde(default)]
+    pub pending_approval_count: u32,
+    #[serde(default)]
+    pub pending_approval_session_codes: Vec<String>,
     pub sessions: Vec<ChatSession>,
 }
 

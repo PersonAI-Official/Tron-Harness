@@ -149,6 +149,10 @@ pub struct ConfiguredModelProvider {
     /// Default reasoning levels for chat models that do not declare their own.
     #[serde(default)]
     pub default_reasoning_efforts: Vec<ReasoningEffort>,
+    /// Optional serialized HTTP request body limit in bytes for this provider.
+    /// `None` inherits the host global default (16 MiB).
+    #[serde(default)]
+    pub max_request_bytes: Option<usize>,
     pub models: Vec<ConfiguredProviderModel>,
     pub created_at: i64,
     pub updated_at: i64,

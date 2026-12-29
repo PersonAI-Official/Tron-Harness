@@ -257,7 +257,7 @@ pub async fn answer_user_input(
         return chat_error_response(error);
     }
     if let Err(response) = ensure_no_active_run(&state, &session_code) {
-        return response;
+        return *response;
     }
     let answers = request.answers.or_else(|| {
         request

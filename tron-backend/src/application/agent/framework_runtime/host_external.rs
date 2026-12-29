@@ -39,14 +39,14 @@ impl FrameworkHost {
         };
         let host = self.clone();
         let parent = eliteforge_agent_framework::current_continuation_parent();
-        let result = crate::app::telemetry::spawn_traced(async move {
-            let execution = host.run_external_inner(transport, context, sink, resume, registration);
-            if let Some(parent) = parent {
-                eliteforge_agent_framework::with_continuation_parent(&parent, execution).await
-            } else {
-                execution.await
-            }
-        })
+        let execution = async move {
+            // The external owner state machine stays behind a single heap seam;
+            // its inner awaits are individually below the large-future threshold.
+            Box::pin(host.run_external_inner(transport, context, sink, resume, registration)).await
+        };
+        let result = crate::application::agent::run_executor::spawn_with_continuation_parent(
+            parent, execution,
+        )
         .await
         .map_err(|error| {
             AgentInvocationError::RuntimeFailed(format!("external native owner failed: {error}"))
@@ -309,9 +309,9 @@ impl FrameworkHost {
         let parent = eliteforge_agent_framework::current_continuation_parent();
         let result = if let Some(parent) = parent {
             let started = agent
-                .start_continuation_with_output_owned::<eliteforge_agent_official_plugin_agui::AgUiStream>(
-                    request, &parent,
-                )
+                .start_continuation_with_output_owned::<
+                    eliteforge_agent_official_plugin_agui::AgUiStream,
+                >(request, &parent)
                 .await;
             drop(admission);
             match started {

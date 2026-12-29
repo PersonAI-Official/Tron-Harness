@@ -76,9 +76,8 @@ pub async fn get_provider_connection(
     State(state): State<AppState>,
     Path(provider_code): Path<String>,
 ) -> Response {
-    let provider_code = match parse_provider_code(&provider_code) {
-        Ok(provider_code) => provider_code,
-        Err(response) => return response,
+    let Some(provider_code) = parse_provider_code(&provider_code) else {
+        return provider_not_found_response();
     };
     match state.model_providers.get_connection(provider_code) {
         Ok(record) => Json(ApiResponse::success(record)).into_response(),
@@ -90,9 +89,8 @@ pub async fn list_catalog_models(
     State(state): State<AppState>,
     Path(provider_code): Path<String>,
 ) -> Response {
-    let provider_code = match parse_provider_code(&provider_code) {
-        Ok(provider_code) => provider_code,
-        Err(response) => return response,
+    let Some(provider_code) = parse_provider_code(&provider_code) else {
+        return provider_not_found_response();
     };
     match state.model_providers.list_catalog_models(provider_code) {
         Ok(records) => Json(ApiResponse::success(records)).into_response(),
@@ -104,9 +102,8 @@ pub async fn get_provider_account_balance(
     State(state): State<AppState>,
     Path(provider_code): Path<String>,
 ) -> Response {
-    let provider_code = match parse_provider_code(&provider_code) {
-        Ok(provider_code) => provider_code,
-        Err(response) => return response,
+    let Some(provider_code) = parse_provider_code(&provider_code) else {
+        return provider_not_found_response();
     };
     match state
         .model_providers
@@ -122,9 +119,8 @@ pub async fn list_sync_runs(
     State(state): State<AppState>,
     Path(provider_code): Path<String>,
 ) -> Response {
-    let provider_code = match parse_provider_code(&provider_code) {
-        Ok(provider_code) => provider_code,
-        Err(response) => return response,
+    let Some(provider_code) = parse_provider_code(&provider_code) else {
+        return provider_not_found_response();
     };
     match state.model_providers.list_sync_runs(provider_code) {
         Ok(records) => Json(ApiResponse::success(records)).into_response(),
@@ -137,9 +133,8 @@ pub async fn create_authorization_session(
     Path(provider_code): Path<String>,
     Json(request): Json<CreateAuthorizationRequest>,
 ) -> Response {
-    let provider_code = match parse_provider_code(&provider_code) {
-        Ok(provider_code) => provider_code,
-        Err(response) => return response,
+    let Some(provider_code) = parse_provider_code(&provider_code) else {
+        return provider_not_found_response();
     };
     match state
         .model_providers
@@ -158,8 +153,8 @@ pub async fn get_authorization_session(
     State(state): State<AppState>,
     Path((provider_code, session_id)): Path<(String, String)>,
 ) -> Response {
-    if let Err(response) = parse_provider_code(&provider_code) {
-        return response;
+    if parse_provider_code(&provider_code).is_none() {
+        return provider_not_found_response();
     }
     match state.model_providers.get_authorization_session(&session_id) {
         Ok(record) => Json(ApiResponse::success(record)).into_response(),
@@ -172,8 +167,8 @@ pub async fn poll_authorization_session(
     Path((provider_code, session_id)): Path<(String, String)>,
     Json(_request): Json<PollAuthorizationRequest>,
 ) -> Response {
-    if let Err(response) = parse_provider_code(&provider_code) {
-        return response;
+    if parse_provider_code(&provider_code).is_none() {
+        return provider_not_found_response();
     }
     match state
         .model_providers
@@ -210,9 +205,8 @@ pub async fn sync_provider(
     State(state): State<AppState>,
     Path(provider_code): Path<String>,
 ) -> Response {
-    let provider_code = match parse_provider_code(&provider_code) {
-        Ok(provider_code) => provider_code,
-        Err(response) => return response,
+    let Some(provider_code) = parse_provider_code(&provider_code) else {
+        return provider_not_found_response();
     };
     match state.model_providers.sync_now(provider_code).await {
         Ok(run) => Json(ApiResponse::success(run)).into_response(),
@@ -224,9 +218,8 @@ pub async fn disconnect_provider(
     State(state): State<AppState>,
     Path(provider_code): Path<String>,
 ) -> Response {
-    let provider_code = match parse_provider_code(&provider_code) {
-        Ok(provider_code) => provider_code,
-        Err(response) => return response,
+    let Some(provider_code) = parse_provider_code(&provider_code) else {
+        return provider_not_found_response();
     };
     match state.model_providers.disconnect(provider_code) {
         Ok(result) => Json(ApiResponse::success(result)).into_response(),
@@ -234,18 +227,20 @@ pub async fn disconnect_provider(
     }
 }
 
-fn parse_provider_code(value: &str) -> Result<ModelProviderCode, Response> {
-    ModelProviderCode::from_storage(value).ok_or_else(|| {
-        let locale = request_locale_from(None);
-        (
-            StatusCode::NOT_FOUND,
-            Json(ApiResponse::<EmptyData>::error(
-                "MODEL_PROVIDER_NOT_FOUND",
-                tron_i18n::t!("admin.model_providers.not_found", locale = &locale),
-            )),
-        )
-            .into_response()
-    })
+fn parse_provider_code(value: &str) -> Option<ModelProviderCode> {
+    ModelProviderCode::from_storage(value)
+}
+
+fn provider_not_found_response() -> Response {
+    let locale = request_locale_from(None);
+    (
+        StatusCode::NOT_FOUND,
+        Json(ApiResponse::<EmptyData>::error(
+            "MODEL_PROVIDER_NOT_FOUND",
+            tron_i18n::t!("admin.model_providers.not_found", locale = &locale),
+        )),
+    )
+        .into_response()
 }
 
 fn model_provider_error_response(error: ModelProviderError) -> Response {

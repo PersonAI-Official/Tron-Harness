@@ -13,9 +13,10 @@ pub(crate) use runtime::{McpRuntimeEventIdentity, RuntimeMcpWarning, SurfaceMcpI
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 
+use eliteforge_agent_official_plugin_tools_mcp::McpClient;
 use reqwest::Client;
 
 use crate::{
@@ -82,6 +83,9 @@ pub struct McpService {
     /// Profile owner used by background flows (OAuth callback, pack enable)
     /// when the caller has no request user context. Bound from `app.rs`.
     default_owner: Arc<std::sync::OnceLock<String>>,
+    /// Live MCP clients materialized by agent runs, used to cancel and close
+    /// transports immediately when a server is disabled or deleted.
+    runtime_clients: Arc<Mutex<HashMap<String, Vec<Weak<McpClient>>>>>,
 }
 
 /// Notice pushed by an MCP background flow (after an OAuth callback or a
@@ -127,6 +131,7 @@ impl McpService {
             http_client,
             notifications: Default::default(),
             default_owner: Default::default(),
+            runtime_clients: Default::default(),
         }
     }
 
@@ -355,6 +360,50 @@ impl McpService {
         self.set_platform_server_enabled(server_code, false)
     }
 
+    pub(crate) fn register_runtime_client(&self, server_code: &str, client: Weak<McpClient>) {
+        let mut clients = self
+            .runtime_clients
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        clients.retain(|_, entries| {
+            entries.retain(|entry| entry.strong_count() > 0);
+            !entries.is_empty()
+        });
+        clients
+            .entry(server_code.trim().to_string())
+            .or_default()
+            .push(client);
+    }
+
+    fn release_runtime_clients(&self, server_code: &str) {
+        let clients: Vec<McpClient> = {
+            let mut registry = self
+                .runtime_clients
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            registry
+                .remove(server_code)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|client| client.upgrade().map(|client| (*client).clone()))
+                .collect()
+        };
+        for client in &clients {
+            client.cancel();
+        }
+        if clients.is_empty() {
+            return;
+        }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        for client in clients {
+            runtime.spawn(async move {
+                let _ = client.close().await;
+            });
+        }
+    }
+
     pub async fn refresh_platform_server_health(
         &self,
         server_code: &str,
@@ -380,14 +429,13 @@ impl McpService {
         locale: &str,
     ) -> Result<PlatformMcpServerRecord, McpError> {
         let definition = self.build_server_record(command.definition, false)?;
-        let verified = self
-            .verify_server_definition(
-                &definition,
-                command.workspace_code.as_deref(),
-                user_code,
-                locale,
-            )
-            .await?;
+        let verified = Box::pin(self.verify_server_definition(
+            &definition,
+            command.workspace_code.as_deref(),
+            user_code,
+            locale,
+        ))
+        .await?;
         if verified.last_health_status == McpHealthStatus::Healthy {
             Ok(verified)
         } else {
@@ -420,14 +468,13 @@ impl McpService {
         } else {
             current
         };
-        let verified = self
-            .verify_server_definition(
-                &target,
-                command.workspace_code.as_deref(),
-                user_code,
-                locale,
-            )
-            .await?;
+        let verified = Box::pin(self.verify_server_definition(
+            &target,
+            command.workspace_code.as_deref(),
+            user_code,
+            locale,
+        ))
+        .await?;
         if should_persist {
             self.repository
                 .lock()
@@ -454,6 +501,11 @@ impl McpService {
 
     pub fn delete_platform_server(&self, server_code: &str) -> Result<McpDeleteResult, McpError> {
         let normalized_server_code = normalize_mcp_server_code(server_code)?;
+        let current = self.get_platform_server(&normalized_server_code)?;
+        if current.enabled {
+            self.set_platform_server_enabled(&normalized_server_code, false)?;
+        }
+        self.release_runtime_clients(&normalized_server_code);
         let deleted = self
             .repository
             .lock()
@@ -535,22 +587,23 @@ impl McpService {
         command: CreatePlatformMcpServerCommand,
         enabled: bool,
     ) -> Result<PlatformMcpServerRecord, McpError> {
-        let validated = validation::validate_transport_definition(
-            command.transport_kind,
-            command.url,
-            command.auth_kind,
-            command.auth_payload,
-            command.headers,
-            command.headers_variable_refs,
-            command.command,
-            command.args,
-            command.env_variable_refs,
-            command.env_passthrough_refs,
-            command.working_directory,
-            command.fallback_url,
-            command.elicitation_mode,
-            command.skills_enabled,
-        )?;
+        let validated =
+            validation::validate_transport_definition(validation::TransportDefinitionInput {
+                transport_kind: command.transport_kind,
+                url: command.url,
+                auth_kind: command.auth_kind,
+                auth_payload: command.auth_payload,
+                headers: command.headers,
+                headers_variable_refs: command.headers_variable_refs,
+                command: command.command,
+                args: command.args,
+                env_variable_refs: command.env_variable_refs,
+                env_passthrough_refs: command.env_passthrough_refs,
+                working_directory: command.working_directory,
+                fallback_url: command.fallback_url,
+                elicitation_mode: command.elicitation_mode,
+                skills_enabled: command.skills_enabled,
+            })?;
         let now = current_timestamp();
         Ok(PlatformMcpServerRecord {
             server_code: normalize_mcp_server_code(&command.server_code)?,
@@ -586,22 +639,23 @@ impl McpService {
         current: PlatformMcpServerRecord,
         command: UpdatePlatformMcpServerCommand,
     ) -> Result<PlatformMcpServerRecord, McpError> {
-        let validated = validation::validate_transport_definition(
-            command.transport_kind,
-            command.url,
-            command.auth_kind,
-            command.auth_payload,
-            command.headers,
-            command.headers_variable_refs,
-            command.command,
-            command.args,
-            command.env_variable_refs,
-            command.env_passthrough_refs,
-            command.working_directory,
-            command.fallback_url,
-            command.elicitation_mode,
-            command.skills_enabled,
-        )?;
+        let validated =
+            validation::validate_transport_definition(validation::TransportDefinitionInput {
+                transport_kind: command.transport_kind,
+                url: command.url,
+                auth_kind: command.auth_kind,
+                auth_payload: command.auth_payload,
+                headers: command.headers,
+                headers_variable_refs: command.headers_variable_refs,
+                command: command.command,
+                args: command.args,
+                env_variable_refs: command.env_variable_refs,
+                env_passthrough_refs: command.env_passthrough_refs,
+                working_directory: command.working_directory,
+                fallback_url: command.fallback_url,
+                elicitation_mode: command.elicitation_mode,
+                skills_enabled: command.skills_enabled,
+            })?;
         // A reachable endpoint keeps its cached discovery: protocol version and
         // the skills preview only become stale when the URL/transport/command
         // changes or skills are switched off. Never tie this to OAuth state.
@@ -766,6 +820,10 @@ impl McpService {
             ..current
         };
         repository.upsert_platform_server(&updated)?;
+        drop(repository);
+        if !enabled {
+            self.release_runtime_clients(&normalized_server_code);
+        }
         Ok(updated)
     }
 

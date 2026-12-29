@@ -3,7 +3,7 @@ use super::{
     service::*,
 };
 use crate::{
-    application::skill::SkillRegistryService,
+    application::skill::{ApprovedArtifactInstall, SkillRegistryService},
     domain::{assistant_memory::*, skill::RegistrySkillListQuery},
 };
 
@@ -13,6 +13,17 @@ pub struct SkillAuthoringContext {
     pub creator_markdown: Option<String>,
     pub creator_files: Vec<SkillArtifactFile>,
 }
+
+pub struct SkillAuthoringRequest<'a> {
+    pub user: &'a str,
+    pub batch_code: &'a str,
+    pub skill_name: &'a str,
+    pub session: &'a str,
+    pub source_codes: &'a [String],
+    pub assignment_scope: SkillAssignmentScope,
+    pub target_agent_codes: &'a [String],
+}
+
 impl AssistantMemoryService {
     pub fn begin_skill_authoring(
         &self,
@@ -27,15 +38,15 @@ impl AssistantMemoryService {
             .iter()
             .map(|source| source.source_code.clone())
             .collect::<Vec<_>>();
-        self.begin_skill_authoring_for_sources(
+        self.begin_skill_authoring_for_sources(SkillAuthoringRequest {
             user,
             batch_code,
             skill_name,
             session,
-            &sources,
-            SkillAssignmentScope::AllAgents,
-            &[],
-        )
+            source_codes: &sources,
+            assignment_scope: SkillAssignmentScope::AllAgents,
+            target_agent_codes: &[],
+        })
     }
     fn normalize_assignment(
         &self,
@@ -77,14 +88,17 @@ impl AssistantMemoryService {
     }
     pub fn begin_skill_authoring_for_sources(
         &self,
-        user: &str,
-        batch_code: &str,
-        skill_name: &str,
-        session: &str,
-        source_codes: &[String],
-        assignment_scope: SkillAssignmentScope,
-        target_agent_codes: &[String],
+        request: SkillAuthoringRequest<'_>,
     ) -> Result<SkillAuthoringContext, AssistantMemoryError> {
+        let SkillAuthoringRequest {
+            user,
+            batch_code,
+            skill_name,
+            session,
+            source_codes,
+            assignment_scope,
+            target_agent_codes,
+        } = request;
         let (assignment_scope, target_agent_codes) =
             self.normalize_assignment(assignment_scope, target_agent_codes)?;
         if skill_name == "skill-creator"
@@ -275,13 +289,12 @@ impl AssistantMemoryService {
                 .map_err(|e| AssistantMemoryError::Storage(e.to_string()))?;
             let artifact = temporary.path().join("artifact");
             materialize_artifact(&artifact, &candidate.files)?;
-            if let Err(error) = std::fs::rename(&artifact, &stage) {
-                if !stage.exists()
-                    || artifact_hash(&read_artifact(&stage)?)? != candidate.artifact_hash
+            if let Err(error) = std::fs::rename(&artifact, &stage)
+                && (!stage.exists()
+                    || artifact_hash(&read_artifact(&stage)?)? != candidate.artifact_hash)
                 {
                     return Err(AssistantMemoryError::Storage(error.to_string()));
                 }
-            }
         }
         self.repository
             .lock()
@@ -428,11 +441,11 @@ impl AssistantMemoryService {
         let mut repository = self.repository.lock().unwrap();
         let previous = repository.get_candidate(code)?;
         check_request(&previous, user, revision, hash)?;
-        if !matches!(
+        let reviewable = matches!(
             previous.status,
             SkillCandidateStatus::PendingApproval | SkillCandidateStatus::ValidationFailed
-        ) && !(previous.status == SkillCandidateStatus::RevisionRequested && !revise)
-        {
+        ) || (previous.status == SkillCandidateStatus::RevisionRequested && !revise);
+        if !reviewable {
             return Err(AssistantMemoryError::Conflict);
         }
         let mut candidate = previous.clone();
@@ -489,15 +502,17 @@ impl AssistantMemoryService {
             .lock()
             .unwrap()
             .save_candidate(Some(&previous), &candidate)?;
-        let installed = self.skills.install_approved_artifact(
-            &candidate.skill_name,
-            &candidate.files,
-            candidate.base_artifact_hash.as_deref(),
-            hash,
-            candidate.assignment_scope,
-            &candidate.target_agent_codes,
-            candidate.operation == CandidateOperation::Update,
-        );
+        let installed = self
+            .skills
+            .install_approved_artifact(ApprovedArtifactInstall {
+                name: &candidate.skill_name,
+                files: &candidate.files,
+                expected_base: candidate.base_artifact_hash.as_deref(),
+                approved_hash: hash,
+                assignment_scope: candidate.assignment_scope,
+                target_agent_codes: &candidate.target_agent_codes,
+                preserve_existing_assignments: candidate.operation == CandidateOperation::Update,
+            });
         let old = candidate.clone();
         candidate.updated_at = now();
         match installed {

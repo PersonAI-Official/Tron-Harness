@@ -90,8 +90,8 @@ impl SystemConfigService {
             }
         }
 
-        if saving_order {
-            if let Some(providers) = next_value
+        if saving_order
+            && let Some(providers) = next_value
                 .get_mut("shortTermMemory")
                 .and_then(|memory| memory.get_mut("context"))
                 .and_then(|context| context.get_mut("providers"))
@@ -105,10 +105,9 @@ impl SystemConfigService {
                     ),
                 );
             }
-        }
 
-        if saving_shares {
-            if let Some(context) = next_value
+        if saving_shares
+            && let Some(context) = next_value
                 .get_mut("shortTermMemory")
                 .and_then(|memory| memory.get_mut("context"))
                 .and_then(serde_yaml::Value::as_mapping_mut)
@@ -132,7 +131,6 @@ impl SystemConfigService {
                     }
                 }
             }
-        }
         let next_yaml = serde_yaml::to_string(&next_value)
             .map_err(|error| SystemConfigError::InvalidYaml(error.to_string()))?;
         parse_yaml(&next_yaml, path)?;

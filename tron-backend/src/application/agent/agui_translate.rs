@@ -94,6 +94,7 @@ pub fn translate_protocol_events(
         "agent.session_title_generation_failed" => "tron.session.title_generation_failed",
         "agent.mcp.warning" => "tron.mcp.runtime.warning",
         "agent.mcp.elicitation_requested" => "tron.mcp.elicitation_requested",
+        "agent.mcp.elicitation_resolved" => "tron.mcp.elicitation_resolved",
         "agent.mcp.step_up_auth_required" => "tron.mcp.step_up_auth_required",
         _ => return Vec::new(),
     };

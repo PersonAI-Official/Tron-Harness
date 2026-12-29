@@ -609,12 +609,11 @@ impl AgentAguiStreamService {
             }
             return Ok(());
         }
-        if let Some(store) = self.replay_store.as_ref() {
-            if let Err(error) = store.append_protocol_event(&stream_key, event) {
+        if let Some(store) = self.replay_store.as_ref()
+            && let Err(error) = store.append_protocol_event(&stream_key, event) {
                 store.record_delivery_failure(&stream_key, &error);
                 return Err(AgentAguiStreamError::ReplayWriteFailed(error));
             }
-        }
         let notify = {
             let buffer = self
                 .protocol_buffer
@@ -690,11 +689,10 @@ fn merge_protocol_events(
     let mut merged = Vec::new();
     for event in stored_events.into_iter().chain(memory_events) {
         // Repeated content is valid. Only a durable event identity is a dedup key.
-        if let Some(key) = protocol_event_identity(&event) {
-            if !seen.insert(key) {
+        if let Some(key) = protocol_event_identity(&event)
+            && !seen.insert(key) {
                 continue;
             }
-        }
         merged.push(event);
     }
     merged

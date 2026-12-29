@@ -503,8 +503,8 @@ impl AgentManagementService {
             if error.is_some() {
                 continue;
             }
-            if let Some(category) = &record.category {
-                if !known.contains(&category.code)
+            if let Some(category) = &record.category
+                && !known.contains(&category.code)
                     && (record.source.plugin_id.is_some() || record.source.pack_id.is_some())
                 {
                     *error = Some(format!(
@@ -512,7 +512,6 @@ impl AgentManagementService {
                         category.code
                     ));
                 }
-            }
         }
         Ok(errors)
     }

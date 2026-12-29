@@ -346,6 +346,10 @@ agent-capability-check agent-harness-check: harness-capability-check
 be-check:
 	$(CARGO) check --manifest-path "$(BACKEND_MANIFEST)"
 
+.PHONY: be-lint
+be-lint:
+	$(CARGO) clippy --manifest-path "$(BACKEND_MANIFEST)" --lib --bins --no-deps -- -D warnings -D clippy::large_futures
+
 # Translations are compiled into the binaries, so a missing key is a
 # runtime-visible defect that `cargo check` cannot catch. CI runs this too.
 .PHONY: be-i18n-check

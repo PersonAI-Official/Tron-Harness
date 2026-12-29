@@ -185,7 +185,7 @@ impl AutomationRepository for SqliteAutomationRepositorySql<'_> {
         automation: &Automation,
         draft: &AutomationExecutionDraft,
     ) -> Result<Option<AutomationExecutionRecord>, AutomationError> {
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self
             .connection, TransactionBehavior::Immediate)
             .map_err(storage_error)?;
         let next_id = next_id_in_transaction(&tx)?;
@@ -244,7 +244,7 @@ impl AutomationRepository for SqliteAutomationRepositorySql<'_> {
         session_code: &str,
     ) -> Result<(), AutomationError> {
         let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(
-            &self.connection,
+            self.connection,
             TransactionBehavior::Immediate,
         )
         .map_err(storage_error)?;
@@ -274,7 +274,7 @@ impl AutomationRepository for SqliteAutomationRepositorySql<'_> {
         finished_at: &str,
     ) -> Result<usize, AutomationError> {
         let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(
-            &self.connection,
+            self.connection,
             TransactionBehavior::Immediate,
         )
         .map_err(storage_error)?;
@@ -343,7 +343,7 @@ impl AutomationRepository for SqliteAutomationRepositorySql<'_> {
         finished_at: &str,
     ) -> Result<Option<Vec<AutomationExecutionRecord>>, AutomationError> {
         let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(
-            &self.connection,
+            self.connection,
             TransactionBehavior::Immediate,
         )
         .map_err(storage_error)?;
@@ -475,7 +475,7 @@ impl AutomationRepository for SqliteAutomationRepositorySql<'_> {
         finished_at: &str,
     ) -> Result<(), AutomationError> {
         let effective_summary = summary;
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self
             .connection, TransactionBehavior::Immediate)
             .map_err(storage_error)?;
         let changed = tx
@@ -524,7 +524,7 @@ impl AutomationRepository for SqliteAutomationRepositorySql<'_> {
         execution_code: &str,
         deleted_at: &str,
     ) -> Result<AutomationExecutionRecord, AutomationError> {
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self
             .connection, TransactionBehavior::Immediate)
             .map_err(storage_error)?;
         let deleted = tx
@@ -603,7 +603,7 @@ impl AutomationRepository for SqliteAutomationRepositorySql<'_> {
 
     fn delete_automation(&mut self, automation_code: &str) -> Result<(), AutomationError> {
         let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(
-            &self.connection,
+            self.connection,
             TransactionBehavior::Immediate,
         )
         .map_err(storage_error)?;

@@ -131,16 +131,13 @@ pub(super) fn answers_from_parts(
             metadata: Some(metadata),
             ..
         } = part
-        {
-            if kind == "tron_interaction_response" {
-                if let Some(values) = metadata.get("resume") {
+            && kind == "tron_interaction_response"
+                && let Some(values) = metadata.get("resume") {
                     entries.extend(
                         serde_json::from_value::<Vec<ChatResumeEntry>>(values.clone())
                             .map_err(|_| invalid("invalid native resume entries"))?,
                     );
                 }
-            }
-        }
     }
     Ok(entries)
 }
@@ -178,7 +175,7 @@ pub(super) async fn apply_answers(
         records.push((id, value, record));
     }
     if let Some(run) = logical_run {
-        ensure_waiting(&agent, session, run).await?;
+        ensure_waiting(agent, session, run).await?;
     }
     // Validate the whole batch before saving any answer. Native stores enforce answer CAS.
     for (id, mut value, record) in records {

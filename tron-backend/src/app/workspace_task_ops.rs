@@ -7,7 +7,7 @@ use crate::{
         assistant::workspace_tasks::{WorkspaceTaskAnswer, WorkspaceTaskOps},
         chat::{
             ChatResumeEntry, CreateChatSessionCommand, SendChatMessageCommand,
-            model_resolution::prepare_send_model_with_host,
+            SendMessageContext, model_resolution::prepare_send_model_with_host,
         },
         task::TaskService,
     },
@@ -321,6 +321,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
             system_model_id: task.model_code.clone(),
             reasoning_effort: None,
             page_context: None,
+            navigation_domain_code: None,
             limits: None,
             tools: Vec::new(),
             attachments: Vec::new(),
@@ -472,6 +473,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
             system_model_id: task.model_code.clone(),
             reasoning_effort: None,
             page_context: None,
+            navigation_domain_code: None,
             limits: None,
             tools: Vec::new(),
             attachments: Vec::new(),
@@ -567,10 +569,13 @@ async fn dispatch_workspace_task_run(
             .send_background_message(
                 &session_code_for_task,
                 request,
-                resolved_model,
-                Some(user_code),
-                locale,
-                agent_service,
+                SendMessageContext {
+                    resolved_model,
+                    user_code: Some(user_code),
+                    locale: Some(locale),
+                    llm_runtime: None,
+                    agent: agent_service,
+                },
                 &presentation,
                 Some(admitted),
             )

@@ -371,10 +371,9 @@ impl BusinessTransaction<'_> {
 }
 impl Drop for BusinessTransaction<'_> {
     fn drop(&mut self) {
-        if !self.finished {
-            if let Err(error) = self.rollback_inner() {
+        if !self.finished
+            && let Err(error) = self.rollback_inner() {
                 tracing::error!("business transaction rollback failed: {error}");
             }
-        }
     }
 }

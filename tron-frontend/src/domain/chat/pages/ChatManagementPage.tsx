@@ -20,6 +20,7 @@ import { useChatSubagents } from "../hooks/useChatSubagents";
 import { useTabPanelRegistry, useTabPanelScopeId } from "@/shared/layout/content/TabPanelRegistry";
 import { useOpenRightSidebar } from "@/shared/hooks/useOpenRightSidebar";
 import { useFileTabsStore } from "@/store/fileTabsStore";
+import { useNavigationStore } from "@/store/navigationStore";
 import { useTabVisibility } from "@/components/editable-tabs";
 import { AgentTerminalSessionContext } from "../terminal/AgentTerminalToolCard";
 import { AgentTerminalTab } from "../terminal/AgentTerminalPanel";
@@ -2523,10 +2524,12 @@ export function ChatManagementPage() {
     attachments: ChatMessageAttachment[],
   ): SendChatMessageInput | null {
     if (savingExecutionMode || !selectedModel || !selectedModel.enabled) return null;
+    const selectedDomainCode = useNavigationStore.getState().selectedDomainCode;
     const input: SendChatMessageInput = {
       agentCode: effectiveAgentCode,
       clientCapabilities: { userInputRequests: true },
       content,
+      navigationDomainCode: selectedDomainCode || null,
       taskCode: session.taskCode,
       workspaceCode: session.workspaceCode,
     };

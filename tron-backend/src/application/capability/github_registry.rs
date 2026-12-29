@@ -831,12 +831,11 @@ impl GitHubCapabilityRegistry {
         };
         let mut outcome = self.get_index(false).await?;
         let mut found = find_registry_release(&outcome.index, pack_id, version);
-        if found.is_none() {
-            if let Ok(refreshed) = self.get_index(true).await {
+        if found.is_none()
+            && let Ok(refreshed) = self.get_index(true).await {
                 outcome = refreshed;
                 found = find_registry_release(&outcome.index, pack_id, version);
             }
-        }
         let (pack, release) = found.ok_or(CapabilityCenterError::ReleaseUnavailable)?;
         if let Some(pinned) = expected_sha256
             && !release.sha256.eq_ignore_ascii_case(pinned)
@@ -2750,7 +2749,7 @@ fn prune_zip_cache(cache_dir: &Path, keep: &Path) {
         }
     }
     if files.len() >= MAX_CACHED_ZIPS {
-        files.sort_by(|a, b| b.0.cmp(&a.0));
+        files.sort_by_key(|entry| std::cmp::Reverse(entry.0));
         for (_, path) in files.into_iter().skip(MAX_CACHED_ZIPS - 1) {
             let _ = std::fs::remove_file(path);
         }

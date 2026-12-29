@@ -32,6 +32,9 @@ pub fn tool_record_to_effective_tool(record: ToolCatalogRecord) -> EffectiveTool
     }
 }
 
+// The app bootstrap supplies the full service set through this public entry;
+// changing its signature would require coordinated edits outside the agent scope.
+#[allow(clippy::too_many_arguments)]
 pub fn register_default_agent_tools(
     registry: &ToolRegistry,
     workspaces: WorkspaceService,
@@ -48,17 +51,19 @@ pub fn register_default_agent_tools(
     topics: TopicService,
 ) -> Result<(), ToolError> {
     let mut tools: Vec<std::sync::Arc<dyn Tool>> = platform_tools::platform_business_tools(
-        workspaces,
-        automations,
-        tasks,
-        skills,
-        variables,
-        resources.clone(),
-        prompts,
-        mcp,
-        chats,
-        projects,
-        topics,
+        platform_tools::PlatformToolServices {
+            workspaces,
+            automations,
+            tasks,
+            skills,
+            variables,
+            resources: resources.clone(),
+            prompts,
+            mcp,
+            chats,
+            projects,
+            topics,
+        },
     );
     tools.extend(coding_tools::coding_domain_tools(resources.clone()));
     tools.extend(productivity_tools::tools(resources.clone()));

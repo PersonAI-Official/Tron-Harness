@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import type { McpStepUpAuthLabels } from "@personai/agent-ui-chat-core";
+import { McpStepUpAuthCard as SharedMcpStepUpAuthCard } from "@personai/agent-ui-chat-react";
 import { useToast } from "@/components/ui/toast";
 import { startPlatformMcpOAuth } from "@/domain/mcp/api/mcpApi";
 import { startAuthorization } from "@/domain/settings/api/externalAccountApi";
@@ -17,21 +16,10 @@ export interface McpStepUpAuthCardProps {
   onDismiss: () => void;
 }
 
-function isOpenableUrl(raw: string | null | undefined) {
-  if (!raw) return false;
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Chat-side `403 insufficient_scope` follow-up: shows the missing scopes and
- * starts the matching browser authorization in one click. External-account
- * bindings reuse the account authorization flow; Mcp OAuth uses the MCP
- * server's OAuth 2.1 discovery entry.
+ * Thin Tron host wrapper around `@personai/agent-ui-chat-react`'s
+ * `McpStepUpAuthCard`. Owns OAuth session startup, polling, browser opening,
+ * i18n labels, and toasts.
  */
 export function McpStepUpAuthCard({
   request,
@@ -46,11 +34,56 @@ export function McpStepUpAuthCard({
   const abortRef = useRef<AbortController | null>(null);
   const isMcpOAuth =
     request.accountKind === "mcp_oauth" || request.providerId.startsWith("mcp:");
-  const serverLabel = request.serverName ?? request.serverCode;
 
-  useEffect(() => () => {
-    abortRef.current?.abort();
-  }, []);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+    },
+    [],
+  );
+
+  const labels = useMemo<McpStepUpAuthLabels>(
+    () => ({
+      ariaLabel: t("chat.mcpStepUp.ariaLabel", "Additional MCP authorization"),
+      title: t("chat.mcpStepUp.title", "Additional MCP authorization"),
+      badge: t("chat.mcpStepUp.badge", "403 insufficient_scope"),
+      source: (server) =>
+        t("chat.mcpStepUp.source", "From MCP server {{server}}", { server }),
+      missingScopes: t("chat.mcpStepUp.missingScopes", "Missing permissions"),
+      openLink: t(
+        "chat.mcpStepUp.openLink",
+        "Open the authorization page again",
+      ),
+      later: t("chat.mcpStepUp.later", "Later"),
+      authorizing: t(
+        "chat.mcpStepUp.authorizing",
+        "Waiting for authorization...",
+      ),
+      authorize: t("chat.mcpStepUp.authorize", "Grant missing permissions"),
+      authorizeFailed: t(
+        "chat.mcpStepUp.startFailed",
+        "The additional authorization could not be started.",
+      ),
+      popupBlocked: t(
+        "chat.mcpStepUp.popupBlocked",
+        "The browser page could not be opened. Use the link below to continue.",
+      ),
+    }),
+    [t],
+  );
+
+  async function handleOpenUrl(url: string): Promise<boolean> {
+    const opened = await openExternalUrlInSystemBrowser(url);
+    if (!opened) {
+      toast.warning(
+        t(
+          "chat.mcpStepUp.popupBlocked",
+          "The browser page could not be opened. Use the link below to continue.",
+        ),
+      );
+    }
+    return opened;
+  }
 
   async function authorize() {
     if (busy) return;
@@ -60,8 +93,8 @@ export function McpStepUpAuthCard({
       setError(
         t(
           "chat.mcpStepUp.missingProvider",
-          "This authorization request is missing its provider reference."
-        )
+          "This authorization request is missing its provider reference.",
+        ),
       );
       return;
     }
@@ -69,8 +102,8 @@ export function McpStepUpAuthCard({
       setError(
         t(
           "chat.mcpStepUp.missingServer",
-          "This authorization request is missing the MCP server code."
-        )
+          "This authorization request is missing the MCP server code.",
+        ),
       );
       return;
     }
@@ -82,7 +115,7 @@ export function McpStepUpAuthCard({
       const session = isMcpOAuth
         ? await startPlatformMcpOAuth(
             request.serverCode ?? "",
-            request.missingScopes.length > 0 ? request.missingScopes : undefined
+            request.missingScopes.length > 0 ? request.missingScopes : undefined,
           )
         : await startAuthorization({
             providerId: request.providerId,
@@ -93,19 +126,14 @@ export function McpStepUpAuthCard({
       if (controller.signal.aborted) return;
       if (!session.authorizeUrl) {
         throw new Error(
-          t("chat.mcpStepUp.startFailed", "The additional authorization could not be started.")
+          t(
+            "chat.mcpStepUp.startFailed",
+            "The additional authorization could not be started.",
+          ),
         );
       }
       setAuthorizeUrl(session.authorizeUrl);
-      const opened = await openExternalUrlInSystemBrowser(session.authorizeUrl);
-      if (!opened) {
-        toast.warning(
-          t(
-            "chat.mcpStepUp.popupBlocked",
-            "The browser page could not be opened. Use the link below to continue."
-          )
-        );
-      }
+      await handleOpenUrl(session.authorizeUrl);
       const result = await waitForOAuthAuthorization(session.sessionId, {
         signal: controller.signal,
         expiresAt: session.expiresAt,
@@ -115,20 +143,23 @@ export function McpStepUpAuthCard({
         toast.success(
           t(
             "chat.mcpStepUp.completed",
-            "Additional permissions granted. Retry the MCP operation to continue."
-          )
+            "Additional permissions granted. Retry the MCP operation to continue.",
+          ),
         );
         onResolved();
       } else if (result === "EXPIRED") {
         setError(
           t(
             "chat.mcpStepUp.expired",
-            "The authorization session expired. Start the authorization again."
-          )
+            "The authorization session expired. Start the authorization again.",
+          ),
         );
       } else {
         setError(
-          t("chat.mcpStepUp.failed", "The additional authorization did not complete.")
+          t(
+            "chat.mcpStepUp.failed",
+            "The additional authorization did not complete.",
+          ),
         );
       }
     } catch (reason) {
@@ -136,7 +167,10 @@ export function McpStepUpAuthCard({
         setError(
           reason instanceof Error && reason.message
             ? reason.message
-            : t("chat.mcpStepUp.startFailed", "The additional authorization could not be started.")
+            : t(
+                "chat.mcpStepUp.startFailed",
+                "The additional authorization could not be started.",
+              ),
         );
       }
     } finally {
@@ -151,96 +185,15 @@ export function McpStepUpAuthCard({
   }
 
   return (
-    <Card
-      size="sm"
-      role="region"
-      aria-label={t("chat.mcpStepUp.ariaLabel", "Additional MCP authorization required")}
-      data-theme-part="mcp-step-up-auth-card"
-      className="mx-1 mb-2 w-[calc(100%-0.5rem)] overflow-hidden py-0"
-    >
-      <CardContent className="max-h-[min(50dvh,24rem)] space-y-3 overflow-y-auto p-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold leading-5 text-[var(--color-on-surface)]">
-                {t("chat.mcpStepUp.title", "Additional authorization required")}
-              </h3>
-              <Badge variant="warning">
-                {t("chat.mcpStepUp.badge", "403 insufficient_scope")}
-              </Badge>
-            </div>
-            <p className="text-xs leading-5 text-[var(--color-on-surface-variant)]">
-              {serverLabel
-                ? t("chat.mcpStepUp.source", "From MCP server {{server}}", { server: serverLabel })
-                : null}
-              {serverLabel && request.providerId ? " · " : null}
-              {request.providerId ? (
-                <span className="break-all font-mono">{request.providerId}</span>
-              ) : null}
-            </p>
-          </div>
-        </div>
-
-        {request.message ? (
-          <p className="whitespace-pre-wrap break-words text-sm leading-6 text-[var(--color-on-surface)]">
-            {request.message}
-          </p>
-        ) : null}
-
-        {request.missingScopes.length > 0 ? (
-          <div className="space-y-1.5">
-            <p className="text-xs font-medium uppercase tracking-[0.04em] text-[var(--color-on-surface-variant)]">
-              {t("chat.mcpStepUp.missingScopes", "Missing permissions")}
-            </p>
-            <ul className="space-y-1">
-              {request.missingScopes.map((scope) => (
-                <li
-                  key={scope}
-                  className="break-all rounded bg-[var(--color-surface-container-low)] px-2 py-1 font-mono text-xs leading-5 text-[var(--color-on-surface)]"
-                >
-                  {scope}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {authorizeUrl && isOpenableUrl(authorizeUrl) ? (
-          <p className="break-all text-xs leading-5">
-            <a
-              href={authorizeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[var(--color-accent)] underline underline-offset-2"
-            >
-              {t("chat.mcpStepUp.openLink", "Open the authorization page again")}
-            </a>
-          </p>
-        ) : null}
-
-        {error ? (
-          <p role="alert" className="break-words text-xs leading-5 text-[var(--color-error)]">
-            {error}
-          </p>
-        ) : null}
-
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={dismiss}>
-            {t("chat.mcpStepUp.later", "Later")}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={busy}
-            aria-busy={busy}
-            onClick={() => { void authorize(); }}
-          >
-            {busy
-              ? t("chat.mcpStepUp.authorizing", "Waiting for authorization...")
-              : t("chat.mcpStepUp.authorize", "Grant missing permissions")}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <SharedMcpStepUpAuthCard
+      request={request}
+      authorizeUrl={authorizeUrl}
+      busy={busy}
+      error={error}
+      labels={labels}
+      onAuthorize={authorize}
+      onOpenUrl={handleOpenUrl}
+      onDismiss={dismiss}
+    />
   );
 }

@@ -242,7 +242,6 @@ impl SessionImportWriter {
                     }
                 }
 
-                let link_id = link_id;
                 let link_workspace = params.workspace_code.clone();
                 let link_user_code = params.user_code.clone();
                 let link_directory_code = directory_code.map(str::to_owned);

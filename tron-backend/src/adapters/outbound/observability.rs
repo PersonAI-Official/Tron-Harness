@@ -88,8 +88,8 @@ fn span(mut s: TelemetrySpan) -> TraceSpan {
             crate::application::short_term_memory::redact_sensitive_text(message),
         );
     }
-    if s.name == "db.sqlite.business" {
-        if let Some(file) = s.attributes.get("code.file.path") {
+    if s.name == "db.sqlite.business"
+        && let Some(file) = s.attributes.get("code.file.path") {
             let module = file
                 .split("/sqlite/")
                 .last()
@@ -104,7 +104,6 @@ fn span(mut s: TelemetrySpan) -> TraceSpan {
                     .unwrap_or("?")
             );
         }
-    }
     TraceSpan {
         span_id: s.span_id,
         parent_span_id: s.parent_span_id,

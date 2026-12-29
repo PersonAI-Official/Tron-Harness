@@ -2,12 +2,21 @@ const fs = require("node:fs");
 const path = require("node:path");
 const entrySceneCss = fs.readFileSync(path.join(__dirname, "entry-scene.css"), "utf8");
 const { startupArtwork } = require("./startup-art.cjs");
+const {
+  DEFAULT_STARTUP_LOCALE,
+  STARTUP_MESSAGES,
+  normalizeStartupLocale,
+  translateStartupMessage,
+} = require("./startup-i18n.cjs");
 
 const escape = (value) =>
   String(value)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
+
+const escapeAttr = (value) =>
+  escape(value).replace(/"/g, "&quot;");
 
 // Keep these boot-time colors aligned with the built-in default skin. The
 // standalone data URL cannot load the frontend's theme assets before startup.
@@ -24,12 +33,75 @@ function paletteVariables(palette) {
   return Object.entries(palette).map(([key, value]) => `--${key}:${value};`).join("");
 }
 
-function startupDetails(initialNextIndex, copyLabel, copiedLabel) {
+function startupDetails(initialNextIndex, initialLocale, defaultLocale, messages) {
   const details = document.querySelector("details");
   const trigger = details.querySelector("summary");
   const logNode = document.getElementById("tron-startup-logs");
   const copyBtn = document.getElementById("tron-copy-logs");
+  const messageNode = document.getElementById("tron-startup-message");
+  const localeButtons = Array.from(document.querySelectorAll("[data-locale-option]"));
   let nextIndex = initialNextIndex;
+  let currentLocale = messages[initialLocale] ? initialLocale : defaultLocale;
+  let copyTimer = null;
+
+  const t = (key, params = {}) => {
+    const dict = messages[currentLocale] || messages[defaultLocale];
+    const fallback = messages[defaultLocale] || {};
+    const template = dict[key] ?? fallback[key] ?? key;
+    return String(template).replace(/\{\{(\w+)\}\}/g, (_, name) =>
+      Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : ""
+    );
+  };
+
+  const applyLocale = (nextLocale) => {
+    if (!messages[nextLocale]) return;
+    currentLocale = nextLocale;
+    document.documentElement.lang = nextLocale;
+    document.title = t("startup.pageTitle");
+
+    for (const el of document.querySelectorAll("[data-i18n]")) {
+      el.textContent = t(el.dataset.i18n);
+    }
+    for (const el of document.querySelectorAll("[data-i18n-aria-label]")) {
+      el.setAttribute("aria-label", t(el.dataset.i18nAriaLabel));
+    }
+    for (const el of document.querySelectorAll("[data-i18n-title]")) {
+      el.setAttribute("title", t(el.dataset.i18nTitle));
+    }
+    if (messageNode && messageNode.dataset.i18nKey) {
+      let params = {};
+      try {
+        params = messageNode.dataset.i18nParams ? JSON.parse(messageNode.dataset.i18nParams) : {};
+      } catch {
+        params = {};
+      }
+      messageNode.textContent = t(messageNode.dataset.i18nKey, params);
+    }
+    if (logNode && logNode.dataset.empty === "1") {
+      logNode.textContent = t("startup.logs.empty");
+    }
+    if (copyBtn) {
+      if (copyTimer) {
+        clearTimeout(copyTimer);
+        copyTimer = null;
+      }
+      copyBtn.textContent = t("startup.logs.copy");
+    }
+    for (const btn of localeButtons) {
+      const active = btn.dataset.localeOption === nextLocale;
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      btn.classList.toggle("active", active);
+    }
+  };
+
+  for (const btn of localeButtons) {
+    btn.addEventListener("click", () => {
+      const nextLocale = btn.dataset.localeOption;
+      if (!nextLocale || nextLocale === currentLocale) return;
+      applyLocale(nextLocale);
+      window.tronStartup?.setLocale?.(nextLocale);
+    });
+  }
 
   if (logNode) {
     logNode.scrollTop = logNode.scrollHeight;
@@ -63,8 +135,12 @@ function startupDetails(initialNextIndex, copyLabel, copiedLabel) {
         document.execCommand("copy");
         selection?.removeAllRanges();
       }
-      copyBtn.textContent = copiedLabel;
-      setTimeout(() => { copyBtn.textContent = copyLabel; }, 1500);
+      copyBtn.textContent = t("startup.logs.copied");
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyTimer = null;
+        copyBtn.textContent = t("startup.logs.copy");
+      }, 1500);
     });
   }
 
@@ -79,18 +155,33 @@ function startupDetails(initialNextIndex, copyLabel, copiedLabel) {
   });
 }
 
-function startupPageHtml({ message, dataDir, logPath, logs = [], logOffset = 0, locale = "en", theme = "light", failed = false }) {
-  const zh = locale.startsWith("zh");
+function startupPageHtml({
+  message = "",
+  messageKey = "",
+  messageParams = {},
+  dataDir,
+  logPath,
+  logs = [],
+  logOffset = 0,
+  locale = DEFAULT_STARTUP_LOCALE,
+  theme = "light",
+  failed = false,
+}) {
+  const currentLocale = normalizeStartupLocale(locale);
+  const t = (key, params = {}) => translateStartupMessage(currentLocale, key, params);
   const initialLogs = Array.isArray(logs) ? logs : [];
   const nextIndex = logOffset + initialLogs.length;
-  const copyLabel = zh ? "复制日志" : "Copy";
-  const copiedLabel = zh ? "已复制" : "Copied";
-  const emptyLogLabel = zh ? "正在等待启动日志输出…" : "Waiting for startup logs…";
-  const keychainTitle = zh ? "需要授权系统密钥管理" : "System Keychain Authorization Required";
-  const keychainDesc = zh ? "请在系统弹窗中允许访问，以安全加载你的凭据。" : "Please allow access in the system prompt to securely load your credentials.";
+  const statusProgressKey = failed ? "startup.progress.failed" : "startup.progress.loading";
+  const statusLabelKey = failed ? "startup.details.failedLabel" : "startup.details.statusLabel";
+  const resolvedMessage = messageKey ? t(messageKey, messageParams) : message;
+  const messageI18nAttrs = messageKey
+    ? ` data-i18n-key="${escapeAttr(messageKey)}" data-i18n-params="${escapeAttr(JSON.stringify(messageParams || {}))}"`
+    : "";
+  const isEn = currentLocale === "en-US";
+  const isZh = currentLocale === "zh-CN";
   return `<!doctype html>
-<html lang="${zh ? "zh-CN" : "en"}">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TRON Harness</title>
+<html lang="${escapeAttr(currentLocale)}">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(t("startup.pageTitle"))}</title>
 <style>
 ${entrySceneCss}
 :root { ${paletteVariables(startupPalette(theme))} color-scheme:${theme === "light" ? "light" : "dark"}; font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--background); color:var(--foreground); }
@@ -106,7 +197,12 @@ body::before { content:""; position:fixed; inset:0 0 auto; height:40px; z-index:
 .keychain-notice-title { margin:0; color:var(--foreground); font-size:13px; font-weight:500; line-height:1.35; }
 .keychain-notice-desc { margin:0; color:var(--muted); font-size:11.5px; line-height:1.45; }
 .message { color:var(--foreground); font-size:12px; line-height:1.7; max-height:120px; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap; user-select:text; -webkit-user-select:text; }
-.footer { margin-top:auto; padding-top:90px; animation:appear 900ms 550ms both; }
+.footer { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:auto; padding-top:90px; animation:appear 900ms 550ms both; }
+.lang-switch { display:inline-flex; align-items:center; gap:2px; padding:2px; border-radius:999px; border:1px solid color-mix(in srgb,var(--outline) 65%,transparent); background:color-mix(in srgb,var(--background) 70%,transparent); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+.lang-btn { appearance:none; border:0; background:transparent; color:var(--muted); font:inherit; font-size:11px; line-height:1; height:22px; padding:0 9px; border-radius:999px; cursor:pointer; transition:color 180ms,background 180ms; }
+.lang-btn:hover { color:var(--foreground); }
+.lang-btn.active { color:var(--primary); background:color-mix(in srgb,var(--primary) 12%,transparent); font-weight:500; }
+.lang-btn:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
 details { position:relative; width:fit-content; color:var(--muted); font-size:11px; }
 summary { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px 0 6px; margin-left:-6px; border-radius:999px; cursor:pointer; list-style:none; transition:color 180ms,background 180ms; }
 summary::-webkit-details-marker { display:none; }
@@ -130,19 +226,24 @@ code { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:11p
 <div class="tron-entry-atmosphere" aria-hidden="true"><canvas class="tron-entry-weave"></canvas></div>
 <main class="startup tron-entry-layout">
 <section class="intro">
-<h1 class="tron-entry-brand" aria-label="TRON Harness"><span aria-hidden="true">TRON</span><span aria-hidden="true">Harness</span></h1>
-<div class="tron-entry-progress"${failed ? ' data-failed="true"' : ""} role="status" aria-label="${zh ? (failed ? "启动失败" : "正在加载") : (failed ? "Startup failed" : "Loading")}"></div>
-${failed ? "" : `<aside class="keychain-notice" role="note" aria-label="${keychainTitle}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg><div class="keychain-notice-body"><p class="keychain-notice-title">${keychainTitle}</p><p class="keychain-notice-desc">${keychainDesc}</p></div></aside>`}
+<h1 class="tron-entry-brand" aria-label="${escapeAttr(t("startup.pageTitle"))}"><span aria-hidden="true">TRON</span><span aria-hidden="true">Harness</span></h1>
+<div class="tron-entry-progress"${failed ? ' data-failed="true"' : ""} role="status" data-i18n-aria-label="${statusProgressKey}" aria-label="${escapeAttr(t(statusProgressKey))}"></div>
+${failed ? "" : `<aside class="keychain-notice" role="note" data-i18n-aria-label="startup.keychain.title" aria-label="${escapeAttr(t("startup.keychain.title"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg><div class="keychain-notice-body"><p class="keychain-notice-title" data-i18n="startup.keychain.title">${escape(t("startup.keychain.title"))}</p><p class="keychain-notice-desc" data-i18n="startup.keychain.description">${escape(t("startup.keychain.description"))}</p></div></aside>`}
 </section>
 <div class="footer">
-<details${failed ? " open" : ""}><summary aria-label="${zh ? "启动日志" : "Startup logs"}" title="${zh ? "查看启动日志" : "View startup logs"}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.2v.2"/></svg><span>${zh ? "启动日志" : "Startup logs"}</span></summary><div class="meta" role="region" aria-label="${zh ? "启动详情" : "Startup details"}">
-<p class="meta-title">${zh ? "启动详情" : "Startup details"}</p>
-<div><div class="meta-label"><span>${failed ? (zh ? "启动失败" : "Startup failed") : (zh ? "启动状态" : "Startup status")}</span></div><div class="message" role="${failed ? "alert" : "status"}">${escape(message)}</div></div>
-<div><div class="meta-label"><span>${zh ? "实时日志" : "Live logs"}</span><button type="button" id="tron-copy-logs" class="copy-btn">${copyLabel}</button></div><pre id="tron-startup-logs" class="logs"${initialLogs.length === 0 ? ' data-empty="1"' : ""}>${initialLogs.length > 0 ? escape(initialLogs.join("\n")) : escape(emptyLogLabel)}</pre></div>
-<div><div class="meta-label"><span>${zh ? "数据目录" : "Data directory"}</span></div><code>${escape(dataDir)}</code></div>
-<div><div class="meta-label"><span>${zh ? "日志文件" : "Log file"}</span></div><code>${escape(logPath)}</code></div>
-</div></details></div></main>
-<script>(${startupArtwork.toString()})(document.querySelector(".tron-entry-weave"));(${startupDetails.toString()})(${JSON.stringify(nextIndex)}, ${JSON.stringify(copyLabel)}, ${JSON.stringify(copiedLabel)});</script>
+<details${failed ? " open" : ""}><summary data-i18n-aria-label="startup.logs.trigger" data-i18n-title="startup.logs.triggerTitle" aria-label="${escapeAttr(t("startup.logs.trigger"))}" title="${escapeAttr(t("startup.logs.triggerTitle"))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.2v.2"/></svg><span data-i18n="startup.logs.trigger">${escape(t("startup.logs.trigger"))}</span></summary><div class="meta" role="region" data-i18n-aria-label="startup.details.title" aria-label="${escapeAttr(t("startup.details.title"))}">
+<p class="meta-title" data-i18n="startup.details.title">${escape(t("startup.details.title"))}</p>
+<div><div class="meta-label"><span data-i18n="${statusLabelKey}">${escape(t(statusLabelKey))}</span></div><div id="tron-startup-message" class="message" role="${failed ? "alert" : "status"}"${messageI18nAttrs}>${escape(resolvedMessage)}</div></div>
+<div><div class="meta-label"><span data-i18n="startup.details.liveLogs">${escape(t("startup.details.liveLogs"))}</span><button type="button" id="tron-copy-logs" class="copy-btn" data-i18n="startup.logs.copy">${escape(t("startup.logs.copy"))}</button></div><pre id="tron-startup-logs" class="logs"${initialLogs.length === 0 ? ' data-empty="1"' : ""}>${initialLogs.length > 0 ? escape(initialLogs.join("\n")) : escape(t("startup.logs.empty"))}</pre></div>
+<div><div class="meta-label"><span data-i18n="startup.details.dataDir">${escape(t("startup.details.dataDir"))}</span></div><code>${escape(dataDir)}</code></div>
+<div><div class="meta-label"><span data-i18n="startup.details.logFile">${escape(t("startup.details.logFile"))}</span></div><code>${escape(logPath)}</code></div>
+</div></details>
+<div class="lang-switch" role="group" data-i18n-aria-label="startup.language.groupLabel" aria-label="${escapeAttr(t("startup.language.groupLabel"))}">
+<button type="button" class="lang-btn${isEn ? " active" : ""}" data-locale-option="en-US" aria-pressed="${isEn ? "true" : "false"}" data-i18n="startup.language.en-US" data-i18n-aria-label="startup.language.en-US.aria" aria-label="${escapeAttr(t("startup.language.en-US.aria"))}">${escape(t("startup.language.en-US"))}</button>
+<button type="button" class="lang-btn${isZh ? " active" : ""}" data-locale-option="zh-CN" aria-pressed="${isZh ? "true" : "false"}" data-i18n="startup.language.zh-CN" data-i18n-aria-label="startup.language.zh-CN.aria" aria-label="${escapeAttr(t("startup.language.zh-CN.aria"))}">${escape(t("startup.language.zh-CN"))}</button>
+</div>
+</div></main>
+<script>(${startupArtwork.toString()})(document.querySelector(".tron-entry-weave"));(${startupDetails.toString()})(${JSON.stringify(nextIndex)}, ${JSON.stringify(currentLocale)}, ${JSON.stringify(DEFAULT_STARTUP_LOCALE)}, ${JSON.stringify(STARTUP_MESSAGES)});</script>
 </body></html>`;
 }
 module.exports = { startupPageHtml, startupPalette };

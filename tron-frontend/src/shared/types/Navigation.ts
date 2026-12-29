@@ -1,6 +1,7 @@
 export type NavigationMenuType = "Group" | "Internal" | "ExternalLink" | "Widget" | "PackPage";
 export type NavigationMenuSource = "BuiltIn" | "Custom" | "CapabilityPack";
 export type NavigationMenuChildDisplay = "Inline" | "Flyout";
+export type DomainMainAgentPromptMode = "Inherit" | "Append" | "Override";
 
 export interface NavigationLocalizedText {
   "zh-CN": string;
@@ -44,6 +45,10 @@ export interface NavigationAdminDomain {
   enabled: boolean;
   isDefault: boolean;
   position: number;
+  mainAgentPromptMode: DomainMainAgentPromptMode;
+  mainAgentPrompt: string;
+  packDefaultMainAgentPromptMode?: DomainMainAgentPromptMode | null;
+  packDefaultMainAgentPrompt?: string | null;
   createdAt: number;
   updatedAt: number;
 }

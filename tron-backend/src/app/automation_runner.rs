@@ -7,7 +7,7 @@ use crate::{
         automation::{AutomationExecutionRunner, AutomationService},
         chat::{
             ChatSendError, ChatService, CreateChatSessionCommand, SendChatMessageCommand,
-            model_resolution::prepare_send_model_with_host,
+            SendMessageContext, model_resolution::prepare_send_model_with_host,
         },
         model::ModelService,
     },
@@ -33,6 +33,8 @@ pub(super) struct MainAgentAutomationRunner {
 }
 
 impl MainAgentAutomationRunner {
+    // DI constructor mirroring the runner's fields; its call site is src/app.rs, outside this task's scope.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         framework: crate::application::agent::FrameworkHost,
         automations: AutomationService,
@@ -56,16 +58,31 @@ impl MainAgentAutomationRunner {
     }
 }
 
+/// Services shared by the dispatch task and one automation execution run.
+struct AutomationRunnerDeps {
+    framework: crate::application::agent::FrameworkHost,
+    automations: AutomationService,
+    chats: ChatService,
+    presentation: AgentAguiStreamService,
+    agent_management: AgentManagementService,
+    models: ModelService,
+    model_providers: crate::application::model_provider::ModelProviderService,
+    agent: AgentInvocationService,
+}
+
 impl AutomationExecutionRunner for MainAgentAutomationRunner {
     fn dispatch(&self, automation: Automation, execution: AutomationExecutionRecord) {
         let automations = self.automations.clone();
-        let chats = self.chats.clone();
-        let presentation = self.presentation.clone();
-        let agent_management = self.agent_management.clone();
-        let models = self.models.clone();
-        let model_providers = self.model_providers.clone();
-        let agent = self.agent.clone();
-        let framework = self.framework.clone();
+        let runner = AutomationRunnerDeps {
+            framework: self.framework.clone(),
+            automations: automations.clone(),
+            chats: self.chats.clone(),
+            presentation: self.presentation.clone(),
+            agent_management: self.agent_management.clone(),
+            models: self.models.clone(),
+            model_providers: self.model_providers.clone(),
+            agent: self.agent.clone(),
+        };
         crate::app::telemetry::spawn_traced(async move {
             use opentelemetry::{
                 Context, KeyValue,
@@ -80,7 +97,7 @@ impl AutomationExecutionRunner for MainAgentAutomationRunner {
             } else {
                 Context::current()
             };
-            let telemetry = match framework.telemetry().await {
+            let telemetry = match runner.framework.telemetry().await {
                 Ok(telemetry) => telemetry,
                 Err(error) => {
                     tracing::error!(?error, "Automation tracing unavailable");
@@ -111,20 +128,12 @@ impl AutomationExecutionRunner for MainAgentAutomationRunner {
             let log_span = tracing::info_span!("automation.execute", trace_id=%ids.trace_id(), span_id=%ids.span_id());
             tracing::info!(trace_id=%ids.trace_id(), span_id=%ids.span_id(), automation_code=%automation.automation_code,
                 execution_code=%execution.execution_code, "Automation execution started");
-            let result = run_automation_with_main_agent(
-                automation.clone(),
-                execution.clone(),
-                framework,
-                automations.clone(),
-                chats,
-                presentation,
-                agent_management,
-                models,
-                model_providers,
-                agent,
+            // Keep the execution chain off the spawned task's stack frame.
+            let result = Box::pin(
+                run_automation_with_main_agent(automation.clone(), execution.clone(), runner)
+                .instrument(log_span)
+                .with_context(context.clone()),
             )
-            .instrument(log_span)
-            .with_context(context.clone())
             .await;
             if matches!(&result, Err(AutomationRunError::Failed(_))) {
                 context
@@ -189,15 +198,18 @@ impl From<String> for AutomationRunError {
 async fn run_automation_with_main_agent(
     automation: Automation,
     execution: AutomationExecutionRecord,
-    framework: crate::application::agent::FrameworkHost,
-    automations: AutomationService,
-    chats: ChatService,
-    presentation: AgentAguiStreamService,
-    agent_management: AgentManagementService,
-    models: ModelService,
-    model_providers: crate::application::model_provider::ModelProviderService,
-    agent: AgentInvocationService,
+    runner: AutomationRunnerDeps,
 ) -> Result<AutomationRunResult, AutomationRunError> {
+    let AutomationRunnerDeps {
+        framework,
+        automations,
+        chats,
+        presentation,
+        agent_management,
+        models,
+        model_providers,
+        agent,
+    } = runner;
     let Some(previous) = automations
         .prepare_serial_execution(&automation.automation_code, &execution.execution_code)
         .map_err(|error| {
@@ -302,6 +314,7 @@ async fn run_automation_with_main_agent(
         system_model_id: resolved_runtime.system_model_id.clone(),
         reasoning_effort: None,
         page_context: None,
+        navigation_domain_code: None,
         limits: None,
         tools: Vec::new(),
         attachments: Vec::new(),
@@ -335,10 +348,13 @@ async fn run_automation_with_main_agent(
         .send_background_message(
             &session.session_code,
             request,
-            model,
-            None,
-            AUTOMATION_LOCALE.to_owned(),
-            agent,
+            SendMessageContext {
+                resolved_model: model,
+                user_code: None,
+                locale: Some(AUTOMATION_LOCALE.to_owned()),
+                llm_runtime: None,
+                agent,
+            },
             &presentation,
             None,
         )

@@ -5,31 +5,34 @@ version = "0.1.0-nightly"
 edition = "2024"
 publish = false
 
-[dependencies]
-eliteforge-agent-connector = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-connector-github = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-connector-gitlab = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-connector-gitee = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-capability-official-auto-routing = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-auto-routing = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-capability-official-personai = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-tools-web = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-tools-media = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-tools-discovery = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-goal = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-react = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+[lints.clippy]
+large_futures = "warn"
 
-eliteforge-agent-official-plugin-otel = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0", features = ["runtime"] }
-eliteforge-agent-official-plugin-otel-collector = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+[dependencies]
+eliteforge-agent-connector = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-connector-github = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-connector-gitlab = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-connector-gitee = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-capability-official-auto-routing = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-auto-routing = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-capability-official-personai = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-tools-web = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-tools-media = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-tools-discovery = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-goal = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-react = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+
+eliteforge-agent-official-plugin-otel = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0", features = ["runtime"] }
+eliteforge-agent-official-plugin-otel-collector = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
 opentelemetry = { version = "=0.32.0", default-features = false, features = ["trace", "metrics"] }
-eliteforge-agent-official-plugin-a2ui = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-skills = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-plugin-core = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-agui = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-memory = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-model-http = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-tools-human = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-capability-official-local-first = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0", default-features = false, features = ["external"] }
+eliteforge-agent-official-plugin-a2ui = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-skills = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-plugin-core = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-agui = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-memory = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-model-http = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-tools-human = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-capability-official-local-first = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0", default-features = false, features = ["external"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 tracing-appender = "0.2.5"
@@ -38,24 +41,24 @@ sysinfo = { version = "0.37.2", default-features = false, features = ["system"] 
 async-trait = "0.1"
 tokio-util = "0.7"
 futures-util = "0.3"
-eliteforge-agent-official-plugin-tools-mcp = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-oauth2 = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-tools-http = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-tools-agents = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-official-plugin-tools-mcp = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-oauth2 = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-tools-http = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-tools-agents = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
 tron-harness-capability = { path = "crates/tron-harness-capability" }
 tron-i18n = { path = "crates/i18n" }
 tron-remote-pack = { path = "crates/tron-remote-pack" }
-eliteforge-agent-remote-protocol = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-remote-rpc = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-remote-server = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-capability-official-remote-access = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-capability-official-development = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-core = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-external-account = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-framework = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0", default-features = false }
-eliteforge-agent-capability-runtime = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0", features = ["wasm-runtime"] }
-eliteforge-agent-official-plugin-tools-local = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
-eliteforge-agent-official-plugin-storage-local = { git = "https://gitee.com/person-ai/eliteforge-agent-framework.git", tag = "1.1.0" }
+eliteforge-agent-remote-protocol = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-remote-rpc = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-remote-server = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-capability-official-remote-access = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-capability-official-development = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-core = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-external-account = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-framework = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0", default-features = false }
+eliteforge-agent-capability-runtime = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0", features = ["wasm-runtime"] }
+eliteforge-agent-official-plugin-tools-local = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
+eliteforge-agent-official-plugin-storage-local = { git = "https://github.com/PersonAI-Official/eliteforge-agent-framework.git", tag = "1.2.0" }
 aes-gcm = "0.10"
 axum = { version = "0.8", features = ["multipart"] }
 async-stream = "0.3"

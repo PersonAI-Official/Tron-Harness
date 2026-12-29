@@ -10,12 +10,13 @@ use crate::{
     },
     domain::{
         agent::{
-            AgentExecutionScope, AgentMessage, AgentModelConfig, AgentPromptPrefixSource,
-            AgentRunContext, AgentRunLimits, AgentRuntimeType, AutoModelRouteContext,
-            EffectiveSkill, EffectiveTool, EffectiveVariable, ToolRegistry,
+            AgentExecutionScope, AgentKind, AgentMessage, AgentModelConfig, AgentPageContext,
+            AgentPromptPrefixSource, AgentRunContext, AgentRunLimits, AgentRuntimeType,
+            AutoModelRouteContext, EffectiveSkill, EffectiveTool, EffectiveVariable, ToolRegistry,
         },
+        chat::ChatMessageAttachment,
         prompt::PromptRuntimeProvider,
-        workspace::WorkspaceStatus,
+        workspace::{WorkspaceDetail, WorkspaceStatus},
     },
     shared::{event_bus::EventBusHandle, locale::SupportedLocale},
 };
@@ -33,7 +34,7 @@ use super::{
         agent_kind_for_runtime, map_agent_error, normalize_optional, required_runtime_command_name,
         runtime_type_label,
     },
-    short_term_memory::activate_short_term_memory,
+    short_term_memory::{ShortTermMemoryActivation, activate_short_term_memory},
 };
 
 const MAIN_AGENT_CODE: &str = "main-agent";
@@ -54,7 +55,7 @@ fn managed_system_prompt(
             }
         }
     }
-    Ok(render_builtin_system_prompt(catalog_key, runtime_values)?)
+    render_builtin_system_prompt(catalog_key, runtime_values)
 }
 
 /// Render the bundled body when no managed prompt record is available, so the
@@ -203,6 +204,7 @@ pub(crate) struct AgentRunContextBuilder {
     tool_registry: Arc<ToolRegistry>,
     short_term_memory: Option<ShortTermMemoryService>,
     prompt_service: Option<PromptService>,
+    navigation: Option<crate::application::navigation::NavigationService>,
     auto_model_route: Option<AutoModelRouteContext>,
     model_router: Option<crate::application::model_router::AgentModelRouter>,
     directory_inspector:
@@ -231,6 +233,14 @@ impl AgentRunContextBuilder {
         assistants: Option<crate::application::assistant::AssistantService>,
     ) -> Self {
         self.assistant_work_context = assistants;
+        self
+    }
+
+    pub(crate) fn with_navigation(
+        mut self,
+        navigation: Option<crate::application::navigation::NavigationService>,
+    ) -> Self {
+        self.navigation = navigation;
         self
     }
 
@@ -273,6 +283,9 @@ impl AgentRunContextBuilder {
         &self.management
     }
 
+    // Called by the invocation service and the app bootstrap outside this scope;
+    // a parameter struct would require coordinated edits outside the agent scope.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         workspaces: WorkspaceService,
         variables: VariableService,
@@ -304,18 +317,77 @@ impl AgentRunContextBuilder {
             tool_registry,
             short_term_memory,
             prompt_service,
+            navigation: None,
             auto_model_route,
             model_router: None,
             directory_inspector,
         }
     }
 
-    pub(crate) async fn prepare(
+    /// Entry point for run preparation. The returned future is boxed at this
+    /// subsystem boundary so every caller (orchestrator, collaboration, goal
+    /// attachment) only carries a pointer to the preparation state machine.
+    pub(crate) fn prepare(
+        &self,
+        command: AgentInvocationCommand,
+        user_code: Option<String>,
+        locale: Option<String>,
+    ) -> impl std::future::Future<Output = Result<PreparedAgentRun, AgentInvocationError>> + Send + '_
+    {
+        Box::pin(self.prepare_inner(command, user_code, locale))
+    }
+
+    /// Three-stage preparation keeps the inner future compact:
+    /// 1. synchronous validation/resolution (`prepare_sync_inputs`),
+    /// 2. MCP tool materialization (the only await whose inputs are the
+    ///    already-validated `PreparedSyncInputs`),
+    /// 3. synchronous prompt/context assembly (`assemble_prepared_run`),
+    ///    followed by the small headless-session adoption probe.
+    async fn prepare_inner(
         &self,
         command: AgentInvocationCommand,
         user_code: Option<String>,
         locale: Option<String>,
     ) -> Result<PreparedAgentRun, AgentInvocationError> {
+        let mut inputs = self.prepare_sync_inputs(command, user_code, locale)?;
+        let variable_values = inputs
+            .variables
+            .iter()
+            .map(|variable| (variable.key.clone(), variable.value.clone()))
+            .collect::<HashMap<_, _>>();
+        let warning_context = McpWarningPublishContext {
+            run_code: &inputs.run_code,
+            conversation_code: inputs.requested_conversation_code.as_deref(),
+            workspace_code: &inputs.workspace_code,
+            user_code: inputs.user_code.as_deref(),
+            agent_kind: inputs.agent_kind,
+            model: &inputs.model,
+            task_code: inputs.requested_task_code.as_deref(),
+            interactive: inputs.interactive_mcp_run,
+            locale: &inputs.locale,
+        };
+        // MCP materialization is the one heavy await in preparation; keep its
+        // state machine off `prepare`'s own future so the carried validated
+        // inputs (and therefore every `prepare` caller) stay compact.
+        Box::pin(self.materialize_mcp_tools(
+            &mut inputs.tool_access,
+            &variable_values,
+            &warning_context,
+        ))
+        .await?;
+        let draft = self.assemble_prepared_run(inputs)?;
+        Box::pin(finalize_prepared_run(draft)).await
+    }
+
+    /// Synchronous half of preparation: validation and resolution that need no
+    /// async MCP materialization. The returned value is the compact state that
+    /// crosses the MCP await boundary.
+    fn prepare_sync_inputs(
+        &self,
+        command: AgentInvocationCommand,
+        user_code: Option<String>,
+        locale: Option<String>,
+    ) -> Result<PreparedSyncInputs, AgentInvocationError> {
         let AgentInvocationCommand {
             run_code: requested_run_code,
             prompt: requested_prompt,
@@ -331,6 +403,7 @@ impl AgentRunContextBuilder {
             tools: requested_tools,
             attachments: requested_attachments,
             page_context,
+            navigation_domain_code,
             supports_user_input_requests,
             transcript_input_kind,
             transcript_input_metadata,
@@ -408,7 +481,7 @@ impl AgentRunContextBuilder {
         eliteforge_agent_core::RunId::parse_str(&run_code)
             .map_err(|_| AgentInvocationError::RuntimeFailed("runCode must be a UUID".into()))?;
         let leases = self.tool_registry.framework_lease_guard(&run_code);
-        let mut tool_access = self.resolve_tool_access(
+        let tool_access = self.resolve_tool_access(
             workspace_code,
             &resolved_agent.agent_code,
             &locale,
@@ -440,10 +513,6 @@ impl AgentRunContextBuilder {
             sensitive: variable.is_sensitive,
         })
         .collect::<Vec<_>>();
-        let variable_values = variables
-            .iter()
-            .map(|variable| (variable.key.clone(), variable.value.clone()))
-            .collect::<HashMap<_, _>>();
         let skills = if matches!(resolved_agent.runtime_type, AgentRuntimeType::React) {
             self.skills
                 .effective_agent_skills(&resolved_agent.agent_code)
@@ -478,22 +547,125 @@ impl AgentRunContextBuilder {
         // MCP elicitation; unattended/headless runs must use fallback endpoints.
         let interactive_mcp_run =
             supports_user_input_requests && requested_conversation_code.is_some();
-        self.materialize_mcp_tools(
-            &mut tool_access,
-            &variable_values,
-            &McpWarningPublishContext {
-                run_code: &run_code,
-                conversation_code: requested_conversation_code.as_deref(),
-                workspace_code: workspace_code,
-                user_code: user_code.as_deref(),
-                agent_kind,
-                model: &model,
-                task_code: requested_task_code.as_deref(),
-                interactive: interactive_mcp_run,
-                locale: &locale,
-            },
-        )
-        .await?;
+        Ok(PreparedSyncInputs {
+            prompt,
+            workspace_code: workspace_code.to_owned(),
+            workspace,
+            execution_workspace,
+            execution_scope_override,
+            page_context,
+            navigation_domain_code,
+            requested_attachments,
+            requested_conversation_code,
+            requested_task_code,
+            requested_system_agent_session_id: normalize_optional(
+                requested_system_agent_session_id,
+            ),
+            supports_user_input_requests,
+            interactive_mcp_run,
+            user_code,
+            resolved_agent,
+            model,
+            model_code,
+            agent_kind,
+            locale,
+            run_code,
+            leases,
+            tool_access,
+            limits,
+            variables,
+            skills,
+            autonomous_goal,
+            transcript_input_kind,
+            transcript_input_metadata,
+        })
+    }
+
+    /// Synchronous half of preparation after MCP tool materialization: builds
+    /// the complete run context, messages, prompt prefixes and memory snapshot.
+    /// The headless-session adoption probe is returned as a pending candidate so
+    /// the caller can await it without keeping the whole preparation state
+    /// machine alive across the MCP await.
+    fn apply_navigation_domain_prompt(
+        &self,
+        agent_code: &str,
+        base_guidance: Option<String>,
+        navigation_domain_code: Option<&str>,
+    ) -> Option<String> {
+        if !agent_code.eq_ignore_ascii_case(MAIN_AGENT_CODE) {
+            return base_guidance;
+        }
+        let Some(domain_code) = navigation_domain_code
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
+        else {
+            return base_guidance;
+        };
+        let Some(navigation) = self.navigation.as_ref() else {
+            return base_guidance;
+        };
+        let Ok(domain) = navigation.get_domain(domain_code) else {
+            return base_guidance;
+        };
+        if !domain.enabled {
+            return base_guidance;
+        }
+        let custom = domain.main_agent_prompt.trim();
+        match domain.main_agent_prompt_mode {
+            crate::domain::navigation::DomainMainAgentPromptMode::Inherit => base_guidance,
+            crate::domain::navigation::DomainMainAgentPromptMode::Append if !custom.is_empty() => {
+                let block = format!(
+                    "## Active Domain Instructions ({})\n\n{}",
+                    domain.domain_code, custom
+                );
+                Some(match base_guidance {
+                    Some(base) if !base.trim().is_empty() => format!("{base}\n\n{block}"),
+                    _ => block,
+                })
+            }
+            crate::domain::navigation::DomainMainAgentPromptMode::Override
+                if !custom.is_empty() =>
+            {
+                Some(custom.to_owned())
+            }
+            _ => base_guidance,
+        }
+    }
+
+    fn assemble_prepared_run(
+        &self,
+        inputs: PreparedSyncInputs,
+    ) -> Result<PreparedRunDraft, AgentInvocationError> {
+        let PreparedSyncInputs {
+            prompt,
+            workspace_code,
+            workspace,
+            execution_workspace,
+            execution_scope_override,
+            page_context,
+            navigation_domain_code,
+            requested_attachments,
+            requested_conversation_code,
+            requested_task_code,
+            requested_system_agent_session_id,
+            supports_user_input_requests,
+            interactive_mcp_run: _,
+            user_code,
+            resolved_agent,
+            model,
+            model_code,
+            agent_kind,
+            locale,
+            run_code,
+            leases,
+            tool_access,
+            limits,
+            variables,
+            skills,
+            autonomous_goal,
+            transcript_input_kind,
+            transcript_input_metadata,
+        } = inputs;
         let tool_assignment =
             tool_access
                 .policy
@@ -563,7 +735,7 @@ impl AgentRunContextBuilder {
         if matches!(resolved_agent.runtime_type, AgentRuntimeType::React) {
             let guidance = if workspace.is_some() && !self.platform_scope {
                 self.management
-                    .current_internal_agent_guidance(workspace_code, &resolved_agent.agent_code)
+                    .current_internal_agent_guidance(&workspace_code, &resolved_agent.agent_code)
             } else {
                 self.management
                     .platform_internal_agent_policy(&resolved_agent.agent_code)
@@ -574,6 +746,11 @@ impl AgentRunContextBuilder {
             .map_err(|_| {
                 AgentInvocationError::RuntimeFailed("internal agent config load failed".into())
             })?;
+            let guidance = self.apply_navigation_domain_prompt(
+                &resolved_agent.agent_code,
+                guidance,
+                navigation_domain_code.as_deref(),
+            );
             if let Some(guidance) = guidance {
                 messages.push(
                     AgentMessage::system(guidance)
@@ -661,8 +838,6 @@ impl AgentRunContextBuilder {
             .as_ref()
             .and_then(|scope| scope.branch_name.clone());
         let task_code = requested_task_code;
-        let requested_system_agent_session_id =
-            normalize_optional(requested_system_agent_session_id);
         let mut context = AgentRunContext {
             tool_execution_mode: if autonomous_goal {
                 crate::domain::agent::ToolExecutionMode::AutoApprove
@@ -726,8 +901,8 @@ impl AgentRunContextBuilder {
         if let Some(host) = &self.framework_host {
             host.prepare_working_directory(&mut context)
                 .map_err(AgentInvocationError::RuntimeNotStarted)?;
-            if context.agent_kind == crate::domain::agent::AgentKind::SystemCli {
-                if let (Some(service), Some(project), Some(user)) = (
+            if context.agent_kind == crate::domain::agent::AgentKind::SystemCli
+                && let (Some(service), Some(project), Some(user)) = (
                     host.topics(),
                     context.execution_scope.project_code.as_deref(),
                     context.user_code.as_deref(),
@@ -739,27 +914,20 @@ impl AgentRunContextBuilder {
                         }
                     });
                 }
-            }
         }
         let runtime_selection = runtime_selection_for_agent(
             &resolved_agent,
             context.execution_scope.local_directory.clone(),
         )?;
-        let requested_system_agent_session_id = if matches!(
+        // Only DshHeadless runs probe whether an inherited native session can be
+        // adopted; all other runtimes keep the requested session id as-is.
+        let headless_session_probe = matches!(
             runtime_selection,
             RuntimeAdapterSelection::DshHeadless { .. }
-        ) {
-            if let Some(session_id) = requested_system_agent_session_id {
-                let probe_id = session_id.clone();
-                let adoptable = tokio::task::spawn_blocking(move || {
-                    crate::application::session_import::providers::dsh::is_headless_adoptable_session(&probe_id)
-                })
-                .await
-                .unwrap_or(true);
-                adoptable.then_some(session_id)
-            } else {
-                None
-            }
+        )
+        .then(|| requested_system_agent_session_id.clone());
+        let requested_system_agent_session_id = if headless_session_probe.is_some() {
+            None
         } else {
             requested_system_agent_session_id
         };
@@ -771,9 +939,9 @@ impl AgentRunContextBuilder {
             let index = context.messages.len().saturating_sub(1);
             std::sync::Arc::make_mut(&mut context.messages).insert(index, message);
         }
-        if context.agent_kind == crate::domain::agent::AgentKind::React {
-            if let Some(inspector) = &self.directory_inspector {
-                if let Some(message) = crate::application::agent::project_instructions_message(
+        if context.agent_kind == crate::domain::agent::AgentKind::React
+            && let Some(inspector) = &self.directory_inspector
+                && let Some(message) = crate::application::agent::project_instructions_message(
                     &context.execution_scope,
                     inspector.as_ref(),
                 )
@@ -784,37 +952,104 @@ impl AgentRunContextBuilder {
                     let index = context.messages.len().saturating_sub(1);
                     std::sync::Arc::make_mut(&mut context.messages).insert(index, message);
                 }
-            }
-        }
-        activate_short_term_memory(
-            self.short_term_memory.as_ref(),
-            &mut context,
-            &runtime_selection,
-            requested_conversation_code.as_deref(),
-            &resolved_agent.agent_code,
-            &prompt,
+        activate_short_term_memory(ShortTermMemoryActivation {
+            short_term_memory: self.short_term_memory.as_ref(),
+            context: &mut context,
+            runtime_selection: &runtime_selection,
+            requested_conversation_code: requested_conversation_code.as_deref(),
+            agent_code: &resolved_agent.agent_code,
+            prompt: &prompt,
             prompt_prefix_messages,
             prompt_prefix_sources,
-            Some(user_prompt_message),
-            transcript_input_kind.as_deref(),
-            transcript_input_metadata,
-        )?;
+            user_prompt_message: Some(user_prompt_message),
+            input_kind: transcript_input_kind.as_deref(),
+            input_metadata: transcript_input_metadata,
+        })?;
 
-        Ok(PreparedAgentRun {
-            leases,
-            run_code,
-            conversation_code: context.conversation_code.clone(),
-            workspace_code: context.workspace_code.clone(),
-            user_code,
-            task_code,
-            agent_code: resolved_agent.agent_code,
-            objective: prompt,
-            model_code,
-            requested_system_agent_session_id,
-            runtime_selection,
-            context,
+        Ok(PreparedRunDraft {
+            run: PreparedAgentRun {
+                leases,
+                run_code,
+                conversation_code: context.conversation_code.clone(),
+                workspace_code: context.workspace_code.clone(),
+                user_code,
+                task_code,
+                agent_code: resolved_agent.agent_code,
+                objective: prompt,
+                model_code,
+                requested_system_agent_session_id,
+                runtime_selection,
+                context,
+            },
+            headless_session_probe,
         })
     }
+}
+
+/// Validated invocation inputs produced before the MCP materialization await.
+struct PreparedSyncInputs {
+    prompt: String,
+    workspace_code: String,
+    workspace: Option<WorkspaceDetail>,
+    execution_workspace: Option<WorkspaceDetail>,
+    execution_scope_override: Option<AgentExecutionScope>,
+    page_context: Option<AgentPageContext>,
+    navigation_domain_code: Option<String>,
+    requested_attachments: Vec<ChatMessageAttachment>,
+    requested_conversation_code: Option<String>,
+    requested_task_code: Option<String>,
+    requested_system_agent_session_id: Option<String>,
+    supports_user_input_requests: bool,
+    interactive_mcp_run: bool,
+    user_code: Option<String>,
+    resolved_agent: ResolvedAgentRuntime,
+    model: AgentModelConfig,
+    model_code: String,
+    agent_kind: AgentKind,
+    locale: String,
+    run_code: String,
+    leases: crate::application::agent::tool_framework::FrameworkLeaseGuard,
+    tool_access: PreparedToolAccess,
+    limits: AgentRunLimits,
+    variables: Vec<EffectiveVariable>,
+    skills: Vec<EffectiveSkill>,
+    autonomous_goal: bool,
+    transcript_input_kind: Option<String>,
+    transcript_input_metadata: Option<serde_json::Value>,
+}
+
+/// Synchronously assembled run, with the headless-session adoption probe still
+/// pending. `headless_session_probe` is `Some(candidate)` only for
+/// `DshHeadless` runs; every other run has its session id already resolved.
+struct PreparedRunDraft {
+    run: PreparedAgentRun,
+    headless_session_probe: Option<Option<String>>,
+}
+
+async fn finalize_prepared_run(
+    draft: PreparedRunDraft,
+) -> Result<PreparedAgentRun, AgentInvocationError> {
+    let PreparedRunDraft {
+        mut run,
+        headless_session_probe,
+    } = draft;
+    if let Some(candidate) = headless_session_probe {
+        run.requested_system_agent_session_id = adopt_headless_session(candidate).await;
+    }
+    Ok(run)
+}
+
+/// A DshHeadless run may inherit a native session id only when that session can
+/// actually be adopted; the probe reads provider state off the async runtime.
+async fn adopt_headless_session(candidate: Option<String>) -> Option<String> {
+    let session_id = candidate?;
+    let probe_id = session_id.clone();
+    let adoptable = tokio::task::spawn_blocking(move || {
+        crate::application::session_import::providers::dsh::is_headless_adoptable_session(&probe_id)
+    })
+    .await
+    .unwrap_or(true);
+    adoptable.then_some(session_id)
 }
 
 fn resolve_invocation_agent(
@@ -839,6 +1074,7 @@ fn resolve_invocation_model(
         AgentRuntimeType::CodexExec
         | AgentRuntimeType::CodexAppServer
         | AgentRuntimeType::DshHeadless
+        | AgentRuntimeType::AgyHeadless
         | AgentRuntimeType::OpenCodeRun
         | AgentRuntimeType::OpenCodeServe
         | AgentRuntimeType::OpenCodeAcp => {
@@ -865,6 +1101,10 @@ fn runtime_selection_for_agent(
             working_directory: local_directory,
         }),
         AgentRuntimeType::DshHeadless => Ok(RuntimeAdapterSelection::DshHeadless {
+            command_name: required_runtime_command_name(resolved_agent)?,
+            working_directory: local_directory,
+        }),
+        AgentRuntimeType::AgyHeadless => Ok(RuntimeAdapterSelection::AgyHeadless {
             command_name: required_runtime_command_name(resolved_agent)?,
             working_directory: local_directory,
         }),

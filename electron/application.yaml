@@ -49,6 +49,7 @@ resource:
 systemAgents:
   codexCommand: codex
   opencodeCommand: opencode
+  agyCommand: agy
 
 modelInvocation:
   defaultOutputTokens: 16384

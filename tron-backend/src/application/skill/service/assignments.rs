@@ -69,8 +69,8 @@ impl SkillRegistryService {
             .map_err(|e| AssistantMemoryError::Installation(e.to_string()))?;
         let valid: BTreeSet<String> = all_agents.iter().cloned().collect();
         let mut selected = BTreeSet::new();
-        if preserve_existing {
-            if let Ok(existing) = self.skill_agents(name) {
+        if preserve_existing
+            && let Ok(existing) = self.skill_agents(name) {
                 for agent in existing {
                     if valid.contains(&agent)
                         && crate::domain::computer_use::skill_allowed(&agent, name, None)
@@ -79,7 +79,6 @@ impl SkillRegistryService {
                     }
                 }
             }
-        }
         match scope {
             SkillAssignmentScope::AllAgents => {
                 for agent in all_agents {

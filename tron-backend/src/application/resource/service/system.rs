@@ -5,7 +5,7 @@ use crate::domain::resource::{
     ResourceProvenance, validate_resource_code,
 };
 
-use super::{ResourceService, SYSTEM_RESOURCE_SCOPE};
+use super::{ResourceService, SYSTEM_RESOURCE_SCOPE, binaries::StoreFileResource};
 
 const SYSTEM_AVATAR_CODE_PREFIX: &str = "AVATAR-";
 
@@ -18,9 +18,7 @@ impl ResourceService {
     ) -> Result<ResourceFileRecord, ResourceError> {
         let resource_code = system_avatar_resource_code(actor_user_code)?;
         if let Some(resource) = self.managed_resource(SYSTEM_RESOURCE_SCOPE, &resource_code)? {
-            let old = match resource {
-                ManagedResource::File(record) => record,
-            };
+            let ManagedResource::File(old) = resource;
             if !self.repository(|repository| {
                 repository.delete_file(SYSTEM_RESOURCE_SCOPE, &resource_code, old.revision)
             })? {
@@ -30,19 +28,21 @@ impl ResourceService {
         }
 
         self.store_file_resource(
-            SYSTEM_RESOURCE_SCOPE,
-            &resource_code,
-            ResourceKind::Image,
-            "System avatar",
-            "System-managed account avatar",
-            "",
-            ResourceProvenance {
-                producer_kind: Some(ResourceProducerKind::System),
-                user_code: Some(actor_user_code.to_string()),
-                ..Default::default()
+            StoreFileResource {
+                workspace_code: SYSTEM_RESOURCE_SCOPE,
+                resource_code: &resource_code,
+                kind: ResourceKind::Image,
+                name: "System avatar",
+                description: "System-managed account avatar",
+                category: "",
+                provenance: ResourceProvenance {
+                    producer_kind: Some(ResourceProducerKind::System),
+                    user_code: Some(actor_user_code.to_string()),
+                    ..Default::default()
+                },
+                allow_inheritance: false,
+                file_name,
             },
-            false,
-            file_name,
             source,
         )
     }

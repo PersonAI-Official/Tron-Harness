@@ -132,11 +132,10 @@ pub async fn list_tasks(
     State(state): State<AppState>,
     Query(query): Query<TaskListQuery>,
 ) -> Response {
-    if let Some(owner) = query.owner_assistant_code.as_deref() {
-        if state.assistants.get(owner).is_err() {
+    if let Some(owner) = query.owner_assistant_code.as_deref()
+        && state.assistants.get(owner).is_err() {
             return task_error_response(TaskError::InvalidRequest);
         }
-    }
     match state.tasks.list_tasks(query) {
         Ok(page) => Json(ApiResponse::success(page)).into_response(),
         Err(error) => task_error_response(error),
@@ -147,11 +146,10 @@ pub async fn create_task(
     State(state): State<AppState>,
     Json(request): Json<CreateTaskRequest>,
 ) -> Response {
-    if let Some(owner) = request.owner_assistant_code.as_deref() {
-        if state.assistants.get(owner).is_err() {
+    if let Some(owner) = request.owner_assistant_code.as_deref()
+        && state.assistants.get(owner).is_err() {
             return task_error_response(TaskError::InvalidRequest);
         }
-    }
     match state.tasks.create_task(request.into()) {
         Ok(detail) => (StatusCode::CREATED, Json(ApiResponse::success(detail))).into_response(),
         Err(error) => task_error_response(error),
@@ -266,6 +264,7 @@ pub async fn execute_task(
         system_model_id: task.model_code.clone(),
         reasoning_effort: None,
         page_context: None,
+        navigation_domain_code: None,
         limits: None,
         tools: Vec::new(),
         attachments: Vec::new(),

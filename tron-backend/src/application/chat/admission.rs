@@ -87,6 +87,7 @@ fn runtime_adapter_key_for_agent(runtime: crate::domain::agent::AgentRuntimeType
         AgentRuntimeType::CodexExec => CODEX_RUNTIME_ADAPTER_KEY,
         AgentRuntimeType::OpenCodeRun => OPENCODE_RUNTIME_ADAPTER_KEY,
         AgentRuntimeType::DshHeadless => "DSH_HEADLESS",
+        AgentRuntimeType::AgyHeadless => "AGY_HEADLESS",
         AgentRuntimeType::CodexAppServer => "CODEX_APP_SERVER",
         AgentRuntimeType::OpenCodeServe => "OPENCODE_SERVE",
         AgentRuntimeType::OpenCodeAcp => "OPENCODE_ACP",

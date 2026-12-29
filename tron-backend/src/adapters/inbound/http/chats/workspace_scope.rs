@@ -88,15 +88,14 @@ pub async fn require_workspace(
             }
         }
         for prefix in ["/api/v1/chats/sessions/"] {
-            if let Some(tail) = path.strip_prefix(prefix) {
-                if let Some(code) = tail.split('/').next() {
+            if let Some(tail) = path.strip_prefix(prefix)
+                && let Some(code) = tail.split('/').next() {
                     // The path is authoritative even when it names an ordinary,
                     // missing, or foreign session. A query must never substitute it.
                     if !is_session_operation(code) {
                         candidates.push(code.to_owned());
                     }
                 }
-            }
         }
         for prefix in ["/api/v1/agents/agui/streams/", "/api/v1/agents/runs/"] {
             if let Some(code) = path
@@ -156,11 +155,9 @@ pub async fn require_workspace(
             if request.method() != axum::http::Method::GET
                 && !path.ends_with("/history/query")
                 && !replay
-            {
-                if let Err(error) = state.chats.ensure_session_writable(code) {
+                && let Err(error) = state.chats.ensure_session_writable(code) {
                     return chat_error_response(error);
                 }
-            }
         }
         if runs && path == "/api/v1/agents/runs" {
             // Native chat admission derives ownership from the persisted session.
@@ -191,11 +188,10 @@ pub async fn require_workspace(
             .headers()
             .get("x-workspace-code")
             .and_then(|v| v.to_str().ok()),
-    ) {
-        if query_workspace != header_workspace {
+    )
+        && query_workspace != header_workspace {
             return chat_error_response(ChatError::SessionNotFound);
         }
-    }
     let workspace = query.get("workspaceCode").cloned().or_else(|| {
         request
             .headers()
@@ -288,19 +284,17 @@ pub async fn require_workspace(
         .or_else(|| payload["sessionCode"].as_str().map(str::to_owned))
     };
     if let Some(mut session) = session {
-        if (replay || runs) && state.chats.get_session(&session).is_err() {
-            if let Ok(run) = eliteforge_agent_core::RunId::parse_str(&session) {
+        if (replay || runs) && state.chats.get_session(&session).is_err()
+            && let Ok(run) = eliteforge_agent_core::RunId::parse_str(&session) {
                 let framework = match state.agent_framework.storage_framework().await {
                     Ok(value) => value,
                     Err(_) => return chat_error_response(ChatError::StorageFailure),
                 };
-                if let Ok(runs) = framework.runs() {
-                    if let Ok(record) = runs.get(run).await {
+                if let Ok(runs) = framework.runs()
+                    && let Ok(record) = runs.get(run).await {
                         session = record.session_id;
                     }
-                }
             }
-        }
         let record = match state.chats.get_session(&session) {
             Ok(record) => record,
             Err(error) => {
@@ -339,11 +333,9 @@ pub async fn require_workspace(
             && request.method() != axum::http::Method::GET
             && !path.ends_with("/history/query")
             && !replay
-        {
-            if let Err(error) = state.chats.ensure_session_writable(&session) {
+            && let Err(error) = state.chats.ensure_session_writable(&session) {
                 return chat_error_response(error);
             }
-        }
     }
     next.run(request).await
 }

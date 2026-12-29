@@ -50,7 +50,7 @@ impl TaskService {
 
     pub(super) fn detail_from_task(&self, task: Task) -> Result<TaskDetail, TaskError> {
         let all_tasks = self.all_tasks()?;
-        let mut relations = self.task_relations(&[task.task_code.clone()])?;
+        let mut relations = self.task_relations(std::slice::from_ref(&task.task_code))?;
         let links = relations.remove(&task.task_code).unwrap_or_default();
         self.detail_with_relations(task, &TaskHierarchy::new(&all_tasks), links)
     }
@@ -123,11 +123,11 @@ impl TaskService {
             task_code: task.task_code.clone(),
             workspace_code: task.workspace_code.clone(),
             owner_assistant_code: task.owner_assistant_code.clone(),
-            due_at: task.due_at.clone(),
-            planned_start_at: task.planned_start_at.clone(),
-            next_followup_at: task.next_followup_at.clone(),
+            due_at: task.due_at,
+            planned_start_at: task.planned_start_at,
+            next_followup_at: task.next_followup_at,
             work_session_code: task.work_session_code.clone(),
-            schedule_version: task.schedule_version.clone(),
+            schedule_version: task.schedule_version,
             parent_task_code: task.parent_task_code.clone(),
             title: task.title.clone(),
             flow_code: task.flow_code.clone(),

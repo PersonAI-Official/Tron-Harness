@@ -32,6 +32,19 @@ enum SessionPreparation {
     Existing,
 }
 
+/// Inputs for preparing a run owned by a collaboration runtime.
+struct PrepareOwnedRequest<'a> {
+    request: fw::RunRequest,
+    session: String,
+    base: &'a AgentRunContext,
+    caller_context: &'a AgentRunContext,
+    harness: ReactAgent,
+    parent: Option<&'a fw::RunContext>,
+    limits: ExecutionLimits,
+    sender: Option<fw::MessageSender>,
+    session_preparation: SessionPreparation,
+}
+
 pub(in crate::application::agent::framework_runtime) struct DirectoryAgent {
     pub agent_code: String,
     pub name: String,
@@ -308,35 +321,38 @@ impl Runtime {
         {
             return Err(failure("collaboration caller scope changed"));
         }
-        self.prepare_owned(
+        Box::pin(self.prepare_owned(PrepareOwnedRequest {
             request,
             session,
-            bound.unwrap_or(&caller_context),
-            &caller_context,
-            caller.harness.clone(),
-            Some(parent),
+            base: bound.unwrap_or(&caller_context),
+            caller_context: &caller_context,
+            harness: caller.harness.clone(),
+            parent: Some(parent),
             limits,
-            None,
-            if bound.is_some() {
+            sender: None,
+            session_preparation: if bound.is_some() {
                 SessionPreparation::Existing
             } else {
                 SessionPreparation::New
             },
-        )
+        }))
         .await
     }
     async fn prepare_owned(
         &self,
-        mut request: fw::RunRequest,
-        session: String,
-        base: &AgentRunContext,
-        caller_context: &AgentRunContext,
-        harness: ReactAgent,
-        parent: Option<&fw::RunContext>,
-        limits: ExecutionLimits,
-        sender: Option<fw::MessageSender>,
-        session_preparation: SessionPreparation,
+        input: PrepareOwnedRequest<'_>,
     ) -> Result<(Agent, fw::RunRequest, AgentRunContext), fw::AgentError> {
+        let PrepareOwnedRequest {
+            mut request,
+            session,
+            base,
+            caller_context,
+            harness,
+            parent,
+            limits,
+            sender,
+            session_preparation,
+        } = input;
         let host = self.host()?;
         let code = request
             .agent_code
@@ -672,7 +688,7 @@ impl Runtime {
             .extensions
             .insert(super::super::tools::native_tool_whitelist(native_ids));
         host.attach_memory_backend(context, &mut request.extensions);
-        super::file_coordination::attach(&context, &session, &mut request);
+        super::file_coordination::attach(context, &session, &mut request);
         request.extensions.insert(HostExecution {
             harness: harness.clone(),
             state: Arc::new(Mutex::new(HostRunState::new(context.clone()))),

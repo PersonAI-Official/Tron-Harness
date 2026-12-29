@@ -198,6 +198,11 @@ pub(crate) fn navigation_error_response(error: NavigationError, locale: &str) ->
             "NAVIGATION_PROTECTED",
             "navigation.protected",
         ),
+        NavigationError::InvalidMainAgentPrompt => (
+            StatusCode::BAD_REQUEST,
+            "NAVIGATION_DOMAIN_PROMPT_INVALID",
+            "navigation.request_invalid",
+        ),
         NavigationError::StorageFailure => (
             StatusCode::INTERNAL_SERVER_ERROR,
             "NAVIGATION_STORAGE_FAILURE",

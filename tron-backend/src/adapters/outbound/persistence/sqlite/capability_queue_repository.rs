@@ -1,8 +1,9 @@
 use super::framework_storage::SharedDatabase;
 use crate::application::capability::{
-    CAPABILITY_OPERATION_LOG_LIMIT, CAPABILITY_QUEUE_LIMIT, CapabilityEnqueueRecord,
-    CapabilityOperationRecord, CapabilityQueueItem, CapabilityQueueOperation,
-    CapabilityQueueOutcome, CapabilityQueueRepository, CapabilityQueueStatus,
+    CAPABILITY_OPERATION_LOG_LIMIT, CAPABILITY_QUEUE_LIMIT, CapabilityBatchEnqueueItem,
+    CapabilityBatchEnqueueRecord, CapabilityEnqueueRecord, CapabilityOperationRecord,
+    CapabilityQueueItem, CapabilityQueueOperation, CapabilityQueueOutcome,
+    CapabilityQueueRepository, CapabilityQueueStatus,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -188,6 +189,121 @@ impl CapabilityQueueRepository for SqliteCapabilityQueueRepository {
                     item,
                     was_empty: pending == 0,
                 })
+            },
+            || "capability queue storage is unavailable".into(),
+        )
+    }
+
+    fn enqueue_batch(
+        &mut self,
+        items: Vec<CapabilityBatchEnqueueItem>,
+        running_item_id: Option<&str>,
+    ) -> Result<CapabilityBatchEnqueueRecord, String> {
+        let running_item_id = running_item_id.map(str::to_owned);
+        self.0.call(
+            move |connection| {
+                let transaction = connection.transaction().map_err(failure)?;
+                let pending: i64 = transaction
+                    .query_row("SELECT COUNT(*) FROM capability_queue_items", [], |row| {
+                        row.get(0)
+                    })
+                    .map_err(failure)?;
+                let mut resolved: Vec<(CapabilityQueueItem, bool, bool)> =
+                    Vec::with_capacity(items.len());
+                let mut new_count: i64 = 0;
+                for CapabilityBatchEnqueueItem {
+                    item,
+                    has_in_batch_dependency,
+                } in items
+                {
+                    let existing = {
+                        let mut query = transaction
+                            .prepare(
+                                "SELECT sequence,item_id,pack_id,pack_name,operation,force,release_id,expected_installed_version,expected_sha256,locale,created_at \
+                                 FROM capability_queue_items WHERE pack_id=?1 AND operation=?2 LIMIT 1",
+                            )
+                            .map_err(failure)?;
+                        let mut rows = query
+                            .query_map(
+                                params![item.pack_id, item.operation.storage_value()],
+                                read_item,
+                            )
+                            .map_err(failure)?;
+                        rows.next().transpose().map_err(failure)?
+                    };
+                    if let Some(mut existing) = existing {
+                        if existing.release_id != item.release_id
+                            || existing.expected_sha256 != item.expected_sha256
+                        {
+                            return Ok(CapabilityBatchEnqueueRecord::Conflict(format!(
+                                "{} already has a different queued install",
+                                item.pack_name
+                            )));
+                        }
+                        if running_item_id.as_deref() == Some(existing.id.as_str()) {
+                            if has_in_batch_dependency {
+                                return Ok(CapabilityBatchEnqueueRecord::Conflict(format!(
+                                    "{} is already running",
+                                    item.pack_name
+                                )));
+                            }
+                            resolved.push((existing, false, false));
+                            continue;
+                        }
+                        let reorder = existing.sequence < item.sequence;
+                        if reorder {
+                            existing.sequence = item.sequence;
+                        }
+                        resolved.push((existing, false, reorder));
+                    } else {
+                        new_count += 1;
+                        resolved.push((item, true, false));
+                    }
+                }
+                if pending + new_count > CAPABILITY_QUEUE_LIMIT as i64 {
+                    return Ok(CapabilityBatchEnqueueRecord::Full);
+                }
+                let mut out = Vec::with_capacity(resolved.len());
+                let mut queue_empty = pending == 0;
+                for (item, is_new, reorder) in resolved {
+                    if is_new {
+                        transaction
+                            .execute(
+                                "INSERT INTO capability_queue_items( \
+                                     sequence,item_id,pack_id,pack_name,operation,force,release_id,expected_installed_version,expected_sha256,locale,created_at) \
+                                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                                params![
+                                    item.sequence,
+                                    item.id,
+                                    item.pack_id,
+                                    item.pack_name,
+                                    item.operation.storage_value(),
+                                    item.force,
+                                    item.release_id,
+                                    item.expected_installed_version,
+                                    item.expected_sha256,
+                                    item.locale,
+                                    item.created_at
+                                ],
+                            )
+                            .map_err(failure)?;
+                        let was_empty = queue_empty;
+                        queue_empty = false;
+                        out.push((item, was_empty));
+                    } else {
+                        if reorder {
+                            transaction
+                                .execute(
+                                    "UPDATE capability_queue_items SET sequence=?2 WHERE item_id=?1",
+                                    params![item.id, item.sequence],
+                                )
+                                .map_err(failure)?;
+                        }
+                        out.push((item, false));
+                    }
+                }
+                transaction.commit().map_err(failure)?;
+                Ok(CapabilityBatchEnqueueRecord::Queued(out))
             },
             || "capability queue storage is unavailable".into(),
         )

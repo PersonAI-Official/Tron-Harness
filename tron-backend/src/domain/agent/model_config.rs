@@ -29,6 +29,8 @@ pub struct AgentModelConfig {
     pub context_window_tokens: Option<u32>,
     pub top_p: Option<f64>,
     pub max_retries: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_request_bytes: Option<usize>,
 }
 
 fn default_supports_image_input() -> bool {

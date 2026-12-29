@@ -113,7 +113,7 @@ export const settingsSearchEntries: readonly SettingSearchEntry[] = [
     pageTitleKey: "shell:settings.items.general",
     titleKey: "pages:settingsGeneral.systemConfig.title",
     descriptionKey: "pages:settingsGeneral.systemConfig.description",
-    keywords: ["system", "config", "backend", "codex", "opencode", "rag", "mineru", "后端配置", "系统配置"],
+    keywords: ["system", "config", "backend", "codex", "opencode", "agy", "antigravity", "rag", "mineru", "后端配置", "系统配置"],
   },
   ...systemConfigFieldEntries,
   {
@@ -193,6 +193,14 @@ export const settingsSearchEntries: readonly SettingSearchEntry[] = [
     titleKey: "pages:settingsAppearance.sidebar",
     descriptionKey: "pages:settingsAppearance.sidebarDescription",
     keywords: ["sidebar", "opacity", "blur", "glass", "左侧栏", "侧边栏", "透明度", "模糊"],
+  },
+  {
+    id: "appearance.session-status-style",
+    href: "/settings/appearance",
+    pageTitleKey: "shell:settings.items.appearance",
+    titleKey: "pages:settingsAppearance.sessionStatusStyle",
+    descriptionKey: "pages:settingsAppearance.sessionStatusStyleDescription",
+    keywords: ["session", "status", "style", "border", "cyber", "arc", "classic", "icon", "loading", "会话状态", "会话状态样式", "赛博双弧", "传统模式", "边框"],
   },
   {
     id: "appearance.motion",

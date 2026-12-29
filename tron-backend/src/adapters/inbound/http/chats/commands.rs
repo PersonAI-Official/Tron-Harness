@@ -23,11 +23,11 @@ pub struct ReadOutputQuery {
     stderr_cursor: u64,
 }
 
-fn ensure_session(state: &AppState, session_code: &str) -> Result<(), Response> {
+fn ensure_session(state: &AppState, session_code: &str) -> Result<(), Box<Response>> {
     state
         .chats
         .get_session(session_code)
-        .map_err(chat_error_response)?;
+        .map_err(|error| Box::new(chat_error_response(error)))?;
     Ok(())
 }
 
@@ -47,7 +47,7 @@ pub async fn list(
     _auth: RequestAuthContext,
     Path(session): Path<String>,
 ) -> Result<Json<ApiResponse<Vec<RunningCommandRecord>>>, Response> {
-    ensure_session(&state, &session)?;
+    ensure_session(&state, &session).map_err(|response| *response)?;
     let items = state.agent_framework.list_background_commands(&session);
     Ok(Json(ApiResponse::protocol_success(items)))
 }
@@ -57,7 +57,7 @@ pub async fn stop(
     auth: RequestAuthContext,
     Path((session, task_id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<EmptyData>>, Response> {
-    ensure_session(&state, &session)?;
+    ensure_session(&state, &session).map_err(|response| *response)?;
     let locale = SupportedLocale::from_raw(&auth.locale);
     state
         .agent_framework
@@ -74,7 +74,7 @@ pub async fn output(
     Path((session, task_id)): Path<(String, String)>,
     Query(query): Query<ReadOutputQuery>,
 ) -> Result<Json<ApiResponse<eliteforge_agent_official_plugin_tools_local::CommandTaskOutput>>, Response> {
-    ensure_session(&state, &session)?;
+    ensure_session(&state, &session).map_err(|response| *response)?;
     let item = state.agent_framework.command_tasks().read_output(&session, &task_id, query.stdout_cursor, query.stderr_cursor, 32 * 1024).map_err(|_| unavailable(SupportedLocale::from_raw(&auth.locale)))?;
     Ok(Json(ApiResponse::protocol_success(item)))
 }

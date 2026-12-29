@@ -42,7 +42,7 @@ pub async fn get_todos(
     let locale = SupportedLocale::from_raw(&auth.locale);
     let session_code = match parse_session_code_query(query, locale) {
         Ok(session_code) => session_code,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match state.short_term_memory.list_todos(&session_code) {
         Ok(todos) => Json(ApiResponse::success(todos)).into_response(),
@@ -119,7 +119,7 @@ pub async fn get_latest_compaction(
     let locale = SupportedLocale::from_raw(&auth.locale);
     let session_code = match parse_session_code_query(query, locale) {
         Ok(session_code) => session_code,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match state.short_term_memory.latest_compaction(&session_code) {
         Ok(compaction) => Json(ApiResponse::success(compaction)).into_response(),
@@ -135,7 +135,7 @@ pub async fn create_compaction(
     let locale = SupportedLocale::from_raw(&auth.locale);
     let command = match parse_json_command(command, locale) {
         Ok(command) => command,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if let Err(error) = state.chats.ensure_session_writable(&command.session_code) {
         return chat_error_response(error);
@@ -196,7 +196,7 @@ pub async fn get_goal(
     let locale = SupportedLocale::from_raw(&auth.locale);
     let session_code = match parse_session_code_query(query, locale) {
         Ok(session_code) => session_code,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match state.short_term_memory.get_active_goal(&session_code) {
         Ok(goal) => Json(ApiResponse::success(goal)).into_response(),
@@ -212,7 +212,7 @@ pub async fn get_latest_goal(
     let locale = SupportedLocale::from_raw(&auth.locale);
     let session_code = match parse_session_code_query(query, locale) {
         Ok(session_code) => session_code,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match state.short_term_memory.get_latest_goal(&session_code) {
         Ok(goal) => Json(ApiResponse::success(goal)).into_response(),
@@ -228,7 +228,7 @@ pub async fn set_goal(
     let locale = SupportedLocale::from_raw(&auth.locale);
     let command = match parse_json_command(command, locale) {
         Ok(command) => command,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if let Err(error) = state.chats.ensure_session_writable(&command.session_code) {
         return chat_error_response(error);
@@ -257,7 +257,7 @@ pub async fn pause_goal(
     let locale = SupportedLocale::from_raw(&auth.locale);
     let command = match parse_json_command(command, locale) {
         Ok(command) => command,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if let Err(error) = state.chats.ensure_session_writable(&command.session_code) {
         return chat_error_response(error);
@@ -276,7 +276,7 @@ pub async fn cancel_goal(
     let locale = SupportedLocale::from_raw(&auth.locale);
     let command = match parse_json_command(command, locale) {
         Ok(command) => command,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if let Err(error) = state.chats.ensure_session_writable(&command.session_code) {
         return chat_error_response(error);
@@ -295,7 +295,7 @@ pub async fn clear_goal(
     let locale = SupportedLocale::from_raw(&auth.locale);
     let command = match parse_json_command(command, locale) {
         Ok(command) => command,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if let Err(error) = state.chats.ensure_session_writable(&command.session_code) {
         return chat_error_response(error);
@@ -314,7 +314,7 @@ pub async fn update_goal(
     let locale = SupportedLocale::from_raw(&auth.locale);
     let command = match parse_json_command(command, locale) {
         Ok(command) => command,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if let Err(error) = state.chats.ensure_session_writable(&command.session_code) {
         return chat_error_response(error);
@@ -328,20 +328,20 @@ pub async fn update_goal(
 fn parse_session_code_query(
     query: Result<Query<SessionCodeQuery>, QueryRejection>,
     locale: SupportedLocale,
-) -> Result<String, Response> {
+) -> Result<String, Box<Response>> {
     let Query(query) = query.map_err(|error| {
         tracing::debug!(?error, "short-term memory query rejected");
-        invalid_request_response(t!(
+        Box::new(invalid_request_response(t!(
             "error.chat.short_term_memory_request_invalid",
             locale = locale
-        ))
+        )))
     })?;
     let session_code = query.session_code.trim();
     if session_code.is_empty() {
-        return Err(invalid_request_response(t!(
+        return Err(Box::new(invalid_request_response(t!(
             "error.chat.session_code_query_required",
             locale = locale
-        )));
+        ))));
     }
     Ok(session_code.to_string())
 }
@@ -349,13 +349,13 @@ fn parse_session_code_query(
 pub(super) fn parse_json_command<T>(
     command: Result<Json<T>, JsonRejection>,
     locale: SupportedLocale,
-) -> Result<T, Response> {
+) -> Result<T, Box<Response>> {
     command.map(|Json(command)| command).map_err(|error| {
         tracing::debug!(?error, "short-term memory command rejected");
-        invalid_request_response(t!(
+        Box::new(invalid_request_response(t!(
             "error.chat.short_term_memory_request_invalid",
             locale = locale
-        ))
+        )))
     })
 }
 

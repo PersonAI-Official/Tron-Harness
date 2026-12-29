@@ -53,11 +53,14 @@ systemAgents:
   codexCommand: codex
   opencodeCommand: opencode
   dshCommand: dsh
+  agyCommand: agy
 
 # Model budgets are read at the next invocation; batch limits at the next embedding batch.
 modelInvocation:
   # Shared by reasoning, final text and tool arguments; explicit model limits win.
   defaultOutputTokens: 65536
+  # Default serialized HTTP request body byte limit (16 MiB); providers may override.
+  maxRequestBytes: 16777216
   text:
     callTimeoutSeconds: 300
     operationTimeoutSeconds: 900

@@ -87,10 +87,9 @@ impl AgentRunContextBuilder {
                 effective_tool_records.retain(|tool| seen.insert(tool.tool_code.clone()));
             } else {
                 effective_tool_records.retain(|tool| {
-                    !tool
+                    tool
                         .category
-                        .as_ref()
-                        .is_some_and(|category| category.code == "tron.assistant")
+                        .as_ref().is_none_or(|category| category.code != "tron.assistant")
                 });
             }
             // The gateway plugin owns on-demand discovery for every run, so

@@ -78,15 +78,14 @@ impl ProfileRegistryService {
 
     pub fn new(database_url: impl AsRef<str>) -> Result<Self, ProfileRegistryError> {
         let database_url = database_url.as_ref();
-        if database_url != ":memory:" && !database_url.starts_with("file:") {
-            if let Some(parent) = Path::new(database_url).parent() {
+        if database_url != ":memory:" && !database_url.starts_with("file:")
+            && let Some(parent) = Path::new(database_url).parent() {
                 fs::create_dir_all(parent).map_err(|_| {
                     ProfileRegistryError::Storage(rusqlite::Error::InvalidPath(
                         parent.to_path_buf(),
                     ))
                 })?;
             }
-        }
         let connection = Connection::open(database_url)?;
         connection.execute_batch("PRAGMA foreign_keys = ON;")?;
         crate::adapters::outbound::persistence::sqlite::schema::initialize_profiles(&connection)?;
@@ -199,19 +198,18 @@ impl ProfileRegistryService {
         if name.is_empty() || name.chars().count() > 64 {
             return Err(ProfileRegistryError::InvalidInput("displayName"));
         }
-        if let Some(url) = avatar {
-            if url.len() > 262144
+        if let Some(url) = avatar
+            && (url.len() > 262144
                 || ![
                     "data:image/png;base64,",
                     "data:image/jpeg;base64,",
                     "data:image/webp;base64,",
                 ]
                 .iter()
-                .any(|prefix| url.starts_with(prefix))
+                .any(|prefix| url.starts_with(prefix)))
             {
                 return Err(ProfileRegistryError::InvalidInput("avatarUrl"));
             }
-        }
         let db = self.lock()?;
         let Some(id) = id else {
             return Self::insert(&db, name, avatar);

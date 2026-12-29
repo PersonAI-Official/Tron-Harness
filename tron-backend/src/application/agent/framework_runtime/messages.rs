@@ -33,7 +33,10 @@ pub(super) fn encode(message: &AgentMessage) -> Result<Message, String> {
         let block = match part {
             AgentMessagePart::Text { text } => ContentBlock::Text { text: text.clone() },
             AgentMessagePart::Image { mime_type, data } => {
-                let (source, estimated_tokens) = if MediaSource::is_public_url_str(data) {
+                let (source, estimated_tokens) = if MediaSource::is_public_url_str(data)
+                    || data.starts_with("local-media:")
+                    || data.starts_with("artifact:")
+                {
                     (
                         MediaSource::Url(data.clone()),
                         crate::domain::agent::DEFAULT_IMAGE_FALLBACK_TOKENS,

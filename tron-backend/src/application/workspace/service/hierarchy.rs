@@ -74,11 +74,11 @@ pub(super) fn subtree_height(
     workspace_code: &str,
     depth: usize,
 ) -> usize {
-    let max_child_depth = workspaces
+    
+    workspaces
         .iter()
         .filter(|workspace| workspace.parent_workspace_code.as_deref() == Some(workspace_code))
         .map(|workspace| subtree_height(workspaces, &workspace.workspace_code, depth + 1))
         .max()
-        .unwrap_or(depth);
-    max_child_depth
+        .unwrap_or(depth)
 }

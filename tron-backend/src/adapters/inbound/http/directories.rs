@@ -245,7 +245,7 @@ async fn pick(
 ) -> Response {
     let locale = match native_picker_locale(peer, &headers) {
         Ok(locale) => locale,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match state
         .directories
@@ -278,7 +278,7 @@ async fn pick_path(
     headers: HeaderMap,
     Json(request): Json<PickDirectoryPathRequest>,
 ) -> Result<Json<ApiResponse<PickDirectoryPathResponse>>, Response> {
-    let locale = native_picker_locale(peer, &headers)?;
+    let locale = native_picker_locale(peer, &headers).map_err(|response| *response)?;
     let path = state
         .directories
         .pick_path(&request.workspace_code, locale.as_str())
@@ -292,7 +292,7 @@ async fn pick_path(
 fn native_picker_locale(
     peer: std::net::SocketAddr,
     headers: &HeaderMap,
-) -> Result<SupportedLocale, Response> {
+) -> Result<SupportedLocale, Box<Response>> {
     // This opens a dialog on the execution machine, so only a local browser may
     // invoke it. The custom header prevents cross-origin simple form requests.
     let locale = SupportedLocale::from_request(
@@ -321,14 +321,16 @@ fn native_picker_locale(
             .and_then(|v| v.to_str().ok())
             != Some("1")
     {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(ApiResponse::protocol_error(
-                "DIRECTORY_PICKER_LOCAL_ONLY",
-                tron_i18n::t!("tron.directory.picker_local_only", locale = locale),
-            )),
-        )
-            .into_response());
+        return Err(Box::new(
+            (
+                StatusCode::FORBIDDEN,
+                Json(ApiResponse::protocol_error(
+                    "DIRECTORY_PICKER_LOCAL_ONLY",
+                    tron_i18n::t!("tron.directory.picker_local_only", locale = locale),
+                )),
+            )
+                .into_response(),
+        ));
     }
     Ok(locale)
 }

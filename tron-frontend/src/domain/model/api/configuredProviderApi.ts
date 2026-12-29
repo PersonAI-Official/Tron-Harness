@@ -36,6 +36,7 @@ export interface ConfiguredProviderUpdate {
   requestHeaders: Record<string, string>;
   enabled: boolean;
   defaultReasoningEfforts: ReasoningEffort[];
+  maxRequestBytes?: number | null;
   models: ConfiguredProviderModel[];
 }
 

@@ -44,6 +44,15 @@ mod request {
         pub enabled: Option<bool>,
     }
 
+    #[derive(Debug, Clone, Copy, Default, Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    pub enum DomainMainAgentPromptModeRequest {
+        #[default]
+        Inherit,
+        Append,
+        Override,
+    }
+
     #[derive(Debug, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct CreateDomainRequest {
@@ -51,6 +60,10 @@ mod request {
         pub description: LocalizedTextRequest,
         pub enabled: bool,
         pub is_default: bool,
+        #[serde(default)]
+        pub main_agent_prompt_mode: DomainMainAgentPromptModeRequest,
+        #[serde(default)]
+        pub main_agent_prompt: String,
     }
 
     #[derive(Debug, Deserialize)]
@@ -61,6 +74,10 @@ mod request {
         pub enabled: bool,
         pub is_default: bool,
         pub position: i64,
+        #[serde(default)]
+        pub main_agent_prompt_mode: DomainMainAgentPromptModeRequest,
+        #[serde(default)]
+        pub main_agent_prompt: String,
     }
 
     #[derive(Debug, Deserialize)]
@@ -150,6 +167,16 @@ mod request {
                 MenuSourceRequest::BuiltIn => Self::BuiltIn,
                 MenuSourceRequest::Custom => Self::Custom,
                 MenuSourceRequest::CapabilityPack => Self::CapabilityPack,
+            }
+        }
+    }
+
+    impl From<DomainMainAgentPromptModeRequest> for DomainMainAgentPromptMode {
+        fn from(value: DomainMainAgentPromptModeRequest) -> Self {
+            match value {
+                DomainMainAgentPromptModeRequest::Inherit => Self::Inherit,
+                DomainMainAgentPromptModeRequest::Append => Self::Append,
+                DomainMainAgentPromptModeRequest::Override => Self::Override,
             }
         }
     }

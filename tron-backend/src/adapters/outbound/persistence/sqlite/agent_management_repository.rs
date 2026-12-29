@@ -784,7 +784,7 @@ impl AgentManagementRepository for SqliteAgentManagementRepositorySql<'_> {
     }
 
     fn delete_system_agent(&mut self, agent_code: &str) -> Result<bool, AgentManagementError> {
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         transaction
             .execute(
                 "DELETE FROM agent_workspace_grants WHERE agent_code = ?1 AND EXISTS (SELECT 1 FROM system_agent_registries WHERE agent_code = ?1 AND base_agent_code IS NOT NULL)",

@@ -176,14 +176,13 @@ impl WorkspaceService {
             archived_at: Some(current_timestamp()),
             affected_workspace_count,
         })
-        .map(|result| {
+        .inspect(|result| {
             self.publish_workspace_lifecycle_event(
                 "workspace.archived",
                 "Archived workspace subtree",
                 actor,
-                &result,
+                result,
             );
-            result
         })
     }
 
@@ -216,14 +215,13 @@ impl WorkspaceService {
             archived_at: None,
             affected_workspace_count,
         })
-        .map(|result| {
+        .inspect(|result| {
             self.publish_workspace_lifecycle_event(
                 "workspace.restored",
                 "Restored workspace subtree",
                 actor,
-                &result,
+                result,
             );
-            result
         })
     }
 }

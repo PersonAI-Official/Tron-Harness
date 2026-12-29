@@ -81,6 +81,7 @@ pub(crate) fn runtime_to_agent_model_config(config: &RuntimeModelConfig) -> Agen
         context_window_tokens: config.context_window_tokens,
         top_p: config.top_p,
         max_retries: config.max_retries,
+        max_request_bytes: None,
     }
 }
 #[path = "http_llm_in_run.rs"]

@@ -348,7 +348,7 @@ impl ChatService {
             .iter()
             .map(|session| session.session_code.clone())
             .collect::<Vec<_>>();
-        let pending_counts = self.repository().pending_input_counts(&codes)?;
+        let pending_counts = self.repository().pending_interaction_counts(&codes)?;
         let mut grouped = BTreeMap::<String, ChatSessionGroup>::new();
         for session in sessions {
             let task_title = match session.source_type {
@@ -378,20 +378,44 @@ impl ChatService {
                     source_code: session.source_code.clone(),
                     pending_user_input_count: 0,
                     pending_user_input_session_codes: Vec::new(),
+                    pending_approval_count: 0,
+                    pending_approval_session_codes: Vec::new(),
                     sessions: Vec::new(),
                 });
             group.sessions.push(session);
         }
         for group in grouped.values_mut() {
             for session in &group.sessions {
-                let pending = pending_counts
+                let counts = pending_counts
                     .get(&session.session_code)
                     .copied()
-                    .unwrap_or(0);
-                if pending > 0 {
-                    group.pending_user_input_count += pending;
+                    .unwrap_or_default();
+                if counts.input > 0 {
+                    group.pending_user_input_count += counts.input;
                     group
                         .pending_user_input_session_codes
+                        .push(session.session_code.clone());
+                }
+                let active_run = self
+                    .active_runs
+                    .snapshot(&session.session_code)
+                    .ok()
+                    .flatten()
+                    .is_some();
+                let draft_plan_pending = counts.draft_plan
+                    && session.plan_mode
+                    && !active_run
+                    && counts.input == 0
+                    && counts.approval == 0
+                    && !matches!(
+                        session.last_run_status.as_deref(),
+                        Some("RUNNING" | "FAILED" | "AWAITING_USER_INPUT")
+                    );
+                let approval_count = counts.approval + u32::from(draft_plan_pending);
+                if approval_count > 0 {
+                    group.pending_approval_count += approval_count;
+                    group
+                        .pending_approval_session_codes
                         .push(session.session_code.clone());
                 }
             }
@@ -1026,15 +1050,14 @@ impl ChatService {
                         .map_err(|_| ChatError::DirectoryInvalid)?;
                 }
                 if let Some(project_code) = session.project_code.as_deref() {
-                    if let Some(code) = requested.as_deref() {
-                        if !self.topic_allows_directory(
+                    if let Some(code) = requested.as_deref()
+                        && !self.topic_allows_directory(
                             session.user_code.as_deref(),
                             project_code,
                             code,
                         )? {
                             return Err(ChatError::DirectoryInvalid);
                         }
-                    }
                     (Some(project_code.to_owned()), None, requested)
                 } else {
                     (None, requested.clone(), requested)
@@ -1126,6 +1149,7 @@ impl ChatService {
             system_model_id: None,
             reasoning_effort,
             page_context: None,
+            navigation_domain_code: None,
             limits: None,
             tools: Vec::new(),
             attachments: Vec::new(),
@@ -1215,14 +1239,16 @@ impl ChatService {
                     .map_err(ChatSendError::Chat)?;
                 }
                 let message = self.create_message_with_skills(
-                    &session_code,
-                    Some(expected_run_code.clone()),
-                    ChatMessageRole::User,
-                    channel,
-                    "User",
-                    &content,
-                    attachments.clone(),
-                    None,
+                    NewChatMessage {
+                        session_code: &session_code,
+                        run_code: Some(expected_run_code.clone()),
+                        role: ChatMessageRole::User,
+                        channel,
+                        actor: "User",
+                        content: &content,
+                        attachments: attachments.clone(),
+                        token_usage: None,
+                    },
                     requested_skills.clone(),
                     annotations.clone(),
                 )?;

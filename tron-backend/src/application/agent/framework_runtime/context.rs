@@ -30,21 +30,19 @@ impl fw::ContextPreparationPolicy for TronContext {
                 std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             ));
         }
-        if reductions == 0 && input.attempt > 1 {
-            if let Some(message) = state.last_model_failure.take() {
+        if reductions == 0 && input.attempt > 1
+            && let Some(message) = state.last_model_failure.take() {
                 state.error = None;
-                match host.harness.framework_model_error(&state.context, &message) {
-                    fw::ModelError::ContextOverflow(_) => {
-                        state.context_force_compression = true;
-                        // Recovery goes through the same configured global coordinator.
-                        // Keep strategies and the additional auxiliary ceiling remain binding.
-                    }
-                    // ModelInvoker already admitted this recovery. Structured provider
-                    // authentication/rate-limit errors must not veto its next dispatch.
-                    _ => {}
+                // ModelInvoker already admitted this recovery. Structured provider
+                // authentication/rate-limit errors must not veto its next dispatch.
+                if let fw::ModelError::ContextOverflow(_) =
+                    host.harness.framework_model_error(&state.context, &message)
+                {
+                    state.context_force_compression = true;
+                    // Recovery goes through the same configured global coordinator.
+                    // Keep strategies and the additional auxiliary ceiling remain binding.
                 }
             }
-        }
         state.context.messages = input
             .history
             .messages
@@ -194,8 +192,8 @@ fn identify_failed_budget_block(error: fw::AgentError) -> fw::AgentError {
     if matches!(
         source.primary(),
         fw::AgentError::Context(fw::ContextError::BudgetExceeded(_))
-    ) {
-        if let Some(block) = report
+    )
+        && let Some(block) = report
             .blocks
             .iter()
             .find(|block| matches!(block.outcome, fw::ContextBlockOutcome::Failed { .. }))
@@ -206,6 +204,5 @@ fn identify_failed_budget_block(error: fw::AgentError) -> fw::AgentError {
             )));
             return fw::AgentError::ContextAssembly { report, source };
         }
-    }
     fw::AgentError::ContextAssembly { report, source }
 }

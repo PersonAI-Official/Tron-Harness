@@ -1,4 +1,4 @@
-use super::AssistantMemoryService;
+use super::{AssistantMemoryService, SkillAuthoringRequest};
 use crate::domain::{
     agent::{
         AgentRunContext, EffectiveTool, Tool, ToolError, ToolExecutionResult, ToolObservation,
@@ -117,15 +117,15 @@ impl Tool for MemorySkillTool {
             }
             let result = self
                 .service
-                .begin_skill_authoring_for_sources(
+                .begin_skill_authoring_for_sources(SkillAuthoringRequest {
                     user,
-                    &input.batch_code,
-                    &input.skill_name,
+                    batch_code: &input.batch_code,
+                    skill_name: &input.skill_name,
                     session,
-                    &input.source_codes,
-                    input.assignment_scope,
-                    &input.target_agent_codes,
-                )
+                    source_codes: &input.source_codes,
+                    assignment_scope: input.assignment_scope,
+                    target_agent_codes: &input.target_agent_codes,
+                })
                 .map_err(map)?;
             json!({"candidate":result.candidate,"creatorMarkdown":result.creator_markdown,"creatorFiles":result.creator_files})
         };

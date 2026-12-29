@@ -8,12 +8,12 @@ impl ModelProviderService {
     ) -> Result<Option<ModelSelection>, ModelProviderError> {
         let this = self.clone();
         let worker_workspace_code = workspace_code.to_owned();
-        let worker_model_type = model_type.clone();
+        let worker_model_type = model_type;
         this.connection.clone().call(
             move |connection| {
                 let workspace_code = &worker_workspace_code;
                 let model_type = worker_model_type;
-                effective_default_selection(&connection, workspace_code, model_type)
+                effective_default_selection(connection, workspace_code, model_type)
             },
             || ModelProviderError::Storage,
         )
@@ -29,7 +29,7 @@ impl ModelProviderService {
             move |connection| {
                 let model_code = &worker_model_code;
                 Ok(
-                    read_catalog_model(&connection, ModelProviderCode::PersonAi, model_code, None)?
+                    read_catalog_model(connection, ModelProviderCode::PersonAi, model_code, None)?
                         .map(|model| {
                             ModelSelection::person_ai_fixed(
                                 model_code,
@@ -52,11 +52,11 @@ impl ModelProviderService {
             return Err(ModelProviderError::ConnectionNotReady);
         }
         let this = self.clone();
-        let worker_provider_code = provider_code.clone();
+        let worker_provider_code = provider_code;
         this.connection.clone().call(
             move |connection| {
                 let provider_code = worker_provider_code;
-                let row = read_connection(&connection, provider_code)?
+                let row = read_connection(connection, provider_code)?
                     .ok_or(ModelProviderError::ConnectionNotReady)?;
                 if matches!(
                     row.status,
@@ -82,12 +82,12 @@ impl ModelProviderService {
         }
         let row = {
             let this = self.clone();
-            let worker_provider_code = provider_code.clone();
+            let worker_provider_code = provider_code;
             this.connection.clone().call(
                 move |connection| {
                     let provider_code = worker_provider_code;
                     Ok({
-                        read_connection(&connection, provider_code)?
+                        read_connection(connection, provider_code)?
                             .ok_or(ModelProviderError::ConnectionNotReady)?
                     })
                 },
@@ -121,8 +121,8 @@ impl ModelProviderService {
         };
         // Recover credentials marked by older versions as a rejected account
         // before attempting an unrelated access-token refresh.
-        if retry_rejected_access {
-            if let Some(recovered) = self
+        if retry_rejected_access
+            && let Some(recovered) = self
                 .recover_encryption_key_for_match(
                     &self.sdk_attempt_for_row(&row, &credentials.token),
                 )
@@ -130,7 +130,6 @@ impl ModelProviderService {
             {
                 return Ok(recovered);
             }
-        }
         if !retry_rejected_access
             && credentials
                 .authorization_expires_at
@@ -159,12 +158,12 @@ impl ModelProviderService {
         let _refresh_guard = self.token_refresh_lock.lock().await;
         let row = {
             let this = self.clone();
-            let worker_provider_code = provider_code.clone();
+            let worker_provider_code = provider_code;
             this.connection.clone().call(
                 move |connection| {
                     let provider_code = worker_provider_code;
                     Ok({
-                        read_connection(&connection, provider_code)?
+                        read_connection(connection, provider_code)?
                             .ok_or(ModelProviderError::ConnectionNotReady)?
                     })
                 },
@@ -231,11 +230,11 @@ impl ModelProviderService {
         // write transaction, before applying either success or failure.
 
         let this = self.clone();
-        let worker_provider_code = provider_code.clone();
+        let worker_provider_code = provider_code;
         let worker_row = row.clone();
         let worker_credentials = credentials.clone();
         this.connection.clone().call(move |connection| { let provider_code=worker_provider_code; let row=worker_row;  let mut credentials=worker_credentials;
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&connection, rusqlite::TransactionBehavior::Immediate)
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| ModelProviderError::Storage)?;
         let active = read_connection(&transaction, provider_code)?
             .ok_or(ModelProviderError::ConnectionNotReady)?;
@@ -350,9 +349,9 @@ impl ModelProviderService {
         let now = now_millis();
 
         let this = self.clone();
-        let worker_now = now.clone();
+        let worker_now = now;
         this.connection.clone().call(move |connection| { let now=worker_now;
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&connection, rusqlite::TransactionBehavior::Immediate)
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| ModelProviderError::Storage)?;
         transaction
             .execute(
@@ -412,10 +411,10 @@ impl ModelProviderService {
         let summary = safe_error_summary(error);
 
         let this = self.clone();
-        let worker_provider_code = provider_code.clone();
+        let worker_provider_code = provider_code;
         let worker_sync_run_code = sync_run_code.to_owned();
         let worker_error = error.to_owned();
-        let worker_now = now.clone();
+        let worker_now = now;
         this.connection.clone().call(move |connection| { let provider_code=worker_provider_code; let sync_run_code=&worker_sync_run_code; let error=&worker_error; let now=worker_now;
         let status = if matches!(error, ModelProviderError::AuthenticationRequired) {
             ProviderConnectionStatus::AuthRequired
@@ -446,7 +445,7 @@ impl ModelProviderService {
         let now = now_millis();
 
         let this = self.clone();
-        let worker_provider_code = provider_code.clone();
+        let worker_provider_code = provider_code;
         let worker_message = message.to_owned();
         this.connection.clone().call(move |connection| { let provider_code=worker_provider_code; let message=&worker_message;
         connection

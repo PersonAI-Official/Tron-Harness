@@ -56,15 +56,8 @@ fn hydrate_attachment_for_agent(
     record: &ChatSessionAttachmentRecord,
     bytes: &[u8],
 ) {
-    if bytes.len() <= MAX_AGENT_ATTACHMENT_IMAGE_BYTES
-        && is_supported_agent_image(&record.content_type)
-    {
-        attachment.image_url = Some(format!(
-            "data:{};base64,{}",
-            record.content_type,
-            BASE64.encode(bytes),
-        ));
-    }
+    // Resource-backed images use zero-copy deferred `local-media:fileref:` URIs at
+    // dispatch time; never inline raw Base64 into persisted message history.
     if let Some(text) = attachment_text_excerpt(record, bytes) {
         let metadata = std::mem::take(&mut attachment.metadata);
         attachment.metadata = match metadata {
@@ -78,13 +71,6 @@ fn hydrate_attachment_for_agent(
             }),
         };
     }
-}
-
-fn is_supported_agent_image(content_type: &str) -> bool {
-    matches!(
-        content_type,
-        "image/png" | "image/jpeg" | "image/webp" | "image/gif"
-    )
 }
 
 fn attachment_text_excerpt(record: &ChatSessionAttachmentRecord, bytes: &[u8]) -> Option<String> {

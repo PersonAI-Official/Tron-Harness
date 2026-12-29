@@ -249,15 +249,13 @@ impl Drop for ActiveRunGroupGuard {
                 let _ = agent.cancel(control);
             }
         }
-        if let Some(registry) = self.registry.upgrade() {
-            if let Ok(mut groups) = registry.groups.lock() {
-                if groups
+        if let Some(registry) = self.registry.upgrade()
+            && let Ok(mut groups) = registry.groups.lock()
+                && groups
                     .get(&self.session)
                     .is_some_and(|g| Arc::ptr_eq(g, &self.group))
                 {
                     groups.remove(&self.session);
                 }
-            }
-        }
     }
 }

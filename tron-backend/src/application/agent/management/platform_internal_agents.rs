@@ -165,7 +165,7 @@ impl AgentManagementService {
         config.name = command.name.trim().to_owned();
         config.description = internal_definitions::validate_description(&command.description)?;
         config.role_prompt = command.role_prompt;
-        config.avatar_id = internal_definitions::validate_avatar_id(command.avatar_id.as_deref())?;
+        config.avatar_id = self.validate_avatar_id(command.avatar_id.as_deref())?;
         config.candidate_model_codes =
             internal_definitions::normalize_candidate_model_codes(command.candidate_model_codes)?;
         // This builder is shared with `AssistantService::create`; seed the
@@ -272,9 +272,6 @@ impl AgentManagementService {
         code: &str,
         command: UpdateWorkspaceInternalAgentDefinitionCommand,
     ) -> Result<InternalAgentToolPolicy, AgentManagementError> {
-        if let Some(id) = &command.avatar_id {
-            internal_definitions::validate_avatar_id(Some(id))?;
-        }
         let group_name = if self.is_assistant_definition(code)? {
             Some(String::new())
         } else {
@@ -292,6 +289,9 @@ impl AgentManagementService {
                     internal_definitions::normalize_candidate_model_codes(codes)?;
             }
             if let Some(id) = command.avatar_id {
+                if id != config.avatar_id {
+                    self.validate_avatar_id(Some(&id))?;
+                }
                 config.avatar_id = id;
             }
             if let Some(name) = command.name {
@@ -471,7 +471,7 @@ impl AgentManagementService {
                     legacy.assistant_instructions.get(&code).map(String::as_str)
                 };
                 let default_prompt = if code == "main-assistant" {
-                    internal_definitions::default_main_agent_role_prompt()
+                    internal_definitions::default_main_assistant_role_prompt()
                 } else {
                     assistant_default_role_prompt(&code)
                         .unwrap_or_default()
@@ -501,8 +501,12 @@ fn assistant_default_description(code: &str) -> Option<&'static str> {
     }
 }
 
-fn assistant_default_role_prompt(code: &str) -> Option<&'static str> {
-    (code == "memory-assistant").then_some(MEMORY_ASSISTANT_ROLE_PROMPT)
+fn assistant_default_role_prompt(code: &str) -> Option<String> {
+    match code {
+        "main-assistant" => Some(internal_definitions::default_main_assistant_role_prompt()),
+        "memory-assistant" => Some(MEMORY_ASSISTANT_ROLE_PROMPT.to_owned()),
+        _ => None,
+    }
 }
 
 fn replace_legacy_field(field: &mut String, legacy: &str, current: &str) -> bool {

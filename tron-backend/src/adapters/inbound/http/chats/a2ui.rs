@@ -118,11 +118,10 @@ pub async fn action(
         .action_receipt(&session, &input.action_id)
         .await
         .is_ok();
-    if !existing {
-        if let Err(response) = super::handler::ensure_no_active_run(&app, &session) {
-            return response;
+    if !existing
+        && let Err(response) = super::handler::ensure_no_active_run(&app, &session) {
+            return *response;
         }
-    }
     let receipt = match service.admit_action(&session, input).await {
         Ok(r) => r,
         Err(e) => return error(e, locale),
@@ -203,6 +202,7 @@ pub async fn action(
         system_model_id: None,
         reasoning_effort: None,
         page_context: None,
+        navigation_domain_code: None,
         limits: None,
         tools: vec![],
         attachments: vec![],

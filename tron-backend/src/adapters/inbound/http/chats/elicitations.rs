@@ -110,17 +110,17 @@ fn authorize(
     auth: &RequestAuthContext,
     session: &str,
     locale: SupportedLocale,
-) -> Result<(), Response> {
+) -> Result<(), Box<Response>> {
     let chat = match state.chats.get_session(session) {
         Ok(chat) => chat,
-        Err(error) => return Err(super::error_mapper::chat_error_response(error)),
+        Err(error) => return Err(Box::new(super::error_mapper::chat_error_response(error))),
     };
     if chat.user_code.as_deref() != Some(auth.user().user_code.as_str()) {
-        return Err(error_response(
+        return Err(Box::new(error_response(
             StatusCode::NOT_FOUND,
             "MCP_ELICITATION_NOT_FOUND",
             t!("tron.chat.elicitation_not_found", locale = locale).into_owned(),
-        ));
+        )));
     }
     Ok(())
 }
@@ -132,7 +132,7 @@ pub async fn list(
 ) -> Response {
     let locale = SupportedLocale::from_raw(&auth.locale);
     if let Err(response) = authorize(&state, &auth, &session_code, locale) {
-        return response;
+        return *response;
     }
     let elicitations = state
         .mcp
@@ -147,6 +147,36 @@ pub async fn list(
     .into_response()
 }
 
+fn respond_error_response(error: McpElicitationRespondError, locale: SupportedLocale) -> Response {
+    match error {
+        McpElicitationRespondError::Expired => error_response(
+            StatusCode::GONE,
+            "MCP_ELICITATION_EXPIRED",
+            t!("tron.chat.elicitation_expired", locale = locale).into_owned(),
+        ),
+        McpElicitationRespondError::Cancelled => error_response(
+            StatusCode::GONE,
+            "MCP_ELICITATION_CANCELLED",
+            t!("tron.chat.elicitation_cancelled", locale = locale).into_owned(),
+        ),
+        McpElicitationRespondError::AlreadyAnswered => error_response(
+            StatusCode::CONFLICT,
+            "MCP_ELICITATION_ALREADY_ANSWERED",
+            t!("tron.chat.elicitation_already_answered", locale = locale).into_owned(),
+        ),
+        McpElicitationRespondError::SessionMismatch => error_response(
+            StatusCode::FORBIDDEN,
+            "MCP_ELICITATION_FORBIDDEN",
+            t!("tron.chat.elicitation_forbidden", locale = locale).into_owned(),
+        ),
+        McpElicitationRespondError::NotFound => error_response(
+            StatusCode::NOT_FOUND,
+            "MCP_ELICITATION_NOT_FOUND",
+            t!("tron.chat.elicitation_not_found", locale = locale).into_owned(),
+        ),
+    }
+}
+
 pub async fn respond(
     State(state): State<AppState>,
     auth: RequestAuthContext,
@@ -155,36 +185,12 @@ pub async fn respond(
 ) -> Response {
     let locale = SupportedLocale::from_raw(&auth.locale);
     if let Err(response) = authorize(&state, &auth, &session_code, locale) {
-        return response;
+        return *response;
     }
     let hub = state.mcp.elicitation_hub();
-    let pending = hub.pending_for_session(&session_code);
-    let Some(entry) = pending
-        .iter()
-        .find(|entry| entry.elicitation_id == elicitation_id)
-        .cloned()
-    else {
-        return match hub.respond(
-            &session_code,
-            &elicitation_id,
-            McpElicitationDecision::Cancel,
-        ) {
-            Err(McpElicitationRespondError::SessionMismatch) => error_response(
-                StatusCode::FORBIDDEN,
-                "MCP_ELICITATION_FORBIDDEN",
-                t!("tron.chat.elicitation_forbidden", locale = locale).into_owned(),
-            ),
-            Err(McpElicitationRespondError::Expired) => error_response(
-                StatusCode::GONE,
-                "MCP_ELICITATION_EXPIRED",
-                t!("tron.chat.elicitation_expired", locale = locale).into_owned(),
-            ),
-            _ => error_response(
-                StatusCode::NOT_FOUND,
-                "MCP_ELICITATION_NOT_FOUND",
-                t!("tron.chat.elicitation_not_found", locale = locale).into_owned(),
-            ),
-        };
+    let entry = match hub.inspect(&session_code, &elicitation_id) {
+        Ok(entry) => entry,
+        Err(error) => return respond_error_response(error, locale),
     };
     let decision = match request.action {
         McpElicitationUserAction::Cancel => McpElicitationDecision::Cancel,
@@ -215,20 +221,6 @@ pub async fn respond(
             accepted: matches!(request.action, McpElicitationUserAction::Accept),
         }))
         .into_response(),
-        Err(McpElicitationRespondError::Expired) => error_response(
-            StatusCode::GONE,
-            "MCP_ELICITATION_EXPIRED",
-            t!("tron.chat.elicitation_expired", locale = locale).into_owned(),
-        ),
-        Err(McpElicitationRespondError::SessionMismatch) => error_response(
-            StatusCode::FORBIDDEN,
-            "MCP_ELICITATION_FORBIDDEN",
-            t!("tron.chat.elicitation_forbidden", locale = locale).into_owned(),
-        ),
-        Err(McpElicitationRespondError::NotFound) => error_response(
-            StatusCode::NOT_FOUND,
-            "MCP_ELICITATION_NOT_FOUND",
-            t!("tron.chat.elicitation_not_found", locale = locale).into_owned(),
-        ),
+        Err(error) => respond_error_response(error, locale),
     }
 }

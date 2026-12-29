@@ -16,7 +16,7 @@ use crate::{
     },
 };
 
-use super::ResourceService;
+use super::{ResourceService, binaries::StoreFileResource};
 
 impl ResourceService {
     pub fn query_resources(
@@ -183,15 +183,17 @@ impl ResourceService {
             directory_name: None,
         };
         let record = self.store_file_resource(
-            &workspace_code,
-            &command.resource_code,
-            command.kind,
-            &command.name,
-            &command.description,
-            &category,
-            provenance,
-            command.allow_inheritance,
-            &binary.file_name,
+            StoreFileResource {
+                workspace_code: &workspace_code,
+                resource_code: &command.resource_code,
+                kind: command.kind,
+                name: &command.name,
+                description: &command.description,
+                category: &category,
+                provenance,
+                allow_inheritance: command.allow_inheritance,
+                file_name: &binary.file_name,
+            },
             &mut binary.source,
         )?;
         self.publish_resource_audit(

@@ -6,7 +6,7 @@ import { useLocaleFormatters } from "@/shared";
 import { useMotion } from "@personai/agent-ui-motion-react";
 import "./continuousLogs.css";
 import { useContinuousLogs } from "../hooks/useObservability";
-import type { LogQuery } from "../model/ApplicationLog";
+import { applicationLogSource, type LogQuery } from "../model/ApplicationLog";
 import { LogMessage } from "./LogMessage";
 import { TraceIdentifier } from "./TraceIdentifier";
 
@@ -77,7 +77,7 @@ export function ContinuousLogs({ filters, live, isToday, onFilter }: {
         <div className="flex flex-wrap items-baseline gap-x-3 text-muted-foreground">
           <time dateTime={new Date(row.timestamp).toISOString()} className="tabular-nums">{formatDateTime(row.timestamp, { dateStyle: "short", timeStyle: "medium" })}</time>
           <span className={row.level === "Error" ? "font-semibold text-[var(--color-error)]" : row.level === "Warn" ? "font-semibold text-[var(--color-warning)]" : "font-semibold text-foreground"}>{row.level.toUpperCase()}</span>
-          <span className="break-all"><LogHighlight text={row.target} keyword={filters.keyword} /></span>
+          <span className="break-all" title={row.target}><LogHighlight text={applicationLogSource(row)} keyword={filters.keyword} /></span>
         </div>
         <LogMessage message={row.message} keyword={filters.keyword} continuous />
         {(row.traceId || row.spanId) && <div className="flex flex-wrap gap-x-4">

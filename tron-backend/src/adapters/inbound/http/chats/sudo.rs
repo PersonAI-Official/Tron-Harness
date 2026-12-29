@@ -35,16 +35,20 @@ fn deserialize_password<'de, D: serde::Deserializer<'de>>(
 ) -> Result<Option<String>, D::Error> {
     Option::<String>::deserialize(deserializer)
 }
-fn authorize(state: &AppState, auth: &RequestAuthContext, session: &str) -> Result<(), Response> {
+fn authorize(
+    state: &AppState,
+    auth: &RequestAuthContext,
+    session: &str,
+) -> Result<(), Box<Response>> {
     let chat = state
         .chats
         .get_session(session)
-        .map_err(super::error_mapper::chat_error_response)?;
+        .map_err(|error| Box::new(super::error_mapper::chat_error_response(error)))?;
     if chat.user_code.as_deref() != Some(auth.user().user_code.as_str()) {
-        return Err(error(
+        return Err(Box::new(error(
             SudoInputError::Unavailable,
             SupportedLocale::from_raw(&auth.locale),
-        ));
+        )));
     }
     Ok(())
 }
@@ -70,7 +74,7 @@ pub async fn list(
     auth: RequestAuthContext,
     Path(session): Path<String>,
 ) -> Result<Json<ApiResponse<Vec<SudoInputItem>>>, Response> {
-    authorize(&state, &auth, &session)?;
+    authorize(&state, &auth, &session).map_err(|response| *response)?;
     let inputs = state
         .agent_framework
         .pending_sudo_inputs(&session, &auth.user().user_code);
@@ -105,7 +109,7 @@ pub async fn answer(
     let password = body
         .password
         .map(eliteforge_agent_official_plugin_tools_local::SudoPassword::new);
-    authorize(&state, &auth, &session)?;
+    authorize(&state, &auth, &session).map_err(|response| *response)?;
     state
         .agent_framework
         .answer_sudo_input(&session, &auth.user().user_code, &id, password)

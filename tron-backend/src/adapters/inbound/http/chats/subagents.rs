@@ -37,19 +37,23 @@ pub struct SubagentDetail {
     records: fw::HistoryRecords,
     events: Vec<serde_json::Value>,
 }
-fn authorize(state: &AppState, auth: &RequestAuthContext, session: &str) -> Result<(), Response> {
+fn authorize(
+    state: &AppState,
+    auth: &RequestAuthContext,
+    session: &str,
+) -> Result<(), Box<Response>> {
     let parent = state
         .chats
         .get_session(session)
-        .map_err(super::error_mapper::chat_error_response)?;
+        .map_err(|error| Box::new(super::error_mapper::chat_error_response(error)))?;
     if parent
         .user_code
         .as_deref()
         .is_some_and(|user| user != auth.user().user_code)
     {
-        return Err(super::error_mapper::chat_error_response(
+        return Err(Box::new(super::error_mapper::chat_error_response(
             ChatError::SessionNotFound,
-        ));
+        )));
     }
     Ok(())
 }
@@ -77,7 +81,7 @@ pub async fn list(
     auth: RequestAuthContext,
     Path(session): Path<String>,
 ) -> Result<Json<ApiResponse<Vec<SubagentListItem>>>, Response> {
-    authorize(&state, &auth, &session)?;
+    authorize(&state, &auth, &session).map_err(|response| *response)?;
     let locale = SupportedLocale::from_raw(&auth.locale);
     let items = state
         .agent_framework
@@ -107,7 +111,7 @@ pub async fn read(
     auth: RequestAuthContext,
     Path((session, id)): Path<(String, String)>,
 ) -> Result<Json<ApiResponse<SubagentDetail>>, Response> {
-    authorize(&state, &auth, &session)?;
+    authorize(&state, &auth, &session).map_err(|response| *response)?;
     let locale = SupportedLocale::from_raw(&auth.locale);
     let id = fw::RunId::parse_str(&id).map_err(|_| error(fw::StateError::NotFound, locale))?;
     let (item, history) = state

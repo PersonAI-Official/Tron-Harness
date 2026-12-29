@@ -102,7 +102,36 @@ Themes cover Tron web pages, including detached chat windows. Version 3 in-pack 
 
 The app shell, left navigation menu, right toolbar, bottom terminal panel, page body, tables, filter inputs, and selects all use skin semantic colors. In-pack CSS can target specific shell regions with `data-theme-part` or target all matching controls with selectors like `button` or `input`.
 
-Stable `data-theme-part` hooks provided by the current shell: `app-sidebar-frame`, `app-sidebar`, `app-sidebar-content`, `app-sidebar-menu`, `app-sidebar-menu-item`, `app-toolbar`, `app-content`, `app-page`, `app-right-sidebar`, and `app-bottom-sidebar`. Public `data-theme-anchor` names are reserved for decoration layers; do not mix the two.
+Stable `data-theme-part` hooks provided by the current shell: `app-sidebar-frame`, `app-sidebar`, `app-sidebar-content`, `app-sidebar-menu`, `app-sidebar-menu-item`, `app-sidebar-session-item`, `app-toolbar`, `app-content`, `app-page`, `app-right-sidebar`, and `app-bottom-sidebar`. Public `data-theme-anchor` names are reserved for decoration layers; do not mix the two.
+
+## Sidebar Session Status Borders
+
+Each sidebar session row exposes `[data-theme-part="app-sidebar-session-item"]` together with `data-session-status` (`waiting-approval`, `waiting-answer`, `running`, `error`, `completed-unread`, `background-tasks`, `completed-read`), `data-session-unread="true"` (set on unread completed rows, including when combined with `background-tasks`), and `data-session-status-style` (`cyber-arc` or `classic`).
+
+Theme packs can customize colors, border widths, glows, and cycle durations via `--tron-session-status-*` variables in `variants.light` / `variants.dark` / `layout`:
+
+```json
+{
+  "--tron-session-status-running-color": "#38bdf8",
+  "--tron-session-status-running-accent": "#a1aaff",
+  "--tron-session-status-running-duration": "1.8s",
+  "--tron-session-status-bg-task-color": "#34d399",
+  "--tron-session-status-bg-task-duration": "4.8s",
+  "--tron-session-status-unread-border": "rgba(161, 170, 255, 0.42)",
+  "--tron-session-status-unread-bg": "rgba(99, 108, 200, 0.16)",
+  "--tron-session-status-radius": "10px"
+}
+```
+
+Version 3 `resources.css` can also override `::before` backgrounds, shadows, or custom `@keyframes` directly (Tron keeps the border mask geometry and `@property` spin angle in core CSS so theme packs do not need `padding`/`mask` declarations):
+
+```css
+[data-theme-part="app-sidebar-session-item"][data-session-status-style="cyber-arc"][data-session-status="waiting-approval"]::before {
+  background: linear-gradient(90deg, #a855f7, #ec4899);
+}
+```
+
+Keep `completed-read` borderless/unstyled unless intentionally themed, and preserve clear contrast across error, approval, answer, running, unread, and background-task states.
 
 ## Common Component Variable Catalog
 
@@ -199,6 +228,37 @@ Stable `data-theme-part` hooks provided by the current shell: `app-sidebar-frame
 - `--tron-select-border`
 - `--tron-select-fg`
 - `--tron-select-radius`
+- `--tron-session-status-answer-badge-bg`
+- `--tron-session-status-answer-bg`
+- `--tron-session-status-answer-border`
+- `--tron-session-status-answer-fg`
+- `--tron-session-status-answer-width`
+- `--tron-session-status-approval-badge-bg`
+- `--tron-session-status-approval-bg`
+- `--tron-session-status-approval-border`
+- `--tron-session-status-approval-fg`
+- `--tron-session-status-approval-width`
+- `--tron-session-status-bg-task-color`
+- `--tron-session-status-bg-task-duration`
+- `--tron-session-status-bg-task-glow`
+- `--tron-session-status-bg-task-peak`
+- `--tron-session-status-bg-task-width`
+- `--tron-session-status-error-border`
+- `--tron-session-status-error-glow`
+- `--tron-session-status-error-stripe-a`
+- `--tron-session-status-error-stripe-b`
+- `--tron-session-status-error-width`
+- `--tron-session-status-radius`
+- `--tron-session-status-running-accent`
+- `--tron-session-status-running-color`
+- `--tron-session-status-running-duration`
+- `--tron-session-status-running-glow`
+- `--tron-session-status-running-peak`
+- `--tron-session-status-running-width`
+- `--tron-session-status-unread-bg`
+- `--tron-session-status-unread-border`
+- `--tron-session-status-unread-fg`
+- `--tron-session-status-unread-width`
 - `--tron-table-cell-padding-x`
 - `--tron-table-cell-padding-y`
 - `--tron-table-font-size`

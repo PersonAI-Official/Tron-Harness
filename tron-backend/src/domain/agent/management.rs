@@ -229,6 +229,7 @@ pub enum AgentRuntimeType {
     CodexAppServer,
     OpenCodeRun,
     DshHeadless,
+    AgyHeadless,
     OpenCodeServe,
     OpenCodeAcp,
 }

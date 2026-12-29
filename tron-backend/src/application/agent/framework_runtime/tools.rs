@@ -12,6 +12,17 @@ use eliteforge_agent_official_plugin_tools_local as local;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Inputs for the product audit and observation hooks of one finished tool call.
+pub(crate) struct ToolFinished<'a> {
+    pub(crate) context: &'a mut crate::domain::agent::AgentRunContext,
+    pub(crate) turn: &'a mut crate::application::agent::TurnStateAdapter,
+    pub(crate) id: &'a str,
+    pub(crate) provider_id: &'a str,
+    pub(crate) observation: ToolObservation,
+    pub(crate) failed: bool,
+    pub(crate) batch: Option<&'a fw::ToolBatchItem>,
+}
+
 fn local_id(name: &str) -> Option<String> {
     static IDS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
     IDS.get_or_init(|| {
@@ -607,19 +618,15 @@ impl fw::ToolMiddleware for ToolAudit {
     ) -> Result<fw::ToolOutput, fw::ToolError> {
         let host = HostExecution::from_extensions(&invocation.run.extensions).map_err(failed)?;
         let mut state = host.state.lock().await;
-        state.tool_sequence += 1;
-        let sequence = state.tool_sequence;
         state
-            .tool_sequences
-            .insert(invocation.invocation_id.into(), sequence);
+            .started_tool_calls
+            .insert(invocation.invocation_id.to_string());
         host.harness
             .framework_tool_started(
                 &state.context,
                 invocation.invocation_id,
                 &invocation.descriptor.call_name,
-                &invocation.call.id,
                 &invocation.call.arguments,
-                sequence,
                 invocation
                     .run
                     .extensions
@@ -645,11 +652,9 @@ impl fw::ToolMiddleware for ToolAudit {
                     input_error,
                     ..
                 } = part
-                {
-                    if id == source_call_id {
+                    && id == source_call_id {
                         return input_error.clone();
                     }
-                }
                 None
             });
         drop(state);
@@ -671,22 +676,19 @@ impl fw::ToolResultProcessor for ToolAudit {
     ) -> Result<fw::ToolOutput, fw::AgentError> {
         let host = HostExecution::from_extensions(&invocation.run.extensions)?;
         let mut state = host.state.lock().await;
-        let sequence = if let Some(sequence) = state.tool_sequences.get(invocation.invocation_id) {
-            *sequence
-        } else {
-            state.tool_sequence += 1;
-            let sequence = state.tool_sequence;
+        if !state
+            .started_tool_calls
+            .contains(invocation.invocation_id)
+        {
             state
-                .tool_sequences
-                .insert(invocation.invocation_id.into(), sequence);
+                .started_tool_calls
+                .insert(invocation.invocation_id.to_string());
             host.harness
                 .framework_tool_started(
                     &state.context,
                     invocation.invocation_id,
                     &invocation.call.call_name,
-                    &invocation.call.id,
                     &invocation.call.arguments,
-                    sequence,
                     invocation
                         .run
                         .extensions
@@ -694,8 +696,7 @@ impl fw::ToolResultProcessor for ToolAudit {
                         .as_deref(),
                 )
                 .map_err(|error| fw::AgentError::Run(error.to_string()))?;
-            sequence
-        };
+        }
         let batch_item = invocation.run.extensions.get::<fw::ToolBatchItem>();
         let source_call_id = batch_item
             .as_ref()
@@ -714,11 +715,9 @@ impl fw::ToolResultProcessor for ToolAudit {
                     input_error,
                     ..
                 } = part
-                {
-                    if id == source_call_id {
+                    && id == source_call_id {
                         return input_error.clone();
                     }
-                }
                 None
             });
         if let Some(error) = input_error {
@@ -807,23 +806,22 @@ impl fw::ToolResultProcessor for ToolAudit {
             ..
         } = &mut *state;
         host.harness
-            .framework_tool_finished(
-                context,
-                turn,
-                invocation.invocation_id,
-                &invocation.call.id,
-                sequence,
-                ToolObservation {
+            .framework_tool_finished(ToolFinished {
+                context: &mut *context,
+                turn: &mut *turn,
+                id: invocation.invocation_id,
+                provider_id: &invocation.call.id,
+                observation: ToolObservation {
                     tool_name: invocation.call.call_name.clone(),
                     output,
                 },
-                result.is_error,
-                invocation
+                failed: result.is_error,
+                batch: invocation
                     .run
                     .extensions
                     .get::<fw::ToolBatchItem>()
                     .as_deref(),
-            )
+            })
             .map_err(|error| fw::AgentError::Run(error.to_string()))?;
         // Product audit is a separate projection. Preserve native Content,
         // including Media/Resource blocks and their token accounting.

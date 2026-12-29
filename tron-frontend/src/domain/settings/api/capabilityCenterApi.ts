@@ -3,6 +3,7 @@ import { isApiError, requestApi } from "@/shared/api/httpClient";
 export type CenterStatus =
   | "all"
   | "installed"
+  | "pending_config"
   | "updatable"
   | "enabled"
   | "disabled";
@@ -264,6 +265,42 @@ export function getCenterPage(query: CenterQuery, signal?: AbortSignal) {
   });
 }
 
+/** Load every center result matching the filters, across all result pages. */
+export async function listCenterPacks(
+  filters: Pick<CenterQuery, "keyword" | "category" | "source" | "status">,
+  signal?: AbortSignal
+) {
+  const query: CenterQuery = {
+    current: 1,
+    size: 100,
+    ...filters,
+  };
+  const first = await getCenterPage(query, signal);
+  const records = [...first.records];
+  const pageCount = Math.ceil(first.total / first.size);
+  if (pageCount > 1) {
+    const rest = await Promise.all(
+      Array.from({ length: pageCount - 1 }, (_, index) =>
+        getCenterPage({ ...query, current: index + 2 }, signal)
+      )
+    );
+    for (const page of rest) records.push(...page.records);
+  }
+  return records;
+}
+
+/**
+ * Load every installed pack that still has unassigned skills, across all
+ * result pages. The batch assignment action applies to the whole view rather
+ * than only the page currently visible.
+ */
+export function listPendingConfigPacks(signal?: AbortSignal) {
+  return listCenterPacks(
+    { keyword: "", category: "", source: "", status: "pending_config" },
+    signal
+  );
+}
+
 export function getCenterCategories(signal?: AbortSignal) {
   return requestApi<{ categories: string[] }>(
     "GET /api/v1/capabilities/center/categories",
@@ -366,4 +403,26 @@ export async function installCenterRelease(
     window.dispatchEvent(new Event("tron:navigation-updated"));
   }
   return result;
+}
+
+export interface CenterBatchUpdateTarget {
+  releaseId: string;
+  expectedInstalledVersion: string | null;
+  expectedSha256: string;
+}
+
+export interface CenterBatchInstallResult {
+  status: "pending";
+  enqueued: CenterEnqueuedPack[];
+}
+
+/**
+ * Submit every reviewed update as one dependency-aware queue batch. The
+ * backend resolves the merged graph and enqueues dependencies first.
+ */
+export function updateCenterReleases(targets: CenterBatchUpdateTarget[]) {
+  return requestApi<CenterBatchInstallResult>(
+    "POST /api/v1/capabilities/center/updates",
+    { body: { targets } }
+  );
 }

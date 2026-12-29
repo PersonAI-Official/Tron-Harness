@@ -25,19 +25,35 @@ use crate::{
     domain::agent::Tool,
 };
 
-pub(super) fn platform_business_tools(
-    workspaces: WorkspaceService,
-    automations: AutomationService,
-    tasks: TaskService,
-    skills: SkillRegistryService,
-    variables: VariableService,
-    resources: ResourceService,
-    prompts: PromptService,
-    mcp: McpService,
-    chats: ChatService,
-    projects: ProjectService,
-    topics: TopicService,
-) -> Vec<Arc<dyn Tool>> {
+/// Application services shared by the platform business tool providers.
+pub(super) struct PlatformToolServices {
+    pub(super) workspaces: WorkspaceService,
+    pub(super) automations: AutomationService,
+    pub(super) tasks: TaskService,
+    pub(super) skills: SkillRegistryService,
+    pub(super) variables: VariableService,
+    pub(super) resources: ResourceService,
+    pub(super) prompts: PromptService,
+    pub(super) mcp: McpService,
+    pub(super) chats: ChatService,
+    pub(super) projects: ProjectService,
+    pub(super) topics: TopicService,
+}
+
+pub(super) fn platform_business_tools(services: PlatformToolServices) -> Vec<Arc<dyn Tool>> {
+    let PlatformToolServices {
+        workspaces,
+        automations,
+        tasks,
+        skills,
+        variables,
+        resources,
+        prompts,
+        mcp,
+        chats,
+        projects,
+        topics,
+    } = services;
     let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
     tools.extend(workspace::tools(workspaces));
     tools.extend(automation::tools(automations));

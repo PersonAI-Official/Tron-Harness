@@ -86,6 +86,140 @@ export const pages = {
       saveAndConnectStartFailed: "Credentials were saved, but authorization could not be started: {{message}}",
     },
     defaultScopes: { openid: "OpenID sign-in identity", userinfo: { email: "Email address", profile: "Basic profile" } },
+    scopeCatalog: {
+      openid: {
+        name: "OpenID Connect identity",
+        description: "Confirm the user's identity and issue an id_token through OpenID Connect for stable account identification.",
+      },
+      userinfoEmail: {
+        name: "View email address",
+        description: "View the email address of the user's Google Account.",
+      },
+      userinfoProfile: {
+        name: "View basic profile",
+        description: "View basic profile information of the user's Google Account (name, profile photo, and more).",
+      },
+      gmailReadonly: {
+        name: "Gmail read-only",
+        description: "Read the user's Gmail messages and metadata (messages, threads, labels).",
+      },
+      gmailCompose: {
+        name: "Gmail compose",
+        description: "Create, read, and update Gmail drafts, and send drafts.",
+      },
+      gmailSend: {
+        name: "Gmail send",
+        description: "Send email on behalf of the user.",
+      },
+      gmailModify: {
+        name: "Gmail manage",
+        description: "Read, compose, send, and modify Gmail messages and thread labels; messages cannot be permanently deleted.",
+      },
+      gmailLabels: {
+        name: "Gmail labels",
+        description: "Create, read, update, and delete Gmail labels.",
+      },
+      calendarReadonly: {
+        name: "Calendar read-only",
+        description: "Read the user's calendars and events.",
+      },
+      calendarListReadonly: {
+        name: "Calendar list read-only",
+        description: "View subscription metadata of the user's Google Calendar list.",
+      },
+      calendarEventsReadonly: {
+        name: "Calendar events read-only",
+        description: "View events on all of the user's calendars.",
+      },
+      calendarFreeBusy: {
+        name: "Calendar availability",
+        description: "View busy and free time information for the user's calendars.",
+      },
+      calendarEvents: {
+        name: "Calendar events",
+        description: "View, create, and modify events on all of the user's calendars.",
+      },
+      driveReadonly: {
+        name: "Drive read-only",
+        description: "View and download all of the user's Google Drive files.",
+      },
+      driveFile: {
+        name: "Drive files (per-file access)",
+        description: "View, edit, and delete only the Google Drive files created or opened by this app; does not grant access to the entire Drive.",
+      },
+      drive: {
+        name: "Drive full access",
+        description: "View, edit, create, and delete all of the user's Google Drive files.",
+      },
+      docs: {
+        name: "Google Docs",
+        description: "View, create, and edit Google Docs documents.",
+      },
+      docsReadonly: {
+        name: "Google Docs read-only",
+        description: "View Google Docs documents and their content.",
+      },
+      sheets: {
+        name: "Google Sheets",
+        description: "View, create, and edit Google Sheets spreadsheets.",
+      },
+      sheetsReadonly: {
+        name: "Google Sheets read-only",
+        description: "View Google Sheets spreadsheets and their content.",
+      },
+      slides: {
+        name: "Google Slides",
+        description: "View, create, and edit Google Slides presentations.",
+      },
+      slidesReadonly: {
+        name: "Google Slides read-only",
+        description: "View Google Slides presentations and their content.",
+      },
+      chatSpacesReadonly: {
+        name: "Chat spaces read-only",
+        description: "View Google Chat spaces and their metadata.",
+      },
+      chatMembershipsReadonly: {
+        name: "Chat members read-only",
+        description: "View members of Google Chat spaces.",
+      },
+      chatMessagesReadonly: {
+        name: "Chat messages read-only",
+        description: "View Google Chat messages and conversations.",
+      },
+      chatMessagesCreate: {
+        name: "Chat send messages",
+        description: "Send new messages on behalf of the user in Google Chat.",
+      },
+      chatReadState: {
+        name: "Chat read state",
+        description: "View and update the user's Google Chat read state.",
+      },
+      chatMemberships: {
+        name: "Chat manage members",
+        description: "View, add, and remove members of Google Chat spaces.",
+      },
+      chatReactionsCreate: {
+        name: "Chat reactions",
+        description: "Add emoji reactions to Google Chat messages.",
+      },
+      chatSpacesCreate: {
+        name: "Chat create spaces",
+        description: "Create Google Chat spaces.",
+      },
+      chatSpaceSettings: {
+        name: "Chat space settings",
+        description: "View and update the user's Google Chat space settings.",
+      },
+      tasksReadonly: {
+        name: "Tasks read-only",
+        description: "View the user's Google Tasks task lists and tasks.",
+      },
+      tasks: {
+        name: "Tasks full access",
+        description: "View, create, edit, and delete the user's Google Tasks tasks.",
+      },
+    },
     addAccount: "Add account",
     scopesDialog: {
       "open": "Scopes ({{count}})",
@@ -788,6 +922,7 @@ export const pages = {
       opencode: "OpenCode",
       codex: "Codex",
       dsh: "DeepSeek Harness (dsh)",
+      agy: "Antigravity (agy)",
     },
     sourceAvailable: "Detected",
     sourceUnavailable: "Not found",
@@ -1678,6 +1813,7 @@ export const pages = {
     messages: {
       created: "{{name}} created",
       deleted: "{{name}} deleted",
+      deleteFailed: "Resource was not deleted.",
       deleteDescription:
         "Delete this resource and its files. This cannot be undone.",
       deleteTitle: "Delete {{name}}?",
@@ -1689,6 +1825,8 @@ export const pages = {
       quickUploadScopeMismatch:
         "The quick-upload file belongs to a different scope. Choose it again from this Resource list.",
       replaced: "{{name}} replaced with {{file}}",
+      replaceFailed: "Resource could not be replaced.",
+      saveFailed: "Resource could not be saved.",
       saved: "Resource saved",
     },
     notFound: "Resource not found.",
@@ -1851,20 +1989,15 @@ export const pages = {
   },
   chat: {
     mcpElicitation: {
-      ariaLabel: "MCP confirmation request",
-      title: "MCP confirmation required",
-      urlTitle: "Continue this MCP operation in the browser",
-      sourceBadge: "MCP",
-      modeForm: "Form mode",
-      modeUrl: "URL mode",
+      ariaLabel: "Approve MCP operation",
+      title: "Approve MCP operation",
       source: "From MCP server {{server}}",
       tool: "Tool: {{tool}}",
       targetOrigin: "Target origin",
       originUnavailable: "No valid HTTPS origin",
-      originWarning: "Only continue if this origin is the service you expect. Never enter credentials on any other address.",
       invalidUrl: "This URL is not a valid HTTPS address and cannot be confirmed.",
       openUrl: "Open in browser",
-      urlHint: "Finish the flow in the browser, then return and confirm completion.",
+      openingUrl: "Opening...",
       booleanHint: "Toggle to confirm",
       selectPlaceholder: "Select an option",
       noFields: "This confirmation has no additional fields. Confirm to continue or decline the operation.",
@@ -1893,8 +2026,8 @@ export const pages = {
       },
     },
     mcpStepUp: {
-      ariaLabel: "Additional MCP authorization required",
-      title: "Additional authorization required",
+      ariaLabel: "Additional MCP authorization",
+      title: "Additional MCP authorization",
       badge: "403 insufficient_scope",
       source: "From MCP server {{server}}",
       missingScopes: "Missing permissions",
@@ -2794,6 +2927,7 @@ export const pages = {
     "discover": "Discover",
     "view": "Capability views",
     "installed": "Installed",
+    "pendingConfig": "Pending setup",
     "updatable": "Updates",
     "enabled": "Enabled",
     "disabled": "Disabled",
@@ -2817,7 +2951,8 @@ export const pages = {
         "platform services": "Platform services",
         "agent collaboration": "Agent collaboration",
         "runtime engine": "Runtime engine",
-        "model routing": "Model routing"
+        "model routing": "Model routing",
+        "media": "Media"
     },
     "categories": "Categories",
     "allCategories": "All categories",
@@ -2832,8 +2967,19 @@ export const pages = {
     "retryCategories": "Reload categories",
     "empty": "No capability packs match these filters",
     "noUpdates": "No updates match these filters",
+    "noPendingConfig": "No capability packs need setup",
+    "batchAssign": "Assign skills",
+    "noPendingSkills": "No skills to assign",
+    "batchAssignFailed": "Could not assign skills",
+    "batchUpdate": "Update all",
+    "batchUpdateTitle": "Update capability packs",
+    "batchUpdateNotice": "The following {{count}} capability packs will be updated:",
+    "batchUpdateQueuedNotice": "Queued {{count}} capability pack updates.",
+    "batchUpdateFailed": "Could not update capability packs",
+    "batchUpdateEmpty": "No capability packs can be updated",
+    "batchUpdateSkipped": "{{count}} capability packs cannot be updated and were skipped.",
     "clearFilters": "Clear filters",
-    "incomplete": "Some update checks failed. Local installation information is still available. Refresh to retry.",
+    "incomplete": "Can't reach the update source (GitHub) right now. Showing the last cached list; installed packs are unaffected. Check your network or proxy, then click Refresh to retry.",
     "localDescription": "Capability pack imported from a local ZIP archive",
     "updateUnknown": "Update status unavailable",
     "contents": "Contents",
@@ -3455,6 +3601,7 @@ export const pages = {
           description: "OpenAI Codex CLI agent runtime.",
         },
         dsh: { name: "DeepSeek Harness", description: "DeepSeek Harness CLI agent runtime." },
+        agy: { name: "Antigravity", description: "Antigravity CLI agent runtime." },
       opencode: {
           description: "OpenCode CLI agent runtime.",
         },
@@ -3525,6 +3672,8 @@ export const pages = {
       searchAria: "Search workspace agents",
       searchPlaceholder: "Search workspace agents...",
       title: "Inherited System Agents",
+      unavailableLabel: "{{name}} unavailable",
+      platformDisabledLabel: "{{name}} disabled by platform policy",
       values: {
         inheritedPlatform: "Platform",
         systemScan: "System Scan",
@@ -3578,6 +3727,11 @@ export const pages = {
       },
       avatar: {
         label: "Avatar",
+        filterLabel: "Avatar source",
+        groups: {
+          builtin: "Built-in",
+          packFallback: "Capability packs",
+        },
         robot: "Robot",
         fox: "Fox",
         cat: "Cat",
@@ -3612,6 +3766,7 @@ export const pages = {
         codex: "Codex",
         deepseek: "DeepSeek",
         opencode: "OpenCode",
+        antigravity: "Antigravity",
       },
       editAgent: "Edit {{name}}",
 
@@ -4137,6 +4292,7 @@ export const pages = {
         systemAgents_codexCommand: "Codex command",
         systemAgents_opencodeCommand: "OpenCode command",
         systemAgents_dshCommand: "DeepSeek Harness command",
+        systemAgents_agyCommand: "Antigravity command",
         shortTermMemory_compaction_autoEnabled: "Auto-compact context",
         shortTermMemory_compaction_triggerRatio: "Compaction threshold",
         shortTermMemory_goalLoop_maxRuns: "Maximum runs per goal",
@@ -4388,6 +4544,35 @@ export const pages = {
         open: "Open actions for {{name}}",
         verify: "Verify",
       },
+      batch: {
+        cancel: "Cancel",
+        delete: "Delete",
+        deleted: "Deleted {{count}} MCP servers",
+        deletingMany: "Deleting {{count}} servers...",
+        disable: "Disable",
+        disabled: "Disabled {{count}} MCP servers",
+        disabling: "Disabling {{count}} servers...",
+        failed: "Batch operation failed: {{count}} MCP servers could not be completed",
+        options: "Batch options",
+        partial: "Batch operation finished: {{succeeded}} succeeded, {{failed}} failed",
+        selected: "{{count}} selected",
+        verify: "Verify",
+        verified: "Verified {{count}} MCP servers",
+        verifying: "Verifying {{count}} servers...",
+      },
+      confirm: {
+        deleteBatchDescription: "This permanently deletes the {{count}} selected MCP servers with their policies and authorizations. This cannot be undone.",
+        deleteBatchTitle: "Delete selected MCP servers?",
+        deleteDescription: "This permanently deletes this MCP server with its policies and authorizations. This cannot be undone.",
+        deleteTitle: "Delete {{name}}?",
+        deleting: "Deleting...",
+        disableBatchDescription: "This disables the {{count}} selected MCP servers for new runs and disconnects their active connections.",
+        disableBatchTitle: "Disable selected MCP servers?",
+        disableDescription: "This server will no longer be used for new runs, and its active connections will be disconnected.",
+        disableTitle: "Disable {{name}}?",
+        disabling: "Disabling...",
+        impactWarning: "This operation disconnects active MCP connections and may affect agents that are currently running.",
+      },
       columns: {
         actions: "Actions",
         endpoint: "Endpoint",
@@ -4397,18 +4582,28 @@ export const pages = {
         transport: "Transport",
       },
       empty: "No MCP servers match the current filters.",
+      health: {
+        all: "All health statuses",
+        aria: "Filter MCP servers by health status",
+      },
       itemLabel: "MCP servers",
       searchAria: "Search MCP servers",
       searchPlaceholder: "Search MCP servers...",
+      selection: {
+        allPage: "Select all MCP servers on this page",
+        row: "Select {{name}}",
+      },
+      state: {
+        all: "All states",
+        aria: "Filter MCP servers by state",
+      },
       status: {
-        all: "All statuses",
         disabled: "Disabled",
         enabled: "Enabled",
         healthy: "Healthy",
         neverChecked: "Never checked",
         unhealthy: "Unhealthy",
       },
-      statusAria: "Filter MCP servers by status",
       title: "External MCP",
       transport: {
         stdio: "STDIO",
@@ -6052,6 +6247,10 @@ export const pages = {
     sidebarDescription: "Adjust the sidebar and its menu popovers. Text and icons stay crisp.",
     sidebarOpacity: "Background transparency",
     sidebarBlur: "Background blur",
+    sessionStatusStyle: "Session status style",
+    sessionStatusStyleDescription: "Choose how sidebar session states are displayed. Defaults to Cyber Dual-Arc borders, or switch to Classic icons.",
+    sessionStatusStyleCyberArc: "Cyber Dual-Arc",
+    sessionStatusStyleClassic: "Classic",
     onlineSkins: "Online themes",
     marketRefresh: "Refresh",
     marketInstalled: "Theme installed and applied",

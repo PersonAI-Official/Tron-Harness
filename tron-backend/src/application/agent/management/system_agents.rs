@@ -41,6 +41,13 @@ pub(super) fn supported_system_agents_from_config(
             runtime_type: AgentRuntimeType::OpenCodeRun,
             command_name: config.opencode_command.clone(),
         },
+        SupportedSystemAgentDefinition {
+            agent_code: "agy".into(),
+            name: "Antigravity".into(),
+            description: "Antigravity CLI agent runtime.".into(),
+            runtime_type: AgentRuntimeType::AgyHeadless,
+            command_name: config.agy_command.clone(),
+        },
     ]
     .into_iter()
     .filter(|agent| agent.agent_code != "dsh" || !agent.command_name.trim().is_empty())

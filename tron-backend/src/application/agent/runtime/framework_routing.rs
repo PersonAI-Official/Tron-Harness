@@ -67,7 +67,7 @@ impl ReactAgent {
     pub(crate) fn framework_bind_models(
         &self,
         configs: &[AgentModelConfig],
-    ) -> Result<Vec<(Option<String>, Arc<dyn ModelClient>)>, AgentError> {
+    ) -> Result<Vec<AuthorizedModelClientEntry>, AgentError> {
         Ok(self
             .model_client
             .bind_models_for_run(configs)

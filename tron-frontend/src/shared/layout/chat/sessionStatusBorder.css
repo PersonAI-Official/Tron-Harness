@@ -1,0 +1,363 @@
+/* Sidebar session status border language ("cyber-arc" mode).
+   All colors, widths, glows, and cycle durations read public --tron-session-status-*
+   variables so built-in skins and imported v3 theme packs can override them freely. */
+
+@property --tron-session-border-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes tron-session-border-spin {
+  to {
+    --tron-session-border-angle: 360deg;
+  }
+}
+
+@layer components {
+  .tron-session-status-row {
+    --_st-radius: var(--tron-session-status-radius, 0.625rem);
+
+    --_st-run-color: var(--tron-session-status-running-color, #0284c7);
+    --_st-run-accent: var(--tron-session-status-running-accent, var(--color-primary, #5861a6));
+    --_st-run-peak: var(--tron-session-status-running-peak, #ffffff);
+    --_st-run-glow: var(
+      --tron-session-status-running-glow,
+      color-mix(in srgb, var(--_st-run-color) 24%, transparent)
+    );
+    --_st-run-width: var(--tron-session-status-running-width, 2px);
+    --_st-run-duration: var(--tron-session-status-running-duration, 1.8s);
+
+    --_st-err-border: var(--tron-session-status-error-border, var(--color-error, #dc2626));
+    --_st-err-stripe-a: var(
+      --tron-session-status-error-stripe-a,
+      color-mix(in srgb, var(--_st-err-border) 10%, transparent)
+    );
+    --_st-err-stripe-b: var(
+      --tron-session-status-error-stripe-b,
+      color-mix(in srgb, var(--_st-err-border) 2.5%, transparent)
+    );
+    --_st-err-glow: var(
+      --tron-session-status-error-glow,
+      color-mix(in srgb, var(--_st-err-border) 38%, transparent)
+    );
+    --_st-err-width: var(--tron-session-status-error-width, 1.5px);
+
+    --_st-app-border: var(--tron-session-status-approval-border, #9333ea);
+    --_st-app-bg: var(
+      --tron-session-status-approval-bg,
+      color-mix(in srgb, var(--_st-app-border) 8%, transparent)
+    );
+    --_st-app-fg: var(--tron-session-status-approval-fg, #7e22ce);
+    --_st-app-badge-bg: var(
+      --tron-session-status-approval-badge-bg,
+      color-mix(in srgb, var(--_st-app-border) 18%, transparent)
+    );
+    --_st-app-width: var(--tron-session-status-approval-width, 1.5px);
+
+    --_st-ans-border: var(--tron-session-status-answer-border, #d97706);
+    --_st-ans-bg: var(
+      --tron-session-status-answer-bg,
+      color-mix(in srgb, var(--_st-ans-border) 8%, transparent)
+    );
+    --_st-ans-fg: var(--tron-session-status-answer-fg, var(--color-warning, #b45309));
+    --_st-ans-badge-bg: var(
+      --tron-session-status-answer-badge-bg,
+      color-mix(in srgb, var(--_st-ans-border) 18%, transparent)
+    );
+    --_st-ans-width: var(--tron-session-status-answer-width, 1.5px);
+
+    --_st-unread-border: var(
+      --tron-session-status-unread-border,
+      color-mix(in srgb, var(--color-primary, #5861a6) 36%, transparent)
+    );
+    --_st-unread-bg: var(
+      --tron-session-status-unread-bg,
+      color-mix(in srgb, var(--color-menu-selected-surface, var(--sidebar-accent)) 78%, transparent)
+    );
+    --_st-unread-fg: var(
+      --tron-session-status-unread-fg,
+      var(--color-on-primary-container, var(--sidebar-accent-foreground))
+    );
+    --_st-unread-width: var(--tron-session-status-unread-width, 1px);
+
+    --_st-bg-color: var(--tron-session-status-bg-task-color, var(--color-success, #059669));
+    --_st-bg-peak: var(
+      --tron-session-status-bg-task-peak,
+      color-mix(in srgb, var(--_st-bg-color) 42%, #ffffff)
+    );
+    --_st-bg-glow: var(
+      --tron-session-status-bg-task-glow,
+      color-mix(in srgb, var(--_st-bg-color) 24%, transparent)
+    );
+    --_st-bg-width: var(--tron-session-status-bg-task-width, 1.5px);
+    --_st-bg-duration: var(--tron-session-status-bg-task-duration, 4.8s);
+
+    border-radius: var(--_st-radius);
+    isolation: isolate;
+    transition: background-color 160ms ease, color 160ms ease, box-shadow 220ms ease;
+  }
+
+  .dark .tron-session-status-row,
+  [data-theme="matrix-dark"] .tron-session-status-row {
+    --_st-run-color: var(--tron-session-status-running-color, #38bdf8);
+    --_st-run-accent: var(--tron-session-status-running-accent, var(--color-primary, #a1aaff));
+    --_st-run-glow: var(
+      --tron-session-status-running-glow,
+      color-mix(in srgb, var(--_st-run-color) 38%, transparent)
+    );
+
+    --_st-err-border: var(--tron-session-status-error-border, var(--color-error, #f87171));
+    --_st-err-stripe-a: var(
+      --tron-session-status-error-stripe-a,
+      color-mix(in srgb, var(--_st-err-border) 14%, transparent)
+    );
+    --_st-err-stripe-b: var(
+      --tron-session-status-error-stripe-b,
+      color-mix(in srgb, var(--_st-err-border) 4%, transparent)
+    );
+    --_st-err-glow: var(
+      --tron-session-status-error-glow,
+      color-mix(in srgb, var(--_st-err-border) 50%, transparent)
+    );
+
+    --_st-app-border: var(--tron-session-status-approval-border, #c084fc);
+    --_st-app-bg: var(
+      --tron-session-status-approval-bg,
+      color-mix(in srgb, var(--_st-app-border) 9%, transparent)
+    );
+    --_st-app-fg: var(--tron-session-status-approval-fg, #f5d0fe);
+    --_st-app-badge-bg: var(
+      --tron-session-status-approval-badge-bg,
+      color-mix(in srgb, var(--_st-app-border) 22%, transparent)
+    );
+
+    --_st-ans-border: var(--tron-session-status-answer-border, #fbbf24);
+    --_st-ans-bg: var(
+      --tron-session-status-answer-bg,
+      color-mix(in srgb, var(--_st-ans-border) 8%, transparent)
+    );
+    --_st-ans-fg: var(--tron-session-status-answer-fg, #fde68a);
+    --_st-ans-badge-bg: var(
+      --tron-session-status-answer-badge-bg,
+      color-mix(in srgb, var(--_st-ans-border) 22%, transparent)
+    );
+
+    --_st-unread-border: var(
+      --tron-session-status-unread-border,
+      color-mix(in srgb, var(--color-primary, #a1aaff) 42%, transparent)
+    );
+    --_st-unread-bg: var(
+      --tron-session-status-unread-bg,
+      color-mix(in srgb, var(--color-menu-selected-surface, var(--sidebar-accent)) 58%, transparent)
+    );
+    --_st-unread-fg: var(
+      --tron-session-status-unread-fg,
+      var(--color-on-primary-container, var(--sidebar-accent-foreground))
+    );
+
+    --_st-bg-color: var(--tron-session-status-bg-task-color, var(--color-success, #34d399));
+    --_st-bg-peak: var(
+      --tron-session-status-bg-task-peak,
+      color-mix(in srgb, var(--_st-bg-color) 30%, #ffffff)
+    );
+    --_st-bg-glow: var(
+      --tron-session-status-bg-task-glow,
+      color-mix(in srgb, var(--_st-bg-color) 34%, transparent)
+    );
+  }
+
+  /* =========================================================================
+     CYBER-ARC BORDER MODE (default)
+     Completed-read rows intentionally carry zero status border or tint.
+     ========================================================================= */
+  .tron-session-status-row[data-session-status-style="cyber-arc"]:not([data-session-status="completed-read"])::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    padding: var(--_st-ring-width, 1.5px);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    z-index: 2;
+  }
+
+  /* 1. Running: high-speed opposing Cyber Dual-Arc (1.8s) */
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="running"]::before {
+    --_st-ring-width: var(--_st-run-width);
+    background: conic-gradient(
+      from var(--tron-session-border-angle),
+      transparent 0deg,
+      var(--_st-run-color) 72deg,
+      var(--_st-run-peak) 86deg,
+      transparent 94deg,
+      transparent 180deg,
+      var(--_st-run-accent) 252deg,
+      var(--_st-run-peak) 266deg,
+      transparent 274deg
+    );
+    animation: tron-session-border-spin var(--_st-run-duration) linear infinite;
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="running"] {
+    box-shadow: 0 0 14px -4px var(--_st-run-glow);
+  }
+
+  /* 2. Run error: crisp crimson frame + 45-deg caution glass stripes (preserved on hover & active) */
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="error"]::before {
+    --_st-ring-width: var(--_st-err-width);
+    background: var(--_st-err-border);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="error"] {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      var(--_st-err-stripe-a) 0 7px,
+      var(--_st-err-stripe-b) 7px 14px
+    );
+    box-shadow: inset 0 0 16px -8px var(--_st-err-glow);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="error"]:hover {
+    background-color: color-mix(in srgb, var(--_st-err-border) 6%, transparent);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="error"][data-session-active="true"]::before {
+    --_st-ring-width: calc(var(--_st-err-width) + 0.5px);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="error"][data-session-active="true"] {
+    background-color: color-mix(in srgb, var(--_st-err-border) 10%, transparent);
+    color: var(--color-on-error-container, var(--_st-err-border));
+    font-weight: 500;
+    box-shadow:
+      inset 0 0 18px -6px var(--_st-err-glow),
+      0 0 12px -4px var(--_st-err-glow);
+  }
+
+  /* 3. Waiting for approval: clean solid violet-rose border + soft tint (no stripes, preserved on hover & active) */
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="waiting-approval"]::before {
+    --_st-ring-width: var(--_st-app-width);
+    background: var(--_st-app-border);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="waiting-approval"] {
+    background-color: var(--_st-app-bg);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="waiting-approval"]:hover {
+    background-color: color-mix(in srgb, var(--_st-app-border) 13%, transparent);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="waiting-approval"][data-session-active="true"]::before {
+    --_st-ring-width: calc(var(--_st-app-width) + 0.5px);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="waiting-approval"][data-session-active="true"] {
+    background-color: color-mix(in srgb, var(--_st-app-border) 16%, transparent);
+    color: var(--_st-app-fg);
+    font-weight: 500;
+    box-shadow: 0 0 12px -5px color-mix(in srgb, var(--_st-app-border) 42%, transparent);
+  }
+
+  /* 4. Waiting for answer: clean solid amber border + soft tint (no stripes, preserved on hover & active) */
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="waiting-answer"]::before {
+    --_st-ring-width: var(--_st-ans-width);
+    background: var(--_st-ans-border);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="waiting-answer"] {
+    background-color: var(--_st-ans-bg);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="waiting-answer"]:hover {
+    background-color: color-mix(in srgb, var(--_st-ans-border) 13%, transparent);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="waiting-answer"][data-session-active="true"]::before {
+    --_st-ring-width: calc(var(--_st-ans-width) + 0.5px);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="waiting-answer"][data-session-active="true"] {
+    background-color: color-mix(in srgb, var(--_st-ans-border) 16%, transparent);
+    color: var(--_st-ans-fg);
+    font-weight: 500;
+    box-shadow: 0 0 12px -5px color-mix(in srgb, var(--_st-ans-border) 42%, transparent);
+  }
+
+  /* 5. Completed & unread surface (also composes cleanly under background-tasks pulse) */
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-unread="true"]:not([data-session-active="true"]) {
+    background-color: var(--_st-unread-bg);
+    color: var(--_st-unread-fg);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="completed-unread"]::before {
+    --_st-ring-width: var(--_st-unread-width);
+    background: var(--_st-unread-border);
+  }
+
+  /* 6. Completed with background tasks: slow single-pulse orbiting border (4.8s) */
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="background-tasks"]::before {
+    --_st-ring-width: var(--_st-bg-width);
+    background: conic-gradient(
+      from var(--tron-session-border-angle),
+      color-mix(in srgb, var(--_st-bg-color) 16%, transparent) 0deg,
+      color-mix(in srgb, var(--_st-bg-color) 16%, transparent) 245deg,
+      color-mix(in srgb, var(--_st-bg-color) 68%, transparent) 308deg,
+      var(--_st-bg-color) 344deg,
+      var(--_st-bg-peak) 355deg,
+      color-mix(in srgb, var(--_st-bg-color) 16%, transparent) 360deg
+    );
+    animation: tron-session-border-spin var(--_st-bg-duration) linear infinite;
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="background-tasks"] {
+    box-shadow: 0 0 12px -5px var(--_st-bg-glow);
+  }
+
+  /* Right-slot ? / ! circular badge (shares the existing Archive slot with zero width cost) */
+  .tron-session-status-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 800;
+    line-height: 1;
+    flex-shrink: 0;
+    user-select: none;
+  }
+  .tron-session-status-badge[data-kind="approval"] {
+    color: var(--_st-app-fg);
+    background-color: var(--_st-app-badge-bg);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--_st-app-border) 55%, transparent);
+  }
+  .tron-session-status-badge[data-kind="answer"] {
+    color: var(--_st-ans-fg);
+    background-color: var(--_st-ans-badge-bg);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--_st-ans-border) 55%, transparent);
+  }
+
+  /* Reduced / off motion policy degradation */
+  :root[data-tron-motion-policy="reduced"] .tron-session-status-row::before {
+    animation-duration: 9s;
+  }
+  :root[data-tron-motion-policy="off"] .tron-session-status-row::before {
+    animation: none;
+  }
+  :root[data-tron-motion-policy="off"] .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="running"]::before {
+    background: linear-gradient(135deg, var(--_st-run-color) 0%, var(--_st-run-accent) 55%, color-mix(in srgb, var(--_st-run-color) 28%, transparent) 100%);
+  }
+  :root[data-tron-motion-policy="off"] .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="background-tasks"]::before {
+    background: linear-gradient(135deg, var(--_st-bg-color) 0%, color-mix(in srgb, var(--_st-bg-color) 32%, transparent) 65%, color-mix(in srgb, var(--_st-bg-color) 16%, transparent) 100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tron-session-status-row::before {
+    animation: none !important;
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="running"]::before {
+    background: linear-gradient(135deg, var(--_st-run-color) 0%, var(--_st-run-accent) 55%, color-mix(in srgb, var(--_st-run-color) 28%, transparent) 100%);
+  }
+  .tron-session-status-row[data-session-status-style="cyber-arc"][data-session-status="background-tasks"]::before {
+    background: linear-gradient(135deg, var(--_st-bg-color) 0%, color-mix(in srgb, var(--_st-bg-color) 32%, transparent) 65%, color-mix(in srgb, var(--_st-bg-color) 16%, transparent) 100%);
+  }
+}
+
+@media (forced-colors: active) {
+  .tron-session-status-row[data-session-status-style="cyber-arc"]:not([data-session-status="completed-read"])::before {
+    animation: none;
+    background: Highlight;
+  }
+}

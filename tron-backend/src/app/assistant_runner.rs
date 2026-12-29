@@ -176,8 +176,8 @@ impl AssistantExecutor for PlatformAssistantExecutor {
             .map_err(|_| AssistantError::Invalid)?;
         match store.get_run(run_id).await {
             Ok(run) => {
-                if let Some(result) = run.result {
-                    if matches!(
+                if let Some(result) = run.result
+                    && matches!(
                         result.status,
                         eliteforge_agent_core::RunStatus::Completed
                             | eliteforge_agent_core::RunStatus::AwaitingInput
@@ -188,7 +188,6 @@ impl AssistantExecutor for PlatformAssistantExecutor {
                                 == eliteforge_agent_core::RunStatus::AwaitingInput,
                         }));
                     }
-                }
                 Err(AssistantError::Runtime("PersonAI execution was interrupted. Inspect its tools and external results before continuing the task.".into()))
             }
             Err(eliteforge_agent_core::StateError::NotFound) => Ok(None),
@@ -361,8 +360,8 @@ impl PlatformAssistantExecutor {
                 awaiting_input: false,
             });
         }
-        if event.source == AssistantEventSource::TaskReminder {
-            if let Some(code) = &event.task_code {
+        if event.source == AssistantEventSource::TaskReminder
+            && let Some(code) = &event.task_code {
                 let version = event.payload["scheduleVersion"].as_i64().unwrap_or(0);
                 if !self
                     .state
@@ -390,7 +389,6 @@ impl PlatformAssistantExecutor {
                     .bind_assistant_work_session(code, &session.session_code)
                     .map_err(|_| AssistantError::Storage)?;
             }
-        }
         let run_user = self
             .state
             .profiles
@@ -464,6 +462,7 @@ impl PlatformAssistantExecutor {
                     system_model_id: None,
                     reasoning_effort: None,
                     page_context: None,
+                    navigation_domain_code: None,
                     limits: None,
                     tools: vec![],
                     attachments: vec![],
@@ -479,17 +478,19 @@ impl PlatformAssistantExecutor {
                     }),
                     resume: vec![],
                 },
-                model,
-                Some(run_user),
-                Some(
-                    crate::shared::locale::SupportedLocale::from_raw(
-                        event.payload["locale"].as_str().unwrap_or("zh-CN"),
-                    )
-                    .as_str()
-                    .into(),
-                ),
-                None,
-                agent,
+                crate::application::chat::SendMessageContext {
+                    resolved_model: model,
+                    user_code: Some(run_user),
+                    locale: Some(
+                        crate::shared::locale::SupportedLocale::from_raw(
+                            event.payload["locale"].as_str().unwrap_or("zh-CN"),
+                        )
+                        .as_str()
+                        .into(),
+                    ),
+                    llm_runtime: None,
+                    agent,
+                },
             )
             .await
             .map_err(|e| match e {
@@ -537,7 +538,7 @@ impl crate::application::agent::ThreadFeedbackSink for ThreadFeedbackBridge {
                 .map(|s| s.session_code),
             task_code: feedback.owner.task_code.clone(),
             workspace_code: None,
-            payload: serde_json::json!({"sessionCode":feedback.session_id,"originSessionCode":feedback.origin_session_code,"status":feedback.status,"result":feedback.result,"error":feedback.error,"childRunId":feedback.child_run_id,"content":if feedback.child_run_id.is_some(){format!("后台子执行 {} 已完成（会话 {}）。基于结果继续所属工作，必要时提出需要用户处理的决定。",feedback.child_run_id.unwrap(),feedback.session_id)}else{format!("处理 Thread {} 的反馈。基于结果继续所属工作，必要时提出需要用户处理的决定。",feedback.session_id)}}),
+            payload: serde_json::json!({"sessionCode":feedback.session_id,"originSessionCode":feedback.origin_session_code,"status":feedback.status,"result":feedback.result,"error":feedback.error,"childRunId":feedback.child_run_id,"content":if let Some(child_run_id) = &feedback.child_run_id {format!("后台子执行 {} 已完成（会话 {}）。基于结果继续所属工作，必要时提出需要用户处理的决定。",child_run_id,feedback.session_id)}else{format!("处理 Thread {} 的反馈。基于结果继续所属工作，必要时提出需要用户处理的决定。",feedback.session_id)}}),
             available_at: chrono::Utc::now().timestamp_millis(),
         };
         self.0.publish_event(input).map_err(|e| e.to_string())?;
@@ -588,12 +589,11 @@ pub(super) fn start(state: AppState) {
                         }
                     };
                     let was_archived = chat.status == crate::domain::chat::ChatSessionStatus::Archived;
-                    if state.chats.archive_session(&code).is_ok() {
-                        if let Err(error) = state.chats.delete_expired_heartbeat_session(&code) {
+                    if state.chats.archive_session(&code).is_ok()
+                        && let Err(error) = state.chats.delete_expired_heartbeat_session(&code) {
                             if !was_archived { let _ = state.chats.restore_session(&code); }
                             tracing::warn!(session_code=%code, %error, "Heartbeat history retirement deferred");
                         }
-                    }
                 }
                 state.assistants.prune_heartbeat_events()?;
                 Ok::<(), AssistantError>(())
@@ -679,11 +679,9 @@ pub(super) fn start(state: AppState) {
                             .tasks
                             .claim_assistant_task(&task.task_code, task.schedule_version, now)
                             .unwrap_or(false)
-                        {
-                            if let Ok(claimed) = state.tasks.get_task(&task.task_code) {
+                            && let Ok(claimed) = state.tasks.get_task(&task.task_code) {
                                 let _=state.assistants.publish_event(crate::application::assistant::AssistantEventInput{assistant_code:owner,source:AssistantEventSource::TaskReminder,dedup_key:format!("task:{}:{}",claimed.task_code,claimed.schedule_version),session_code:claimed.work_session_code,task_code:Some(claimed.task_code.clone()),workspace_code:claimed.workspace_code,payload:serde_json::json!({"scheduleVersion":claimed.schedule_version,"content":format!("推进任务：{}\n{}",claimed.title,claimed.description.unwrap_or_default()),"dueAt":claimed.due_at}),available_at:now});
                             }
-                        }
                     }
                 }
                 Err(e) => tracing::error!("PersonAI task scheduling: {e:?}"),

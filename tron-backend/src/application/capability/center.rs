@@ -21,6 +21,7 @@ pub enum CenterStatus {
     #[default]
     All,
     Installed,
+    PendingConfig,
     Updatable,
     Enabled,
     Disabled,
@@ -359,6 +360,7 @@ pub async fn page(
             }
         }
         CenterStatus::Installed
+        | CenterStatus::PendingConfig
         | CenterStatus::Updatable
         | CenterStatus::Enabled
         | CenterStatus::Disabled => {
@@ -415,7 +417,8 @@ pub async fn page(
 
     let keyword = query.keyword.unwrap_or_default().trim().to_lowercase();
     records.retain(|r| {
-        (query.status != CenterStatus::Updatable || r.update_available)
+        (query.status != CenterStatus::PendingConfig || r.unassigned_skill_count > 0)
+            && (query.status != CenterStatus::Updatable || r.update_available)
             && query.source.as_ref().is_none_or(|s| &r.source == s)
             && query
                 .category
@@ -621,6 +624,9 @@ pub struct InstallPlanStep {
     pub action: InstallPlanAction,
     /// Archive digest the step must be installed with.
     pub expected_sha256: Option<String>,
+    /// Direct manifest dependencies of this step's resolved release.
+    #[serde(skip)]
+    pub dependencies: Vec<(String, semver::VersionReq)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -668,6 +674,8 @@ pub struct CapabilityInstallRequest<'a> {
     /// fresh install.
     pub expected_installed_version: Option<String>,
     pub expected_sha256: &'a str,
+    /// Direct predecessor `pack_id`s within the same batch.
+    pub depends_on: Vec<&'a str>,
 }
 
 impl InstallPlan {
@@ -677,20 +685,204 @@ impl InstallPlan {
         &'a self,
         local: &'a [CapabilityPackInfo],
     ) -> Vec<CapabilityInstallRequest<'a>> {
+        let in_batch: BTreeSet<&str> = self.steps.iter().map(|s| s.pack_id.as_str()).collect();
         self.steps
             .iter()
-            .map(|step| CapabilityInstallRequest {
-                pack_id: step.pack_id.as_str(),
-                pack_name: step.pack_name.as_str(),
-                release_id: step.resolved_release_id.as_str(),
-                expected_installed_version: local
+            .map(|step| {
+                let depends_on = step
+                    .dependencies
                     .iter()
-                    .find(|p| p.id == step.pack_id)
-                    .map(|p| p.version.clone()),
-                expected_sha256: step.expected_sha256.as_deref().unwrap_or_default(),
+                    .map(|(dep_id, _)| dep_id.as_str())
+                    .filter(|dep_id| *dep_id != step.pack_id.as_str() && in_batch.contains(dep_id))
+                    .collect();
+                install_request_for_step(step, local, depends_on)
             })
             .collect()
     }
+}
+
+/// One dependency-aware install batch merged from several release plans.
+#[derive(Clone, Debug, Default)]
+pub struct InstallPlanBatch {
+    pub steps: Vec<InstallPlanStep>,
+    /// Per-step direct predecessor `pack_id`s that are also present in `steps`.
+    pub depends_on: Vec<Vec<String>>,
+}
+
+impl InstallPlanBatch {
+    /// Queue requests in merged topological order. Each step pins the version
+    /// currently on disk for its optimistic installed-version check.
+    pub fn install_requests<'a>(
+        &'a self,
+        local: &'a [CapabilityPackInfo],
+    ) -> Vec<CapabilityInstallRequest<'a>> {
+        self.steps
+            .iter()
+            .enumerate()
+            .map(|(index, step)| {
+                let depends_on = self
+                    .depends_on
+                    .get(index)
+                    .map(|deps| deps.iter().map(String::as_str).collect())
+                    .unwrap_or_default();
+                install_request_for_step(step, local, depends_on)
+            })
+            .collect()
+    }
+}
+
+fn install_request_for_step<'a>(
+    step: &'a InstallPlanStep,
+    local: &'a [CapabilityPackInfo],
+    depends_on: Vec<&'a str>,
+) -> CapabilityInstallRequest<'a> {
+    CapabilityInstallRequest {
+        pack_id: step.pack_id.as_str(),
+        pack_name: step.pack_name.as_str(),
+        release_id: step.resolved_release_id.as_str(),
+        expected_installed_version: local
+            .iter()
+            .find(|p| p.id == step.pack_id)
+            .map(|p| p.version.clone()),
+        expected_sha256: step.expected_sha256.as_deref().unwrap_or_default(),
+        depends_on,
+    }
+}
+
+/// Merge per-release plans into one dependency-first order using each step's
+/// real manifest dependencies.
+///
+/// Packages without any dependencies sort ahead of packages with dependencies,
+/// and every package sorts after all of its in-batch dependencies. A package
+/// reached from several plans must resolve to the same release; post-batch
+/// dependency compatibility is verified against the final version view.
+pub fn merge_install_plans(
+    plans: &[InstallPlan],
+    local: &[CapabilityPackInfo],
+) -> Result<InstallPlanBatch, InstallBlock> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+
+    let mut steps: BTreeMap<String, InstallPlanStep> = BTreeMap::new();
+    let mut order: Vec<String> = Vec::new();
+    for plan in plans {
+        for step in &plan.steps {
+            match steps.get(&step.pack_id) {
+                Some(existing) => {
+                    let sha_matches = match (
+                        existing.expected_sha256.as_deref(),
+                        step.expected_sha256.as_deref(),
+                    ) {
+                        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+                        (None, None) => true,
+                        _ => false,
+                    };
+                    if existing.resolved_version != step.resolved_version || !sha_matches {
+                        return Err(InstallBlock::Dependency(format!(
+                            "conflicting releases for {}",
+                            step.pack_id
+                        )));
+                    }
+                }
+                None => {
+                    steps.insert(step.pack_id.clone(), step.clone());
+                    order.push(step.pack_id.clone());
+                }
+            }
+        }
+    }
+
+    // Build final version view (local installed versions overridden by this batch).
+    let mut final_versions: BTreeMap<String, String> = local
+        .iter()
+        .map(|p| (p.id.clone(), p.version.clone()))
+        .collect();
+    for step in steps.values() {
+        final_versions.insert(step.pack_id.clone(), step.resolved_version.clone());
+    }
+
+    // Validate compatibility against the post-batch final version view and build real DAG edges.
+    let mut dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut deps_in_batch: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut indegree: BTreeMap<String, usize> = BTreeMap::new();
+    for id in &order {
+        dependents.insert(id.clone(), BTreeSet::new());
+        deps_in_batch.insert(id.clone(), BTreeSet::new());
+        indegree.insert(id.clone(), 0);
+    }
+    for step in steps.values() {
+        for (dep_id, req) in &step.dependencies {
+            let satisfied = final_versions
+                .get(dep_id)
+                .and_then(|v| semver::Version::parse(v).ok())
+                .is_some_and(|v| req.matches(&v));
+            if !satisfied {
+                return Err(InstallBlock::Dependency(format!("{dep_id} {req}")));
+            }
+            if dep_id != &step.pack_id
+                && steps.contains_key(dep_id)
+                && dependents
+                    .entry(dep_id.clone())
+                    .or_default()
+                    .insert(step.pack_id.clone())
+            {
+                deps_in_batch
+                    .entry(step.pack_id.clone())
+                    .or_default()
+                    .insert(dep_id.clone());
+                *indegree.entry(step.pack_id.clone()).or_default() += 1;
+            }
+        }
+    }
+
+    let positions: BTreeMap<&str, usize> = order
+        .iter()
+        .enumerate()
+        .map(|(index, id)| (id.as_str(), index))
+        .collect();
+    let mut ready = BinaryHeap::new();
+    for id in &order {
+        if indegree.get(id).copied().unwrap_or(0) == 0 {
+            let has_deps = !steps[id].dependencies.is_empty();
+            ready.push(Reverse((has_deps, positions[id.as_str()], id.clone())));
+        }
+    }
+    let mut merged = Vec::with_capacity(steps.len());
+    let mut merged_deps = Vec::with_capacity(steps.len());
+    while let Some(Reverse((_, _, id))) = ready.pop() {
+        if let Some(step) = steps.remove(&id) {
+            let step_deps = deps_in_batch
+                .remove(&id)
+                .map(|set| set.into_iter().collect())
+                .unwrap_or_default();
+            merged.push(step);
+            merged_deps.push(step_deps);
+        }
+        if let Some(next) = dependents.get(&id) {
+            for next_id in next {
+                if let Some(degree) = indegree.get_mut(next_id) {
+                    *degree = degree.saturating_sub(1);
+                    if *degree == 0 && steps.contains_key(next_id) {
+                        let has_deps = !steps[next_id].dependencies.is_empty();
+                        ready.push(Reverse((
+                            has_deps,
+                            positions[next_id.as_str()],
+                            next_id.clone(),
+                        )));
+                    }
+                }
+            }
+        }
+    }
+    if merged.len() != indegree.len() {
+        return Err(InstallBlock::Dependency(
+            "circular dependency between release updates".into(),
+        ));
+    }
+    Ok(InstallPlanBatch {
+        steps: merged,
+        depends_on: merged_deps,
+    })
 }
 
 /// Resolve the target's dependency closure against the installed packs and
@@ -961,6 +1153,17 @@ impl<'a> Planner<'a> {
         let local = self.local;
         let mut steps = Vec::with_capacity(pass.chosen.len() + 1);
         for (id, node) in &pass.chosen {
+            let dependencies = node
+                .release
+                .parsed_manifest
+                .as_ref()
+                .map(|m| {
+                    m.dependencies
+                        .iter()
+                        .map(|d| (d.id.clone(), d.version.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
             steps.push(InstallPlanStep {
                 pack_id: id.clone(),
                 pack_name: node.pack.name.clone(),
@@ -973,6 +1176,7 @@ impl<'a> Planner<'a> {
                     InstallPlanAction::Install
                 },
                 expected_sha256: Some(node.release.sha256.clone()),
+                dependencies,
             });
         }
         steps.push(InstallPlanStep {
@@ -987,6 +1191,12 @@ impl<'a> Planner<'a> {
                 InstallPlanAction::Install
             },
             expected_sha256: target.expected_sha256.clone(),
+            dependencies: target
+                .manifest
+                .dependencies
+                .iter()
+                .map(|d| (d.id.clone(), d.version.clone()))
+                .collect(),
         });
 
         let chosen: BTreeMap<&str, PlanNode<'_>> = pass

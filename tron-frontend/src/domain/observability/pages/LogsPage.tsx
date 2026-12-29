@@ -25,7 +25,7 @@ import { TraceIdentifier } from "../components/TraceIdentifier";
 import { LogMessage } from "../components/LogMessage";
 import { useUserTimeZone } from "@/shared/hooks/useUserTimeZone";
 import { dateInTimeZone } from "@/shared/lib/userTimeZone";
-import type { ApplicationLog, LogLevel } from "../model/ApplicationLog";
+import { applicationLogSource, type ApplicationLog, type LogLevel } from "../model/ApplicationLog";
 const emptyFilters = {
   keyword: "",
   level: "" as LogLevel | "",
@@ -266,10 +266,10 @@ export function LogsPage() {
               <div className="min-w-0 space-y-1">
                 <LogMessage message={row.message} keyword={filters.keyword} />
                 <p
-                  className="truncate font-mono text-xs text-[var(--color-on-surface-variant)]"
-                  title={row.target}
+                  className="break-all font-mono text-xs text-[var(--color-on-surface-variant)]"
+                  title={`${applicationLogSource(row)}\n${row.target}`}
                 >
-                  <LogHighlight text={row.target} keyword={filters.keyword} />
+                  <LogHighlight text={applicationLogSource(row)} keyword={filters.keyword} />
                 </p>
               </div>
             ),

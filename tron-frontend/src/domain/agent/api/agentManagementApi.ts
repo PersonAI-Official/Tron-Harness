@@ -560,6 +560,23 @@ export function disableWorkspaceSystemAgent(
   ).then(normalizeWorkspaceSystemAgentRecord);
 }
 
+export interface AgentAvatarApiRecord {
+  id: string;
+  source: string;
+  providerId?: string;
+  providerName?: string;
+  label?: Record<string, string>;
+  imageUrl?: string;
+  pixelated?: boolean;
+}
+
+export function fetchAgentAvatars(signal?: AbortSignal) {
+  return requestApi<{ avatars: AgentAvatarApiRecord[] }>(
+    agentApiEndpoints.listAgentAvatars,
+    { signal },
+  ).then((response) => response?.avatars ?? []);
+}
+
 export function fetchToolDomains(signal?: AbortSignal) {
   return requestApi<ToolCatalogDomainRecordApi[]>(
     agentApiEndpoints.getToolDomains,

@@ -140,13 +140,10 @@ impl AgentManagementService {
                 group_name: definition.group_name,
                 platform_defined: definition.platform_defined,
                 built_in: definition.built_in,
-                source: (override_policy.is_some()
-                    || !definition.platform_defined
-                    || local_definitions
+                source: if override_policy.is_some()
+                    || !definition.platform_defined || local_definitions
                         .iter()
-                        .any(|record| record.agent_code == agent_code))
-                .then_some(InternalAgentPolicySource::WorkspaceOverride)
-                .unwrap_or(InternalAgentPolicySource::PlatformDefault),
+                        .any(|record| record.agent_code == agent_code) { InternalAgentPolicySource::WorkspaceOverride } else { InternalAgentPolicySource::PlatformDefault },
                 tool_assignment_mode: mode,
                 selected_category_codes: policy.selected_category_codes.clone(),
                 mcp_access_mode: policy.mcp_access_mode,
@@ -407,7 +404,7 @@ impl AgentManagementService {
             .resolve_internal_agent_default(workspace_code, agent_code)?
             .ok_or(AgentManagementError::InternalAgentNotFound)?;
         let agent_code = definition.agent_code.as_str();
-        let normalized = normalize_string_codes(server_codes.drain(..).collect());
+        let normalized = normalize_string_codes(std::mem::take(&mut server_codes));
         for code in &normalized {
             if !self.mcp_assignable(code) {
                 return Err(AgentManagementError::InternalMcpServerAssignmentStale(

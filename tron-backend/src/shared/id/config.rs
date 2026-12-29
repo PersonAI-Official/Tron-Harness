@@ -9,6 +9,7 @@ use serde::Deserialize;
 pub const MAX_INSTANCE_ID: i64 = 1023;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default)]
 pub struct SnowflakeConfig {
     instance_id: u16,
     epoch_ms: u64,
@@ -100,14 +101,6 @@ impl SnowflakeConfig {
     }
 }
 
-impl Default for SnowflakeConfig {
-    fn default() -> Self {
-        Self {
-            instance_id: 0,
-            epoch_ms: 0,
-        }
-    }
-}
 
 #[derive(Debug)]
 pub enum SnowflakeConfigError {

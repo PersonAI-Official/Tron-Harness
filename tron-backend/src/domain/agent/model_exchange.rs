@@ -479,7 +479,7 @@ fn ensure_tool_call_ids(assistant: &mut AgentMessage) {
         {
             let missing = call_id
                 .as_ref()
-                .map_or(true, |value| value.trim().is_empty());
+                .is_none_or(|value| value.trim().is_empty());
             if missing {
                 *call_id = Some(stable_tool_call_id(tool_name, input, call_index));
             }
@@ -500,7 +500,7 @@ fn stable_tool_call_id(tool_name: &str, input: &Value, call_index: usize) -> Str
 }
 
 impl ModelTokenUsage {
-    pub fn add(self, other: Self) -> Self {
+    pub fn saturating_add(self, other: Self) -> Self {
         Self {
             input_tokens: self.input_tokens.saturating_add(other.input_tokens),
             output_tokens: self.output_tokens.saturating_add(other.output_tokens),

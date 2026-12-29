@@ -179,4 +179,58 @@ impl fw::TokenEstimator for TronTokenEstimator {
         let raw = self.json_tokens(&payload)?;
         Ok(self.calibrate(raw))
     }
+
+    async fn request(
+        &self,
+        model: &fw::ModelRef,
+        request: &fw::ChatRequest,
+    ) -> Result<usize, fw::ModelError> {
+        let mut total = 0usize;
+        let max_recent =
+            eliteforge_agent_capability_official_local_first::tools::DEFAULT_MAX_RECENT_IMAGES;
+        let mut seen_uris = std::collections::HashSet::<String>::new();
+        let mut kept_images = 0usize;
+        let mut duplicate_or_evicted_savings = 0usize;
+        let mut stub_additions = 0usize;
+
+        for message in &request.messages {
+            total = total.saturating_add(self.message(model, message).await?);
+        }
+
+        if self.supports_image_input {
+            for message in request.messages.iter().rev() {
+                for block in message.content.0.iter().rev() {
+                    let fw::ContentBlock::Media { media } = block else {
+                        continue;
+                    };
+                    if !media
+                        .mime_type
+                        .trim()
+                        .to_ascii_lowercase()
+                        .starts_with("image/")
+                    {
+                        continue;
+                    }
+                    let img_tokens = self.calibrate(self.media_tokens(media));
+                    let is_dup = media
+                        .source
+                        .deferred_uri()
+                        .is_some_and(|uri| !seen_uris.insert(uri.to_owned()));
+                    if is_dup || kept_images >= max_recent {
+                        duplicate_or_evicted_savings =
+                            duplicate_or_evicted_savings.saturating_add(img_tokens);
+                        stub_additions = stub_additions.saturating_add(25);
+                    } else {
+                        kept_images += 1;
+                    }
+                }
+            }
+        }
+
+        Ok(total
+            .saturating_sub(duplicate_or_evicted_savings)
+            .saturating_add(stub_additions)
+            .saturating_add(self.tools(model, &request.tools).await?)
+            .saturating_add(self.options(model, &request.options).await?))
+    }
 }

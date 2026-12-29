@@ -1,7 +1,6 @@
 //! Refresh a package-owned entrypoint when the package changes.
 use super::{
-    McpHealthStatus, McpServerTransportKind, McpService, PlatformMcpServerRecord,
-    current_timestamp,
+    McpHealthStatus, McpServerTransportKind, McpService, PlatformMcpServerRecord, current_timestamp,
 };
 use crate::domain::mcp::McpServerAuthKind;
 use eliteforge_agent_capability_runtime::{
@@ -41,7 +40,10 @@ pub(super) fn pack_auth_projection(
 }
 
 pub(super) fn pack_elicitation_mode(declaration: &McpDeclaration) -> super::McpElicitationMode {
-    match declaration.elicitation.unwrap_or(McpElicitationPolicy::Auto) {
+    match declaration
+        .elicitation
+        .unwrap_or(McpElicitationPolicy::Auto)
+    {
         McpElicitationPolicy::Auto => super::McpElicitationMode::Auto,
         McpElicitationPolicy::Disabled => super::McpElicitationMode::Disabled,
         McpElicitationPolicy::FallbackOnHeadless => super::McpElicitationMode::FallbackOnHeadless,
@@ -95,9 +97,7 @@ impl McpService {
         // Server-managed discovery state survives a manifest reconcile only
         // while the server stays an MCP OAuth server on the same URL.
         let auth_payload = match (server.auth_kind, auth_kind) {
-            (McpServerAuthKind::McpOAuth, McpServerAuthKind::McpOAuth)
-                if server.url == url =>
-            {
+            (McpServerAuthKind::McpOAuth, McpServerAuthKind::McpOAuth) if server.url == url => {
                 let mut payload = declared_payload.unwrap_or_else(|| json!({}));
                 if let Some(object) = payload.as_object_mut()
                     && let Some(mut oauth) = server

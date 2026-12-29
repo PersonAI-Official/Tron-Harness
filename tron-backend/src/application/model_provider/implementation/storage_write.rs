@@ -176,19 +176,37 @@ pub(super) fn apply_multimedia_catalog_snapshot(
     Ok(())
 }
 
+pub(super) struct AuthorizedConnectionWrite<'a, 'conn> {
+    pub(super) transaction:
+        &'a crate::adapters::outbound::persistence::sqlite::framework_storage::BusinessTransaction<'conn>,
+    pub(super) provider_code: ModelProviderCode,
+    pub(super) credentials: &'a ProviderCredentials,
+    pub(super) person_ai_user_id: &'a str,
+    pub(super) person_ai_username: &'a str,
+    pub(super) encrypted: &'a str,
+    pub(super) authorization_session_id: &'a str,
+    pub(super) catalog: &'a [ExternalCatalogModel],
+    pub(super) multimedia_catalog: &'a [ExternalMultimediaCatalogModel],
+    pub(super) sync_run_code: &'a str,
+    pub(super) now: i64,
+}
+
 pub(super) fn replace_authorized_connection(
-    transaction: &crate::adapters::outbound::persistence::sqlite::framework_storage::BusinessTransaction<'_>,
-    provider_code: ModelProviderCode,
-    credentials: &ProviderCredentials,
-    person_ai_user_id: &str,
-    person_ai_username: &str,
-    encrypted: &str,
-    authorization_session_id: &str,
-    catalog: &[ExternalCatalogModel],
-    multimedia_catalog: &[ExternalMultimediaCatalogModel],
-    sync_run_code: &str,
-    now: i64,
+    write: AuthorizedConnectionWrite<'_, '_>,
 ) -> Result<(), ModelProviderError> {
+    let AuthorizedConnectionWrite {
+        transaction,
+        provider_code,
+        credentials,
+        person_ai_user_id,
+        person_ai_username,
+        encrypted,
+        authorization_session_id,
+        catalog,
+        multimedia_catalog,
+        sync_run_code,
+        now,
+    } = write;
     transaction
         .execute(
             "INSERT INTO provider_connections (

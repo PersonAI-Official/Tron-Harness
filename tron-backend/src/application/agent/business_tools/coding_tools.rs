@@ -211,11 +211,10 @@ pub(super) fn expand_tilde(raw_path: &str) -> PathBuf {
             if let Some(home) = home_dir() {
                 return home;
             }
-        } else if rest.starts_with('/') || rest.starts_with('\\') {
-            if let Some(home) = home_dir() {
-                return home.join(rest.trim_start_matches(|ch| ch == '/' || ch == '\\'));
+        } else if (rest.starts_with('/') || rest.starts_with('\\'))
+            && let Some(home) = home_dir() {
+                return home.join(rest.trim_start_matches(['/', '\\']));
             }
-        }
     }
     PathBuf::from(raw_path)
 }

@@ -83,10 +83,12 @@ fn sanitize_snapshot_message(message: &AgentMessage) -> AgentMessage {
     let mut cloned = message.clone();
     for part in &mut cloned.parts {
         match part {
-            AgentMessagePart::Image { data, .. } => {
-                if !fw::MediaSource::is_public_url_str(data) {
-                    *data = "[omitted]".into();
-                }
+            AgentMessagePart::Image { data, .. }
+                if !fw::MediaSource::is_public_url_str(data)
+                    && !data.starts_with("local-media:")
+                    && !data.starts_with("artifact:") =>
+            {
+                *data = "[omitted]".into();
             }
             AgentMessagePart::ToolResult {
                 metadata: Some(meta),

@@ -14,8 +14,6 @@ const SETTLED: &[&str] = &[
     "step_limit",
     "tool_call_limit",
 ];
-/// Streaming requests are excluded from page lists.
-
 fn attr(key: &str, value: &str) -> P {
     P::Attribute {
         key: key.into(),

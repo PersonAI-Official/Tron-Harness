@@ -112,7 +112,7 @@ const SessionGroup = ({
         }
       />
       {open ? (
-        <div className="flex flex-col gap-0.5 pl-1.5">
+        <div className="flex flex-col gap-1 pl-1.5">
           {orderedSessions.slice(0, visibleSessionCount).map((session) => {
             const sessionPinned = pinnedSet.has(session.sessionCode);
             return (

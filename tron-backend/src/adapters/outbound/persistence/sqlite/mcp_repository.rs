@@ -232,7 +232,7 @@ impl McpRepository for SqliteMcpRepositorySql<'_> {
     }
 
     fn delete_platform_server(&mut self, server_code: &str) -> Result<bool, McpError> {
-        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         // 旧外键的显式级联：`workspace_mcp_server_policies.server_code` 与
         // `workspace_internal_agent_mcp_server_assignments.server_code` 均指向 platform_mcp_servers，
         // 子表先于父表删除，避免遗留指向已删除服务器的策略与分配。

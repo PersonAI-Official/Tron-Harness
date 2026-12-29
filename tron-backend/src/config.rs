@@ -43,6 +43,7 @@ const DEFAULT_FRONTEND_DIST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/re
 const DEFAULT_TERMINAL_DIRECTORY: &str = ".";
 const DEFAULT_SYSTEM_AGENT_CODEX_COMMAND: &str = "codex";
 const DEFAULT_SYSTEM_AGENT_OPENCODE_COMMAND: &str = "opencode";
+const DEFAULT_SYSTEM_AGENT_AGY_COMMAND: &str = "agy";
 
 const DEFAULT_HTTP_CONNECT_TIMEOUT_MS: u64 = 1_500;
 const DEFAULT_HTTP_POOL_IDLE_TIMEOUT_MS: u64 = 90_000;
@@ -113,6 +114,7 @@ pub struct SystemAgentConfig {
     pub codex_command: String,
     pub opencode_command: String,
     pub dsh_command: String,
+    pub agy_command: String,
 }
 
 impl AppConfig {
@@ -152,6 +154,7 @@ impl AppConfig {
                 codex_command: DEFAULT_SYSTEM_AGENT_CODEX_COMMAND.into(),
                 opencode_command: DEFAULT_SYSTEM_AGENT_OPENCODE_COMMAND.into(),
                 dsh_command: "dsh".into(),
+                agy_command: DEFAULT_SYSTEM_AGENT_AGY_COMMAND.into(),
             },
             http_clients: HttpClientProfilesConfig::default_profiles(),
             model_invocation: ModelInvocationConfig::default(),

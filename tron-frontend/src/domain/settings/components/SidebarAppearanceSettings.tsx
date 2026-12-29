@@ -1,7 +1,9 @@
 import { useTranslation } from "react-i18next";
-import { ItemDescription, ItemTitle } from "@/components/ui/item";
-import { AppearanceSection } from "./AppearanceLayout";
+import { OptionSelect } from "@/components/option-select/OptionSelect";
+import { ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
+import { AppearanceRow, AppearanceSection } from "./AppearanceLayout";
 import { useTheme } from "@/shared/theme/ThemeProvider";
+import type { SessionStatusStyle } from "@/shared/theme/sidebarAppearancePreferences";
 
 export function SidebarAppearanceSettings() {
   const { t } = useTranslation("pages");
@@ -46,5 +48,27 @@ export function SidebarAppearanceSettings() {
         />
       </label>
     </div>
+    <AppearanceRow data-setting-id="appearance.session-status-style">
+      <ItemContent className="min-w-0 gap-1">
+        <ItemTitle>{t("settingsAppearance.sessionStatusStyle")}</ItemTitle>
+        <ItemDescription className="line-clamp-none text-xs">{t("settingsAppearance.sessionStatusStyleDescription")}</ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <div className="w-40 max-w-full">
+          <OptionSelect
+            ariaLabel={t("settingsAppearance.sessionStatusStyle")}
+            options={[
+              { value: "cyber-arc", label: t("settingsAppearance.sessionStatusStyleCyberArc") },
+              { value: "classic", label: t("settingsAppearance.sessionStatusStyleClassic") },
+            ]}
+            value={sidebarAppearanceSettings.sessionStatusStyle}
+            onChange={(value) => setSidebarAppearanceSettings({
+              ...sidebarAppearanceSettings,
+              sessionStatusStyle: (value === "classic" ? "classic" : "cyber-arc") as SessionStatusStyle,
+            })}
+          />
+        </div>
+      </ItemActions>
+    </AppearanceRow>
   </AppearanceSection>;
 }

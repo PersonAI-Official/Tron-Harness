@@ -614,6 +614,14 @@ tron.chat.elicitation_expired:
   en: "The MCP elicitation request has expired"
   zh-CN: "该 MCP 交互确认请求已过期"
 
+tron.chat.elicitation_cancelled:
+  en: "The MCP elicitation request was cancelled because the run ended or was stopped"
+  zh-CN: "该 MCP 交互确认请求已因任务结束或停止而取消"
+
+tron.chat.elicitation_already_answered:
+  en: "This MCP elicitation request has already been answered"
+  zh-CN: "该 MCP 交互确认请求已处理，无需重复提交"
+
 tron.chat.elicitation_invalid_content:
   en: "The submitted form does not match the request: %{detail}"
   zh-CN: "提交的内容不符合 MCP 表单要求：%{detail}"

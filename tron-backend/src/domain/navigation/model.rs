@@ -5,6 +5,34 @@ use crate::shared::id::SnowflakeId;
 pub const ADVANCED_DOMAIN_CODE: &str = "ADVANCED";
 pub const ZH_CN: &str = "zh-CN";
 pub const EN_US: &str = "en-US";
+pub const MAX_DOMAIN_MAIN_AGENT_PROMPT_BYTES: usize = 65_536;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DomainMainAgentPromptMode {
+    #[default]
+    Inherit,
+    Append,
+    Override,
+}
+
+impl DomainMainAgentPromptMode {
+    pub fn as_storage(self) -> &'static str {
+        match self {
+            Self::Inherit => "Inherit",
+            Self::Append => "Append",
+            Self::Override => "Override",
+        }
+    }
+
+    pub fn from_storage(value: &str) -> Result<Self, NavigationError> {
+        match value {
+            "Inherit" => Ok(Self::Inherit),
+            "Append" => Ok(Self::Append),
+            "Override" => Ok(Self::Override),
+            _ => Err(NavigationError::InvalidMainAgentPrompt),
+        }
+    }
+}
 
 /// Widget menu codes are stored in the `page_code` column of a `Widget` menu.
 pub const WIDGET_CHAT_PROJECTS: &str = "chat.projects";
@@ -123,6 +151,10 @@ pub struct NavigationDomain {
     pub enabled: bool,
     pub is_default: bool,
     pub position: i64,
+    pub main_agent_prompt_mode: DomainMainAgentPromptMode,
+    pub main_agent_prompt: String,
+    pub pack_default_main_agent_prompt_mode: Option<DomainMainAgentPromptMode>,
+    pub pack_default_main_agent_prompt: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -221,6 +253,7 @@ pub enum NavigationError {
     InvalidTranslation,
     InvalidMenuTarget,
     InvalidExternalUrl,
+    InvalidMainAgentPrompt,
     InvalidParent,
     InvalidHierarchy,
     MaxDepthExceeded { depth: usize, max_depth: usize },
@@ -259,6 +292,7 @@ impl fmt::Display for NavigationError {
             Self::InvalidTranslation => "zh-CN and en-US translations are required",
             Self::InvalidMenuTarget => "menu target does not match its type",
             Self::InvalidExternalUrl => "external menu URL must use http or https",
+            Self::InvalidMainAgentPrompt => "domain main agent prompt is invalid",
             Self::InvalidParent => "navigation parent is invalid",
             Self::InvalidHierarchy => "navigation hierarchy operation is invalid",
             Self::MaxDepthExceeded { .. } => "navigation menu depth exceeds the configured maximum",
@@ -303,6 +337,25 @@ pub fn validate_translations(text: &LocalizedText) -> Result<(), NavigationError
         return Err(NavigationError::InvalidTranslation);
     }
     Ok(())
+}
+
+pub fn validate_main_agent_prompt(
+    mode: DomainMainAgentPromptMode,
+    prompt: &str,
+) -> Result<String, NavigationError> {
+    let trimmed = prompt.trim();
+    if trimmed.len() > MAX_DOMAIN_MAIN_AGENT_PROMPT_BYTES {
+        return Err(NavigationError::InvalidMainAgentPrompt);
+    }
+    match mode {
+        DomainMainAgentPromptMode::Inherit => Ok(String::new()),
+        DomainMainAgentPromptMode::Append | DomainMainAgentPromptMode::Override => {
+            if trimmed.is_empty() {
+                return Err(NavigationError::InvalidMainAgentPrompt);
+            }
+            Ok(trimmed.to_owned())
+        }
+    }
 }
 
 pub fn validate_menu_target(

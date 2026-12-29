@@ -41,6 +41,10 @@ pub fn routes() -> Router<AppState> {
             get(serve_surface_asset),
         )
         .route(
+            "/api/v1/capabilities/packs/{id}/avatars/{avatar_id}",
+            get(serve_pack_avatar_asset),
+        )
+        .route(
             "/api/v1/capabilities/packs/{id}/surfaces/{surface}",
             get(serve_iframe_bundle),
         )
@@ -463,6 +467,46 @@ async fn list_surfaces(
     }
 }
 
+async fn serve_pack_avatar_asset(
+    auth: crate::adapters::inbound::http::auth::RequestAuthContext,
+    State(state): State<AppState>,
+    Path((id, avatar_id)): Path<(String, String)>,
+) -> Response {
+    let host = state.agent_framework.clone();
+    match tokio::task::spawn_blocking(move || host.pack_avatar_asset(&id, &avatar_id)).await {
+        Ok(Ok(Some(asset))) => build_asset_response(asset.content_type, asset.bytes),
+        Ok(Ok(None)) => surface_failure(SurfaceApiError::SurfaceUnavailable, &auth.locale),
+        Ok(Err(error)) => surface_failure(SurfaceApiError::Failed(error), &auth.locale),
+        Err(error) => internal_failure(&auth.locale, error.to_string()),
+    }
+}
+
+fn build_asset_response(content_type: &'static str, bytes: Vec<u8>) -> Response {
+    // Raw UI/avatar assets normally run behind the host runtime. If someone
+    // navigates directly to a declared HTML/SVG asset, an opaque sandbox
+    // document keeps its inline script off the Tron origin (iframe surfaces
+    // are rendered from the base64 bundle + nonce CSP).
+    let document = content_type.starts_with("text/html") || content_type.starts_with("image/svg");
+    let mut response = (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response();
+    if document {
+        response.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(
+                "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+            ),
+        );
+    }
+    response
+}
+
 async fn serve_surface_asset(
     auth: crate::adapters::inbound::http::auth::RequestAuthContext,
     State(state): State<AppState>,
@@ -470,32 +514,7 @@ async fn serve_surface_asset(
 ) -> Response {
     let service = surface_service(&state);
     match tokio::task::spawn_blocking(move || service.asset(&id, &asset)).await {
-        Ok(Ok(Some(asset))) => {
-            // Raw UI assets normally run behind the host runtime. If someone
-            // navigates directly to a declared HTML/SVG asset, an opaque
-            // sandbox document keeps its inline script off the Tron origin
-            // (iframe surfaces are rendered from the base64 bundle + nonce CSP).
-            let document = asset.content_type.starts_with("text/html")
-                || asset.content_type.starts_with("image/svg");
-            let mut response = (
-                [
-                    (header::CONTENT_TYPE, asset.content_type),
-                    (header::CACHE_CONTROL, "no-store"),
-                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-                ],
-                asset.bytes,
-            )
-                .into_response();
-            if document {
-                response.headers_mut().insert(
-                    header::CONTENT_SECURITY_POLICY,
-                    HeaderValue::from_static(
-                        "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:",
-                    ),
-                );
-            }
-            response
-        }
+        Ok(Ok(Some(asset))) => build_asset_response(asset.content_type, asset.bytes),
         Ok(Ok(None)) => surface_failure(SurfaceApiError::SurfaceUnavailable, &auth.locale),
         Ok(Err(error)) => surface_failure(error, &auth.locale),
         Err(error) => internal_failure(&auth.locale, error.to_string()),

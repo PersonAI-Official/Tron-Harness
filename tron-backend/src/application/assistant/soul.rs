@@ -5,14 +5,13 @@ use serde::Deserialize;
 
 impl AssistantService {
     pub(crate) fn runtime_name(&self, code: &str, workspace: &str) -> Option<String> {
-        if !workspace.is_empty() {
-            if let Ok(policy) = self
+        if !workspace.is_empty()
+            && let Ok(policy) = self
                 .management
                 .workspace_internal_agent_policy(workspace, code)
             {
                 return Some(policy.name);
             }
-        }
         self.management
             .all_platform_internal_agents()
             .ok()?

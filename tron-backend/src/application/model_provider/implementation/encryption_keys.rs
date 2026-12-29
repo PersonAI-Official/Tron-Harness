@@ -73,8 +73,7 @@ impl ModelProviderService {
             if let ExternalAuthorizationPoll::Completed(remote) = adapter
                 .poll_authorization(&credentials.server_base_url, &session)
                 .await?
-            {
-                if remote.client_id == credentials.client_id {
+                && remote.client_id == credentials.client_id {
                     if remote.public_key.trim().is_empty()
                         || remote.public_key == credentials.public_key
                     {
@@ -86,7 +85,6 @@ impl ModelProviderService {
                     updated = true;
                     break;
                 }
-            }
         }
         if !updated {
             return Ok(None);

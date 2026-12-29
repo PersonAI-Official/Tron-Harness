@@ -23,7 +23,7 @@ pub use dto::{
 };
 pub use port::{
     ChatContainer, ChatContainerSnapshot, ChatRepository, ChatSessionTitle, ContainerMutation,
-    CreateSessionFuture,
+    CreateSessionFuture, PendingInteractionCounts,
 };
 pub use run_control::{
     ActiveChatRunSnapshot, ChatActiveRunState, ChatRunControlError, GetActiveChatRunResult,
@@ -34,7 +34,8 @@ pub use service::management::{
     ChatSessionManagementSourceFilter, ChatSessionMoveCommand, ChatSessionStopError,
     ManagedChatSession,
 };
-pub use service::{ArtifactContent, ChatSendError, ChatService};
+pub(crate) use service::SendStreamParams;
+pub use service::{ArtifactContent, ChatSendError, ChatService, SendMessageContext};
 pub use steer::ChatSteerError;
 
 pub(crate) mod a2ui_error;

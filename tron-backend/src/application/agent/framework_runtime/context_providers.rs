@@ -208,8 +208,7 @@ pub(super) async fn assemble(
             .get("current_session_history")
             .copied()
             .unwrap_or(0)
-            .min(SESSION_PLAN_SHARE_CAP)
-            .max(1);
+            .clamp(1, SESSION_PLAN_SHARE_CAP);
         let borrowed = target.saturating_sub(1);
         if let Some(history) = shares.get_mut("current_session_history") {
             *history = history.saturating_sub(borrowed);

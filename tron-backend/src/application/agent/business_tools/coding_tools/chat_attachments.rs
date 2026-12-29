@@ -299,16 +299,16 @@ impl Tool for ChatAttachmentSaveTool {
             context.agent_code.as_deref(),
             context.execution_workspace_code(),
         );
-        let (target_path, created_parents, existed) = prepare_save_target(
+        let (target_path, created_parents, existed) = prepare_save_target(SaveTargetRequest {
             locale,
             context,
-            &scoped_resources,
+            resources: &scoped_resources,
             source_label,
-            source.file_name(),
-            &input.output_path,
+            source_file_name: source.file_name(),
+            raw_output_path: &input.output_path,
             overwrite,
             create_parents,
-        )?;
+        })?;
         let parent = target_path.parent().ok_or_else(|| {
             ToolError::ExecutionFailed(
                 t!(
@@ -452,16 +452,28 @@ impl Tool for ChatAttachmentSaveTool {
     }
 }
 
-fn prepare_save_target(
-    locale: &str,
-    context: &AgentRunContext,
-    resources: &ResourceService,
-    source_label: &str,
-    source_file_name: Option<&str>,
-    raw_output_path: &str,
+struct SaveTargetRequest<'a> {
+    locale: &'a str,
+    context: &'a AgentRunContext,
+    resources: &'a ResourceService,
+    source_label: &'a str,
+    source_file_name: Option<&'a str>,
+    raw_output_path: &'a str,
     overwrite: bool,
     create_parents: bool,
-) -> Result<(PathBuf, bool, bool), ToolError> {
+}
+
+fn prepare_save_target(request: SaveTargetRequest<'_>) -> Result<(PathBuf, bool, bool), ToolError> {
+    let SaveTargetRequest {
+        locale,
+        context,
+        resources,
+        source_label,
+        source_file_name,
+        raw_output_path,
+        overwrite,
+        create_parents,
+    } = request;
     let trimmed_output = raw_output_path.trim();
     let mut target_path = resolve_path(context, trimmed_output)?;
     let treats_as_directory =

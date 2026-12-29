@@ -72,9 +72,8 @@ impl FrameworkHost {
         if message.trim().is_empty() {
             return Err(failure("Thread message cannot be empty"));
         }
-        let (runtime, thread) = self
-            .intervention_runtime(assistant, id, user, locale, service)
-            .await?;
+        let (runtime, thread) =
+            Box::pin(self.intervention_runtime(assistant, id, user, locale, service)).await?;
         let _transition = thread.transition.lock().await;
         runtime.ensure_registered(id, &thread).await?;
         match thread.state.lock().unwrap().summary.status {
@@ -85,19 +84,18 @@ impl FrameworkHost {
             _ => {}
         }
         let request = fw::RunRequest::new(id, message).with_locale(locale);
-        let (_, request, _) = runtime
-            .prepare_owned(
-                request,
-                id.into(),
-                &thread.context,
-                &runtime.context,
-                service.collaboration_harness().map_err(failure)?,
-                None,
-                ExecutionLimits::AgentDefinition,
-                Some(human(user)),
-                SessionPreparation::Existing,
-            )
-            .await?;
+        let (_, request, _) = Box::pin(runtime.prepare_owned(PrepareOwnedRequest {
+            request,
+            session: id.into(),
+            base: &thread.context,
+            caller_context: &runtime.context,
+            harness: service.collaboration_harness().map_err(failure)?,
+            parent: None,
+            limits: ExecutionLimits::AgentDefinition,
+            sender: Some(human(user)),
+            session_preparation: SessionPreparation::Existing,
+        }))
+        .await?;
         runtime
             .launch(
                 thread.clone(),
@@ -117,9 +115,8 @@ impl FrameworkHost {
         locale: &str,
         service: &AgentInvocationService,
     ) -> Result<fw::ThreadSummary, fw::AgentError> {
-        let (runtime, thread) = self
-            .intervention_runtime(assistant, id, user, locale, service)
-            .await?;
+        let (runtime, thread) =
+            Box::pin(self.intervention_runtime(assistant, id, user, locale, service)).await?;
         let _transition = thread.transition.lock().await;
         runtime.ensure_registered(id, &thread).await?;
         if thread.state.lock().unwrap().summary.status != fw::ThreadStatus::AwaitingInput {
@@ -150,19 +147,18 @@ impl FrameworkHost {
             request = Some(thread.agent.answer(id, interaction, value).await?);
         }
         let request = request.ok_or_else(|| failure("interaction answers are required"))?;
-        let (_, request, _) = runtime
-            .prepare_owned(
-                request,
-                id.into(),
-                &thread.context,
-                &runtime.context,
-                service.collaboration_harness().map_err(failure)?,
-                None,
-                ExecutionLimits::AgentDefinition,
-                Some(human(user)),
-                SessionPreparation::Existing,
-            )
-            .await?;
+        let (_, request, _) = Box::pin(runtime.prepare_owned(PrepareOwnedRequest {
+            request,
+            session: id.into(),
+            base: &thread.context,
+            caller_context: &runtime.context,
+            harness: service.collaboration_harness().map_err(failure)?,
+            parent: None,
+            limits: ExecutionLimits::AgentDefinition,
+            sender: Some(human(user)),
+            session_preparation: SessionPreparation::Existing,
+        }))
+        .await?;
         runtime
             .launch(
                 thread.clone(),

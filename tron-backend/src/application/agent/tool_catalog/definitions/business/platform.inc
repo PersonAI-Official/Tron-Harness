@@ -174,7 +174,7 @@ fn platform_mcp_create_definition() -> ToolCatalogDefinition {
         schema(
             "agent.toolCatalog.tools.platform.mcp.create.description",
             json!([{ "serverCode": "github", "name": "GitHub MCP", "transportKind": "streamable_http", "url": "https://mcp.example.com", "authKind": "none" }]),
-            platform_mcp_mutation_schema(true),
+            platform_mcp_mutation_schema(),
         ),
     )
 }
@@ -187,7 +187,7 @@ fn platform_mcp_update_definition() -> ToolCatalogDefinition {
         schema(
             "agent.toolCatalog.tools.platform.mcp.update.description",
             json!([{ "serverCode": "github", "name": "GitHub MCP", "transportKind": "streamable_http", "url": "https://mcp.example.com", "authKind": "none" }]),
-            platform_mcp_mutation_schema(false),
+            platform_mcp_mutation_schema(),
         ),
     )
 }
@@ -202,14 +202,9 @@ fn platform_mcp_delete_definition() -> ToolCatalogDefinition {
     )
 }
 
-fn platform_mcp_mutation_schema(create: bool) -> serde_json::Value {
-    let required = if create {
-        json!(["serverCode", "name", "transportKind"])
-    } else {
-        json!(["serverCode", "name", "transportKind"])
-    };
+fn platform_mcp_mutation_schema() -> serde_json::Value {
     json!({
-        "type": "object", "required": required,
+        "type": "object", "required": ["serverCode", "name", "transportKind"],
         "properties": {
             "serverCode": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1 }, "description": { "type": "string" },
             "transportKind": { "type": "string", "enum": ["streamable_http", "stdio"] }, "url": { "type": "string" },

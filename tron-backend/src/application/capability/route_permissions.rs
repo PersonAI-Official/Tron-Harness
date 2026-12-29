@@ -481,7 +481,7 @@ fn evaluate_rule(
         RouteRuleDecision::Required(permission) => CapabilityRouteDecision::Required(permission),
         RouteRuleDecision::ReadWrite { read, write } => {
             let read_only_post = method.eq_ignore_ascii_case("POST")
-                && rule.read_only_posts.iter().any(|path| *path == pathname);
+                && rule.read_only_posts.contains(&pathname);
             if is_read_method(method) || read_only_post {
                 CapabilityRouteDecision::Required(read)
             } else {

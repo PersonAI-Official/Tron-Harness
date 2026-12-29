@@ -16,6 +16,9 @@ use std::sync::{Arc, Mutex};
 pub use tools::register_assistant_tools;
 pub use workspace_tasks::register_workspace_task_tools;
 
+const MEMORY_ASSISTANT_NAME: &str = "Self-learning Agent";
+const MEMORY_ASSISTANT_LEGACY_NAME: &str = "自主学习";
+
 pub trait AssistantRepository: Send {
     fn soul(&mut self, _code: &str) -> Result<AssistantSoul, AssistantError> {
         Err(AssistantError::Storage)
@@ -314,18 +317,71 @@ impl AssistantService {
             .into_iter()
             .find(|a| a.agent_code == "main-agent")
             .ok_or(AssistantError::Storage)?;
-        for (code,name,kind,prompt) in [
-            ("main-assistant","PersonAI",AssistantKind::Main,Some(main.role_prompt.clone())),
-            ("memory-assistant","自主学习",AssistantKind::Memory,None)
+        for (code, name, kind, prompt) in [
+            (
+                "main-assistant",
+                "PersonAI",
+                AssistantKind::Main,
+                Some(main.role_prompt.clone()),
+            ),
+            (
+                "memory-assistant",
+                MEMORY_ASSISTANT_NAME,
+                AssistantKind::Memory,
+                None,
+            ),
         ] {
-            if self.get(code).is_ok() { continue; }
-            self.management.initialize_assistant_definition(code,name,prompt).map_err(|_|AssistantError::Storage)?;
-            let now=chrono::Utc::now().timestamp_millis();
-            self.repo()?.save(&Assistant{assistant_code:code.into(),kind,enabled:true,heartbeat_minutes:if kind==AssistantKind::Memory{360}else{10},memory_auto_approve:false,is_main:false,created_at:now,updated_at:now})?;
+            if self.get(code).is_err() {
+                self.management
+                    .initialize_assistant_definition(code, name, prompt)
+                    .map_err(|_| AssistantError::Storage)?;
+                let now = chrono::Utc::now().timestamp_millis();
+                self.repo()?.save(&Assistant {
+                    assistant_code: code.into(),
+                    kind,
+                    enabled: true,
+                    heartbeat_minutes: if kind == AssistantKind::Memory { 360 } else { 10 },
+                    memory_auto_approve: false,
+                    is_main: false,
+                    created_at: now,
+                    updated_at: now,
+                })?;
+            }
+            if kind == AssistantKind::Memory {
+                self.refresh_legacy_memory_assistant_name()?;
+            }
         }
         if self.main().is_err() {
             self.designate_main("main-assistant")?;
         }
+        Ok(())
+    }
+    /// Rename the seeded self-learning PersonAI once while it still has the old
+    /// Chinese default, preserving any name the user has chosen.
+    fn refresh_legacy_memory_assistant_name(&self) -> Result<(), AssistantError> {
+        const CODE: &str = "memory-assistant";
+        {
+            let mut repo = self.repo()?;
+            let mut soul = match repo.soul(CODE) {
+                Ok(soul) => soul,
+                Err(AssistantError::NotFound) => return Ok(()),
+                Err(error) => return Err(error),
+            };
+            if soul.name != MEMORY_ASSISTANT_LEGACY_NAME {
+                return Ok(());
+            }
+            soul.name = MEMORY_ASSISTANT_NAME.to_owned();
+            repo.save_soul(&soul)?;
+        }
+        self.management
+            .update_platform_internal_agent_definition(
+                CODE,
+                UpdateWorkspaceInternalAgentDefinitionCommand {
+                    name: Some(MEMORY_ASSISTANT_NAME.to_owned()),
+                    ..Default::default()
+                },
+            )
+            .map_err(|_| AssistantError::Storage)?;
         Ok(())
     }
     pub fn create(&self, mut command: CreateAssistantCommand) -> Result<Assistant, AssistantError> {

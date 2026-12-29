@@ -703,11 +703,10 @@ async fn import_pack(
     // Mirror the direct queue endpoint: an empty queue with idle Agents is
     // drained immediately so a local ZIP import reports its real outcome
     // instead of always answering "pending".
-    if enqueued.was_empty && state.agent_framework.external_idle() {
-        if let Err(error) = state.agent_framework.process_capability_queue(1).await {
+    if enqueued.was_empty && state.agent_framework.external_idle()
+        && let Err(error) = state.agent_framework.process_capability_queue(1).await {
             tracing::warn!(%error, "local capability import immediate pass failed");
         }
-    }
     let (status, error) = match state.agent_framework.capability_queue_outcome(&enqueued.item.id) {
         Ok(CapabilityQueueOutcome::Succeeded) => ("succeeded", None),
         Ok(CapabilityQueueOutcome::Failed { error, .. }) => ("failed", Some(error)),
@@ -772,11 +771,7 @@ async fn uninstall_pack(
         }))
         .into_response(),
         Err(error) => {
-            let (code, message_key) = if error.contains("referenced by a durable run") {
-                // Resumable runs can be abandoned on explicit request; the UI
-                // confirms once more before repeating the delete with `force`.
-                ("101031002", "capabilities.uninstall_referenced")
-            } else if error.contains("Busy") || error.contains("busy") || error.contains("active") {
+            let (code, message_key) = if error.contains("Busy") || error.contains("busy") || error.contains("active") {
                 ("101031004", "capabilities.uninstall_busy")
             } else {
                 ("101031003", "capabilities.uninstall_incomplete")

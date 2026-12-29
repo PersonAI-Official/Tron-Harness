@@ -9,6 +9,8 @@ pub struct ApplicationLog {
     pub timestamp: i64,
     pub level: String,
     pub target: String,
+    pub file: Option<String>,
+    pub line: Option<u32>,
     pub message: String,
     pub trace_id: Option<String>,
     pub span_id: Option<String>,

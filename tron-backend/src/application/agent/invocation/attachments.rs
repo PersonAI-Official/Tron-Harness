@@ -26,6 +26,15 @@ pub(crate) fn user_prompt_message(
                     text: format!("[Attached image omitted: {reason}.]"),
                 }),
             }
+        } else if let Some((mime_type, code)) = resource_image_ref_from_attachment(attachment) {
+            let uri = format!(
+                "local-media:fileref:{}",
+                json!({ "kind": "session_attachment", "attachmentCode": code })
+            );
+            parts.push(AgentMessagePart::Image {
+                mime_type,
+                data: uri,
+            });
         }
     }
     AgentMessage::new("user", parts)
@@ -171,4 +180,37 @@ fn image_part_from_attachment(attachment: &ChatMessageAttachment) -> Option<(Str
         return None;
     }
     Some((mime_type.to_string(), data.to_string()))
+}
+
+fn resource_image_ref_from_attachment(attachment: &ChatMessageAttachment) -> Option<(String, String)> {
+    let code = attachment.resource_code.as_deref()?.trim();
+    if code.is_empty() {
+        return None;
+    }
+    let content_type = attachment
+        .content_type
+        .as_deref()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let mime = match content_type.as_str() {
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif" => content_type,
+        "image/jpg" => "image/jpeg".to_string(),
+        _ => {
+            let ext = attachment
+                .file_name
+                .as_deref()
+                .and_then(|name| std::path::Path::new(name).extension())
+                .and_then(|ext| ext.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            match ext.as_str() {
+                "png" => "image/png".to_string(),
+                "jpg" | "jpeg" => "image/jpeg".to_string(),
+                "webp" => "image/webp".to_string(),
+                "gif" => "image/gif".to_string(),
+                _ => return None,
+            }
+        }
+    };
+    Some((mime, code.to_string()))
 }

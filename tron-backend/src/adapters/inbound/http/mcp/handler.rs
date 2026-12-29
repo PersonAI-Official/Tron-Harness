@@ -93,6 +93,11 @@ pub async fn create_platform_server(
 ) -> Response {
     match mcp.create_platform_server(request.into()) {
         Ok(record) => {
+            mcp.schedule_auto_health_check(
+                &record.server_code,
+                Some(&auth.user().user_code),
+                &auth.locale,
+            );
             let oauth_status = server_oauth_status(&mcp, &auth, &record).await;
             (
                 StatusCode::CREATED,
@@ -136,6 +141,11 @@ pub async fn patch_platform_server(
 ) -> Response {
     match mcp.update_platform_server(&server_code, request.into()) {
         Ok(record) => {
+            mcp.schedule_auto_health_check(
+                &record.server_code,
+                Some(&auth.user().user_code),
+                &auth.locale,
+            );
             let oauth_status = server_oauth_status(&mcp, &auth, &record).await;
             Json(ApiResponse::success(
                 server_assignment_vo(&mcp, &auth, record, oauth_status).await,
@@ -179,6 +189,11 @@ pub async fn enable_platform_server(
 ) -> Response {
     match mcp.enable_platform_server(&server_code) {
         Ok(record) => {
+            mcp.schedule_auto_health_check(
+                &record.server_code,
+                Some(&auth.user().user_code),
+                &auth.locale,
+            );
             let oauth_status = server_oauth_status(&mcp, &auth, &record).await;
             Json(ApiResponse::success(
                 server_assignment_vo(&mcp, &auth, record, oauth_status).await,

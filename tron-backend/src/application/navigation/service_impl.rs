@@ -82,6 +82,8 @@ impl NavigationService {
         let domain_code = format!("DOMAIN_{}", id.value());
         validate_translations(&command.name)?;
         validate_translations(&command.description)?;
+        let main_agent_prompt =
+            validate_main_agent_prompt(command.main_agent_prompt_mode, &command.main_agent_prompt)?;
         let timestamp = current_timestamp();
         let domain = NavigationDomain {
             id,
@@ -93,6 +95,10 @@ impl NavigationService {
             enabled: command.enabled,
             is_default: command.is_default,
             position: 0,
+            main_agent_prompt_mode: command.main_agent_prompt_mode,
+            main_agent_prompt,
+            pack_default_main_agent_prompt_mode: None,
+            pack_default_main_agent_prompt: None,
             created_at: timestamp.clone(),
             updated_at: timestamp,
         };
@@ -123,6 +129,8 @@ impl NavigationService {
     ) -> Result<NavigationDomain, NavigationError> {
         validate_translations(&command.name)?;
         validate_translations(&command.description)?;
+        let main_agent_prompt =
+            validate_main_agent_prompt(command.main_agent_prompt_mode, &command.main_agent_prompt)?;
         if command.position < 0 {
             return Err(NavigationError::InvalidHierarchy);
         }
@@ -139,6 +147,8 @@ impl NavigationService {
             enabled: command.enabled,
             is_default: command.is_default,
             position: current.position,
+            main_agent_prompt_mode: command.main_agent_prompt_mode,
+            main_agent_prompt,
             ..current
         };
         let domains = reorder_domains(
@@ -416,11 +426,10 @@ impl NavigationService {
             .iter()
             .filter(|entry| entry.parent_menu_code.is_none())
             .count() as i64;
-        if let Some(explicit_pinned) = command.pinned_top_count {
-            if explicit_pinned < 0 || explicit_pinned > new_root_count {
+        if let Some(explicit_pinned) = command.pinned_top_count
+            && (explicit_pinned < 0 || explicit_pinned > new_root_count) {
                 return Err(NavigationError::InvalidHierarchy);
             }
-        }
         repository.update_item(domain_code, menu_code, &command)?;
         let next = repository.list_items(domain_code)?;
         let next_tree = build_tree(next);

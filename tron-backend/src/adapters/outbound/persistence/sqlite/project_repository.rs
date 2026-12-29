@@ -45,7 +45,7 @@ impl SqliteProjectRepositorySql<'_> {
         self.connection.query_row("SELECT id, project_code, workspace_code, name, status, sort_order, created_at, updated_at, archived_at FROM projects WHERE project_code = ?1", [project_code], project_row).optional().map_err(|_| ProjectError::StorageFailure)?.ok_or(ProjectError::NotFound)
     }
     fn save_project(&mut self, project: &Project) -> Result<(), ProjectError> {
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self
             .connection, rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| ProjectError::StorageFailure)?;
         if active_name_exists(
@@ -73,7 +73,7 @@ impl SqliteProjectRepositorySql<'_> {
         workspace_code: &str,
         project_codes: &[String],
     ) -> Result<(), ProjectError> {
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self
             .connection, rusqlite::TransactionBehavior::Immediate)
             .map_err(storage_error)?;
         let current = {

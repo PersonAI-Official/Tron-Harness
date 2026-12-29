@@ -311,6 +311,52 @@ fn apply(
             .as_ref()
             .map(|d| d.position)
             .unwrap_or(domains.len() as i64);
+        let old_baseline = old
+            .domains
+            .iter()
+            .find(|d| d.code == domain.code)
+            .and_then(|d| d.main_agent_prompt.as_ref())
+            .and_then(|p| {
+                let mode =
+                    crate::domain::navigation::DomainMainAgentPromptMode::from_storage(&p.mode)
+                        .ok()?;
+                Some((mode, p.content.trim().to_owned()))
+            })
+            .unwrap_or((
+                crate::domain::navigation::DomainMainAgentPromptMode::Inherit,
+                String::new(),
+            ));
+        let new_default = domain
+            .main_agent_prompt
+            .as_ref()
+            .and_then(|p| {
+                let mode =
+                    crate::domain::navigation::DomainMainAgentPromptMode::from_storage(&p.mode)
+                        .ok()?;
+                Some((mode, p.content.trim().to_owned()))
+            })
+            .unwrap_or((
+                crate::domain::navigation::DomainMainAgentPromptMode::Inherit,
+                String::new(),
+            ));
+        let (main_agent_prompt_mode, main_agent_prompt) = match &existing {
+            Some(current)
+                if (current.main_agent_prompt_mode, current.main_agent_prompt.as_str())
+                    != (old_baseline.0, old_baseline.1.as_str()) =>
+            {
+                (
+                    current.main_agent_prompt_mode,
+                    current.main_agent_prompt.clone(),
+                )
+            }
+            _ => new_default.clone(),
+        };
+        let (pack_default_main_agent_prompt_mode, pack_default_main_agent_prompt) =
+            if domain.main_agent_prompt.is_some() {
+                (Some(new_default.0), Some(new_default.1))
+            } else {
+                (None, None)
+            };
         let record = NavigationDomain {
             id: match &existing {
                 Some(domain) => domain.id,
@@ -324,6 +370,10 @@ fn apply(
             enabled,
             is_default: existing.as_ref().is_some_and(|d| d.is_default),
             position,
+            main_agent_prompt_mode,
+            main_agent_prompt,
+            pack_default_main_agent_prompt_mode,
+            pack_default_main_agent_prompt,
             created_at: existing.map(|d| d.created_at).unwrap_or(now.clone()),
             updated_at: now.clone(),
         };

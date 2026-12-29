@@ -30,7 +30,7 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
     }
 
     fn save_domain(&mut self, domain: &NavigationDomain) -> Result<(), NavigationError> {
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         if domain.is_default {
             tx.execute(
                 "UPDATE navigation_domains SET is_default = 0 WHERE domain_code <> ?1",
@@ -39,11 +39,23 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
             .map_err(storage_error)?;
         }
         tx.execute(
-            "INSERT INTO navigation_domains (id, domain_code, built_in, enabled, is_default, position, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO navigation_domains (id, domain_code, built_in, enabled, is_default, position, main_agent_prompt_mode, main_agent_prompt, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(domain_code) DO UPDATE SET enabled = excluded.enabled, is_default = excluded.is_default,
-                 position = excluded.position, updated_at = excluded.updated_at",
-            params![domain.id.value(), domain.domain_code, i64::from(domain.built_in), i64::from(domain.enabled), i64::from(domain.is_default), domain.position, domain.created_at, domain.updated_at],
+                 position = excluded.position, main_agent_prompt_mode = excluded.main_agent_prompt_mode,
+                 main_agent_prompt = excluded.main_agent_prompt, updated_at = excluded.updated_at",
+            params![
+                domain.id.value(),
+                domain.domain_code,
+                i64::from(domain.built_in),
+                i64::from(domain.enabled),
+                i64::from(domain.is_default),
+                domain.position,
+                domain.main_agent_prompt_mode.as_storage(),
+                domain.main_agent_prompt,
+                domain.created_at,
+                domain.updated_at
+            ],
         ).map_err(storage_error)?;
         let domain_id: i64 = tx
             .query_row(
@@ -72,19 +84,22 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
             [domain_id],
         )
         .map_err(storage_error)?;
-        let mut id = Self::next_id_tx(&tx)?;
-        for (locale, name, description) in [
+        let first_id = Self::next_id_tx(&tx)?;
+        for (offset, (locale, name, description)) in [
             ("zh-CN", &domain.name.zh_cn, &domain.description.zh_cn),
             ("en-US", &domain.name.en_us, &domain.description.en_us),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = first_id + offset as i64;
             tx.execute("INSERT INTO navigation_domain_translations (id, domain_id, locale, name, description) VALUES (?1, ?2, ?3, ?4, ?5)", params![id, domain_id, locale, name, description]).map_err(storage_error)?;
-            id += 1;
         }
         tx.commit().map_err(storage_error)
     }
 
     fn delete_domain(&mut self, domain_code: &str) -> Result<(), NavigationError> {
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         let domain_id: Option<i64> = tx
             .query_row("SELECT id FROM navigation_domains WHERE domain_code = ?1", [domain_code], |row| row.get(0))
             .optional()
@@ -178,7 +193,7 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
     }
 
     fn save_menu(&mut self, menu: &NavigationMenu) -> Result<(), NavigationError> {
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         tx.execute(
             "INSERT INTO navigation_menus (id, menu_code, source, menu_type, page_code, url, icon, description_zh_cn, description_en_us, enabled, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
@@ -199,19 +214,22 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
             [menu_id],
         )
         .map_err(storage_error)?;
-        let mut id = Self::next_id_tx(&tx)?;
-        for (locale, label) in [
+        let first_id = Self::next_id_tx(&tx)?;
+        for (offset, (locale, label)) in [
             ("zh-CN", &menu.translations.zh_cn),
             ("en-US", &menu.translations.en_us),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = first_id + offset as i64;
             tx.execute("INSERT INTO navigation_menu_translations (id, menu_id, locale, label) VALUES (?1, ?2, ?3, ?4)", params![id, menu_id, locale, label]).map_err(storage_error)?;
-            id += 1;
         }
         tx.commit().map_err(storage_error)
     }
 
     fn delete_menu(&mut self, menu_code: &str) -> Result<(), NavigationError> {
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         let menu_id: Option<i64> = tx
             .query_row("SELECT id FROM navigation_menus WHERE menu_code = ?1", [menu_code], |row| row.get(0))
             .optional()
@@ -264,7 +282,7 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
             item.position,
             parent_id,
         );
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         move_positions_out_of_way(&tx, tree_id)?;
         tx.execute("INSERT INTO navigation_menu_tree_items (id, tree_id, menu_id, parent_item_id, position, child_display) SELECT ?1, ?2, id, ?3, ?4, ?5 FROM navigation_menus WHERE menu_code = ?6", params![item.id.value(), tree_id, parent_id, 2 * POSITION_WORK_OFFSET, item.child_display.as_storage(), item.menu.menu_code]).map_err(|error| if error.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) { NavigationError::DuplicateDomainItem } else { NavigationError::StorageFailure })?;
         apply_position_assignments(&tx, tree_id, &mut assignments)?;
@@ -292,7 +310,7 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
             command.position,
             parent_id,
         );
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         move_positions_out_of_way(&tx, tree_id)?;
         let child_display = command.child_display.unwrap_or(item.child_display);
         tx.execute("UPDATE navigation_menu_tree_items SET parent_item_id = ?2, position = ?3, child_display = ?4 WHERE id = ?1", params![item_id, parent_id, 2 * POSITION_WORK_OFFSET, child_display.as_storage()]).map_err(storage_error)?;
@@ -303,7 +321,7 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
     fn remove_item(&mut self, domain_code: &str, menu_code: &str) -> Result<(), NavigationError> {
         let tree_id = self.tree_id(domain_code)?;
         let item_id: i64 = self.connection.query_row("SELECT i.id FROM navigation_menu_tree_items i JOIN navigation_menus m ON m.id = i.menu_id WHERE i.tree_id = ?1 AND m.menu_code = ?2", params![tree_id, menu_code], |row| row.get(0)).optional().map_err(storage_error)?.ok_or(NavigationError::ItemNotFound)?;
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         // 旧外键 `navigation_menu_tree_items.parent_item_id → navigation_menu_tree_items(id) ON DELETE RESTRICT`
         // 已拆除：仍有子项的节点不能删除，否则子项会悬空。
         let has_children: bool = tx
@@ -345,75 +363,70 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
             })
             .collect::<Vec<_>>();
         roots.sort_by_key(|item| item.position);
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         move_positions_out_of_way(&tx, target_domain_id)?;
-        let mut next_id = Self::next_id_tx(&tx)?;
-        let mut mapped = BTreeMap::new();
-        fn visit(
-            tx: &crate::adapters::outbound::persistence::sqlite::framework_storage::BusinessTransaction<'_>,
-            source: &[NavigationTreeItem],
-            selected: &BTreeSet<String>,
-            item: &NavigationTreeItem,
-            root_position: i64,
+        let next_id = Self::next_id_tx(&tx)?;
+        struct Copier<'a, 'b> {
+            tx: &'a crate::adapters::outbound::persistence::sqlite::framework_storage::BusinessTransaction<'b>,
+            source: &'a [NavigationTreeItem],
+            selected: &'a BTreeSet<String>,
             target_parent_id: Option<i64>,
-            target_domain_code: &str,
-            mapped: &mut BTreeMap<String, i64>,
-            next_id: &mut i64,
-        ) -> Result<(), NavigationError> {
-            let parent_id = item
-                .parent_menu_code
-                .as_deref()
-                .and_then(|parent| mapped.get(parent).copied())
-                .or(target_parent_id);
-            let position = if item
-                .parent_menu_code
-                .as_deref()
-                .is_none_or(|parent| !selected.contains(parent))
-            {
-                2000000 + root_position
-            } else {
-                2000000 + item.position
-            };
-            let id = *next_id;
-            *next_id += 1;
-            tx.execute("INSERT INTO navigation_menu_tree_items (id, tree_id, menu_id, parent_item_id, position, child_display) SELECT ?1, (SELECT id FROM navigation_menu_trees WHERE tree_code = ?2), m.id, ?3, ?4, ?5 FROM navigation_menus m WHERE m.menu_code = ?6", params![id, target_domain_code, parent_id, position, item.child_display.as_storage(), item.menu.menu_code]).map_err(storage_error)?;
-            mapped.insert(item.menu.menu_code.clone(), id);
-            let mut children = source
-                .iter()
-                .filter(|child| {
-                    child.parent_menu_code.as_deref() == Some(item.menu.menu_code.as_str())
-                        && selected.contains(&child.menu.menu_code)
-                })
-                .collect::<Vec<_>>();
-            children.sort_by_key(|child| child.position);
-            for child in children {
-                visit(
-                    tx,
-                    source,
-                    selected,
-                    child,
-                    root_position,
-                    target_parent_id,
-                    target_domain_code,
-                    mapped,
-                    next_id,
-                )?;
+            target_domain_code: &'a str,
+            mapped: BTreeMap<String, i64>,
+            next_id: i64,
+        }
+        impl Copier<'_, '_> {
+            fn visit(
+                &mut self,
+                item: &NavigationTreeItem,
+                root_position: i64,
+            ) -> Result<(), NavigationError> {
+                let parent_id = item
+                    .parent_menu_code
+                    .as_deref()
+                    .and_then(|parent| self.mapped.get(parent).copied())
+                    .or(self.target_parent_id);
+                let position = if item
+                    .parent_menu_code
+                    .as_deref()
+                    .is_none_or(|parent| !self.selected.contains(parent))
+                {
+                    2000000 + root_position
+                } else {
+                    2000000 + item.position
+                };
+                let id = self.next_id;
+                self.next_id += 1;
+                self.tx.execute("INSERT INTO navigation_menu_tree_items (id, tree_id, menu_id, parent_item_id, position, child_display) SELECT ?1, (SELECT id FROM navigation_menu_trees WHERE tree_code = ?2), m.id, ?3, ?4, ?5 FROM navigation_menus m WHERE m.menu_code = ?6", params![id, self.target_domain_code, parent_id, position, item.child_display.as_storage(), item.menu.menu_code]).map_err(storage_error)?;
+                self.mapped.insert(item.menu.menu_code.clone(), id);
+                let mut children = self
+                    .source
+                    .iter()
+                    .filter(|child| {
+                        child.parent_menu_code.as_deref() == Some(item.menu.menu_code.as_str())
+                            && self.selected.contains(&child.menu.menu_code)
+                    })
+                    .collect::<Vec<_>>();
+                children.sort_by_key(|child| child.position);
+                for child in children {
+                    self.visit(child, root_position)?;
+                }
+                Ok(())
             }
-            Ok(())
         }
+        let mut copier = Copier {
+            tx: &tx,
+            source: &source,
+            selected: &selected_set,
+            target_parent_id,
+            target_domain_code,
+            mapped: BTreeMap::new(),
+            next_id,
+        };
         for (index, root) in roots.iter().enumerate() {
-            visit(
-                &tx,
-                &source,
-                &selected_set,
-                root,
-                command.position + index as i64,
-                target_parent_id,
-                target_domain_code,
-                &mut mapped,
-                &mut next_id,
-            )?;
+            copier.visit(root, command.position + index as i64)?;
         }
+        let mapped = copier.mapped;
         let assignments = copy_position_assignments(
             &target,
             &source,
@@ -440,7 +453,7 @@ impl NavigationRepository for SqliteNavigationRepositorySql<'_> {
             return Ok(0);
         }
         let selected = InList::new(1, tree_codes.iter().copied());
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(&self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
+        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         let tree_ids = {
             let mut q = tx
                 .prepare(&format!(
@@ -671,7 +684,7 @@ impl NavigationRepository for SqliteNavigationRepository {
     }
     fn list_domains(&mut self) -> Result<Vec<NavigationDomain>, NavigationError> {
         self.connection.call(
-            move |connection| availability::domains(connection),
+            availability::domains,
             || storage_error(rusqlite::Error::InvalidQuery),
         )
     }
@@ -700,7 +713,7 @@ impl NavigationRepository for SqliteNavigationRepository {
     }
     fn list_menu_trees(&mut self) -> Result<Vec<NavigationMenuTree>, NavigationError> {
         self.connection.call(
-            move |connection| availability::trees(connection),
+            availability::trees,
             || storage_error(rusqlite::Error::InvalidQuery),
         )
     }

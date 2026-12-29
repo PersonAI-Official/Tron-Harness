@@ -118,6 +118,20 @@ fn is_emoji_scalar(ch: char) -> bool {
     ch >= '\u{1F000}' || matches!(ch, '\u{2600}'..='\u{27BF}')
 }
 
+/// Scales `(width, height)` proportionally so `max(width, height) <= max_edge`.
+pub fn fit_dimensions_within(width: u32, height: u32, max_edge: u32) -> (u32, u32) {
+    if width == 0 || height == 0 || max_edge == 0 {
+        return (width, height);
+    }
+    let longest = width.max(height);
+    if longest <= max_edge {
+        return (width, height);
+    }
+    let scaled_w = (u64::from(width) * u64::from(max_edge)).div_ceil(u64::from(longest)) as u32;
+    let scaled_h = (u64::from(height) * u64::from(max_edge)).div_ceil(u64::from(longest)) as u32;
+    (scaled_w.max(1), scaled_h.max(1))
+}
+
 pub fn estimate_image_tokens_from_dimensions(
     width: u32,
     height: u32,
@@ -126,6 +140,7 @@ pub fn estimate_image_tokens_from_dimensions(
     if width == 0 || height == 0 {
         return DEFAULT_IMAGE_FALLBACK_TOKENS;
     }
+    let (width, height) = fit_dimensions_within(width, height, 1568);
     let w = u128::from(width);
     let h = u128::from(height);
     let tokens = match family {
@@ -228,7 +243,11 @@ pub fn validate_model_image_input(mime_type: &str, data: &str) -> Result<(), Str
             "unsupported media MIME type '{effective_mime}' for image input"
         ));
     }
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+    if trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || trimmed.starts_with("local-media:")
+        || trimmed.starts_with("artifact:")
+    {
         return Ok(());
     }
     if !effective_mime.is_empty()

@@ -239,9 +239,8 @@ impl Runtime {
                     .collaboration_owner
                     .as_ref()
                     .is_none_or(|owner| owner.kind != "ASSISTANT")
-                {
-                    if let Ok(result) = &result {
-                        if result.interactions.iter().any(|interaction| {
+                    && let Ok(result) = &result
+                        && result.interactions.iter().any(|interaction| {
                             interaction
                                 .presentation
                                 .as_ref()
@@ -260,8 +259,6 @@ impl Runtime {
                                 "ThreadAwaitingAnswer",
                             );
                         }
-                    }
-                }
                 origin
                     .emit(fw::AgentEvent::Collaboration(Box::new(
                         fw::CollaborationEvent::ThreadRunFinished {

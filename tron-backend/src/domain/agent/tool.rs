@@ -242,8 +242,7 @@ pub(crate) fn validate_workspace_request(
         .authorized_tools()
         .iter()
         .find(|tool| tool.tool_name == request.tool_name)
-    {
-        if tool
+        && tool
             .input_schema
             .pointer("/properties/workspaceCode")
             .is_some()
@@ -298,6 +297,5 @@ pub(crate) fn validate_workspace_request(
                 Some(_) => {}
             }
         }
-    }
     Ok(request)
 }

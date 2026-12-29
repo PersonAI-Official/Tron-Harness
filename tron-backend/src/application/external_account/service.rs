@@ -1138,12 +1138,8 @@ impl ExternalAccountService {
             Ok(snapshot) => snapshot,
             Err(error) => return Some(error),
         };
-        let Some(provider) = snapshot.provider(&account.provider_id) else {
-            return None;
-        };
-        let Some(engine) = snapshot.engine_for(&provider.pack_id) else {
-            return None;
-        };
+        let provider = snapshot.provider(&account.provider_id)?;
+        let engine = snapshot.engine_for(&provider.pack_id)?;
         let resolved_spec = match self.resolve_provider_spec(provider) {
             Ok(spec) => spec,
             Err(error) => return Some(error),

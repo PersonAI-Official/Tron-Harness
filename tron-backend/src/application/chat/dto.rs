@@ -83,6 +83,8 @@ pub struct SendChatMessageCommand {
     pub reasoning_effort: Option<ReasoningEffort>,
     #[serde(default)]
     pub(crate) page_context: Option<AgentPageContext>,
+    #[serde(default)]
+    pub(crate) navigation_domain_code: Option<String>,
     pub limits: Option<AgentRunLimits>,
     #[serde(default)]
     pub tools: Vec<EffectiveTool>,

@@ -27,32 +27,34 @@ pub(super) struct ReactRuntime {
     auto_model_router: Option<crate::application::model_router::AgentModelRouter>,
 }
 
+/// Dependencies resolved by the runtime adapter registry for a React runtime.
+pub(super) struct ReactRuntimeParts {
+    pub(super) key: RuntimeAdapterKey,
+    pub(super) capabilities: RuntimeCapabilities,
+    pub(super) framework_host: Option<super::super::FrameworkHost>,
+    pub(super) model_client: Arc<dyn ModelClient>,
+    pub(super) tool_registry: Arc<ToolRegistry>,
+    pub(super) event_bus: EventBusHandle,
+    pub(super) short_term_memory: Option<ShortTermMemoryService>,
+    pub(super) active_runs: ActiveRunRegistry,
+    pub(super) auto_model_router: Option<crate::application::model_router::AgentModelRouter>,
+    pub(super) directory_inspector:
+        Option<Arc<dyn crate::application::project::ApplicationDirectoryInspector>>,
+}
+
 impl ReactRuntime {
-    pub(super) fn new(
-        key: RuntimeAdapterKey,
-        capabilities: RuntimeCapabilities,
-        framework_host: Option<super::super::FrameworkHost>,
-        model_client: Arc<dyn ModelClient>,
-        tool_registry: Arc<ToolRegistry>,
-        event_bus: EventBusHandle,
-        short_term_memory: Option<ShortTermMemoryService>,
-        active_runs: ActiveRunRegistry,
-        auto_model_router: Option<crate::application::model_router::AgentModelRouter>,
-        directory_inspector: Option<
-            Arc<dyn crate::application::project::ApplicationDirectoryInspector>,
-        >,
-    ) -> Self {
+    pub(super) fn new(parts: ReactRuntimeParts) -> Self {
         Self {
-            key,
-            capabilities,
-            framework_host,
-            model_client,
-            tool_registry,
-            event_bus,
-            short_term_memory,
-            active_runs,
-            auto_model_router,
-            directory_inspector,
+            key: parts.key,
+            capabilities: parts.capabilities,
+            framework_host: parts.framework_host,
+            model_client: parts.model_client,
+            tool_registry: parts.tool_registry,
+            event_bus: parts.event_bus,
+            short_term_memory: parts.short_term_memory,
+            active_runs: parts.active_runs,
+            auto_model_router: parts.auto_model_router,
+            directory_inspector: parts.directory_inspector,
         }
     }
 

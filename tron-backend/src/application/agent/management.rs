@@ -1,4 +1,5 @@
 mod agent_directory;
+pub mod avatars;
 mod internal_agents;
 mod internal_definition_error;
 mod internal_definitions;
@@ -381,6 +382,7 @@ pub struct AgentManagementService {
     tool_metadata: Arc<Mutex<tool_metadata::ToolMetadataCache>>,
     mcp: Arc<std::sync::OnceLock<crate::application::mcp::McpService>>,
     capabilities: Arc<std::sync::OnceLock<crate::application::capability::CapabilityResources>>,
+    avatars: avatars::AgentAvatarRegistry,
     workspaces: WorkspaceService,
     supported_agents: Vec<SupportedSystemAgentDefinition>,
     probe: Arc<dyn SystemCommandProbe>,
@@ -418,6 +420,7 @@ impl AgentManagementService {
             refresh_coordinator: Arc::new(ModelRefreshCoordinator::default()),
             mcp: Default::default(),
             capabilities: Default::default(),
+            avatars: avatars::AgentAvatarRegistry::with_builtins(),
         }
     }
 

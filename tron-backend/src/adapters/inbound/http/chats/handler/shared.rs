@@ -58,7 +58,7 @@ impl ChatSsePayload {
 }
 
 pub(crate) enum ChatStreamCompletion {
-    Success(ChatSendResult),
+    Success(Box<ChatSendResult>),
     Error { code: String, message: String },
 }
 
@@ -192,11 +192,10 @@ pub(crate) fn chat_send_error_code(error: &ChatSendError) -> &'static str {
 }
 
 pub(crate) fn chat_send_error_message(error: &ChatSendError, locale: SupportedLocale) -> String {
-    if let ChatSendError::Chat(chat_error) = error {
-        if crate::application::chat::composer_input::descriptor(chat_error).is_some() {
+    if let ChatSendError::Chat(chat_error) = error
+        && crate::application::chat::composer_input::descriptor(chat_error).is_some() {
             return super::super::error_mapper::composer_error_message_for(chat_error, locale);
         }
-    }
     let code = chat_send_error_code(error);
     let detail = match error {
         ChatSendError::Agent(error) => error.message(),

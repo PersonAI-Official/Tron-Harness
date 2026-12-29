@@ -1,3 +1,4 @@
+mod avatars;
 pub mod error_mapper;
 pub mod handler;
 mod internal_definitions;

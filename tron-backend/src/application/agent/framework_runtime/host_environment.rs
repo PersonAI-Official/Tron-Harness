@@ -178,12 +178,11 @@ impl FrameworkHost {
                     .iter()
                     .any(|(declaration, _, _, _)| declaration.id == resource.code)
         }) {
-            if let Some(mcp) = self.0.mcp.get() {
-                if existing_mcp.contains(&resource.code) {
+            if let Some(mcp) = self.0.mcp.get()
+                && existing_mcp.contains(&resource.code) {
                     mcp.delete_platform_server(&resource.code)
                         .map_err(|error| error.to_string())?;
                 }
-            }
             mcp_resources.push(CapabilityResource {
                 available: false,
                 ..resource.clone()
@@ -332,12 +331,11 @@ impl FrameworkHost {
                 return Err("invalid embedded skill path".into());
             }
             let path = staging.join(relative);
-            if let Some(parent) = path.parent() {
-                if let Err(error) = fs::create_dir_all(parent) {
+            if let Some(parent) = path.parent()
+                && let Err(error) = fs::create_dir_all(parent) {
                     let _ = fs::remove_dir_all(&staging);
                     return Err(error.to_string());
                 }
-            }
             if let Err(error) = fs::write(&path, file.contents) {
                 let _ = fs::remove_dir_all(&staging);
                 return Err(error.to_string());
@@ -667,13 +665,7 @@ impl FrameworkHost {
             {
                 continue;
             }
-            let candidate = (|| -> Result<_, String> {
-                // Contribution switches are applied per package inside the
-                // selection, including the included dependency graph, and the
-                // runtime build suppresses backend skill sources so the root
-                // needs no second pass here.
-                self.select_installed_pack_for_runtime(&manager, package)
-            })();
+            let candidate = self.select_installed_pack_for_runtime(&manager, package);
             let managed = match candidate {
                 Ok(managed) => managed,
                 Err(error) => {

@@ -122,15 +122,14 @@ impl PackContribution for NavigationContribution {
     }
 
     fn cleanup(&self, host: &FrameworkHost, pack_id: &str, _ctx: &PackCleanupContext<'_>) {
-        if let Some(navigation) = host.0.navigation.get() {
-            if let Err(error) = navigation.remove_pack(pack_id) {
+        if let Some(navigation) = host.0.navigation.get()
+            && let Err(error) = navigation.remove_pack(pack_id) {
                 tracing::warn!(
                     %error,
                     pack = pack_id,
                     "capability navigation could not be removed"
                 );
             }
-        }
     }
 }
 
@@ -284,15 +283,14 @@ impl PackContribution for SurfaceGrantsContribution {
         if !ctx.all_versions_removed {
             return;
         }
-        if let Some(grants) = host.0.surface_grants.get() {
-            if let Err(error) = grants.remove(pack_id) {
+        if let Some(grants) = host.0.surface_grants.get()
+            && let Err(error) = grants.remove(pack_id) {
                 tracing::warn!(
                     %error,
                     pack = pack_id,
                     "capability surface grants could not be removed"
                 );
             }
-        }
     }
 }
 
@@ -322,13 +320,12 @@ impl PackContribution for PackToolsContribution {
     }
 
     fn cleanup(&self, host: &FrameworkHost, pack_id: &str, ctx: &PackCleanupContext<'_>) {
-        if let Some(management) = host.0.agent_management.get() {
-            if let Err(error) =
+        if let Some(management) = host.0.agent_management.get()
+            && let Err(error) =
                 management.forget_pack_tools(pack_id, ctx.owner_plugins, ctx.declared_tool_codes)
             {
                 tracing::warn!(%error, pack = pack_id, "capability tools could not be pruned");
             }
-        }
     }
 }
 
@@ -349,12 +346,43 @@ impl PackContribution for PackArtifactsContribution {
     }
 }
 
+/// Pack-declared selectable agent avatars (`tron/avatars.json`).
+struct PackAvatarContribution;
+
+impl PackContribution for PackAvatarContribution {
+    fn name(&self) -> &'static str {
+        "pack-avatars"
+    }
+
+    fn validate_import(
+        &self,
+        _host: &FrameworkHost,
+        installed: &eliteforge_agent_capability_runtime::InstalledCapabilityPack,
+        _probe_backend: bool,
+    ) -> Result<(), String> {
+        super::host_avatars::validate_pack_avatar_import(&installed.path, &installed.manifest)
+    }
+
+    fn reconcile(
+        &self,
+        host: &FrameworkHost,
+        installed: &[eliteforge_agent_capability_runtime::InstalledCapabilityPack],
+    ) -> Result<(), String> {
+        super::host_avatars::reconcile(host, installed)
+    }
+
+    fn cleanup(&self, host: &FrameworkHost, pack_id: &str, _ctx: &PackCleanupContext<'_>) {
+        host.0.pack_avatars.remove_pack(pack_id);
+    }
+}
+
 /// Ordered pack lifecycle contributions.
 ///
 /// `reconcile` requires resource ownership before pack agents can bind skills;
 /// `cleanup` requires artifacts to be dropped last.
 pub(super) const PACK_CONTRIBUTIONS: &[&dyn PackContribution] = &[
     &CapabilityResourceContribution,
+    &PackAvatarContribution,
     &PackAgentContribution,
     &NavigationContribution,
     &SkillContribution,

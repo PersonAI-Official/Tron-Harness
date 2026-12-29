@@ -126,7 +126,7 @@ fn validate(name: &str, input: &Value, context: &AgentRunContext) -> Result<(), 
         )
     })?;
     let validator = jsonschema::validator_for(&definition.input_schema).map_err(error)?;
-    if let Err(failure) = validator.validate(&input) {
+    if let Err(failure) = validator.validate(input) {
         return Err(error(t!(
             "agent_runtime.tool.productivity.invalid_input",
             locale = locale,

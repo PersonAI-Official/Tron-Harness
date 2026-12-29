@@ -2,7 +2,7 @@
 name: tron-theme-spec
 description: Create, modify, and package Tron skin.json or ZIP theme packs covering Tron controls, shared Agent UI Chat, Composer, A2UI and motion, theme decorations, and loading boundaries. Use when creating themes, adjusting component appearance, or troubleshooting import/loading issues.
 metadata:
-  version: 1.3.1
+  version: 1.3.3
 ---
 
 # Tron Theme Specification and Authoring
@@ -52,6 +52,7 @@ Example sources are maintained in `assets/`; generate ZIPs on demand rather than
 
 - Buttons independently control `primary`, `secondary`, `outline`, `ghost`, `destructive`, and `link` backgrounds, foregrounds, borders, hover states, and active states. Component variables do not need to change the global accent color.
 - Table rows independently control normal, striped, hover, selected, and focus states, row height, cell padding, and dividers. Pinned columns follow the background of their row.
+- Sidebar session status borders expose `[data-theme-part="app-sidebar-session-item"]` with `data-session-status` (`waiting-approval`, `waiting-answer`, `running`, `error`, `completed-unread`, `background-tasks`, `completed-read`), `data-session-unread="true"`, and `data-session-status-style` (`cyber-arc` or `classic`). Customize colors, widths, glows, and spin durations with `--tron-session-status-*` variables in `skin.json`, or override `::before` visual backgrounds and `@keyframes` in version 3 `resources.css` (see [tokens.md](references/tokens.md#sidebar-session-status-borders)). Keep `completed-read` borderless and avoid overriding layout or `padding` on the row.
 - Version 3 supports validated in-pack CSS using ordinary CSS selectors to override matching components on Tron web pages, `data-theme-effect-layer="global"` to cover the viewport, or `app-shell`, `sidebar`, `page`, `panel`, `card`, `chat`, `chat-message`, and `dialog` to attach decorations to individual component instances (see effect-anchors reference). Dimensions, spacing, and layout properties of business components are protected; only standard effect selectors may use restricted positioning and sizing. CSS cannot reference external assets, scripts, `@import`, nested rules, or non-allowlisted CSS functions. JSON cannot match individual business record IDs.
 - `resources.background` applies to both the workbench and settings pages; when the user enables a custom background effect or image in "Appearance", the host hides the skin background. `--tron-sidebar-bg-opacity` and `--tron-sidebar-bg-blur` belong to local sidebar preferences and are overridden by the host; do not put them into a theme pack pretending they take effect.
 - Preserve clear distinctions between error, warning, and success states; keep body and disabled text readable. Use HEX/RGB for terminal and graph colors; keep monospace fonts for code and terminals. Do not force backgrounds onto every content panel.

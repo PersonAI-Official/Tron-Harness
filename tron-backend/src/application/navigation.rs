@@ -12,7 +12,8 @@ use crate::{
     domain::navigation::{
         LocalizedText, MenuQuery, MenuSource, MenuType, NavigationDomain, NavigationError,
         NavigationMenu, NavigationMenuChildDisplay, NavigationMenuTree, NavigationPage,
-        NavigationTreeItem, validate_menu_code, validate_menu_target, validate_translations,
+        NavigationTreeItem, validate_main_agent_prompt, validate_menu_code, validate_menu_target,
+        validate_translations,
     },
     shared::time::current_timestamp,
 };

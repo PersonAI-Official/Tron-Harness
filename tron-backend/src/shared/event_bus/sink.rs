@@ -182,11 +182,10 @@ impl AguiEventSink {
                 break;
             };
             let mut evicted_bytes = 0usize;
-            if let Some(stream) = state.streams.get_mut(&oldest_key) {
-                if let Some(bytes) = Self::evict_from_stream(stream) {
+            if let Some(stream) = state.streams.get_mut(&oldest_key)
+                && let Some(bytes) = Self::evict_from_stream(stream) {
                     evicted_bytes = bytes;
                 }
-            }
             if evicted_bytes > 0 {
                 state.total_replay_bytes = state.total_replay_bytes.saturating_sub(evicted_bytes);
                 state.replay_evicted += 1;

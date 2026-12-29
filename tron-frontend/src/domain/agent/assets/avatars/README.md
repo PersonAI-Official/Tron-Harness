@@ -40,10 +40,11 @@ Bundled portraits are limited to 1024×1024 pixels to support the large picker p
 
 ## System Agent avatars
 
-The shared picker also includes `codex`, `deepseek`, and `opencode`, backed by
-`public/agent-brands/{id}-pixel.png`. These IDs are accepted by the backend and
-can be saved as custom avatars. System Agent cards and the picker share the same
-asset mapping; `dsh` defaults to the `deepseek` avatar.
+The shared picker also includes `codex`, `deepseek`, `opencode`, and `antigravity`,
+backed by `public/agent-brands/{id}-pixel.png`. These IDs are accepted by the
+backend and can be saved as custom avatars. System Agent cards and the picker
+share the same asset mapping; `dsh` defaults to the `deepseek` avatar, and
+`agy` defaults to the `antigravity` avatar.
 
 ## Prompt set
 
@@ -52,6 +53,13 @@ DeepSeek Harness uses a bundled custom blue whale avatar at
 It is generated with the built-in `image_gen` tool on 2026-11-02 and follows the
 pixel-art style below. It is a custom avatar, not an official logo. The complete
 generation prompt is recorded in `../systemAvatarGeneration.json`.
+
+Antigravity (`agy`) uses a bundled custom pixel-art chevron avatar at
+`public/agent-brands/antigravity-pixel.png`, selected by the system Agent code
+`agy`. It is a custom pixel-art interpretation (not an official logo) created on
+2026-12-29, keyed to a transparent background and padded onto a 1024×1024 PNG
+canvas (~72% fill for circular crop safety). The generation prompt and brand
+reference are recorded in `../systemAvatarGeneration.json`.
 
 For cat, owl, astronaut, wizard, panda, frog, penguin, raccoon, rabbit and dragon, replace `{subject}` with the corresponding subject above:
 

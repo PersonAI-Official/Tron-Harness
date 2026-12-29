@@ -511,7 +511,7 @@ fn update_subtree_status(
 ) -> Result<usize, WorkspaceError> {
     let tx =
         crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(
-            &connection,
+            connection,
             rusqlite::TransactionBehavior::Immediate,
         )
         .map_err(storage_error)?;

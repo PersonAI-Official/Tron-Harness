@@ -4,10 +4,20 @@ export interface ApplicationLog {
   timestamp: number;
   level: LogLevel;
   target: string;
+  file?: string | null;
+  line?: number | null;
   message: string;
   traceId: string | null;
   spanId: string | null;
   attributes: Record<string, string>;
+}
+
+/** Call site from tracing metadata; older log files fall back to the module target. */
+export function applicationLogSource(
+  log: Pick<ApplicationLog, "target" | "file" | "line">
+): string {
+  if (!log.file) return log.target;
+  return log.line == null ? log.file : `${log.file}:${log.line}`;
 }
 export interface LogQuery {
   workspaceCode?: string;

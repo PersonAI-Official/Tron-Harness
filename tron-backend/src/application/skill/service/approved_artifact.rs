@@ -4,20 +4,33 @@ use crate::{
     domain::assistant_memory::{AssistantMemoryError, SkillArtifactFile, SkillAssignmentScope},
 };
 
+pub struct ApprovedArtifactInstall<'a> {
+    pub name: &'a str,
+    pub files: &'a [SkillArtifactFile],
+    pub expected_base: Option<&'a str>,
+    pub approved_hash: &'a str,
+    pub assignment_scope: SkillAssignmentScope,
+    pub target_agent_codes: &'a [String],
+    pub preserve_existing_assignments: bool,
+}
+
 impl SkillRegistryService {
     /// The Skill center owns the only installation path for approved generated artifacts.
     /// After installation, target agent grants are applied according to the candidate's scope
     /// (all agents for general experience, or specific agents for agent-specific experience).
     pub fn install_approved_artifact(
         &self,
-        name: &str,
-        files: &[SkillArtifactFile],
-        expected_base: Option<&str>,
-        approved_hash: &str,
-        assignment_scope: SkillAssignmentScope,
-        target_agent_codes: &[String],
-        preserve_existing_assignments: bool,
+        install: ApprovedArtifactInstall<'_>,
     ) -> Result<(), AssistantMemoryError> {
+        let ApprovedArtifactInstall {
+            name,
+            files,
+            expected_base,
+            approved_hash,
+            assignment_scope,
+            target_agent_codes,
+            preserve_existing_assignments,
+        } = install;
         let _guard = self.mutation_lock.lock().unwrap();
         if name.is_empty()
             || name.len() >= 64
@@ -139,13 +152,12 @@ impl SkillRegistryService {
         let records = repo
             .list_registry_skills()
             .map_err(|e| AssistantMemoryError::Installation(e.to_string()))?;
-        if let Some(mut skill) = records.into_iter().find(|r| r.skill_name == name) {
-            if skill.source_type != SkillSourceType::MemAssist {
+        if let Some(mut skill) = records.into_iter().find(|r| r.skill_name == name)
+            && skill.source_type != SkillSourceType::MemAssist {
                 skill.source_type = SkillSourceType::MemAssist;
                 repo.upsert_registry_skill(&skill)
                     .map_err(|e| AssistantMemoryError::Installation(e.to_string()))?;
             }
-        }
         Ok(())
     }
 }

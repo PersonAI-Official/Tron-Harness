@@ -29,6 +29,7 @@ pub enum CanonicalRuntimeEvent {
     SessionTitleGenerationFailed,
     McpWarning,
     McpElicitationRequested,
+    McpElicitationResolved,
     McpStepUpAuthRequired,
 }
 
@@ -64,6 +65,7 @@ impl CanonicalRuntimeEvent {
             Self::SessionTitleGenerationFailed => "SESSION_TITLE_GENERATION_FAILED",
             Self::McpWarning => "MCP_WARNING",
             Self::McpElicitationRequested => "MCP_ELICITATION_REQUESTED",
+            Self::McpElicitationResolved => "MCP_ELICITATION_RESOLVED",
             Self::McpStepUpAuthRequired => "MCP_STEP_UP_AUTH_REQUIRED",
         }
     }
@@ -99,6 +101,7 @@ impl CanonicalRuntimeEvent {
             "agent.session_title_generation_failed" => Some(Self::SessionTitleGenerationFailed),
             "agent.mcp.warning" => Some(Self::McpWarning),
             "agent.mcp.elicitation_requested" => Some(Self::McpElicitationRequested),
+            "agent.mcp.elicitation_resolved" => Some(Self::McpElicitationResolved),
             "agent.mcp.step_up_auth_required" => Some(Self::McpStepUpAuthRequired),
             _ => None,
         }

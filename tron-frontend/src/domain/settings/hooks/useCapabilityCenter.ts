@@ -13,6 +13,7 @@ import {
   installCenterRelease,
   isCenterReleaseUnavailable,
   refreshCenterIndex,
+  updateCenterReleases,
   type CenterQuery,
   type CenterStatus,
 } from "../api/capabilityCenterApi";
@@ -30,9 +31,17 @@ export type CenterAction =
     }
   | { kind: "import"; file: File };
 
+export interface CenterBatchInstall {
+  releaseId: string;
+  installedVersion: string | null;
+  expectedSha256: string;
+  packName?: string;
+}
+
 const VALID_STATUSES = new Set<CenterStatus>([
   "all",
   "installed",
+  "pending_config",
   "updatable",
   "enabled",
   "disabled",
@@ -82,6 +91,7 @@ export function useCapabilityCenter(options?: UseCapabilityCenterOptions) {
   }, [client]);
   const [searchParams, setSearchParams] = useSearchParams();
   const query = useMemo(() => parseQuery(searchParams), [searchParams]);
+  const focusPackId = searchParams.get("focus") ?? "";
   const filters = useCallback(
     (patch: Partial<CenterQuery>) => {
       setSearchParams(
@@ -92,6 +102,7 @@ export function useCapabilityCenter(options?: UseCapabilityCenterOptions) {
             current: patch.current ?? 1,
           };
           const next = new URLSearchParams(prev);
+          next.delete("focus");
           if (nextQuery.status && nextQuery.status !== "all") {
             next.set("status", nextQuery.status);
           } else {
@@ -138,6 +149,62 @@ export function useCapabilityCenter(options?: UseCapabilityCenterOptions) {
     queryFn: ({ signal }) => getCenterPage(query, signal),
     retry: false,
   });
+  const pendingConfigCountQuery = useQuery({
+    queryKey: [
+      "capability-center",
+      "pending-config-count",
+      i18n.resolvedLanguage,
+      query.keyword,
+      query.category,
+      query.source,
+    ],
+    queryFn: ({ signal }) =>
+      getCenterPage(
+        {
+          current: 1,
+          size: 1,
+          keyword: query.keyword,
+          category: query.category,
+          source: query.source,
+          status: "pending_config",
+        },
+        signal
+      ),
+    retry: false,
+    enabled: query.status !== "pending_config",
+  });
+  const pendingConfigCount =
+    query.status === "pending_config"
+      ? page.data?.total
+      : pendingConfigCountQuery.data?.total;
+  const updatableCountQuery = useQuery({
+    queryKey: [
+      "capability-center",
+      "updatable-count",
+      i18n.resolvedLanguage,
+      query.keyword,
+      query.category,
+      query.source,
+    ],
+    queryFn: ({ signal }) =>
+      getCenterPage(
+        {
+          current: 1,
+          size: 1,
+          keyword: query.keyword,
+          category: query.category,
+          source: query.source,
+          status: "updatable",
+        },
+        signal
+      ),
+    retry: false,
+    enabled: query.status !== "updatable",
+  });
+  const updatableCount =
+    query.status === "updatable"
+      ? page.data?.total
+      : updatableCountQuery.data?.total;
   const categories = useQuery({
     queryKey: ["capability-center", "categories"],
     queryFn: ({ signal }) => getCenterCategories(signal),
@@ -233,11 +300,58 @@ export function useCapabilityCenter(options?: UseCapabilityCenterOptions) {
       ]);
     },
   });
+  const batchMutation = useMutation({
+    mutationFn: (installs: CenterBatchInstall[]) =>
+      updateCenterReleases(
+        installs.map((install) => ({
+          releaseId: install.releaseId,
+          expectedInstalledVersion: install.installedVersion,
+          expectedSha256: install.expectedSha256,
+        }))
+      ),
+    onSuccess: (result, installs) => {
+      toast.info(
+        t("capabilityCenter.batchUpdateQueuedNotice", {
+          count: result.enqueued.length || installs.length,
+        })
+      );
+    },
+    onError: (error) =>
+      toast.error(error.message, {
+        title: t("capabilityCenter.batchUpdateFailed"),
+      }),
+    onSettled: async (result) => {
+      const pending =
+        result != null &&
+        "status" in result &&
+        result.status === "pending";
+      if (!pending) {
+        notifyCapabilityResourcesChanged();
+        window.dispatchEvent(new Event("tron:navigation-updated"));
+      }
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["capability-queue"] }),
+        client.invalidateQueries({ queryKey: ["capability-center"] }),
+      ]);
+    },
+  });
   const execute = async (action: CenterAction) => {
     if (lock.current) return { ok: false as const, error: null };
     lock.current = true;
     try {
       const result = await mutation.mutateAsync(action);
+      return { ok: true as const, result };
+    } catch (error) {
+      return { ok: false as const, error };
+    } finally {
+      lock.current = false;
+    }
+  };
+  const updateMany = async (installs: CenterBatchInstall[]) => {
+    if (lock.current) return { ok: false as const, error: null };
+    lock.current = true;
+    try {
+      const result = await batchMutation.mutateAsync(installs);
       return { ok: true as const, result };
     } catch (error) {
       return { ok: false as const, error };
@@ -258,12 +372,17 @@ export function useCapabilityCenter(options?: UseCapabilityCenterOptions) {
   };
   return {
     query,
+    focusPackId,
     filters,
     search,
     page,
+    pendingConfigCount,
+    updatableCount,
     categories,
     mutation,
     execute,
+    updateMany,
+    batchUpdatePending: batchMutation.isPending,
     refresh,
   };
 }

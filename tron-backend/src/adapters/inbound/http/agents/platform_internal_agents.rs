@@ -350,7 +350,7 @@ pub async fn get_platform_internal_agent(
         .map_err(|error| InternalAgentApiError(error, auth.locale.clone()))?
         .into_iter()
         .find(|agent| agent.agent_code.eq_ignore_ascii_case(&code))
-        .ok_or_else(|| {
+        .ok_or({
             InternalAgentApiError(AgentManagementError::InternalAgentNotFound, auth.locale)
         })?;
     Ok(Json(ApiResponse::success(record.into())))

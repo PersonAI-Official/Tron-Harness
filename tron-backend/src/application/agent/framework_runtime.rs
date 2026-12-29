@@ -24,6 +24,7 @@ mod assistant_context;
 
 pub(crate) mod goal_autonomy;
 mod tools;
+pub(crate) use tools::ToolFinished;
 
 mod capability_catalog;
 mod host;

@@ -6,6 +6,11 @@ pub trait LlmEmbeddingChunkStrategy: Send + Sync {
     fn split(&self, input: &str) -> Result<Vec<String>, String>;
 }
 
+type LlmRuntimeFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+type ModelEmbeddingResult = Result<(Vec<f32>, Option<String>), String>;
+type ModelBatchEmbeddingResult =
+    Result<(Vec<eliteforge_agent_framework::EmbeddingVector>, Option<String>), String>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CharLengthChunkStrategy {
     pub max_chars_per_chunk: usize,
@@ -149,20 +154,7 @@ pub trait LlmRuntimeClient: Send + Sync {
         config: &'a RuntimeModelConfig,
         inputs: &'a [eliteforge_agent_framework::Content],
         dimensions: usize,
-    ) -> Pin<
-        Box<
-            dyn Future<
-                    Output = Result<
-                        (
-                            Vec<eliteforge_agent_framework::EmbeddingVector>,
-                            Option<String>,
-                        ),
-                        String,
-                    >,
-                > + Send
-                + 'a,
-        >,
-    > {
+    ) -> LlmRuntimeFuture<'a, ModelBatchEmbeddingResult> {
         Box::pin(async move {
             if inputs.iter().any(|input| input.has_media()) {
                 return Err("multimodal embedding is unavailable".into());
@@ -193,7 +185,7 @@ pub trait LlmRuntimeClient: Send + Sync {
         &'a self,
         config: &'a RuntimeModelConfig,
         input: &'a str,
-    ) -> Pin<Box<dyn Future<Output = Result<(Vec<f32>, Option<String>), String>> + Send + 'a>> {
+    ) -> LlmRuntimeFuture<'a, ModelEmbeddingResult> {
         Box::pin(async move { self.embed(config, input).await.map(|vector| (vector, None)) })
     }
     fn embed_batch_with_model<'a>(
@@ -201,20 +193,7 @@ pub trait LlmRuntimeClient: Send + Sync {
         _: &'a RuntimeModelConfig,
         _: &'a [String],
         _: usize,
-    ) -> Pin<
-        Box<
-            dyn Future<
-                    Output = Result<
-                        (
-                            Vec<eliteforge_agent_framework::EmbeddingVector>,
-                            Option<String>,
-                        ),
-                        String,
-                    >,
-                > + Send
-                + 'a,
-        >,
-    > {
+    ) -> LlmRuntimeFuture<'a, ModelBatchEmbeddingResult> {
         Box::pin(async { Err("batch embedding is unavailable".into()) })
     }
     fn embed_query_with_model<'a>(
@@ -222,7 +201,7 @@ pub trait LlmRuntimeClient: Send + Sync {
         config: &'a RuntimeModelConfig,
         input: &'a str,
         _dimensions: usize,
-    ) -> Pin<Box<dyn Future<Output = Result<(Vec<f32>, Option<String>), String>> + Send + 'a>> {
+    ) -> LlmRuntimeFuture<'a, ModelEmbeddingResult> {
         self.embed_with_model(config, input)
     }
     fn embed_query_with_model_in_run<'a>(
@@ -231,7 +210,7 @@ pub trait LlmRuntimeClient: Send + Sync {
         input: &'a str,
         dimensions: usize,
         run: &'a eliteforge_agent_core::RunContext,
-    ) -> Pin<Box<dyn Future<Output = Result<(Vec<f32>, Option<String>), String>> + Send + 'a>> {
+    ) -> LlmRuntimeFuture<'a, ModelEmbeddingResult> {
         Box::pin(async move {
             self.embed_query_in_run(config, input, dimensions, run)
                 .await

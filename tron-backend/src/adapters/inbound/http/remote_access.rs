@@ -290,7 +290,7 @@ async fn update_settings(
         changes.push(change("remoteAccess.token", serde_json::json!(next.token)));
     }
     if let Err(response) = persist_changes(&state, changes) {
-        return response;
+        return *response;
     }
     apply_runtime(&state, &next);
     if let Err(error) = sync_remote_service(&state, &next).await {
@@ -322,7 +322,7 @@ async fn rotate_token(State(state): State<AppState>, _local: LocalOnly) -> Respo
         &state,
         vec![change("remoteAccess.token", serde_json::json!(next.token))],
     ) {
-        return response;
+        return *response;
     }
     apply_runtime(&state, &next);
     refresh_lan_endpoint(&state).await;
@@ -413,11 +413,10 @@ fn ensure_node_id(state: &AppState, config: &RemoteAccessConfig) -> String {
     if !config.node_id.trim().is_empty() {
         return config.node_id.clone();
     }
-    if let Ok(current) = state.remote_access.read() {
-        if !current.node_id.trim().is_empty() {
+    if let Ok(current) = state.remote_access.read()
+        && !current.node_id.trim().is_empty() {
             return current.node_id.clone();
         }
-    }
     let node_id = generate_node_id();
     let persisted = persist_changes(
         state,
@@ -427,11 +426,10 @@ fn ensure_node_id(state: &AppState, config: &RemoteAccessConfig) -> String {
         )],
     )
     .is_ok();
-    if persisted {
-        if let Ok(mut current) = state.remote_access.write() {
+    if persisted
+        && let Ok(mut current) = state.remote_access.write() {
             current.node_id = node_id.clone();
         }
-    }
     node_id
 }
 
@@ -587,6 +585,7 @@ fn is_local_only_remote_route(method: &axum::http::Method, path: &str) -> bool {
     (*method == axum::http::Method::PUT && normalized == "/api/v1/capabilities/center/settings")
         || (*method == axum::http::Method::POST
             && (normalized == "/api/v1/capabilities/center/github/inspect"
+                || normalized == "/api/v1/capabilities/center/updates"
                 || normalized == "/api/v1/capabilities/packs/import"
                 || (normalized.starts_with("/api/v1/capabilities/center/releases/")
                     && normalized.ends_with("/install"))))
@@ -685,26 +684,26 @@ fn change(
 fn persist_changes(
     state: &AppState,
     changes: Vec<crate::application::system_config::SystemConfigChange>,
-) -> Result<(), Response> {
+) -> Result<(), Box<Response>> {
     let document = state.system_config.get().map_err(|_| {
-        remote_error(
+        Box::new(remote_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "REMOTE_ACCESS_CONFIG_READ_FAILED",
             "tron.remote_access.config_read_failed",
             None,
-        )
+        ))
     })?;
     state
         .system_config
         .update(&document.revision, changes, false)
         .map(|_| ())
         .map_err(|_| {
-            remote_error(
+            Box::new(remote_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "REMOTE_ACCESS_CONFIG_WRITE_FAILED",
                 "tron.remote_access.config_write_failed",
                 None,
-            )
+            ))
         })
 }
 
@@ -785,21 +784,19 @@ pub(crate) fn detect_lan_ip() -> Option<IpAddr> {
         "10.0.1.1:80",
         "172.16.0.1:80",
     ] {
-        if let Some(address) = probe_local_address(target) {
-            if is_private_ipv4(address) {
+        if let Some(address) = probe_local_address(target)
+            && is_private_ipv4(address) {
                 return Some(IpAddr::V4(address));
             }
-        }
     }
     if let Some(address) = interface_ipv4() {
         return Some(IpAddr::V4(address));
     }
     for target in ["1.1.1.1:80", "8.8.8.8:80"] {
-        if let Some(address) = probe_local_address(target) {
-            if !address.is_loopback() && !is_benchmark_ipv4(address) {
+        if let Some(address) = probe_local_address(target)
+            && !address.is_loopback() && !is_benchmark_ipv4(address) {
                 return Some(IpAddr::V4(address));
             }
-        }
     }
     None
 }
@@ -832,15 +829,14 @@ fn interface_ipv4() -> Option<Ipv4Addr> {
         let text = String::from_utf8_lossy(&output.stdout);
         collect_ifconfig_addresses(&text, &mut candidates);
     }
-    if candidates.is_empty() {
-        if let Ok(output) = Command::new("ip")
+    if candidates.is_empty()
+        && let Ok(output) = Command::new("ip")
             .args(["-4", "-o", "addr", "show"])
             .output()
         {
             let text = String::from_utf8_lossy(&output.stdout);
             collect_ifconfig_addresses(&text, &mut candidates);
         }
-    }
     if let Some(address) = candidates
         .iter()
         .copied()
@@ -913,30 +909,26 @@ fn compute_computer_name() -> String {
     if let Ok(output) = Command::new("scutil")
         .args(["--get", "ComputerName"])
         .output()
-    {
-        if output.status.success() {
+        && output.status.success() {
             let value = String::from_utf8_lossy(&output.stdout).trim().to_owned();
             if !value.is_empty() {
                 return value;
             }
         }
-    }
     #[cfg(windows)]
     if let Ok(value) = std::env::var("COMPUTERNAME") {
         if !value.trim().is_empty() {
             return value.trim().to_owned();
         }
     }
-    if let Ok(value) = std::env::var("HOSTNAME") {
-        if !value.trim().is_empty() {
+    if let Ok(value) = std::env::var("HOSTNAME")
+        && !value.trim().is_empty() {
             return value.trim().to_owned();
         }
-    }
-    if let Ok(value) = std::fs::read_to_string("/etc/hostname") {
-        if !value.trim().is_empty() {
+    if let Ok(value) = std::fs::read_to_string("/etc/hostname")
+        && !value.trim().is_empty() {
             return value.trim().to_owned();
         }
-    }
     "Tron".to_owned()
 }
 
@@ -976,11 +968,10 @@ fn provided_pairing_token(headers: &HeaderMap, uri: &Uri) -> Option<String> {
         url::form_urlencoded::parse(query.as_bytes())
             .find(|(key, _)| key == "_tron_token" || key == "access_token")
             .map(|(_, value)| value.into_owned())
-    }) {
-        if !value.is_empty() {
+    })
+        && !value.is_empty() {
             return Some(value);
         }
-    }
     for value in headers.get_all(header::COOKIE) {
         let Ok(value) = value.to_str() else {
             continue;

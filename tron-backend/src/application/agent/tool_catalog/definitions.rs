@@ -293,8 +293,8 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
     definitions.extend(short_term_memory::tool_definitions());
     definitions.extend(productivity::tool_definitions());
     for tool in &mut definitions {
-        if tool.tool_name == "workspace_page" {
-            if let Some(properties) = tool
+        if tool.tool_name == "workspace_page"
+            && let Some(properties) = tool
                 .input_schema
                 .get_mut("properties")
                 .and_then(Value::as_object_mut)
@@ -307,7 +307,6 @@ pub(super) fn tool_definitions() -> Vec<ToolCatalogDefinition> {
                     })
                 });
             }
-        }
     }
     let mut assistant_tools = Vec::new();
     for definition in &definitions {

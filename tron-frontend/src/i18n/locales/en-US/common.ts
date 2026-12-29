@@ -19,6 +19,7 @@ export const common = {
     more: "More",
     remove: "Remove",
     cancel: "Cancel",
+    confirm: "Confirm",
 
     close: "Close",
     logout: "Log out",

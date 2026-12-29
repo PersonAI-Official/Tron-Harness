@@ -37,6 +37,8 @@ where
         tracing_subscriber::fmt::format()
             .json()
             .flatten_event(true)
+            .with_file(true)
+            .with_line_number(true)
             .format_event(ctx, Writer::new(&mut line), event)?;
         let context = opentelemetry::Context::current();
         let span = context.span();
@@ -91,6 +93,8 @@ pub fn init_application_logging(
         tracing_subscriber::fmt::layer()
             .with_writer(std::io::stderr)
             .with_ansi(false)
+            .with_file(true)
+            .with_line_number(true)
     });
     tracing_subscriber::registry()
         .with(
@@ -147,6 +151,15 @@ fn parse_line(line: &str, id: String) -> Option<ApplicationLog> {
     let timestamp = DateTime::parse_from_rfc3339(v.get("timestamp")?.as_str()?)
         .ok()?
         .timestamp_millis();
+    let file = v
+        .get("filename")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let line = v
+        .get("line_number")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok());
     let mut fields = BTreeMap::new();
     for scope in v
         .get("spans")
@@ -171,7 +184,14 @@ fn parse_line(line: &str, id: String) -> Option<ApplicationLog> {
                 .filter(|(k, _)| {
                     !matches!(
                         k.as_str(),
-                        "timestamp" | "level" | "target" | "fields" | "span" | "spans"
+                        "timestamp"
+                            | "level"
+                            | "target"
+                            | "filename"
+                            | "line_number"
+                            | "fields"
+                            | "span"
+                            | "spans"
                     )
                 })
                 .map(|(k, v)| (k.clone(), v.clone())),
@@ -215,6 +235,8 @@ fn parse_line(line: &str, id: String) -> Option<ApplicationLog> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .into(),
+        file,
+        line,
         message,
         trace_id,
         span_id,

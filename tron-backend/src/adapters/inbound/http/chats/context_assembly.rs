@@ -154,7 +154,7 @@ pub(super) async fn read(
                 .parse::<u64>()
                 .ok()
                 .filter(|v| *v > 0)
-                .ok_or_else(|| AssemblyApiError(ShortTermMemoryError::GoalInvalid, locale))
+                .ok_or(AssemblyApiError(ShortTermMemoryError::GoalInvalid, locale))
         })
         .transpose()?;
     let value = state
