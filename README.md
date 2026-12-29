@@ -20,8 +20,6 @@
   <p>🎉 The project is under active development. We welcome contributions made together with agents. o7</p>
 </div>
 
-**Upgrading to local profiles** Back up any data you need, uninstall the previous version, remove its remaining application data and reinstall. Legacy PersonAI profiles and business data are not migrated. Tron creates a local profile on first launch. Connect PersonAI under Settings → Model Providers if needed.
-
 ### ⚠️⚠️⚠️ Sorry This is Early Access
 
 > **Upgrade Notice**  
