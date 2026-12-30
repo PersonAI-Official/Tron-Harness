@@ -392,6 +392,22 @@ agent_runtime.assistant.heartbeat.workspace_task_resume_prompt:
   en: "The previous execution of this task did not finish closing the task. Inspect the current workspace and previous progress, recover from any interruption or error, continue executing until complete, and update the task status accordingly."
   zh-CN: "此任务上一次执行尚未闭环完成。请检查当前进展和中断/异常原因，主动恢复并继续推进任务执行，完成后及时更新任务状态与结果。"
 
+agent_runtime.assistant.heartbeat.session_recovery_prompt:
+  en: "The previous turn in this conversation failed or was interrupted before completing. Review the existing conversation and workspace progress, then continue and finish the user's request."
+  zh-CN: "当前会话上一轮执行因异常中断未完成。请结合已有对话与工作区进展，继续推进并完成用户请求。"
+
+agent_runtime.assistant.heartbeat.thread_recovery_prompt:
+  en: "The previous run on this collaboration thread failed or was interrupted. Review the thread history and continue completing the assigned work."
+  zh-CN: "当前协作 Thread 上一次执行因异常中断。请结合已有历史进展，继续完成交办的工作。"
+
+agent_runtime.assistant.heartbeat.assistant_session_recovery_prompt:
+  en: "The previous run in this assistant session failed or was interrupted. Review the conversation history and continue fulfilling the pending request."
+  zh-CN: "当前个人助手会话上一轮执行因异常中断。请结合已有对话历史，继续处理未完成的请求。"
+
+agent_runtime.assistant.heartbeat.auto_resumed_summary:
+  en: "Automatically resumed %{count} failed or interrupted session(s) without waking the heartbeat model"
+  zh-CN: "已自动恢复 %{count} 个异常中断会话，本次未唤醒心跳模型"
+
 agent_runtime.message.sender.system_heartbeat:
   en: "System heartbeat"
   zh-CN: "系统心跳"

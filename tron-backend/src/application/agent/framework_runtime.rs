@@ -58,7 +58,8 @@ pub(crate) use host::host_surfaces::{
 };
 pub use host::host_surfaces::{ValidatedCapabilityPack, validate_capability_pack_dir};
 pub use host::{
-    AssistantThreadCatalogItem, CapabilityQueueEnqueueError, CapabilityQueueSnapshot,
+    AssistantThreadCatalogItem, AssistantThreadRecoveryRequest, CapabilityQueueEnqueueError,
+    CapabilityQueueSnapshot,
     FrameworkHost, LocalImportEnqueueError, LocalImportEnqueued, PackLifecycle, SubagentRecord,
     SubagentView, ThreadFeedback, ThreadFeedbackSink,
 };

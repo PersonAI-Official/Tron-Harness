@@ -4,7 +4,10 @@ use crate::{
         agent::AgentInvocationService,
         assistant::{
             AssistantExecutionOutcome, AssistantExecutor, EventPreparation,
-            heartbeat_gate::{HeartbeatCheckContext, HeartbeatGateOutcome, HeartbeatGatePipeline},
+            heartbeat_gate::{
+                HeartbeatCheckContext, HeartbeatFingerprintCommit, HeartbeatGateOutcome,
+                HeartbeatGatePipeline,
+            },
         },
     },
     domain::{agent::AgentCollaborationOwner, assistant::*},
@@ -71,6 +74,8 @@ fn model_unavailable_summary(event: &AssistantEvent) -> String {
 
 pub(super) struct PlatformAssistantExecutor {
     pub state: AppState,
+    pub pending_heartbeat_commits:
+        Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<HeartbeatFingerprintCommit>>>>,
 }
 impl PlatformAssistantExecutor {
     fn agent(&self) -> AgentInvocationService {
@@ -146,12 +151,20 @@ impl AssistantExecutor for PlatformAssistantExecutor {
         match pipeline.evaluate(&context).await? {
             HeartbeatGateOutcome::Skip { summary } => Ok(EventPreparation::Skip { summary }),
             HeartbeatGateOutcome::Fail { reason } => Ok(EventPreparation::Fail { reason }),
-            HeartbeatGateOutcome::Trigger { checks_payload } => {
+            HeartbeatGateOutcome::Trigger {
+                checks_payload,
+                pending_commits,
+            } => {
                 if !event.payload.is_object() {
                     event.payload = serde_json::json!({});
                 }
                 if let Some(map) = event.payload.as_object_mut() {
                     map.insert("heartbeatChecks".into(), checks_payload);
+                }
+                if !pending_commits.is_empty()
+                    && let Ok(mut pending) = self.pending_heartbeat_commits.lock()
+                {
+                    pending.insert(event.event_id.clone(), pending_commits);
                 }
                 Ok(EventPreparation::Proceed)
             }
@@ -265,6 +278,27 @@ impl AssistantExecutor for PlatformAssistantExecutor {
             Err(_) => "error",
         });
         result
+    }
+    async fn on_event_finished(
+        &self,
+        event: &AssistantEvent,
+        outcome: Result<&AssistantExecutionOutcome, &AssistantError>,
+    ) {
+        let commits = self
+            .pending_heartbeat_commits
+            .lock()
+            .ok()
+            .and_then(|mut pending| pending.remove(&event.event_id));
+        if let Some(commits) = commits
+            && outcome.is_ok()
+        {
+            HeartbeatGatePipeline::commit_triggered_fingerprints(
+                &self.state.assistants,
+                &event.assistant_code,
+                &commits,
+                chrono::Utc::now().timestamp_millis(),
+            );
+        }
     }
 }
 
@@ -432,6 +466,15 @@ impl PlatformAssistantExecutor {
             None
         }
         .unwrap_or_else(|| format!("{:?}", event.source));
+        let task_time_zone = if event.source == AssistantEventSource::TaskReminder {
+            event
+                .task_code
+                .as_deref()
+                .and_then(|code| self.state.tasks.get_task(code).ok())
+                .map(|task| task.timezone)
+        } else {
+            None
+        };
         let agent = self
             .agent()
             .with_runtime_input(crate::application::assistant::soul::runtime_input_kind(event.source), serde_json::json!({"source":format!("{:?}",event.source),"eventId":event.event_id,"ownerAssistantCode":event.assistant_code,"taskCode":event.task_code,"payload":event.payload,"onboarding":event.dedup_key.starts_with("soul-awakening:") && event.payload["onboarding"] == true}))
@@ -442,6 +485,10 @@ impl PlatformAssistantExecutor {
                 origin_session_code: Some(session.session_code.clone()),
                 task_code: event.task_code.clone(),
             });
+        let agent = match task_time_zone {
+            Some(tz) => agent.with_time_zone(tz),
+            None => agent,
+        };
         let result = self
             .state
             .chats
@@ -477,6 +524,12 @@ impl PlatformAssistantExecutor {
                         artifacts: None,
                     }),
                     resume: vec![],
+                    message_sender_override: event
+                        .payload
+                        .get("recoverySenderAssistantCode")
+                        .and_then(|value| value.as_str())
+                        .filter(|code| !code.trim().is_empty())
+                        .map(|code| self.state.assistants.message_sender(code)),
                 },
                 crate::application::chat::SendMessageContext {
                     resolved_model: model,
@@ -653,6 +706,9 @@ pub(super) fn start(state: AppState) {
         state.assistants.clone(),
         Arc::new(PlatformAssistantExecutor {
             state: state.clone(),
+            pending_heartbeat_commits: Arc::new(std::sync::Mutex::new(
+                std::collections::HashMap::new(),
+            )),
         }),
     );
     dispatcher.start();

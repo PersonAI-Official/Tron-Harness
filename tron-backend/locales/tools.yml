@@ -474,7 +474,10 @@ agent.toolCatalog.tools.automation.common.params.automationCode:
   en: "Automation code."
 
 agent.toolCatalog.tools.automation.common.params.cronExpression:
-  en: "Cron expression. For example, every 2 minutes can be */2 * * * *. Five-field values are normalized to UTC seconds precision."
+  en: "Cron expression evaluated in the automation's timezone (defaults to the user's current time zone). For example, every 2 minutes can be */2 * * * *. Five-field values are normalized to seconds precision."
+
+agent.toolCatalog.tools.automation.common.params.timezone:
+  en: "Optional IANA time zone name used to evaluate the cron schedule (e.g. Asia/Shanghai, UTC, America/New_York). Defaults to the current execution/user time zone when omitted on creation."
 
 agent.toolCatalog.tools.automation.common.params.modelCode:
   en: "Model code for main-agent, or system model id for a selected system agent."
@@ -1434,4 +1437,7 @@ agent.toolCatalog.tools.resource.common.params.category:
   en: "Optional free-form logical category (e.g. PRD, Technical Design, Execution Plan, Test Plan)."
 
 agent.toolCatalog.tools.task.common.params.dueAt:
-  en: "Deadline as UTC Unix milliseconds; null clears it when updating. Start and follow-up scheduling are managed automatically."
+  en: "Deadline as a Unix timestamp in milliseconds, converted using the task's or user's timezone from execution_context; null clears it when updating. Start and follow-up scheduling are managed automatically."
+
+agent.toolCatalog.tools.task.common.params.timezone:
+  en: "Optional IANA time zone name associated with the task (e.g. Asia/Shanghai, UTC, America/New_York). Defaults to the current execution/user time zone when omitted on creation."

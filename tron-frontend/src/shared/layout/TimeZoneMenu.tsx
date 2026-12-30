@@ -11,29 +11,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useUpdateUserTimeZone } from "../hooks/useUpdateUserTimeZone";
+import { getSupportedTimeZones } from "../lib/userTimeZone";
 export function TimeZoneMenu() {
   const { t } = useTranslation("shell");
   const { timeZone, setTimeZone, saving } = useUpdateUserTimeZone();
   const [search, setSearch] = useState("");
-  const zones = useMemo(() => {
-    const supported = Intl as typeof Intl & {
-      supportedValuesOf?: (key: "timeZone") => string[];
-    };
-    return [
-      ...new Set([
-        "Asia/Shanghai",
-        "UTC",
-        ...(supported.supportedValuesOf?.("timeZone") ?? [
-          "Asia/Tokyo",
-          "Asia/Singapore",
-          "Europe/London",
-          "Europe/Paris",
-          "America/New_York",
-          "America/Los_Angeles",
-        ]),
-      ]),
-    ];
-  }, []);
+  const zones = useMemo(() => getSupportedTimeZones(), []);
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger

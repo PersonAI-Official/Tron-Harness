@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { ShortcutHint } from "@/shared/shortcuts/ShortcutHints";
+import { useUserTimeZone } from "@/shared/hooks/useUserTimeZone";
 import { listNotifications, notificationQueryKey, updateNotifications } from "../api/notificationApi";
 import { areBrowserNotificationsEnabled, browserNotificationPreferenceChangedEvent } from "../model/browserNotifications";
 import {
@@ -19,6 +20,7 @@ import {
 
 export function NotificationLauncher({ className }: { className?: string }) {
   const { t, i18n } = useTranslation("pages");
+  const { timeZone } = useUserTimeZone();
   const navigate = useNavigate();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -102,7 +104,7 @@ export function NotificationLauncher({ className }: { className?: string }) {
                 >
                   <span className="block truncate text-sm font-medium">{item.title}</span>
                   <span className="mt-1 block line-clamp-2 whitespace-pre-wrap break-words text-xs text-[var(--color-on-surface-variant)]">{item.body}</span>
-                  <span className="mt-1 block text-[11px] text-[var(--color-on-surface-variant)]">{new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(item.createdAt)}</span>
+                  <span className="mt-1 block text-[11px] text-[var(--color-on-surface-variant)]">{new Intl.DateTimeFormat(i18n.language, { timeZone, dateStyle: "medium", timeStyle: "short" }).format(item.createdAt)}</span>
                 </button>
               </li>
             ))}

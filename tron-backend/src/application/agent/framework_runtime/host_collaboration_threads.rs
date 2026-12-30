@@ -13,6 +13,7 @@ mod feedback;
 #[path = "host_collaboration_thread_intervention.rs"]
 mod intervention;
 pub use feedback::{AssistantThreadCatalogItem, ThreadFeedback, ThreadFeedbackSink};
+pub use intervention::AssistantThreadRecoveryRequest;
 
 pub(in crate::application::agent::framework_runtime::host) type Threads =
     RwLock<BTreeMap<String, Arc<Thread>>>;

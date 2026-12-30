@@ -1,7 +1,7 @@
 //! SQLite persistence of external accounts and authorization sessions.
 //!
 //! The business database is opened through `SharedDatabase`, so the schema
-//! from `migrations/nightly.sql`, the connection registry and the periodic
+//! from `migrations/1.0.0.sql`, the connection registry and the periodic
 //! incremental vacuum all apply. Every mutation runs inside one immediate
 //! transaction; no statement relies on a physical foreign key.
 

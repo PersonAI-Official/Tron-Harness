@@ -1,7 +1,7 @@
 //! SQLite adapter for capability surface host permission grants.
 //!
 //! Uses the shared business database ([`SharedDatabase`]) so the table created
-//! by `migrations/nightly.sql` lives beside every other Tron table, WAL and
+//! by `migrations/1.0.0.sql` lives beside every other Tron table, WAL and
 //! freelist reclaim apply unchanged, and transactions stay consistent.
 use super::framework_storage::SharedDatabase;
 use crate::application::capability::surface_grants::{

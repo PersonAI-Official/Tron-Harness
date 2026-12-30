@@ -235,6 +235,32 @@ pub trait AssistantRepository: Send {
     ) -> Result<(), AssistantError> {
         Ok(())
     }
+    fn get_session_recovery_state(
+        &mut self,
+        _target_kind: SessionRecoveryTargetKind,
+        _target_id: &str,
+    ) -> Result<Option<SessionRecoveryState>, AssistantError> {
+        Ok(None)
+    }
+    fn save_session_recovery_state(
+        &mut self,
+        _state: &SessionRecoveryState,
+    ) -> Result<(), AssistantError> {
+        Ok(())
+    }
+    fn delete_session_recovery_state(
+        &mut self,
+        _target_kind: SessionRecoveryTargetKind,
+        _target_id: &str,
+    ) -> Result<(), AssistantError> {
+        Ok(())
+    }
+    fn prune_session_recovery_states(
+        &mut self,
+        _older_than_ms: i64,
+    ) -> Result<usize, AssistantError> {
+        Ok(0)
+    }
 }
 #[derive(Debug, Clone)]
 pub struct CreateAssistantCommand {
@@ -794,6 +820,49 @@ impl AssistantService {
         state: &AssistantHeartbeatCheckState,
     ) -> Result<(), AssistantError> {
         self.repo()?.save_heartbeat_check_state(state)
+    }
+    pub fn get_session_recovery_state(
+        &self,
+        target_kind: SessionRecoveryTargetKind,
+        target_id: &str,
+    ) -> Result<Option<SessionRecoveryState>, AssistantError> {
+        self.repo()?
+            .get_session_recovery_state(target_kind, target_id)
+    }
+    pub fn save_session_recovery_state(
+        &self,
+        state: &SessionRecoveryState,
+    ) -> Result<(), AssistantError> {
+        self.repo()?.save_session_recovery_state(state)
+    }
+    pub fn delete_session_recovery_state(
+        &self,
+        target_kind: SessionRecoveryTargetKind,
+        target_id: &str,
+    ) -> Result<(), AssistantError> {
+        self.repo()?
+            .delete_session_recovery_state(target_kind, target_id)
+    }
+    pub fn prune_session_recovery_states(
+        &self,
+        older_than_ms: i64,
+    ) -> Result<usize, AssistantError> {
+        self.repo()?.prune_session_recovery_states(older_than_ms)
+    }
+    /// Build a trusted ASSISTANT sender using the personal assistant's current soul name.
+    pub fn message_sender(&self, assistant_code: &str) -> eliteforge_agent_core::MessageSender {
+        let name = self
+            .soul(assistant_code)
+            .map(|soul| soul.name)
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| assistant_code.to_owned());
+        eliteforge_agent_core::MessageSender {
+            kind: "ASSISTANT".into(),
+            id: Some(assistant_code.to_owned()),
+            display_name: Some(name),
+            avatar_url: None,
+        }
     }
 }
 

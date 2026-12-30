@@ -128,7 +128,7 @@ export function AgentAvatarPicker({ value, disabled, onChange }: { value: string
 
   return <fieldset disabled={disabled} className="space-y-2">
     <legend className="sr-only">{label}</legend>
-    <div className="flex w-full max-w-xl items-center justify-between gap-2">
+    <div className="flex w-full items-center justify-between gap-2">
       <span aria-hidden="true" className="text-sm font-medium">{label}</span>
       <SelectInput
         size="sm"
@@ -147,14 +147,14 @@ export function AgentAvatarPicker({ value, disabled, onChange }: { value: string
         ))}
       </SelectInput>
     </div>
-    <div className="grid w-full max-w-xl grid-cols-[minmax(0,1fr)_7.5rem] gap-2">
+    <div className="grid w-full grid-cols-[clamp(7rem,38%,20rem)_minmax(0,1fr)] gap-2">
       <div className="relative aspect-square min-w-0 overflow-hidden rounded-2xl">
         <AvatarImage option={selectedOption} version={version} alt={selectedOption ? optionLabel(selectedOption) : label} className="absolute inset-0 size-full" />
       </div>
       <div className="relative min-h-0">
         <div className="absolute inset-0">
           <ScrollArea scrollbarGutter>
-            <div className="grid grid-cols-2 gap-2 p-1" role="group" aria-label={activeGroup ? `${label} · ${activeGroup.label}` : label}>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(3.25rem,1fr))] gap-2 p-1" role="group" aria-label={activeGroup ? `${label} · ${activeGroup.label}` : label}>
               {(activeGroup?.items ?? []).map((option) => {
                 const itemLabel = optionLabel(option);
                 const selected = selectedId === option.id;

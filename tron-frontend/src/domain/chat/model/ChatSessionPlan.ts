@@ -1,3 +1,4 @@
+import { getUserTimeZone } from "@/shared/lib/userTimeZone";
 import type { ChatSession } from "./ChatModel";
 
 export type ChatSessionPlanStatus = "DRAFT" | "APPROVED" | "SUPERSEDED";
@@ -53,6 +54,7 @@ export function formatChatSessionPlanTime(value: string | null | undefined, loca
   if (Number.isNaN(date.getTime())) return value;
   try {
     return new Intl.DateTimeFormat(locale || undefined, {
+      timeZone: getUserTimeZone(),
       dateStyle: "medium",
       timeStyle: "short",
     }).format(date);

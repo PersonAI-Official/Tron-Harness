@@ -409,7 +409,7 @@ export function AutomationsPage() {
             width: "17%",
             render: (row) => (
               <div className="min-w-0 space-y-1">
-                <p className="truncate font-mono text-[13px] text-[var(--color-on-surface)]" title={row.cronExpression}>{row.cronExpression}</p>
+                <p className="truncate font-mono text-[13px] text-[var(--color-on-surface)]" title={`${row.cronExpression} (${row.timezone})`}>{row.cronExpression} · {row.timezone}</p>
                 <p className="truncate text-sm text-[var(--color-on-surface-variant)]" title={pt("Next: {{value}}", { value: formatTimestamp(row.nextRunAt, "Not scheduled") })}>{pt("Next: {{value}}", { value: formatTimestamp(row.nextRunAt, "Not scheduled") })}</p>
               </div>
             ),

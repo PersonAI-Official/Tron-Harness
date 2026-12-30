@@ -290,6 +290,10 @@ tron.task.request_invalid:
   en: "Task request is invalid"
   zh-CN: "任务请求无效"
 
+tron.task.timezone_invalid:
+  en: "Select a valid IANA time zone"
+  zh-CN: "请选择有效的 IANA 时区"
+
 tron.task.storage_failed:
   en: "Task storage operation failed"
   zh-CN: "任务存储操作失败"
@@ -775,6 +779,10 @@ automations.prompt_required:
 automations.cron_invalid:
   en: "automation cron expression is invalid"
   zh-CN: "自动化 cron 表达式无效"
+
+automations.timezone_invalid:
+  en: "automation time zone is invalid"
+  zh-CN: "自动化时区无效"
 
 automations.status_invalid:
   en: "automation status is invalid"

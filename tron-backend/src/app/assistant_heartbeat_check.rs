@@ -5,7 +5,7 @@
 //! into `assistant_wakeup` when work actually requires attention.
 
 use crate::{
-    app::AppState,
+    app::{AppState, assistant_session_recovery},
     application::assistant::heartbeat_gate::{
         HeartbeatCheckContext, HeartbeatCheckExecution, HeartbeatChecker, fingerprint_text,
     },
@@ -39,7 +39,9 @@ impl BuiltinTronPlatformChecker {
     async fn collect_findings(
         &self,
         context: &HeartbeatCheckContext,
-    ) -> Result<Vec<HeartbeatCheckFinding>, String> {
+    ) -> Result<(Vec<HeartbeatCheckFinding>, usize), String> {
+        let recovery_report =
+            assistant_session_recovery::run_recovery_pass(&self.state, context).await;
         let mut findings = Vec::new();
         let pending_changes = self
             .state
@@ -51,8 +53,13 @@ impl BuiltinTronPlatformChecker {
         self.collect_task_findings(context, &pending_changes, &mut findings)?;
 
         // 2. Unclosed collaboration threads needing follow-up (excluding running / queued feedback).
-        self.collect_thread_findings(context, &pending_changes, &mut findings)
-            .await?;
+        self.collect_thread_findings(
+            context,
+            &pending_changes,
+            &recovery_report.handled_thread_ids,
+            &mut findings,
+        )
+        .await?;
 
         // 3. Unnotified unresolved NeedsDecision / Blocked work changes.
         self.collect_unnotified_work_changes(&pending_changes, &mut findings);
@@ -64,14 +71,18 @@ impl BuiltinTronPlatformChecker {
         self.collect_failed_skill_candidates(context, &mut findings)?;
 
         // 6. Incomplete workspace tasks across all active workspaces (not-started to execute; started sessions to track/recover).
-        self.collect_workspace_task_findings(&mut findings).await?;
+        self.collect_workspace_task_findings(&recovery_report.handled_task_codes, &mut findings)
+            .await?;
+
+        // 7. Sessions whose automatic heartbeat recovery budget is exhausted.
+        findings.extend(recovery_report.exhausted_findings);
 
         findings.sort_by(|left, right| {
             left.kind
                 .cmp(&right.kind)
                 .then_with(|| left.id.cmp(&right.id))
         });
-        Ok(findings)
+        Ok((findings, recovery_report.resumed_count))
     }
 
     fn collect_task_findings(
@@ -137,6 +148,7 @@ impl BuiltinTronPlatformChecker {
         &self,
         context: &HeartbeatCheckContext,
         pending_changes: &[crate::domain::assistant::AssistantWorkChange],
+        handled_thread_ids: &BTreeSet<String>,
         findings: &mut Vec<HeartbeatCheckFinding>,
     ) -> Result<(), String> {
         let threads = self
@@ -170,6 +182,9 @@ impl BuiltinTronPlatformChecker {
         let mut count = 0usize;
         for thread in threads {
             if count >= MAX_FINDINGS_PER_CATEGORY || thread.closed {
+                continue;
+            }
+            if handled_thread_ids.contains(&thread.summary.session_id) {
                 continue;
             }
             if thread.summary.status == fw::ThreadStatus::Running {
@@ -402,6 +417,7 @@ impl BuiltinTronPlatformChecker {
 
     async fn collect_workspace_task_findings(
         &self,
+        handled_task_codes: &BTreeSet<String>,
         findings: &mut Vec<HeartbeatCheckFinding>,
     ) -> Result<(), String> {
         let workspaces = self.active_workspace_codes()?;
@@ -425,6 +441,9 @@ impl BuiltinTronPlatformChecker {
         for task in open_tasks {
             if count >= MAX_FINDINGS_PER_CATEGORY {
                 break;
+            }
+            if handled_task_codes.contains(&task.task_code) {
+                continue;
             }
             let workspace_code = task.workspace_code.as_deref().unwrap_or("");
             let latest_execution = self
@@ -538,9 +557,15 @@ impl BuiltinTronPlatformChecker {
                 .is_some_and(|exec| exec.status == TaskExecutionStatus::Failed)
                 || matches!(last_run_status, Some("FAILED" | "CANCELLED"))
             {
-                let summary = latest_execution
+                let summary = history
                     .as_ref()
-                    .and_then(|exec| exec.summary.as_deref())
+                    .and_then(|h| h.runs.last())
+                    .and_then(|run| run.error.as_deref())
+                    .or_else(|| {
+                        latest_execution
+                            .as_ref()
+                            .and_then(|exec| exec.summary.as_deref())
+                    })
                     .map(|text| truncate_chars(text, 160))
                     .unwrap_or_default();
                 ("workspace_task_failed", format!("summary={summary}"))
@@ -595,8 +620,17 @@ impl HeartbeatChecker for BuiltinTronPlatformChecker {
 
     async fn run(&self, context: &HeartbeatCheckContext) -> HeartbeatCheckExecution {
         match self.collect_findings(context).await {
-            Ok(findings) if findings.is_empty() => HeartbeatCheckExecution::Idle,
-            Ok(findings) => {
+            Ok((findings, resumed_count)) if findings.is_empty() => {
+                let summary = (resumed_count > 0).then(|| {
+                    t!(
+                        "agent_runtime.assistant.heartbeat.auto_resumed_summary",
+                        locale = context.locale.as_str(),
+                        count = resumed_count
+                    )
+                });
+                HeartbeatCheckExecution::Idle { summary }
+            }
+            Ok((findings, _resumed_count)) => {
                 let fingerprint_basis = findings
                     .iter()
                     .map(|item| {

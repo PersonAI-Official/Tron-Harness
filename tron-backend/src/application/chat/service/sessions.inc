@@ -1159,6 +1159,7 @@ impl ChatService {
                 artifacts: None,
             }),
             resume: entries,
+            message_sender_override: None,
         })
     }
 

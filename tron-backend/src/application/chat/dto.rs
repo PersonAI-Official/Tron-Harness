@@ -96,6 +96,10 @@ pub struct SendChatMessageCommand {
     pub resume: Vec<ChatResumeEntry>,
     #[serde(default)]
     pub requested_skills: Vec<String>,
+    /// Host-only override for user-turn sender provenance (e.g. PersonAI-initiated
+    /// task execution, resume, or heartbeat recovery). Never accepted over HTTP.
+    #[serde(skip)]
+    pub message_sender_override: Option<eliteforge_agent_core::MessageSender>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

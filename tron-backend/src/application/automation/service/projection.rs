@@ -140,16 +140,18 @@ pub(super) fn normalized_scheduler_expression(
 
 pub(super) fn next_run_preview(
     scheduler_expression: &str,
+    timezone: &str,
     status: AutomationStatus,
 ) -> Option<String> {
     if status != AutomationStatus::Active {
         return None;
     }
+    let tz = crate::shared::time::parse_time_zone(timezone)?;
     Schedule::from_str(scheduler_expression)
         .ok()?
-        .upcoming(Utc)
+        .upcoming(tz)
         .next()
-        .map(format_timestamp)
+        .map(|value| format_timestamp(value.with_timezone(&Utc)))
 }
 
 pub(super) fn current_timestamp() -> String {

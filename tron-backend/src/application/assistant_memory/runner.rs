@@ -84,6 +84,7 @@ impl AssistantMemoryAgentRuntime for NativeAssistantMemoryAgentRuntime {
                     transcript_input_metadata: Some(
                         json!({"ownerAssistantCode":assistant,"purpose":"MemoryBatch"}),
                     ),
+                    message_sender_override: None,
                 },
                 Some(user.into()),
                 Some("zh-CN".into()),

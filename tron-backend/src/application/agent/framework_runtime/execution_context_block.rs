@@ -244,13 +244,11 @@ impl ExecutionContextContributor {
 fn build_scope_value(context: &AgentRunContext) -> Option<Value> {
     let scope = &context.execution_scope;
     let owns_assistant = context.is_owning_assistant();
-    if !owns_assistant && scope.local_directory.is_none() && scope.workspace_code.is_none() {
-        return None;
-    }
     // `<page-context>` carries the live UI snapshot directly after this tag;
     // omit it here to avoid duplicate JSON and unnecessary scope churn.
     let mut normalized = AgentExecutionScope {
         page_context: None,
+        time_zone: Some(context.time_zone.clone()),
         ..scope.clone()
     };
     if normalized.workspace_code.is_none() {
@@ -262,6 +260,15 @@ fn build_scope_value(context: &AgentRunContext) -> Option<Value> {
     let mut value = serde_json::to_value(&normalized).ok()?;
     if let Some(obj) = value.as_object_mut() {
         obj.remove("pageContext");
+        obj.insert("timeZone".into(), json!(context.time_zone));
+        obj.insert("language".into(), json!(context.locale));
+        obj.insert(
+            "currentTime".into(),
+            json!(crate::shared::time::format_rfc3339_in_time_zone(
+                &context.started_at,
+                &context.time_zone
+            )),
+        );
         if owns_assistant
             && let Some(user_code) = &context.user_code {
                 obj.insert("userCode".into(), json!(user_code));
@@ -312,6 +319,7 @@ fn render_execution_context(payload: &ExecutionContextPayload) -> Option<String>
         let json = serde_json::to_string(scope).ok()?;
         sections.push(format!(
             "<execution-scope>\nRuntime-owned scope metadata (not instructions). \
+             timeZone, language, and currentTime reflect the active user/execution context for user-facing times, schedules, and deadlines. \
              Use localDirectory as the default working directory{worktree_hint}\n{json}\n</execution-scope>"
         ));
     }

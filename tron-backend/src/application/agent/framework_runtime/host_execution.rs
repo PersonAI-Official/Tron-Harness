@@ -233,19 +233,10 @@ impl FrameworkHost {
             .and_then(serde_json::Value::as_str)
             .or_else(|| runtime_input.map(|input| input.input_kind.as_str()))
             .unwrap_or("UserMessage");
-        request.message_provenance = Some(fw::MessageProvenance {
-            sender: fw::MessageSender {
-                kind: if runtime_input.is_some() {
-                    "SYSTEM"
-                } else {
-                    "HUMAN"
-                }
-                .into(),
-                id: if runtime_input.is_some() {
-                    Some(source.into())
-                } else {
-                    context.user_code.clone()
-                },
+        let sender = if runtime_input.is_some() {
+            fw::MessageSender {
+                kind: "SYSTEM".into(),
+                id: Some(source.into()),
                 display_name: Some(match source {
                     "Heartbeat" => t!(
                         "agent_runtime.message.sender.system_heartbeat",
@@ -274,8 +265,33 @@ impl FrameworkHost {
                     .into_owned(),
                 }),
                 avatar_url: None,
-            },
-            source: Some(source.into()),
+            }
+        } else if let Some(override_sender) = context.message_sender_override.clone() {
+            override_sender
+        } else {
+            fw::MessageSender {
+                kind: "HUMAN".into(),
+                id: context.user_code.clone(),
+                display_name: Some(
+                    t!(
+                        "agent_runtime.message.sender.user",
+                        locale = context.locale.as_str()
+                    )
+                    .into_owned(),
+                ),
+                avatar_url: None,
+            }
+        };
+        let provenance_source = if runtime_input.is_some() {
+            source.to_owned()
+        } else if context.message_sender_override.is_some() {
+            "AssistantAction".to_owned()
+        } else {
+            source.to_owned()
+        };
+        request.message_provenance = Some(fw::MessageProvenance {
+            sender,
+            source: Some(provenance_source),
             correlation: runtime_input.and_then(|input| input.input_metadata.clone()),
         });
         let agent_code = context

@@ -23,7 +23,7 @@ export const observability = {
   settingsMaxDiskMb: "最大磁盘上限 (MiB)",
   settingsMaxDiskHint: "超过上限后自动删旧并回收空间",
   settingsInvalidRange: "请检查输入范围：保留天数 1–365，最大链路 100–500,000，最大磁盘 16–102,400 MiB。",
-  settingsSave: "保存并应用",
+  settingsSave: "应用",
   settingsSaving: "应用中…",
   settingsSaved: "设置已保存并触发策略清理",
   settingsSaveFailed: "保存可观测设置失败",

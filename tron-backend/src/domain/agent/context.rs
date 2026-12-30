@@ -203,6 +203,8 @@ pub struct AgentExecutionScope {
     pub local_directory: Option<String>,
     pub branch_name: Option<String>,
     pub task_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
     #[serde(default)]
     pub allowed_local_directories: Vec<String>,
 }
@@ -334,6 +336,7 @@ pub struct AgentRunContext {
     pub workspace_code: String,
     pub user_code: Option<String>,
     pub locale: String,
+    pub time_zone: String,
     pub request_id: Option<String>,
     pub stream_key: Option<String>,
     pub agent_kind: AgentKind,
@@ -371,6 +374,10 @@ pub struct AgentRunContext {
     /// logical run (never serialized; re-materialized on every run prepare).
     #[serde(skip)]
     pub run_skill_attachments: Option<RunSkillAttachments>,
+    /// Host-only override for the user-turn message sender provenance (for example
+    /// when a PersonAI initiates or resumes a workspace task or recovers a session).
+    #[serde(skip)]
+    pub message_sender_override: Option<eliteforge_agent_core::MessageSender>,
     pub limits: AgentRunLimits,
     /// Shared transcript snapshot. Clones across preparation, turn state and
     /// the model call are pointer copies instead of O(history) deep copies;

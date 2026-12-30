@@ -2,6 +2,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Maximize2, RotateCcw, X } from "lucide-react";
 import { useLocaleFormatters } from "@/shared/hooks/useLocaleFormatters";
+import { DEFAULT_TIME_ZONE } from "@/shared/lib/userTimeZone";
 import {
   useCallback,
   useEffect,
@@ -18,7 +19,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
-import { Field, SelectInput, TextArea, TextInput } from "@/components/forms";
+import { Field, SelectInput, TextArea, TextInput, TimeZoneSelect } from "@/components/forms";
 import { MarkdownContent } from "@/components/markdown-content";
 import { OptionSelect } from "@/components/option-select";
 import {
@@ -138,6 +139,7 @@ export function TaskDetailsPage() {
   const [sourceUrl, setSourceUrl] = useState(task.sourceUrl ?? "");
   const [priority, setPriority] = useState<TaskPriority>(task.priority);
   const [status, setStatus] = useState<TaskStatus>(task.status);
+  const [timezone, setTimezone] = useState(task.timezone || DEFAULT_TIME_ZONE);
   const [progress, setProgress] = useState(String(task.progress));
   const [agentOptions, setAgentOptions] = useState<AutomationAgentOption[]>(() => [mainAutomationAgentOption]);
   const [selectedAgentCode, setSelectedAgentCode] = useState(task.agentCode || mainAutomationAgentOption.agentCode);
@@ -236,6 +238,7 @@ export function TaskDetailsPage() {
     setSourceUrl(task.sourceUrl ?? "");
     setPriority(task.priority);
     setStatus(task.status);
+    setTimezone(task.timezone || DEFAULT_TIME_ZONE);
     setProgress(String(task.progress));
     setSelectedAgentCode(task.agentCode || mainAutomationAgentOption.agentCode);
     setSelectedModelOptionCode(optionCodeForAutomationModel(task.agentCode || mainAutomationAgentOption.agentCode, task.modelCode ?? null));
@@ -314,6 +317,7 @@ export function TaskDetailsPage() {
     || taskType !== task.taskType
     || sourceType !== task.sourceType
     || sourceUrl !== (task.sourceUrl ?? "")
+    || timezone !== (task.timezone || DEFAULT_TIME_ZONE)
     || selectedAgentCode !== (task.agentCode || mainAutomationAgentOption.agentCode)
     || selectedModelCode !== task.modelCode;
 
@@ -334,6 +338,7 @@ export function TaskDetailsPage() {
                 <span className="font-medium">{pageT("detail.none", "None")}</span>
               )}
             </div>
+            <div className="flex justify-between gap-3"><span className="text-[var(--color-on-surface-variant)]">{pageT("fields.timezone", "Time zone")}</span><span className="font-medium">{task.timezone}</span></div>
             <div className="flex justify-between gap-3"><span className="text-[var(--color-on-surface-variant)]">{pageT("detail.created", "Created")}</span><span className="font-medium">{formatDateTime(task.createdAt, { dateStyle: "medium", timeStyle: "short" })}</span></div>
             <div className="flex justify-between gap-3"><span className="text-[var(--color-on-surface-variant)]">{pageT("detail.updated", "Updated")}</span><span className="font-medium">{formatDateTime(task.updatedAt, { dateStyle: "medium", timeStyle: "short" })}</span></div>
             <div className="flex justify-between gap-3"><span className="text-[var(--color-on-surface-variant)]">{pageT("detail.archivedAt", "Archived At")}</span><span className="font-medium">{task.archivedAt ? formatDateTime(task.archivedAt, { dateStyle: "medium", timeStyle: "short" }) : pageT("detail.notArchived", "Not archived")}</span></div>
@@ -403,6 +408,7 @@ export function TaskDetailsPage() {
     setTaskType(task.taskType);
     setSourceType(task.sourceType);
     setSourceUrl(task.sourceUrl ?? "");
+    setTimezone(task.timezone || DEFAULT_TIME_ZONE);
     setDescriptionFullscreenOpen(false);
     setExecutionResultFullscreenOpen(false);
     setEditing(false);
@@ -421,6 +427,7 @@ export function TaskDetailsPage() {
         sourceType,
         sourceUrl,
         taskType,
+        timezone,
         title,
       };
       const updated = dataSource === "api" ? await updateTask(task.taskCode, payload) : updateMockTask(task.taskCode, payload);
@@ -538,6 +545,7 @@ export function TaskDetailsPage() {
         sourceType: "Internal" as TaskSourceType,
         sourceUrl: "",
         taskType: task.taskType,
+        timezone: task.timezone,
         title: childTitle,
         workspaceCode: task.workspaceCode,
       };
@@ -779,6 +787,19 @@ export function TaskDetailsPage() {
                 <TextInput aria-label={pageT("detail.sourceUrlAria", "Task detail source URL")} placeholder={pageT("placeholders.sourceUrl", "Optional GitHub/GitLab URL")} value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} />
               ) : (
                 <ReadValue noneLabel={pageT("detail.none", "None")}>{task.sourceUrl}</ReadValue>
+              )}
+            </Field>
+            <Field label={pageT("fields.timezone", "Time zone")}>
+              {detailEditable ? (
+                <TimeZoneSelect
+                  ariaLabel={pageT("aria.timezone", "Task time zone")}
+                  emptyLabel={pageT("values.noTimeZones", "No matching time zone")}
+                  placeholder={pageT("placeholders.timezone", "Search time zone...")}
+                  value={timezone}
+                  onChange={setTimezone}
+                />
+              ) : (
+                <ReadValue>{task.timezone}</ReadValue>
               )}
             </Field>
           </div>

@@ -1,11 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, CircleX, FileClock, Pencil, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Field, TextArea, TextInput } from "@/components/forms";
+import { Field, TextArea, TextInput, TimeZoneSelect } from "@/components/forms";
 import { Badge } from "@/components/ui/badge";
 import { MarkdownContent } from "@/components/markdown-content";
+import { useUserTimeZone } from "@/shared/hooks/useUserTimeZone";
+import {
+  formatDateTimeLocalInTimeZone,
+  parseDateTimeLocalInTimeZone,
+} from "@/shared/lib/userTimeZone";
 import {
   Dialog,
   DialogContent,
@@ -24,14 +29,6 @@ import {
   type AssistantTask,
   type AssistantTaskDetail,
 } from "../api/assistantApi";
-
-function localDatetime(value: number | null) {
-  if (value === null) return "";
-  const date = new Date(value);
-  return new Date(value - date.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
-}
 
 function TaskStatus({ status }: { status: string }) {
   const { t } = useTranslation("pages");
@@ -53,19 +50,33 @@ function TaskEditor({
   busy: boolean;
   error: string | null;
   onCancel: () => void;
-  onSave: (payload: { description: string; dueAt: number | null }) => void;
+  onSave: (payload: { description: string; dueAt: number | null; timezone: string }) => void;
 }) {
   const { t } = useTranslation("pages");
+  const { timeZone: userTimeZone } = useUserTimeZone();
+  const initialZone = task === "new" ? userTimeZone : (task.timezone || userTimeZone);
   const [description, setDescription] = useState(task === "new" ? "" : task.description ?? task.title);
-  const [due, setDue] = useState(task === "new" ? "" : localDatetime(task.dueAt));
+  const [timezone, setTimezone] = useState(initialZone);
+  const [timezoneTouched, setTimezoneTouched] = useState(false);
+  const [due, setDue] = useState(
+    task === "new" ? "" : formatDateTimeLocalInTimeZone(task.dueAt, initialZone),
+  );
+  useEffect(() => {
+    if (task === "new" && !timezoneTouched && userTimeZone) {
+      setTimezone(userTimeZone);
+    }
+  }, [task, timezoneTouched, userTimeZone]);
   return (
     <form
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
+        const dueAt = due ? parseDateTimeLocalInTimeZone(due, timezone) : null;
+        if (due && dueAt === null) return;
         const payload = {
           description: description.trim(),
-          dueAt: due ? new Date(due).getTime() : null,
+          dueAt,
+          timezone,
         };
         if (payload.description && Number.isFinite(payload.dueAt ?? 0)) onSave(payload);
       }}
@@ -78,6 +89,25 @@ function TaskEditor({
           disabled={busy}
           value={description}
           onChange={(event) => setDescription(event.target.value)}
+        />
+      </Field>
+      <Field label={t("tasks.fields.timezone", { defaultValue: "Time zone" })}>
+        <TimeZoneSelect
+          ariaLabel={t("tasks.aria.timezone", { defaultValue: "Task time zone" })}
+          disabled={busy}
+          emptyLabel={t("tasks.values.noTimeZones", { defaultValue: "No matching time zone" })}
+          placeholder={t("tasks.placeholders.timezone", { defaultValue: "Search time zone..." })}
+          value={timezone}
+          onChange={(nextZone) => {
+            if (due) {
+              const currentMs = parseDateTimeLocalInTimeZone(due, timezone);
+              if (currentMs !== null) {
+                setDue(formatDateTimeLocalInTimeZone(currentMs, nextZone));
+              }
+            }
+            setTimezoneTouched(true);
+            setTimezone(nextZone);
+          }}
         />
       </Field>
       <Field label={t("assistant.deadlineOptional")} hint={t("assistant.deadlineHelp")}>
@@ -114,6 +144,7 @@ export function AssistantTasks({
   highlightedTask?: string | null;
 }) {
   const { t, i18n } = useTranslation("pages");
+  const { timeZone: userTimeZone } = useUserTimeZone();
   const client = useQueryClient();
   const query = useQuery({
     queryKey: assistantQueryKeys.tasks(assistantCode),
@@ -133,8 +164,9 @@ export function AssistantTasks({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const formatDate = (value: string | number) =>
+  const formatDate = (value: string | number, zone = userTimeZone) =>
     new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
+      timeZone: zone,
       dateStyle: "medium",
       timeStyle: "short",
     }).format(new Date(value));
@@ -195,13 +227,17 @@ export function AssistantTasks({
                 <h3 className="min-w-0 font-medium leading-5 [overflow-wrap:anywhere]">{task.title}</h3>
                 <TaskStatus status={task.status} />
               </div>
-              {task.dueAt !== null || task.plannedStartAt !== null || task.nextFollowupAt !== null ? (
-                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-on-surface-variant)]">
-                  {task.plannedStartAt !== null ? <span className="inline-flex items-center gap-1"><CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />{t("assistant.plannedStart")} · {formatDate(task.plannedStartAt)}</span> : null}
-                  {task.dueAt !== null ? <span>{t("assistant.deadline")} · {formatDate(task.dueAt)}</span> : null}
-                  {task.nextFollowupAt !== null ? <span>{t("assistant.nextFollowup")} · {formatDate(task.nextFollowupAt)}</span> : null}
-                </div>
-              ) : null}
+              {task.dueAt !== null || task.plannedStartAt !== null || task.nextFollowupAt !== null ? (() => {
+                const taskZone = task.timezone || userTimeZone;
+                const zoneSuffix = taskZone !== userTimeZone ? ` (${taskZone})` : "";
+                return (
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-on-surface-variant)]">
+                    {task.plannedStartAt !== null ? <span className="inline-flex items-center gap-1"><CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />{t("assistant.plannedStart")} · {formatDate(task.plannedStartAt, taskZone)}{zoneSuffix}</span> : null}
+                    {task.dueAt !== null ? <span>{t("assistant.deadline")} · {formatDate(task.dueAt, taskZone)}{zoneSuffix}</span> : null}
+                    {task.nextFollowupAt !== null ? <span>{t("assistant.nextFollowup")} · {formatDate(task.nextFollowupAt, taskZone)}{zoneSuffix}</span> : null}
+                  </div>
+                );
+              })() : null}
             </div>
             <div className="relative ml-auto flex shrink-0 items-center gap-1 text-[var(--color-on-surface-variant)]">
               {task.workSessionCode ? (
@@ -264,9 +300,10 @@ export function AssistantTasks({
                     </section>
                   ) : null}
                   <dl className="grid gap-x-6 gap-y-3 border-t border-[var(--color-outline-variant)] pt-4 text-sm sm:grid-cols-2">
-                    {detail.data.plannedStartAt !== null ? <div><dt className="text-xs text-[var(--color-on-surface-variant)]">{t("assistant.plannedStart")}</dt><dd className="mt-1">{formatDate(detail.data.plannedStartAt)}</dd></div> : null}
-                    {detail.data.dueAt !== null ? <div><dt className="text-xs text-[var(--color-on-surface-variant)]">{t("assistant.deadline")}</dt><dd className="mt-1">{formatDate(detail.data.dueAt)}</dd></div> : null}
-                    {detail.data.nextFollowupAt !== null ? <div><dt className="text-xs text-[var(--color-on-surface-variant)]">{t("assistant.nextFollowup")}</dt><dd className="mt-1">{formatDate(detail.data.nextFollowupAt)}</dd></div> : null}
+                    {detail.data.plannedStartAt !== null ? <div><dt className="text-xs text-[var(--color-on-surface-variant)]">{t("assistant.plannedStart")}</dt><dd className="mt-1">{formatDate(detail.data.plannedStartAt, detail.data.timezone || userTimeZone)}</dd></div> : null}
+                    {detail.data.dueAt !== null ? <div><dt className="text-xs text-[var(--color-on-surface-variant)]">{t("assistant.deadline")}</dt><dd className="mt-1">{formatDate(detail.data.dueAt, detail.data.timezone || userTimeZone)}</dd></div> : null}
+                    {detail.data.nextFollowupAt !== null ? <div><dt className="text-xs text-[var(--color-on-surface-variant)]">{t("assistant.nextFollowup")}</dt><dd className="mt-1">{formatDate(detail.data.nextFollowupAt, detail.data.timezone || userTimeZone)}</dd></div> : null}
+                    <div><dt className="text-xs text-[var(--color-on-surface-variant)]">{t("tasks.fields.timezone", { defaultValue: "Time zone" })}</dt><dd className="mt-1">{detail.data.timezone || userTimeZone}</dd></div>
                     <div><dt className="text-xs text-[var(--color-on-surface-variant)]">{t("assistant.taskUpdated")}</dt><dd className="mt-1">{formatDate(detail.data.updatedAt)}</dd></div>
                   </dl>
                 </div>

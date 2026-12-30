@@ -273,6 +273,7 @@ pub async fn execute_task(
             ..Default::default()
         }),
         resume: Vec::new(),
+        message_sender_override: None,
     };
     let started = match state.tasks.confirm_task_session_owner(&task.task_code) {
         Ok(()) => start_task_chat_run(&state, auth, session_code.clone(), request).await,
@@ -358,14 +359,21 @@ fn task_execution_runtime_values(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or("None");
+    let due_line = task
+        .due_at
+        .and_then(|ms| crate::shared::time::format_millis_in_time_zone(ms, &task.timezone))
+        .map(|formatted| format!("\nDeadline: {formatted}"))
+        .unwrap_or_default();
     let task_context = format!(
-        "Task code: {}\nTitle: {}\nType: {:?}\nStatus: {:?}\nPriority: {:?}\nProgress: {}%\nSource type: {:?}\nSource URL: {}\n\nDescription:\n{}",
+        "Task code: {}\nTitle: {}\nType: {:?}\nStatus: {:?}\nPriority: {:?}\nProgress: {}%\nTimezone: {}{}\nSource type: {:?}\nSource URL: {}\n\nDescription:\n{}",
         task.task_code,
         task.title,
         task.task_type,
         execution_status,
         task.priority,
         task.progress,
+        task.timezone,
+        due_line,
         task.source_type,
         source_url,
         description,

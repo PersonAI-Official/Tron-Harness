@@ -5,6 +5,7 @@ use std::{
 
 mod assistant_heartbeat_check;
 pub(crate) mod assistant_runner;
+mod assistant_session_recovery;
 mod automation_runner;
 mod capability_queue_runner;
 mod mcp_health_runner;
@@ -238,8 +239,37 @@ impl AppState {
         .with_active_runs(self.active_runs.clone())
         .with_short_term_memory(self.short_term_memory.clone())
         .with_prompt_service(self.prompts.clone())
+        .with_profiles(self.profiles.clone())
         .with_platform_scope()
         .with_assistant_work_context(self.assistants.clone())
+    }
+
+    /// Resolve the explicit entity time zone bound to a chat session (task first,
+    /// then automation); returns `None` to fall back to the active profile time zone.
+    pub(crate) fn session_time_zone(
+        &self,
+        session: &crate::domain::chat::ChatSession,
+    ) -> Option<String> {
+        if let Some(task_code) = session
+            .task_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|code| !code.is_empty())
+            && let Ok(task) = self.tasks.get_task(task_code)
+        {
+            return Some(task.timezone);
+        }
+        if session.source_type == crate::domain::chat::ChatSessionSourceType::Automation
+            && let Some(automation_code) = session
+                .source_code
+                .as_deref()
+                .map(str::trim)
+                .filter(|code| !code.is_empty())
+            && let Ok(automation) = self.automations.get_automation(automation_code)
+        {
+            return Some(automation.timezone);
+        }
+        None
     }
     pub fn new(config: AppConfig) -> Result<Self, AppBootstrapError> {
         Self::new_with_id_provider(config, Arc::new(SnowflakedSnowflakeIdProvider::default()))
@@ -323,7 +353,12 @@ impl AppState {
             workspaces.clone(),
             crate::adapters::outbound::native_directory_picker::NativeDirectoryPicker::default(),
         );
-        let tasks = build_task_service(&config.database_url, workspaces.clone(), event_bus.clone());
+        let tasks = build_task_service(
+            &config.database_url,
+            workspaces.clone(),
+            profiles.clone(),
+            event_bus.clone(),
+        );
         let terminal = TerminalService::new(
             workspaces.clone(),
             config.terminal_working_directory.clone(),
@@ -383,8 +418,12 @@ impl AppState {
         if let Err(error) = agent_management.bootstrap_registry() {
             tracing::error!("agent management bootstrap scan failed: {error:?}");
         }
-        let automations =
-            build_automation_service(&config.database_url, workspaces.clone(), event_bus.clone());
+        let automations = build_automation_service(
+            &config.database_url,
+            workspaces.clone(),
+            profiles.clone(),
+            event_bus.clone(),
+        );
         let model_providers = build_model_provider_service(
             &config.database_url, variables.clone(), &profile.profile_id,
         );
@@ -545,6 +584,7 @@ impl AppState {
                 )),
             )
             .with_framework_host(Some(agent_framework.clone()))
+            .with_profiles(Some(profiles.clone()))
             .with_navigation(Some(navigation.clone()))
             .with_model_router(
                 crate::application::model_router::AgentModelRouter::new(
@@ -630,7 +670,8 @@ impl AppState {
             )))
             .with_short_term_memory(short_term_memory.clone())
             .with_active_runs(active_runs.clone())
-            .with_prompt_service(prompts.clone()),
+            .with_prompt_service(prompts.clone())
+            .with_profiles(profiles.clone()),
         )));
         automations
             .bootstrap_scheduler()

@@ -15,6 +15,7 @@ impl AutomationService {
             self.runtime.register(
                 &automation.automation_code,
                 &automation.scheduler_expression,
+                &automation.timezone,
                 self.repository.clone(),
                 self.event_bus.clone(),
                 self.execution_runner.clone(),
@@ -63,6 +64,13 @@ impl AutomationService {
         let cron_expression = normalized_required(Some(command.cron_expression))
             .ok_or(AutomationError::InvalidCron)?;
         let scheduler_expression = normalized_scheduler_expression(&cron_expression)?;
+        let timezone = match optional_trimmed(command.timezone) {
+            Some(zone) => crate::shared::time::parse_time_zone(&zone)
+                .ok_or(AutomationError::InvalidTimezone)?
+                .name()
+                .to_owned(),
+            None => self.default_timezone(),
+        };
         let now = current_timestamp();
         let status = command.status.unwrap_or(AutomationStatus::Paused);
         let concurrency_mode = command.concurrency_mode.unwrap_or_default();
@@ -86,7 +94,7 @@ impl AutomationService {
             prompt_text: prompt,
             cron_expression,
             scheduler_expression,
-            timezone: "UTC".into(),
+            timezone,
             status,
             concurrency_mode,
             previous_status: None,
@@ -107,6 +115,7 @@ impl AutomationService {
             self.runtime.register(
                 &automation.automation_code,
                 &automation.scheduler_expression,
+                &automation.timezone,
                 self.repository.clone(),
                 self.event_bus.clone(),
                 self.execution_runner.clone(),
@@ -158,6 +167,11 @@ impl AutomationService {
                 normalized_required(Some(cron_expression)).ok_or(AutomationError::InvalidCron)?;
             automation.scheduler_expression = normalized_scheduler_expression(&normalized)?;
             automation.cron_expression = normalized;
+        }
+        if let Some(timezone) = command.timezone {
+            let tz = crate::shared::time::parse_time_zone(&timezone)
+                .ok_or(AutomationError::InvalidTimezone)?;
+            automation.timezone = tz.name().to_owned();
         }
         automation.updated_at = current_timestamp();
         self.repository

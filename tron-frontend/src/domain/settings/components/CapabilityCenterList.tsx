@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { BadgeCheck, Folder, Globe, Star } from "lucide-react";
+import { BadgeCheck, Folder, Globe, LoaderCircle, Star } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
@@ -23,7 +23,9 @@ interface Props {
   busy: boolean;
   queuedItems?: Map<string, CapabilityQueueItem>;
   highlightedPackId?: string;
+  installingPackIds?: ReadonlySet<string>;
   onDetail: (pack: CenterPack) => void;
+  onInstall: (pack: CenterPack) => void;
   onToggle: (pack: CenterPack) => void;
   onRemove: (pack: CenterPack) => void;
 }
@@ -81,7 +83,9 @@ export function CapabilityCenterList({
   busy,
   queuedItems,
   highlightedPackId,
+  installingPackIds,
   onDetail,
+  onInstall,
   onToggle,
   onRemove,
 }: Props) {
@@ -120,6 +124,7 @@ export function CapabilityCenterList({
         const queued = Boolean(queuedItem);
         const installQueued = queuedItem?.operation === "install";
         const installRunning = installQueued && queuedItem.status === "running";
+        const installing = Boolean(installingPackIds?.has(pack.packId));
         const archBadge = formatCapabilityTierLabel(pack, tierLabels);
         const unassignedSkillCount = readUnassignedSkillCount(pack);
         const hasActions = Boolean(
@@ -183,7 +188,7 @@ export function CapabilityCenterList({
                   variant="ghost"
                   className="absolute inset-0 z-0 h-full w-full rounded-[inherit] p-0"
                   aria-label={t("capabilityCenter.viewPack", { name: pack.name })}
-                  disabled={busy}
+                  disabled={busy || installing}
                   onClick={() => onDetail(pack)}
                 />
               ) : null}
@@ -337,16 +342,31 @@ export function CapabilityCenterList({
                         <Button
                           className="pointer-events-auto"
                           size="sm"
-                          disabled={busy || queued}
-                          onClick={() => onDetail(pack)}
+                          disabled={busy || queued || installing}
+                          onClick={() =>
+                            pack.updateAvailable
+                              ? onDetail(pack)
+                              : onInstall(pack)
+                          }
                         >
-                          {installQueued
-                            ? text(
-                                installRunning
-                                  ? "queue.installing"
-                                  : "queue.queued"
-                              )
-                            : text(pack.updateAvailable ? "update" : "install")}
+                          {installing ? (
+                            <>
+                              <LoaderCircle
+                                size={14}
+                                aria-hidden="true"
+                                className="animate-spin motion-reduce:animate-none"
+                              />
+                              {text("working")}
+                            </>
+                          ) : installQueued ? (
+                            text(
+                              installRunning
+                                ? "queue.installing"
+                                : "queue.queued"
+                            )
+                          ) : (
+                            text(pack.updateAvailable ? "update" : "install")
+                          )}
                         </Button>
                       )}
                   </div>

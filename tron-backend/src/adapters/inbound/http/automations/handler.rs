@@ -20,12 +20,14 @@ use super::{
 #[serde(rename_all = "camelCase")]
 pub struct SchedulePreviewQuery {
     cron_expression: String,
+    timezone: Option<String>,
 }
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SchedulePreviewView {
     execution_times: Vec<i64>,
+    timezone: String,
 }
 
 #[derive(serde::Serialize)]
@@ -34,10 +36,25 @@ struct DeleteAutomationView {
     automation_code: String,
 }
 
-pub async fn preview_schedule(Query(query): Query<SchedulePreviewQuery>) -> Response {
-    match crate::application::automation::preview_schedule(&query.cron_expression) {
+pub async fn preview_schedule(
+    State(profiles): State<crate::application::profile::ProfileRegistryService>,
+    Query(query): Query<SchedulePreviewQuery>,
+) -> Response {
+    let timezone = query
+        .timezone
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| profiles.active_time_zone());
+    let Some(canonical_tz) = crate::shared::time::parse_time_zone(&timezone) else {
+        return automation_error_response(crate::domain::automation::AutomationError::InvalidTimezone);
+    };
+    let timezone = canonical_tz.name().to_owned();
+    match crate::application::automation::preview_schedule(&query.cron_expression, &timezone) {
         Ok(execution_times) => Json(ApiResponse::success(SchedulePreviewView {
             execution_times,
+            timezone,
         }))
         .into_response(),
         Err(error) => automation_error_response(error),

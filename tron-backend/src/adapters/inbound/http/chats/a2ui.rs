@@ -207,6 +207,7 @@ pub async fn action(
         tools: vec![],
         attachments: vec![],
         resume: vec![],
+        message_sender_override: None,
         client_capabilities: Some(crate::domain::chat::ChatClientCapabilities {
             user_input_requests: true,
             a2ui: Some(crate::domain::chat::ChatA2uiCapabilities {

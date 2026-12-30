@@ -50,7 +50,7 @@ const automationOptions: AutomationOptions = {
   concurrencyModes: ["Serial", "Parallel"],
   executionStatuses: ["Pending", "Running", "Success", "Failed", "Canceled", "Skipped"],
   statuses: ["Active", "Paused", "Archived"],
-  timezones: ["UTC"],
+  timezones: ["Asia/Shanghai", "UTC"],
 };
 
 let nextAutomationId = 4;
@@ -286,7 +286,7 @@ export function createMockAutomation(payload: CreateAutomationPayload) {
     prompt,
     schedulerExpression,
     status,
-    timezone: "UTC",
+    timezone: payload.timezone?.trim() || "Asia/Shanghai",
     updatedAt: timestamp,
     workspaceCode,
   };
@@ -326,6 +326,7 @@ export function updateMockAutomation(
     ? current.modelCode
     : optionalText(payload.modelCode);
   const nextConcurrencyMode = payload.concurrencyMode ?? current.concurrencyMode;
+  const nextTimezone = payload.timezone === undefined ? current.timezone : (payload.timezone.trim() || current.timezone);
 
   automations = automations.map((automation) => automation.automationCode !== automationCode
     ? automation
@@ -339,6 +340,7 @@ export function updateMockAutomation(
       name: nextName,
       prompt: nextPrompt,
       schedulerExpression: nextSchedulerExpression,
+      timezone: nextTimezone,
       updatedAt: timestampNow(),
     });
 

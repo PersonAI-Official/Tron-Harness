@@ -18,21 +18,23 @@ fn build_project_service(
 fn build_task_service(
     database_url: &str,
     workspaces: WorkspaceService,
+    profiles: crate::application::profile::ProfileRegistryService,
     event_bus: EventBusHandle,
 ) -> TaskService {
     let repository = SqliteTaskRepository::connect(database_url)
         .expect("task SQLite repository should initialize");
-    TaskService::with_event_bus(repository, workspaces, event_bus)
+    TaskService::with_event_bus(repository, workspaces, event_bus).with_profiles(profiles)
 }
 
 fn build_automation_service(
     database_url: &str,
     workspaces: WorkspaceService,
+    profiles: crate::application::profile::ProfileRegistryService,
     event_bus: EventBusHandle,
 ) -> AutomationService {
     let repository = SqliteAutomationRepository::connect(database_url)
         .expect("automation SQLite repository should initialize");
-    AutomationService::with_event_bus(repository, workspaces, event_bus)
+    AutomationService::with_event_bus(repository, workspaces, event_bus).with_profiles(profiles)
 }
 
 fn build_variable_service(

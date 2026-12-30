@@ -53,7 +53,8 @@ pub async fn create_agent_run(
         crate::adapters::outbound::application_directory::GitApplicationDirectoryInspector,
     )))
     .with_active_runs(state.active_runs.clone())
-    .with_prompt_service(state.prompts.clone());
+    .with_prompt_service(state.prompts.clone())
+    .with_profiles(state.profiles.clone());
     match service
         .invoke(
             request,

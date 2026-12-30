@@ -15,7 +15,7 @@ import { InspectorPanel } from "@/components/inspector";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DetailField } from "@/components/detail-field";
-import { Field, SelectInput, TextArea, TextInput } from "@/components/forms";
+import { Field, SelectInput, TextArea, TextInput, TimeZoneSelect } from "@/components/forms";
 import { SelectItem } from "@/components/ui/select";
 import { MarkdownContent } from "@/components/markdown-content";
 import { OptionSelect } from "@/components/option-select";
@@ -23,6 +23,8 @@ import { PageHeader } from "@/shared/layout/PageHeader";
 import { SurfaceCard } from "@/shared/layout/SurfaceCard";
 import { useLocaleText } from "@/shared/hooks/useLocaleText";
 import { useLocaleFormatters } from "@/shared/hooks/useLocaleFormatters";
+import { DEFAULT_TIME_ZONE } from "@/shared/lib/userTimeZone";
+import { isApiError } from "@/shared/api/httpClient";
 import { useToast } from "@/components/ui/toast";
 import { useOpenRightSidebar } from "@/shared/hooks/useOpenRightSidebar";
 import {
@@ -35,11 +37,12 @@ import { panelTabId, useTabStore } from "@/store/tabStore";
 import {
   archiveAutomation,
   executeAutomation,
+  previewAutomationSchedule,
   restoreAutomation,
   updateAutomation,
   updateAutomationStatus,
 } from "@/domain/automation/api";
-import { AutomationExecutionHistoryPanel } from "@/domain/automation/components";
+import { AutomationExecutionHistoryPanel, SchedulePreviewResult } from "@/domain/automation/components";
 import { getAutomationStatusTone } from "@/domain/automation/constants";
 import {
   useAutomationDetail,
@@ -99,6 +102,12 @@ export function AutomationDetailsPage() {
   const [name, setName] = useState(automation.name);
   const [description, setDescription] = useState(automation.description ?? "");
   const [cronExpression, setCronExpression] = useState(automation.cronExpression);
+  const [timezone, setTimezone] = useState(automation.timezone || DEFAULT_TIME_ZONE);
+  const [previewTimes, setPreviewTimes] = useState<number[] | null>(null);
+  const [previewZone, setPreviewZone] = useState("");
+  const [previewError, setPreviewError] = useState("");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const previewRequest = useRef(0);
   const [concurrencyMode, setConcurrencyMode] = useState<AutomationConcurrencyMode>(automation.concurrencyMode);
   const [prompt, setPrompt] = useState(automation.prompt);
   const [editing, setEditing] = useState(false);
@@ -223,9 +232,15 @@ export function AutomationDetailsPage() {
   }, [automationCode, openRightSidebar, panelId, tabPanelRegistry]);
 
   useEffect(() => {
+    previewRequest.current += 1;
+    setPreviewLoading(false);
     setName(automation.name);
     setDescription(automation.description ?? "");
     setCronExpression(automation.cronExpression);
+    setTimezone(automation.timezone || DEFAULT_TIME_ZONE);
+    setPreviewTimes(null);
+    setPreviewZone("");
+    setPreviewError("");
     setConcurrencyMode(automation.concurrencyMode);
     setPrompt(automation.prompt);
     setSelectedAgentCode(automation.agentCode || mainAutomationAgentOption.agentCode);
@@ -292,15 +307,22 @@ export function AutomationDetailsPage() {
   const detailDirty = name !== automation.name
     || description !== (automation.description ?? "")
     || cronExpression !== automation.cronExpression
+    || timezone !== (automation.timezone || DEFAULT_TIME_ZONE)
     || concurrencyMode !== automation.concurrencyMode
     || prompt !== automation.prompt
     || selectedAgentCode !== (automation.agentCode || mainAutomationAgentOption.agentCode)
     || selectedModelCode !== automation.modelCode;
 
   function resetDraft() {
+    previewRequest.current += 1;
+    setPreviewLoading(false);
     setName(automation.name);
     setDescription(automation.description ?? "");
     setCronExpression(automation.cronExpression);
+    setTimezone(automation.timezone || DEFAULT_TIME_ZONE);
+    setPreviewTimes(null);
+    setPreviewZone("");
+    setPreviewError("");
     setConcurrencyMode(automation.concurrencyMode);
     setPrompt(automation.prompt);
     setSelectedAgentCode(automation.agentCode || mainAutomationAgentOption.agentCode);
@@ -326,6 +348,7 @@ export function AutomationDetailsPage() {
         modelCode: selectedModelCode,
         name,
         prompt,
+        timezone,
       };
       const updated = dataSource === "api"
         ? await updateAutomation(automation.automationCode, payload)
@@ -554,7 +577,78 @@ export function AutomationDetailsPage() {
               </SelectInput>
             </Field>
             <Field label={pt("Cron expression")}>
-              <TextInput aria-label={pt("Cron expression")} className="font-mono" disabled={!editing || archived} value={cronExpression} onChange={(event) => setCronExpression(event.target.value)} />
+              <div className="flex items-center gap-2">
+                <TextInput
+                  aria-label={pt("Cron expression")}
+                  className="min-w-0 flex-1 font-mono"
+                  disabled={!editing || archived}
+                  value={cronExpression}
+                  onChange={(event) => {
+                    previewRequest.current += 1;
+                    setPreviewLoading(false);
+                    setCronExpression(event.target.value);
+                    setPreviewTimes(null);
+                    setPreviewError("");
+                  }}
+                />
+                {editing && !archived ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={previewLoading}
+                    onClick={async () => {
+                      const request = ++previewRequest.current;
+                      setPreviewLoading(true);
+                      setPreviewError("");
+                      setPreviewTimes(null);
+                      try {
+                        const result = await previewAutomationSchedule(cronExpression, timezone);
+                        if (request === previewRequest.current) {
+                          setPreviewTimes(result.executionTimes);
+                          setPreviewZone(result.timezone || timezone);
+                        }
+                      } catch (error) {
+                        if (request === previewRequest.current) {
+                          setPreviewError(
+                            isApiError(error) && error.code === "AUTOMATION_CRON_INVALID"
+                              ? pt("Could not preview this schedule. Check the Cron expression.")
+                              : isApiError(error) && error.code === "AUTOMATION_TIMEZONE_INVALID"
+                                ? pt("Select a valid IANA time zone.")
+                                : pt("Schedule preview is unavailable. Check the server and try again."),
+                          );
+                        }
+                      } finally {
+                        if (request === previewRequest.current) setPreviewLoading(false);
+                      }
+                    }}
+                  >
+                    {pt("Preview next 5 runs")}
+                  </Button>
+                ) : null}
+              </div>
+              <SchedulePreviewResult
+                emptyLabel={pt("No future runs")}
+                error={previewError}
+                headerLabel={pt("Next runs (evaluated in {{timeZone}})", { timeZone: previewZone || timezone })}
+                times={previewTimes}
+                timeZone={previewZone || timezone}
+              />
+            </Field>
+            <Field label={pt("Timezone")}>
+              <TimeZoneSelect
+                ariaLabel={pt("Timezone")}
+                disabled={!editing || archived}
+                emptyLabel={pt("No matching time zone")}
+                placeholder={pt("Search time zone...")}
+                value={timezone}
+                onChange={(next) => {
+                  previewRequest.current += 1;
+                  setPreviewLoading(false);
+                  setPreviewTimes(null);
+                  setPreviewError("");
+                  setTimezone(next);
+                }}
+              />
             </Field>
             <Field label={pt("Scheduler expression")}>
               <TextInput aria-label={pt("Scheduler expression")} className="font-mono" disabled value={automation.schedulerExpression} />

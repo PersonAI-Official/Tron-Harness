@@ -9,12 +9,13 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
 import { Button } from "@/components/ui/button";
-import { Field, SelectInput, TextArea, TextInput } from "@/components/forms";
+import { Field, SelectInput, TextArea, TextInput, TimeZoneSelect } from "@/components/forms";
 import { OptionSelect } from "@/components/option-select";
 import {
   PageHeader,
   useWorkspaceSpaces,
 } from "@/shared";
+import { useUserTimeZone } from "@/shared/hooks/useUserTimeZone";
 import { useToast } from "@/components/ui/toast";
 
 import { createTask } from "@/domain/task/api";
@@ -52,6 +53,7 @@ export function CreateTaskPage() {
   const pageT = (key: string, defaultValue: string, options?: Record<string, unknown>) => (
     t(`tasks.${key}`, { defaultValue, ...options })
   );
+  const { timeZone: userTimeZone } = useUserTimeZone();
   const automaticModelLabel = pageT("values.automaticModel", "Conversation Automatic Routing");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -59,6 +61,8 @@ export function CreateTaskPage() {
   const [sourceType, setSourceType] = useState<TaskSourceType>("Internal");
   const [sourceUrl, setSourceUrl] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("Medium");
+  const [timezone, setTimezone] = useState(userTimeZone);
+  const [timezoneTouched, setTimezoneTouched] = useState(false);
   const [agentOptions, setAgentOptions] = useState<AutomationAgentOption[]>(() => [mainAutomationAgentOption]);
   const [selectedAgentCode, setSelectedAgentCode] = useState(mainAutomationAgentOption.agentCode);
   const [selectedModelOptionCode, setSelectedModelOptionCode] = useState(() =>
@@ -95,6 +99,12 @@ export function CreateTaskPage() {
     () => automationModelCodeFromOption(modelOptions, selectedModelOptionCode),
     [modelOptions, selectedModelOptionCode],
   );
+
+  useEffect(() => {
+    if (!timezoneTouched && userTimeZone) {
+      setTimezone(userTimeZone);
+    }
+  }, [timezoneTouched, userTimeZone]);
 
   useEffect(() => {
     if (agentOptions.some((agent) => agent.agentCode === selectedAgentCode)) return;
@@ -167,6 +177,7 @@ export function CreateTaskPage() {
       sourceType,
       sourceUrl,
       taskType,
+      timezone,
       title,
       workspaceCode: activeWorkspaceCode,
     };
@@ -254,6 +265,18 @@ export function CreateTaskPage() {
               options={modelOptions}
               value={selectedModelOptionCode}
               onChange={setSelectedModelOptionCode}
+            />
+          </Field>
+          <Field label={pageT("fields.timezone", "Time zone")}>
+            <TimeZoneSelect
+              ariaLabel={pageT("aria.timezone", "Task time zone")}
+              emptyLabel={pageT("values.noTimeZones", "No matching time zone")}
+              placeholder={pageT("placeholders.timezone", "Search time zone...")}
+              value={timezone}
+              onChange={(next) => {
+                setTimezoneTouched(true);
+                setTimezone(next);
+              }}
             />
           </Field>
         </div>

@@ -8,11 +8,13 @@ use std::{
 use chrono::{SecondsFormat, Utc};
 use cron::Schedule;
 
-pub fn preview_schedule(expression: &str) -> Result<Vec<i64>, AutomationError> {
+pub fn preview_schedule(expression: &str, timezone: &str) -> Result<Vec<i64>, AutomationError> {
+    let tz = crate::shared::time::parse_time_zone(timezone)
+        .ok_or(AutomationError::InvalidTimezone)?;
     let normalized = projection::normalized_scheduler_expression(expression)?;
     let schedule = Schedule::from_str(&normalized).map_err(|_| AutomationError::InvalidCron)?;
     Ok(schedule
-        .upcoming(Utc)
+        .upcoming(tz)
         .take(5)
         .map(|time| time.timestamp_millis())
         .collect())
@@ -70,6 +72,7 @@ pub struct CreateAutomationCommand {
     pub concurrency_mode: Option<AutomationConcurrencyMode>,
     pub prompt: String,
     pub cron_expression: String,
+    pub timezone: Option<String>,
     pub status: Option<AutomationStatus>,
 }
 
@@ -82,6 +85,7 @@ pub struct UpdateAutomationCommand {
     pub concurrency_mode: Option<AutomationConcurrencyMode>,
     pub prompt: Option<String>,
     pub cron_expression: Option<String>,
+    pub timezone: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +154,7 @@ pub struct AutomationService {
     repository: Arc<Mutex<Box<dyn AutomationRepository>>>,
     runtime: AutomationRuntime,
     workspaces: WorkspaceService,
+    profiles: Option<crate::application::profile::ProfileRegistryService>,
     event_bus: EventBusHandle,
     execution_runner: Arc<Mutex<Option<Arc<dyn AutomationExecutionRunner>>>>,
 }
@@ -171,9 +176,25 @@ impl AutomationService {
             repository: Arc::new(Mutex::new(Box::new(repository))),
             runtime: AutomationRuntime::new(),
             workspaces,
+            profiles: None,
             event_bus,
             execution_runner: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub fn with_profiles(
+        mut self,
+        profiles: crate::application::profile::ProfileRegistryService,
+    ) -> Self {
+        self.profiles = Some(profiles);
+        self
+    }
+
+    fn default_timezone(&self) -> String {
+        self.profiles
+            .as_ref()
+            .map(|profiles| profiles.active_time_zone())
+            .unwrap_or_else(|| crate::application::profile::DEFAULT_PROFILE_TIME_ZONE.to_owned())
     }
 
     pub fn register_builtin_interval(
@@ -266,6 +287,7 @@ impl AutomationService {
             self.runtime.register(
                 &automation.automation_code,
                 &automation.scheduler_expression,
+                &automation.timezone,
                 self.repository.clone(),
                 self.event_bus.clone(),
                 self.execution_runner.clone(),
@@ -338,7 +360,7 @@ impl AutomationService {
                     agent_code: automation.agent_code,
                     model_code: automation.model_code,
                     cron_expression: automation.cron_expression,
-                    timezone: automation.timezone,
+                    timezone: automation.timezone.clone(),
                     status: automation.status,
                     concurrency_mode: automation.concurrency_mode,
                     last_execution_status: automation.last_execution_status,
@@ -348,6 +370,7 @@ impl AutomationService {
                     last_finished_at: automation.last_finished_at,
                     next_run_at: next_run_preview(
                         &automation.scheduler_expression,
+                        &automation.timezone,
                         automation.status,
                     ),
                     execution_success_count: stats.success_count,
@@ -377,7 +400,7 @@ impl AutomationService {
             prompt: automation.prompt_text,
             cron_expression: automation.cron_expression,
             scheduler_expression: automation.scheduler_expression.clone(),
-            timezone: automation.timezone,
+            timezone: automation.timezone.clone(),
             status: automation.status,
             concurrency_mode: automation.concurrency_mode,
             previous_status: automation.previous_status,
@@ -386,7 +409,11 @@ impl AutomationService {
             last_execution_summary: automation.last_execution_summary,
             last_started_at: automation.last_started_at,
             last_finished_at: automation.last_finished_at,
-            next_run_at: next_run_preview(&automation.scheduler_expression, automation.status),
+            next_run_at: next_run_preview(
+                &automation.scheduler_expression,
+                &automation.timezone,
+                automation.status,
+            ),
             created_at: automation.created_at,
             updated_at: automation.updated_at,
             archived_at: automation.archived_at,

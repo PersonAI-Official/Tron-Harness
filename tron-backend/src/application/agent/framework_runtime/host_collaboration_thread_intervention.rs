@@ -76,7 +76,7 @@ impl FrameworkHost {
             Box::pin(self.intervention_runtime(assistant, id, user, locale, service)).await?;
         let _transition = thread.transition.lock().await;
         runtime.ensure_registered(id, &thread).await?;
-        match thread.state.lock().unwrap().summary.status {
+        match &thread.state.lock().unwrap().summary.status {
             fw::ThreadStatus::Running => return Err(fw::AgentError::SessionBusy(id.into())),
             fw::ThreadStatus::AwaitingInput => {
                 return Err(failure("thread is awaiting input; answer the interaction"));
@@ -106,6 +106,74 @@ impl FrameworkHost {
             )
             .await
     }
+    /// Recover a failed collaboration thread on behalf of its owning PersonAI.
+    /// Rejects threads that are not in the `Failed` state and tags the message with
+    /// the supplied ASSISTANT sender instead of impersonating a human user.
+    pub async fn assistant_thread_recover(
+        &self,
+        request: AssistantThreadRecoveryRequest<'_>,
+        service: &AgentInvocationService,
+    ) -> Result<fw::ThreadSummary, fw::AgentError> {
+        if request.message.trim().is_empty() {
+            return Err(failure("Thread recovery message cannot be empty"));
+        }
+        let (runtime, thread) = Box::pin(self.intervention_runtime(
+            request.assistant,
+            request.thread_id,
+            request.user,
+            request.locale,
+            service,
+        ))
+        .await?;
+        let _transition = thread.transition.lock().await;
+        runtime.ensure_registered(request.thread_id, &thread).await?;
+        match &thread.state.lock().unwrap().summary.status {
+            fw::ThreadStatus::Failed => {}
+            fw::ThreadStatus::Running => {
+                return Err(fw::AgentError::SessionBusy(request.thread_id.into()));
+            }
+            other => {
+                return Err(failure(format!(
+                    "thread is not failed (current status: {other:?})"
+                )));
+            }
+        }
+        let run_request =
+            fw::RunRequest::new(request.thread_id, request.message).with_locale(request.locale);
+        let (_, run_request, _) = Box::pin(runtime.prepare_owned(PrepareOwnedRequest {
+            request: run_request,
+            session: request.thread_id.into(),
+            base: &thread.context,
+            caller_context: &runtime.context,
+            harness: service.collaboration_harness().map_err(failure)?,
+            parent: None,
+            limits: ExecutionLimits::AgentDefinition,
+            sender: Some(request.sender),
+            session_preparation: SessionPreparation::Existing,
+        }))
+        .await?;
+        runtime
+            .launch(
+                thread.clone(),
+                run_request,
+                None,
+                fw::ThreadRunCause::Message,
+                None,
+            )
+            .await
+    }
+}
+
+pub struct AssistantThreadRecoveryRequest<'a> {
+    pub assistant: &'a str,
+    pub thread_id: &'a str,
+    pub message: &'a str,
+    pub user: &'a str,
+    pub locale: &'a str,
+    pub sender: fw::MessageSender,
+}
+
+impl FrameworkHost {
     pub async fn assistant_thread_answer(
         &self,
         assistant: &str,

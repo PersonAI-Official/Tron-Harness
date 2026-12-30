@@ -24,7 +24,9 @@ pub struct HeartbeatCheckContext {
 
 #[derive(Debug, Clone)]
 pub enum HeartbeatCheckExecution {
-    Idle,
+    Idle {
+        summary: Option<String>,
+    },
     Triggered {
         summary: String,
         fingerprint: String,
@@ -36,6 +38,13 @@ pub enum HeartbeatCheckExecution {
     },
 }
 
+#[derive(Debug, Clone)]
+pub struct HeartbeatFingerprintCommit {
+    pub check_id: String,
+    pub fingerprint: String,
+    pub checked_at: i64,
+}
+
 #[async_trait::async_trait]
 pub trait HeartbeatChecker: Send + Sync {
     fn check_id(&self) -> &str;
@@ -45,9 +54,16 @@ pub trait HeartbeatChecker: Send + Sync {
 
 #[derive(Debug, Clone)]
 pub enum HeartbeatGateOutcome {
-    Skip { summary: String },
-    Trigger { checks_payload: Value },
-    Fail { reason: String },
+    Skip {
+        summary: String,
+    },
+    Trigger {
+        checks_payload: Value,
+        pending_commits: Vec<HeartbeatFingerprintCommit>,
+    },
+    Fail {
+        reason: String,
+    },
 }
 
 pub struct HeartbeatGatePipeline {
@@ -69,6 +85,8 @@ impl HeartbeatGatePipeline {
     ) -> Result<HeartbeatGateOutcome, AssistantError> {
         let locale = context.locale.as_str();
         let mut triggered_checks = Vec::new();
+        let mut pending_commits = Vec::new();
+        let mut custom_idle_summaries = Vec::new();
         let mut errors = Vec::new();
         let mut any_duplicate = false;
 
@@ -83,13 +101,20 @@ impl HeartbeatGatePipeline {
             let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
 
             match execution {
-                HeartbeatCheckExecution::Idle => {
+                HeartbeatCheckExecution::Idle {
+                    summary: custom_summary,
+                } => {
                     self.resolve_previous_error_notice(previous.as_ref(), context.now_ms);
-                    let summary = t!(
-                        "agent_runtime.assistant.heartbeat.not_woken_idle",
-                        locale = locale
-                    )
-                    .into_owned();
+                    let summary = if let Some(custom) = custom_summary {
+                        custom_idle_summaries.push(custom.clone());
+                        custom
+                    } else {
+                        t!(
+                            "agent_runtime.assistant.heartbeat.not_woken_idle",
+                            locale = locale
+                        )
+                        .into_owned()
+                    };
                     let next = AssistantHeartbeatCheckState {
                         assistant_code: context.assistant_code.clone(),
                         check_id: check_id.to_owned(),
@@ -116,9 +141,9 @@ impl HeartbeatGatePipeline {
                         .as_ref()
                         .and_then(|state| state.last_triggered_fingerprint.as_deref())
                         == Some(fingerprint.as_str());
-                    let outcome = if is_duplicate {
+                    let persisted_fingerprint = if is_duplicate {
                         any_duplicate = true;
-                        HeartbeatCheckOutcome::IdleDuplicate
+                        Some(fingerprint)
                     } else {
                         triggered_checks.push(json!({
                             "checkId": check_id,
@@ -127,6 +152,20 @@ impl HeartbeatGatePipeline {
                             "findingCount": findings.len(),
                             "findings": findings,
                         }));
+                        pending_commits.push(HeartbeatFingerprintCommit {
+                            check_id: check_id.to_owned(),
+                            fingerprint,
+                            checked_at: context.now_ms,
+                        });
+                        // Defer persisting the new fingerprint until the wakeup event
+                        // finishes successfully so a failed heartbeat never swallows retries.
+                        previous
+                            .as_ref()
+                            .and_then(|state| state.last_triggered_fingerprint.clone())
+                    };
+                    let outcome = if is_duplicate {
+                        HeartbeatCheckOutcome::IdleDuplicate
+                    } else {
                         HeartbeatCheckOutcome::Triggered
                     };
                     let state_summary = if is_duplicate {
@@ -146,7 +185,7 @@ impl HeartbeatGatePipeline {
                         last_duration_ms: Some(duration_ms),
                         last_summary: Some(state_summary),
                         last_error: None,
-                        last_triggered_fingerprint: Some(fingerprint),
+                        last_triggered_fingerprint: persisted_fingerprint,
                         last_error_fingerprint: None,
                         active_error_notification_id: None,
                         consecutive_failures: 0,
@@ -213,7 +252,9 @@ impl HeartbeatGatePipeline {
         }
 
         if triggered_checks.is_empty() {
-            let summary = if any_duplicate {
+            let summary = if !custom_idle_summaries.is_empty() {
+                custom_idle_summaries.join("; ")
+            } else if any_duplicate {
                 t!(
                     "agent_runtime.assistant.heartbeat.not_woken_unchanged",
                     locale = locale
@@ -231,7 +272,38 @@ impl HeartbeatGatePipeline {
 
         Ok(HeartbeatGateOutcome::Trigger {
             checks_payload: Value::Array(triggered_checks),
+            pending_commits,
         })
+    }
+
+    /// Commit deferred trigger fingerprints after the wakeup event succeeds.
+    /// Guarded by `last_checked_at` so a stale completion never overwrites a newer check.
+    pub fn commit_triggered_fingerprints(
+        assistants: &AssistantService,
+        assistant_code: &str,
+        commits: &[HeartbeatFingerprintCommit],
+        now_ms: i64,
+    ) {
+        for commit in commits {
+            let Ok(Some(mut state)) =
+                assistants.get_heartbeat_check_state(assistant_code, &commit.check_id)
+            else {
+                continue;
+            };
+            if state.last_checked_at != Some(commit.checked_at) {
+                continue;
+            }
+            state.last_triggered_fingerprint = Some(commit.fingerprint.clone());
+            state.updated_at = now_ms;
+            if let Err(error) = assistants.save_heartbeat_check_state(&state) {
+                tracing::warn!(
+                    assistant_code,
+                    check_id = %commit.check_id,
+                    %error,
+                    "Failed to commit heartbeat trigger fingerprint"
+                );
+            }
+        }
     }
 
     fn resolve_previous_error_notice(

@@ -394,6 +394,14 @@ export const pages = {
   "Agent code": "Agent code",
   "Model code": "Model code",
   "Timezone": "Timezone",
+  "No matching time zone": "No matching time zone",
+  "Search time zone...": "Search time zone...",
+  "Preview next 5 runs": "Preview next 5 runs",
+  "Could not preview this schedule. Check the Cron expression.": "Could not preview this schedule. Check the Cron expression.",
+  "Select a valid IANA time zone.": "Select a valid IANA time zone.",
+  "Schedule preview is unavailable. Check the server and try again.": "Schedule preview is unavailable. Check the server and try again.",
+  "Next runs (evaluated in {{timeZone}})": "Next runs (evaluated in {{timeZone}})",
+  "No future runs": "No future runs",
   "Created": "Created",
   "Archived at": "Archived at",
   "Previous status": "Previous status",
@@ -2997,7 +3005,7 @@ export const pages = {
     "close": "Close",
     "working": "Working…",
     "confirmImport": "Confirm import",
-    "confirmInstall": "Confirm installation",
+    "confirmInstall": "Install",
     "confirmUpdate": "Confirm update",
     "installing": "Downloading and installing…",
     "importNotice": "Imported packs are enabled automatically.",
@@ -5578,12 +5586,14 @@ export const pages = {
       concurrencyModeHelp: "Automation execution mode help",
       prompt: "Automation prompt",
       promptFullscreen: "Automation prompt fullscreen",
+      timezone: "Automation time zone",
     },
     detail: { create: "Create Automation" },
     errors: {
       create: "Automation could not be created",
       executionOptions: "Execution options could not be loaded",
       invalidCron: "Could not preview this schedule. Check the Cron expression.",
+      invalidTimezone: "Select a valid IANA time zone.",
       previewUnavailable: "Schedule preview is unavailable. Check that the server is up to date and running.",
       workspaceRequired:
         "Select a workspace in the shell header before creating an automation",
@@ -5598,6 +5608,7 @@ export const pages = {
       name: "Automation name",
       prompt: "Prompt body",
       status: "Automation status",
+      timezone: "Time zone",
     },
     placeholders: {
       description:
@@ -5605,6 +5616,7 @@ export const pages = {
       name: "Enter an automation name",
       prompt:
         "Write the prompt the automation should execute in this workspace.",
+      timezone: "Search time zone...",
     },
     messages: { created: "Automation {{code}} created" },
     promptFullscreenHint:
@@ -5620,8 +5632,9 @@ export const pages = {
       loadingAgents: "Loading agents...",
       loadingModels: "Loading models...",
       noModels: "No executable models",
+      noTimeZones: "No matching time zone",
       parallel: "Parallel",
-      previewTimezone: "Next runs (your local time; schedule evaluated in UTC)",
+      previewTimezone: "Next runs (evaluated in {{timeZone}})",
       noFutureRuns: "No future runs",
       serial: "Serial",
       serialStopsPrevious: "Serial mode stops an unfinished run when a newer run starts.",
@@ -5764,6 +5777,7 @@ export const pages = {
       executionAgent: "Task execution agent",
       executionModel: "Task execution model",
       openDescription: "Open description fullscreen",
+      timezone: "Task time zone",
     },
     descriptionFullscreenHint:
       "Write the objective, deliverables, context, constraints, and variable references in a larger workspace.",
@@ -5866,6 +5880,7 @@ export const pages = {
       sourceType: "Source Type",
       sourceUrl: "Source URL",
       taskType: "Task Type",
+      timezone: "Time zone",
       title: "Task Title",
     },
     hints: {
@@ -5888,6 +5903,7 @@ export const pages = {
       description:
         "Describe the outcome, expected deliverables, context, constraints, and variable references like $VAR1...",
       sourceUrl: "Optional GitHub/GitLab URL",
+      timezone: "Search time zone...",
     },
     priorities: {
       "Extra High": "Extra High",
@@ -5927,6 +5943,7 @@ export const pages = {
       loadingModels: "Loading models...",
       loadingUsers: "Loading user options...",
       noModels: "No executable models",
+      noTimeZones: "No matching time zone",
       noUsers: "No effective users available for the active workspace.",
     },
     warnings: {

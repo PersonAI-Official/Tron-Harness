@@ -45,6 +45,7 @@ pub struct CompactionBlockResponse {
 }
 impl From<fw::SessionHistory> for ReadHistoryResponse {
     fn from(mut h: fw::SessionHistory) -> Self {
+        let session_id = h.session_id.clone();
         h.records
             .messages
             .retain(|message| !is_interaction_answer(message));
@@ -52,7 +53,7 @@ impl From<fw::SessionHistory> for ReadHistoryResponse {
             message.content = message
                 .content
                 .drain(..)
-                .filter_map(public_history_block)
+                .filter_map(|block| public_history_block_for_session(&session_id, block))
                 .collect();
         }
         Self {
@@ -81,6 +82,52 @@ pub(crate) fn is_interaction_answer(message: &fw::HistoryMessage) -> bool {
         && matches!(&message.content[0], fw::HistoryContentBlock::Json { value }
             if value.get("interaction_id").is_some() && value.get("answer").is_some())
 }
+
+fn rewrite_local_media_block(
+    session_id: &str,
+    block: fw::HistoryContentBlock,
+) -> fw::HistoryContentBlock {
+    let fw::HistoryContentBlock::Media {
+        mime_type,
+        source: fw::MediaSource::Url(value),
+        name,
+    } = &block
+    else {
+        return block;
+    };
+    let Some(raw) = value.strip_prefix("local-media:fileref:") else {
+        return block;
+    };
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return block;
+    };
+    if parsed.get("kind").and_then(serde_json::Value::as_str) != Some("session_attachment") {
+        return block;
+    }
+    let Some(code) = parsed
+        .get("attachmentCode")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return block;
+    };
+    fw::HistoryContentBlock::Media {
+        mime_type: mime_type.clone(),
+        source: fw::MediaSource::Url(format!(
+            "/api/v1/chats/sessions/{session_id}/attachments/{code}"
+        )),
+        name: name.clone(),
+    }
+}
+
+fn public_history_block_for_session(
+    session_id: &str,
+    block: fw::HistoryContentBlock,
+) -> Option<fw::HistoryContentBlock> {
+    public_history_block(block).map(|block| rewrite_local_media_block(session_id, block))
+}
+
 pub(crate) fn public_history_block(
     block: fw::HistoryContentBlock,
 ) -> Option<fw::HistoryContentBlock> {

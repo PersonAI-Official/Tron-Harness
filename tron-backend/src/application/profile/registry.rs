@@ -12,6 +12,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 const CONTROL_DATABASE_ENV: &str = "TRON_BACKEND_CONTROL_DATABASE_URL";
+pub use crate::shared::time::DEFAULT_TIME_ZONE as DEFAULT_PROFILE_TIME_ZONE;
 
 #[derive(Clone)]
 pub struct ProfileRegistryService {
@@ -178,14 +179,22 @@ impl ProfileRegistryService {
         )?)
     }
 
+    pub fn active_time_zone(&self) -> String {
+        self.time_zone(&self.bound_id)
+            .ok()
+            .and_then(|zone| crate::shared::time::parse_time_zone(&zone).map(|tz| tz.name().to_owned()))
+            .unwrap_or_else(|| DEFAULT_PROFILE_TIME_ZONE.to_owned())
+    }
+
     pub fn set_time_zone(&self, id: &str, zone: &str) -> Result<String, ProfileRegistryError> {
-        zone.parse::<chrono_tz::Tz>()
-            .map_err(|_| ProfileRegistryError::InvalidInput("timeZone"))?;
+        let tz = crate::shared::time::parse_time_zone(zone)
+            .ok_or(ProfileRegistryError::InvalidInput("timeZone"))?;
+        let canonical = tz.name();
         self.lock()?.execute(
             "UPDATE local_profiles SET time_zone=?2 WHERE profile_id=?1",
-            params![id, zone],
+            params![id, canonical],
         )?;
-        Ok(zone.into())
+        Ok(canonical.into())
     }
 
     pub fn save(

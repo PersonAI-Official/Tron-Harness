@@ -181,6 +181,7 @@ struct TaskCreateInput {
     title: String,
     description: Option<String>,
     due_at: Option<i64>,
+    timezone: Option<String>,
     priority: Option<String>,
     task_type: Option<String>,
     source_type: Option<String>,
@@ -203,11 +204,16 @@ impl Tool for TaskCreateTool {
     ) -> Result<ToolExecutionResult, ToolError> {
         let input: TaskCreateInput = parse_tool_input(request.input)?;
         let workspace_code = resolve_task_workspace(&input.workspace_code, context)?;
+        let timezone = input
+            .timezone
+            .and_then(|value| optional_trimmed(Some(value)))
+            .or_else(|| Some(context.time_zone.clone()));
         let output = self
             .tasks
             .create_task(CreateTaskCommand {
                 owner_assistant_code: trusted_assistant_owner(context)?,
                 due_at: input.due_at,
+                timezone,
                 workspace_code,
                 parent_task_code: input.parent_task_code,
                 title: input.title.trim().to_string(),
@@ -248,6 +254,7 @@ struct TaskUpdateInput {
     task_code: String,
     #[serde(default, deserialize_with = "deserialize_optional_deadline")]
     due_at: Option<Option<i64>>,
+    timezone: Option<String>,
     title: Option<String>,
     description: Option<String>,
     priority: Option<String>,
@@ -321,6 +328,7 @@ impl Tool for TaskUpdateTool {
                 &task_code,
                 UpdateTaskCommand {
                     due_at: input.due_at,
+                    timezone: input.timezone,
                     title: input.title,
                     description: input.description.map(|value| optional_trimmed(Some(value))),
                     priority,

@@ -514,13 +514,18 @@ pub async fn query_logs(
     validate_workspace(&state, q.workspace_code.as_deref())
         .map_err(|e| ObservabilityApiError(e, auth.locale.clone()))?;
     let directory = log_directory(&state.config);
+    let time_zone = q
+        .time_zone
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .or_else(|| Some(state.profiles.active_time_zone()));
     tokio::task::spawn_blocking(move || {
         query_log_files(
             &directory,
             LogQuery {
                 workspace_code: q.workspace_code,
                 date: q.date,
-                time_zone: q.time_zone,
+                time_zone,
                 keyword: q.keyword,
                 level: q.level,
                 trace_id: q.trace_id,

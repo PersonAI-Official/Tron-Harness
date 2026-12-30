@@ -18,6 +18,7 @@ import { createInternalChatAdapter } from "@tron/chat-internal-adapter";
 import type { ChatSession, SendChatMessageInput } from "@tron/chat-core";
 import { applyCurrentLocaleHeader } from "@/i18n";
 import { useLocalProfile } from "@/store/profileStore";
+import { useUserTimeZone } from "@/shared/hooks/useUserTimeZone";
 import { useAssistantPageContext } from "@/shared/layout/assistantPageContext";
 import { useAssistants } from "../hooks/useAssistants";
 import {
@@ -118,6 +119,7 @@ export function AssistantsPage() {
   const { t, i18n } = useTranslation("pages");
   const [search, setSearch] = useSearchParams();
   const visible = useTabVisibility();
+  const { timeZone: userTimeZone } = useUserTimeZone();
   const scopeTabId = useTabPanelScopeId();
   const rightPanelOpen = useTabStore((state) => state.tabs.find((item) => item.id === scopeTabId)?.rightPanelOpen ?? false);
   const workRailLabels = useChatWorkRailLabels();
@@ -225,6 +227,7 @@ export function AssistantsPage() {
   }, [search, sessions.data, code]);
   const date = (value: string | number) =>
     new Intl.DateTimeFormat(i18n.language, {
+      timeZone: userTimeZone,
       dateStyle: "medium",
       timeStyle: "short",
     }).format(new Date(value));

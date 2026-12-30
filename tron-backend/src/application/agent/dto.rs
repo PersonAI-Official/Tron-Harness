@@ -43,6 +43,8 @@ pub struct AgentInvocationCommand {
     pub transcript_input_kind: Option<String>,
     #[serde(skip)]
     pub transcript_input_metadata: Option<Value>,
+    #[serde(skip)]
+    pub message_sender_override: Option<eliteforge_agent_core::MessageSender>,
 }
 
 #[derive(Debug, Clone, Serialize)]

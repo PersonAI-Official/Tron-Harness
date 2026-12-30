@@ -1,4 +1,6 @@
 //! Platform-owned always-on agents and durable wakeups.
+mod recovery;
+pub use recovery::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

@@ -1,4 +1,4 @@
--- Tron 唯一全量规范化建库脚本（早期预览基线，不迁移历史数据库，用户清空 ~/.tron 后从零创建）。
+-- Tron 1.0.0 全量规范化建库脚本（面向全新安装，不迁移历史数据库，清空 ~/.tron 后从零创建）。
 -- 约定：零物理外键（仅逻辑外键列 + 复合索引，级联由 Rust 事务内完成）；零 SQLite 私有方言
 -- （无 JSON 函数、无表达式索引、无触发器、无数据库侧计算时间的默认值；插入统一用标准 upsert 语法）；
 -- 时间戳一律由应用层写入毫秒整数。
@@ -149,6 +149,25 @@ CREATE TABLE IF NOT EXISTS assistant_heartbeat_check_states (
     updated_at                   INTEGER NOT NULL,
     PRIMARY KEY (assistant_code, check_id)
 );
+
+CREATE TABLE IF NOT EXISTS assistant_session_recovery_states (
+    target_kind          TEXT NOT NULL,
+    target_id            TEXT NOT NULL,
+    assistant_code       TEXT NOT NULL,
+    origin_failed_run_id TEXT NOT NULL,
+    last_failed_run_id   TEXT NOT NULL,
+    last_recovery_run_id TEXT,
+    attempt_count        INTEGER NOT NULL DEFAULT 0,
+    first_failed_at      INTEGER NOT NULL,
+    last_attempt_at      INTEGER,
+    next_retry_at        INTEGER,
+    last_error           TEXT,
+    exhausted_at         INTEGER,
+    updated_at           INTEGER NOT NULL,
+    PRIMARY KEY (target_kind, target_id)
+);
+CREATE INDEX IF NOT EXISTS assistant_session_recovery_assistant
+    ON assistant_session_recovery_states(assistant_code, updated_at);
 
 CREATE TABLE IF NOT EXISTS assistant_memory_batches (
     batch_code   TEXT PRIMARY KEY,
@@ -617,6 +636,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     workspace_code      TEXT NULL,
     owner_assistant_code TEXT NULL,
     due_at              INTEGER NULL,
+    timezone            TEXT NOT NULL DEFAULT 'Asia/Shanghai',
     planned_start_at    INTEGER NULL,
     next_followup_at    INTEGER NULL,
     work_session_code   TEXT NULL,
@@ -687,7 +707,7 @@ CREATE TABLE IF NOT EXISTS automations (
     prompt_text           TEXT NOT NULL,
     cron_expression       TEXT NOT NULL,
     scheduler_expression  TEXT NOT NULL,
-    timezone              TEXT NOT NULL DEFAULT 'UTC',
+    timezone              TEXT NOT NULL DEFAULT 'Asia/Shanghai',
     status                TEXT NOT NULL CHECK (status IN ('Active', 'Paused', 'Archived')),
     previous_status       TEXT NULL CHECK (previous_status IS NULL OR previous_status IN ('Active', 'Paused')),
     last_execution_status TEXT NULL CHECK (last_execution_status IS NULL OR last_execution_status IN ('Pending', 'Running', 'Success', 'Failed', 'Canceled', 'Skipped')),

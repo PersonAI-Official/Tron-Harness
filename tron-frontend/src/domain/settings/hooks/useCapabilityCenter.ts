@@ -14,6 +14,7 @@ import {
   isCenterReleaseUnavailable,
   refreshCenterIndex,
   updateCenterReleases,
+  type CenterInstallResult,
   type CenterQuery,
   type CenterStatus,
 } from "../api/capabilityCenterApi";
@@ -222,6 +223,41 @@ export function useCapabilityCenter(options?: UseCapabilityCenterOptions) {
       });
     }
   }, [page.data, query.current, query.size, filters]);
+  const notifyInstallSuccess = useCallback(
+    (result: CenterInstallResult) => {
+      if (result.status === "pending") {
+        toast.info(t("capabilityCenter.installQueuedNotice"));
+        return;
+      }
+      const key = !result.enabled
+        ? "installedDisabledNotice"
+        : "installedNotice";
+      toast.success(t(`capabilityCenter.${key}`));
+    },
+    [t, toast]
+  );
+  const settleAction = useCallback(
+    async (
+      result: { status?: string } | undefined,
+      error: unknown
+    ) => {
+      const pending = result?.status === "pending";
+      // Reconcile even after a partial runtime failure; never leave an optimistic installed state.
+      if (!pending) {
+        notifyCapabilityResourcesChanged();
+        window.dispatchEvent(new Event("tron:navigation-updated"));
+      }
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["capability-queue"] }),
+        client.invalidateQueries({
+          queryKey: ["capability-center"],
+          predicate: (query) =>
+            !isCenterReleaseUnavailable(error) || query.queryKey[1] !== "detail",
+        }),
+      ]);
+    },
+    [client]
+  );
   const mutation = useMutation({
     mutationFn: async (action: CenterAction) => {
       if (action.kind === "install")
@@ -242,15 +278,7 @@ export function useCapabilityCenter(options?: UseCapabilityCenterOptions) {
     },
     onSuccess: (result, action) => {
       if (action.kind === "install") {
-        if ("status" in result && result.status === "pending") {
-          toast.info(t("capabilityCenter.installQueuedNotice"));
-          return;
-        }
-        const key =
-          "enabled" in result && !result.enabled
-            ? "installedDisabledNotice"
-            : "installedNotice";
-        toast.success(t(`capabilityCenter.${key}`));
+        notifyInstallSuccess(result as CenterInstallResult);
         return;
       }
       const importResult = result as ImportCapabilityPackResult;
@@ -281,23 +309,10 @@ export function useCapabilityCenter(options?: UseCapabilityCenterOptions) {
         title: t("capabilityCenter.operationFailed"),
       }),
     onSettled: async (result, error) => {
-      const pending =
-        result != null &&
-        "status" in result &&
-        result.status === "pending";
-      // Reconcile even after a partial runtime failure; never leave an optimistic installed state.
-      if (!pending) {
-        notifyCapabilityResourcesChanged();
-        window.dispatchEvent(new Event("tron:navigation-updated"));
-      }
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["capability-queue"] }),
-        client.invalidateQueries({
-          queryKey: ["capability-center"],
-          predicate: (query) =>
-            !isCenterReleaseUnavailable(error) || query.queryKey[1] !== "detail",
-        }),
-      ]);
+      await settleAction(
+        result != null && "status" in result ? result : undefined,
+        error
+      );
     },
   });
   const batchMutation = useMutation({
@@ -335,6 +350,34 @@ export function useCapabilityCenter(options?: UseCapabilityCenterOptions) {
       ]);
     },
   });
+  const installRelease = useCallback(
+    async (
+      releaseId: string,
+      installedVersion: string | null,
+      expectedSha256: string
+    ) => {
+      let result: CenterInstallResult | undefined;
+      let failure: unknown = null;
+      try {
+        result = await installCenterRelease(
+          releaseId,
+          installedVersion,
+          expectedSha256
+        );
+        notifyInstallSuccess(result);
+        return { ok: true as const, result };
+      } catch (error) {
+        failure = error;
+        toast.error(error instanceof Error ? error.message : String(error), {
+          title: t("capabilityCenter.operationFailed"),
+        });
+        return { ok: false as const, error };
+      } finally {
+        await settleAction(result, failure);
+      }
+    },
+    [notifyInstallSuccess, settleAction, t, toast]
+  );
   const execute = async (action: CenterAction) => {
     if (lock.current) return { ok: false as const, error: null };
     lock.current = true;
@@ -381,6 +424,7 @@ export function useCapabilityCenter(options?: UseCapabilityCenterOptions) {
     categories,
     mutation,
     execute,
+    installRelease,
     updateMany,
     batchUpdatePending: batchMutation.isPending,
     refresh,

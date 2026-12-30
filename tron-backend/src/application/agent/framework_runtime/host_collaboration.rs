@@ -15,7 +15,9 @@ mod children;
 mod threads;
 pub(super) use children::Children;
 pub(super) use threads::Threads;
-pub use threads::{AssistantThreadCatalogItem, ThreadFeedback, ThreadFeedbackSink};
+pub use threads::{
+    AssistantThreadCatalogItem, AssistantThreadRecoveryRequest, ThreadFeedback, ThreadFeedbackSink,
+};
 
 #[derive(Clone, Copy)]
 enum ExecutionLimits {
@@ -139,25 +141,38 @@ impl Runtime {
         parent: &fw::RunContext,
         interaction: fw::RunId,
     ) -> fw::MessageProvenance {
-        fw::MessageProvenance {
-            sender: fw::MessageSender {
-                kind: if self
-                    .context
-                    .collaboration_owner
-                    .as_ref()
-                    .is_some_and(|owner| {
-                        owner.kind == "ASSISTANT"
-                            && self.context.agent_code.as_deref() == Some(owner.code.as_str())
-                    }) {
-                    "ASSISTANT"
-                } else {
-                    "AGENT"
+        let is_assistant = self
+            .context
+            .collaboration_owner
+            .as_ref()
+            .is_some_and(|owner| {
+                owner.kind == "ASSISTANT"
+                    && self.context.agent_code.as_deref() == Some(owner.code.as_str())
+            });
+        let sender = if is_assistant {
+            if let (Some(assistants), Some(code)) = (
+                self.builder.assistant_work_context(),
+                self.context.agent_code.as_deref(),
+            ) {
+                assistants.message_sender(code)
+            } else {
+                fw::MessageSender {
+                    kind: "ASSISTANT".into(),
+                    id: self.context.agent_code.clone(),
+                    display_name: self.context.agent_code.clone(),
+                    avatar_url: None,
                 }
-                .into(),
+            }
+        } else {
+            fw::MessageSender {
+                kind: "AGENT".into(),
                 id: self.context.agent_code.clone(),
                 display_name: self.context.agent_code.clone(),
                 avatar_url: None,
-            },
+            }
+        };
+        fw::MessageProvenance {
+            sender,
             source: Some("CALLER_INTERACTION".into()),
             correlation: Some(
                 serde_json::json!({"callerSessionId":parent.session_id,"interactionId":interaction}),
@@ -585,22 +600,29 @@ impl Runtime {
             .clone()
             .filter(|_| request.resume.is_some());
         request.message_provenance = answered_by.or_else(|| Some(fw::MessageProvenance {
-            sender: sender.unwrap_or_else(|| fw::MessageSender {
-                kind: if caller_context
+            sender: sender.unwrap_or_else(|| {
+                let is_assistant = caller_context
                     .collaboration_owner
                     .as_ref()
                     .is_some_and(|owner| {
                         owner.kind == "ASSISTANT"
                             && caller_context.agent_code.as_deref() == Some(owner.code.as_str())
-                    }) {
-                    "ASSISTANT"
+                    });
+                if is_assistant
+                    && let (Some(assistants), Some(code)) = (
+                        self.builder.assistant_work_context(),
+                        caller_context.agent_code.as_deref(),
+                    )
+                {
+                    assistants.message_sender(code)
                 } else {
-                    "AGENT"
+                    fw::MessageSender {
+                        kind: if is_assistant { "ASSISTANT" } else { "AGENT" }.into(),
+                        id: caller_context.agent_code.clone(),
+                        display_name: caller_context.agent_code.clone(),
+                        avatar_url: None,
+                    }
                 }
-                .into(),
-                id: caller_context.agent_code.clone(),
-                display_name: caller_context.agent_code.clone(),
-                avatar_url: None,
             }),
             source: Some("THREAD".into()),
             correlation: Some(

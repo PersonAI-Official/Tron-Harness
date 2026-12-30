@@ -40,6 +40,14 @@ pub trait AssistantExecutor: Send + Sync {
             "Execution needs recovery; verify previous external actions before continuing".into(),
         ))
     }
+
+    /// Optional hook called when an event reaches a terminal outcome or is deferred.
+    async fn on_event_finished(
+        &self,
+        _event: &AssistantEvent,
+        _outcome: Result<&AssistantExecutionOutcome, &AssistantError>,
+    ) {
+    }
 }
 pub struct AssistantExecutionOutcome {
     pub summary: String,
@@ -253,6 +261,9 @@ impl AssistantDispatcher {
             {
                 tracing::error!(%error, "PersonAI busy feedback could not be deferred");
             }
+            if let Err(ref busy_error) = result {
+                self.executor.on_event_finished(&event, Err(busy_error)).await;
+            }
             return;
         }
         if let Err(error) = &result
@@ -278,24 +289,31 @@ impl AssistantDispatcher {
         event: AssistantEvent,
         result: Result<AssistantExecutionOutcome, AssistantError>,
     ) {
-        let (status, summary) = match result {
+        let (status, summary) = match &result {
             Ok(o) => (
                 if o.awaiting_input {
                     AssistantEventStatus::AwaitingInput
                 } else {
                     AssistantEventStatus::Completed
                 },
-                o.summary,
+                o.summary.as_str(),
             ),
-            Err(e) => (AssistantEventStatus::Failed, e.to_string()),
+            Err(_) => (AssistantEventStatus::Failed, ""),
+        };
+        let owned_summary = match &result {
+            Ok(_) => summary.to_owned(),
+            Err(e) => e.to_string(),
         };
         if let Err(e) = self.service.finish(
             &event,
             status,
-            &summary,
+            &owned_summary,
             chrono::Utc::now().timestamp_millis(),
         ) {
             tracing::error!("PersonAI completion fence: {e}");
         }
+        self.executor
+            .on_event_finished(&event, result.as_ref())
+            .await;
     }
 }

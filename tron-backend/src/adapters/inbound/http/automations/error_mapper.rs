@@ -41,6 +41,11 @@ pub fn automation_error_response(error: AutomationError) -> Response {
             "AUTOMATION_CRON_INVALID",
             "automations.cron_invalid",
         ),
+        AutomationError::InvalidTimezone => (
+            StatusCode::BAD_REQUEST,
+            "AUTOMATION_TIMEZONE_INVALID",
+            "automations.timezone_invalid",
+        ),
         AutomationError::InvalidStatus => (
             StatusCode::BAD_REQUEST,
             "AUTOMATION_STATUS_INVALID",

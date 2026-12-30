@@ -195,6 +195,8 @@ pub(crate) struct AgentRunContextBuilder {
     framework_host: Option<crate::application::agent::FrameworkHost>,
     collaboration_owner: Option<crate::domain::agent::AgentCollaborationOwner>,
     assistant_work_context: Option<crate::application::assistant::AssistantService>,
+    profiles: Option<crate::application::profile::ProfileRegistryService>,
+    time_zone_override: Option<String>,
     workspaces: WorkspaceService,
     variables: VariableService,
     skills: SkillRegistryService,
@@ -234,6 +236,25 @@ impl AgentRunContextBuilder {
     ) -> Self {
         self.assistant_work_context = assistants;
         self
+    }
+
+    pub(crate) fn with_profiles(
+        mut self,
+        profiles: Option<crate::application::profile::ProfileRegistryService>,
+    ) -> Self {
+        self.profiles = profiles;
+        self
+    }
+
+    pub(crate) fn with_time_zone(mut self, time_zone: Option<String>) -> Self {
+        self.time_zone_override = time_zone;
+        self
+    }
+
+    pub(crate) fn assistant_work_context(
+        &self,
+    ) -> Option<&crate::application::assistant::AssistantService> {
+        self.assistant_work_context.as_ref()
     }
 
     pub(crate) fn with_navigation(
@@ -308,6 +329,8 @@ impl AgentRunContextBuilder {
             fresh_collaboration: false,
             collaboration_owner: None,
             assistant_work_context: None,
+            profiles: None,
+            time_zone_override: None,
             workspaces,
             variables,
             skills,
@@ -407,6 +430,7 @@ impl AgentRunContextBuilder {
             supports_user_input_requests,
             transcript_input_kind,
             transcript_input_metadata,
+            message_sender_override,
         } = command;
         let prompt = requested_prompt
             .map(|value| value.trim().to_string())
@@ -578,6 +602,7 @@ impl AgentRunContextBuilder {
             autonomous_goal,
             transcript_input_kind,
             transcript_input_metadata,
+            message_sender_override,
         })
     }
 
@@ -665,6 +690,7 @@ impl AgentRunContextBuilder {
             autonomous_goal,
             transcript_input_kind,
             transcript_input_metadata,
+            message_sender_override,
         } = inputs;
         let tool_assignment =
             tool_access
@@ -838,6 +864,22 @@ impl AgentRunContextBuilder {
             .as_ref()
             .and_then(|scope| scope.branch_name.clone());
         let task_code = requested_task_code;
+        let time_zone = self
+            .time_zone_override
+            .as_deref()
+            .and_then(|tz| crate::shared::time::parse_time_zone(tz).map(|parsed| parsed.name().to_owned()))
+            .or_else(|| {
+                execution_scope_override
+                    .as_ref()
+                    .and_then(|scope| scope.time_zone.as_deref())
+                    .and_then(|tz| {
+                        crate::shared::time::parse_time_zone(tz)
+                            .map(|parsed| parsed.name().to_owned())
+                    })
+            })
+            .or_else(|| self.profiles.as_ref().map(|p| p.active_time_zone()))
+            .unwrap_or_else(|| crate::shared::time::DEFAULT_TIME_ZONE.to_owned());
+        let started_at = chrono::Utc::now().to_rfc3339();
         let mut context = AgentRunContext {
             tool_execution_mode: if autonomous_goal {
                 crate::domain::agent::ToolExecutionMode::AutoApprove
@@ -853,6 +895,7 @@ impl AgentRunContextBuilder {
             workspace_code: workspace_code.to_owned(),
             user_code: user_code.clone(),
             locale,
+            time_zone: time_zone.clone(),
             request_id: None,
             stream_key: requested_conversation_code
                 .clone()
@@ -870,6 +913,7 @@ impl AgentRunContextBuilder {
                 local_directory,
                 branch_name,
                 task_code: task_code.clone(),
+                time_zone: Some(time_zone.clone()),
                 allowed_local_directories: Vec::new(),
                 ..Default::default()
             }),
@@ -881,12 +925,14 @@ impl AgentRunContextBuilder {
                 providers: run_skill_providers,
                 skill_names: dynamic_skill_names,
             }),
+            message_sender_override,
             limits,
             messages: messages.into(),
             observations: Vec::new(),
             short_term_memory: None,
-            started_at: chrono::Utc::now().to_rfc3339(),
+            started_at,
         };
+        context.execution_scope.time_zone = Some(time_zone);
         // Revalidate inherited snapshots as well as fresh user submissions. Names
         // come from the workspace service, never from the browser or agent config.
         context.execution_scope.workspace_code = execution_workspace
@@ -932,7 +978,12 @@ impl AgentRunContextBuilder {
             requested_system_agent_session_id
         };
         if let Some(message) =
-            crate::application::agent::execution_context_message(&context.execution_scope)
+            crate::application::agent::execution_context_message(
+                &context.execution_scope,
+                &context.locale,
+                &context.time_zone,
+                &context.started_at,
+            )
         {
             prompt_prefix_messages.push(message.clone());
             prompt_prefix_sources.push(None);
@@ -1016,6 +1067,7 @@ struct PreparedSyncInputs {
     autonomous_goal: bool,
     transcript_input_kind: Option<String>,
     transcript_input_metadata: Option<serde_json::Value>,
+    message_sender_override: Option<eliteforge_agent_core::MessageSender>,
 }
 
 /// Synchronously assembled run, with the headless-session adoption probe still

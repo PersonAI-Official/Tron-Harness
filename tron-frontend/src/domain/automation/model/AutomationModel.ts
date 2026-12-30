@@ -99,6 +99,7 @@ export interface CreateAutomationPayload {
   name: string;
   prompt: string;
   status?: AutomationOperationalStatus;
+  timezone?: string;
   workspaceCode: string;
 }
 
@@ -110,6 +111,7 @@ export interface UpdateAutomationPayload {
   modelCode?: string | null;
   name?: string;
   prompt?: string;
+  timezone?: string;
 }
 
 export interface UpdateAutomationStatusPayload {

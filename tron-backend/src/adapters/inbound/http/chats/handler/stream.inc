@@ -72,8 +72,13 @@ pub async fn send_message(
     .with_short_term_memory(state.short_term_memory.clone())
     .with_active_runs(state.active_runs.clone())
     .with_prompt_service(state.prompts.clone())
+    .with_profiles(state.profiles.clone())
     .with_navigation(state.navigation.clone())
     .with_auto_model_route(auto_model_route, auto_model_router);
+    let agent_service = match state.session_time_zone(&session) {
+        Some(time_zone) => agent_service.with_time_zone(time_zone),
+        None => agent_service,
+    };
     match state
         .chats
         .send_message(
@@ -301,8 +306,13 @@ async fn start_chat_run(
     .with_short_term_memory(state.short_term_memory.clone())
     .with_active_runs(state.active_runs.clone())
     .with_prompt_service(state.prompts.clone())
+    .with_profiles(state.profiles.clone())
     .with_navigation(state.navigation.clone())
     .with_auto_model_route(auto_model_route, auto_model_router);
+    let agent_service = match state.session_time_zone(&session) {
+        Some(time_zone) => agent_service.with_time_zone(time_zone),
+        None => agent_service,
+    };
     let sink = Arc::new(|_event: ModelStreamEvent| {});
 
     let llm_runtime = state.llm_runtime.clone();

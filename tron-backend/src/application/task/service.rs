@@ -39,6 +39,7 @@ pub struct CreateTaskCommand {
     pub workspace_code: Option<String>,
     pub owner_assistant_code: Option<String>,
     pub due_at: Option<i64>,
+    pub timezone: Option<String>,
     pub parent_task_code: Option<String>,
     pub title: String,
     pub description: Option<String>,
@@ -55,6 +56,7 @@ pub struct CreateTaskCommand {
 #[derive(Debug, Clone, Default)]
 pub struct UpdateTaskCommand {
     pub due_at: Option<Option<i64>>,
+    pub timezone: Option<String>,
     pub title: Option<String>,
     pub description: Option<Option<String>>,
     pub priority: Option<TaskPriority>,
@@ -204,6 +206,7 @@ pub struct TaskService {
     repository: Arc<Mutex<Box<dyn TaskRepository>>>,
     reader: Arc<dyn TaskReadRepository>,
     workspaces: WorkspaceService,
+    profiles: Option<crate::application::profile::ProfileRegistryService>,
     event_bus: EventBusHandle,
 }
 
@@ -222,7 +225,23 @@ impl TaskService {
             repository: Arc::new(Mutex::new(Box::new(repository))),
             reader,
             workspaces,
+            profiles: None,
             event_bus,
         }
+    }
+
+    pub fn with_profiles(
+        mut self,
+        profiles: crate::application::profile::ProfileRegistryService,
+    ) -> Self {
+        self.profiles = Some(profiles);
+        self
+    }
+
+    fn default_timezone(&self) -> String {
+        self.profiles
+            .as_ref()
+            .map(|profiles| profiles.active_time_zone())
+            .unwrap_or_else(|| crate::application::profile::DEFAULT_PROFILE_TIME_ZONE.to_owned())
     }
 }

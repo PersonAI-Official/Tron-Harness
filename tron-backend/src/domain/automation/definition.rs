@@ -231,6 +231,7 @@ pub enum AutomationError {
     NameRequired,
     PromptRequired,
     InvalidCron,
+    InvalidTimezone,
     InvalidStatus,
     ArchivedMutationDenied,
     SessionRunActive,
@@ -249,6 +250,7 @@ impl fmt::Display for AutomationError {
             Self::NameRequired => formatter.write_str("automation name is required"),
             Self::PromptRequired => formatter.write_str("automation prompt is required"),
             Self::InvalidCron => formatter.write_str("automation cron expression is invalid"),
+            Self::InvalidTimezone => formatter.write_str("automation time zone is invalid"),
             Self::InvalidStatus => formatter.write_str("automation status is invalid"),
             Self::ArchivedMutationDenied => {
                 formatter.write_str("archived automation cannot be modified")
@@ -283,13 +285,20 @@ pub const AUTOMATION_CONCURRENCY_MODES: [AutomationConcurrencyMode; 2] = [
 ];
 
 pub fn automation_options() -> AutomationOptions {
+    let mut timezones = vec!["Asia/Shanghai".to_owned(), "UTC".to_owned()];
+    for tz in chrono_tz::TZ_VARIANTS {
+        let name = tz.name();
+        if name != "Asia/Shanghai" && name != "UTC" {
+            timezones.push(name.to_owned());
+        }
+    }
     AutomationOptions {
         default_status: AutomationStatus::Paused,
         default_concurrency_mode: AutomationConcurrencyMode::Serial,
         concurrency_modes: AUTOMATION_CONCURRENCY_MODES.to_vec(),
         execution_statuses: AUTOMATION_EXECUTION_STATUSES.to_vec(),
         statuses: AUTOMATION_STATUSES.to_vec(),
-        timezones: vec!["UTC".into()],
+        timezones,
     }
 }
 

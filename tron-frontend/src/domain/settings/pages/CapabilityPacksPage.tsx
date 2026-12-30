@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, LoaderCircle, PackageSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,8 +26,10 @@ import { CapabilityReleaseDialog } from "../components/CapabilityReleaseDialog";
 import { GithubInstallDialog } from "../components/GithubInstallDialog";
 import {
   getCenterDetail,
+  isCenterReleaseUnavailable,
   listCenterPacks,
   listPendingConfigPacks,
+  readResolvedDependencies,
   type CenterPack,
   type CenterStatus,
 } from "../api/capabilityCenterApi";
@@ -47,7 +50,8 @@ interface BatchUpdateTarget {
 }
 
 export function CapabilityPacksPage() {
-  const { t } = useTranslation("pages");
+  const { t, i18n } = useTranslation("pages");
+  const client = useQueryClient();
   const toast = useToast();
   const { formatNumber } = useLocaleFormatters();
   const text = (key: string, options?: Record<string, unknown>) =>
@@ -71,6 +75,10 @@ export function CapabilityPacksPage() {
     BatchUpdateTarget[] | null
   >(null);
   const [batchUpdatePreparing, setBatchUpdatePreparing] = useState(false);
+  const [installingPackIds, setInstallingPackIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const installingPackIdsRef = useRef<Set<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
   const queue = useCapabilityQueue({
     onForceUninstallRequired: (entry) => {
@@ -91,6 +99,7 @@ export function CapabilityPacksPage() {
     categories,
     mutation,
     execute,
+    installRelease,
     updateMany,
     batchUpdatePending,
     refresh,
@@ -112,6 +121,64 @@ export function CapabilityPacksPage() {
   const openDetail = (pack: CenterPack) => {
     mutation.reset();
     setSelected(pack);
+  };
+  const installDirectly = async (pack: CenterPack) => {
+    if (
+      !pack.releaseId ||
+      busy ||
+      installingPackIdsRef.current.has(pack.packId)
+    ) {
+      return;
+    }
+    installingPackIdsRef.current.add(pack.packId);
+    setInstallingPackIds(new Set(installingPackIdsRef.current));
+    try {
+      const detail = await getCenterDetail(pack.releaseId);
+      const missingDependencies = readResolvedDependencies(detail).filter(
+        (dependency) => dependency.status === "missing"
+      );
+      if (missingDependencies.length > 0) {
+        const nameList = new Intl.ListFormat(i18n.language, {
+          style: "short",
+          type: "unit",
+        });
+        toast.error(
+          text("missingDependencyNotice", {
+            names: nameList.format(
+              missingDependencies.map(
+                (dependency) => dependency.name || dependency.packId
+              )
+            ),
+          }),
+          { title: text("operationFailed") }
+        );
+        return;
+      }
+      if (!detail.installable || !detail.sha256.trim()) {
+        toast.error(
+          detail.installBlockReason
+            ? `${text("blocked")}: ${detail.installBlockReason}`
+            : text("blocked"),
+          { title: text("operationFailed") }
+        );
+        return;
+      }
+      await installRelease(
+        pack.releaseId,
+        detail.pack.installedVersion,
+        detail.sha256
+      );
+    } catch (error) {
+      if (isCenterReleaseUnavailable(error)) {
+        void client.invalidateQueries({ queryKey: ["capability-center"] });
+      }
+      toast.error(error instanceof Error ? error.message : String(error), {
+        title: text("operationFailed"),
+      });
+    } finally {
+      installingPackIdsRef.current.delete(pack.packId);
+      setInstallingPackIds(new Set(installingPackIdsRef.current));
+    }
   };
   const openBatchAssign = async () => {
     if (batchAssignLoading || busy) return;
@@ -500,7 +567,9 @@ export function CapabilityPacksPage() {
               busy={busy}
               queuedItems={queue.pendingItemsByPack}
               highlightedPackId={focusPackId}
+              installingPackIds={installingPackIds}
               onDetail={openDetail}
+              onInstall={(pack) => void installDirectly(pack)}
               onToggle={(pack) => queue.toggle(pack)}
               onRemove={(pack) => {
                 mutation.reset();

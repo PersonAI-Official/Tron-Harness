@@ -78,6 +78,13 @@ impl TaskService {
         if command.due_at.is_some_and(|value| value < 0) {
             return Err(TaskError::InvalidRequest);
         }
+        let timezone = match optional_trimmed(command.timezone) {
+            Some(zone) => crate::shared::time::parse_time_zone(&zone)
+                .ok_or(TaskError::InvalidTimezone)?
+                .name()
+                .to_owned(),
+            None => self.default_timezone(),
+        };
         let title = normalized_required(command.title).ok_or(TaskError::InvalidRequest)?;
         let parent_task_code = optional_trimmed(command.parent_task_code);
         if let Some(parent_code) = parent_task_code.as_deref() {
@@ -116,6 +123,7 @@ impl TaskService {
             workspace_code,
             owner_assistant_code,
             due_at: command.due_at,
+            timezone,
             planned_start_at,
             next_followup_at: planned_start_at,
             work_session_code: None,
@@ -213,6 +221,11 @@ impl TaskService {
         }
         if let Some(model_code) = command.model_code {
             task.model_code = model_code.and_then(|value| optional_trimmed(Some(value)));
+        }
+        if let Some(timezone) = command.timezone {
+            let tz = crate::shared::time::parse_time_zone(&timezone)
+                .ok_or(TaskError::InvalidTimezone)?;
+            task.timezone = tz.name().to_owned();
         }
         if let Some(due_at) = command.due_at {
             if due_at.is_some_and(|value| value < 0) {

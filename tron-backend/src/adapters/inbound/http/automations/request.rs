@@ -18,6 +18,7 @@ pub struct CreateAutomationRequest {
     pub concurrency_mode: Option<AutomationConcurrencyMode>,
     pub prompt: String,
     pub cron_expression: String,
+    pub timezone: Option<String>,
     pub status: Option<AutomationStatus>,
 }
 
@@ -32,6 +33,7 @@ impl From<CreateAutomationRequest> for CreateAutomationCommand {
             concurrency_mode: request.concurrency_mode,
             prompt: request.prompt,
             cron_expression: request.cron_expression,
+            timezone: request.timezone,
             status: request.status,
         }
     }
@@ -47,6 +49,7 @@ pub struct UpdateAutomationRequest {
     pub concurrency_mode: Option<AutomationConcurrencyMode>,
     pub prompt: Option<String>,
     pub cron_expression: Option<String>,
+    pub timezone: Option<String>,
 }
 
 impl From<UpdateAutomationRequest> for UpdateAutomationCommand {
@@ -59,6 +62,7 @@ impl From<UpdateAutomationRequest> for UpdateAutomationCommand {
             concurrency_mode: request.concurrency_mode,
             prompt: request.prompt,
             cron_expression: request.cron_expression,
+            timezone: request.timezone,
         }
     }
 }

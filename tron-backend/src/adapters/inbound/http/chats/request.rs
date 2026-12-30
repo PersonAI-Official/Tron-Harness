@@ -96,6 +96,7 @@ impl From<SendChatMessageRequest> for crate::application::chat::SendChatMessageC
             client_capabilities: request.client_capabilities,
             resume: request.resume,
             requested_skills: request.requested_skills,
+            message_sender_override: None,
         }
     }
 }
@@ -155,6 +156,7 @@ impl From<StreamChatMessageRequest> for crate::application::chat::SendChatMessag
             client_capabilities: request.client_capabilities,
             resume: request.resume,
             requested_skills: request.requested_skills,
+            message_sender_override: None,
         }
     }
 }

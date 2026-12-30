@@ -9,6 +9,7 @@ pub struct Task {
     pub workspace_code: Option<String>,
     pub owner_assistant_code: Option<String>,
     pub due_at: Option<i64>,
+    pub timezone: String,
     pub planned_start_at: Option<i64>,
     pub next_followup_at: Option<i64>,
     pub work_session_code: Option<String>,

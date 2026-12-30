@@ -495,6 +495,7 @@ fn automation_mutation_schema(create: bool) -> serde_json::Value {
             "modelCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.automation.common.params.modelCode" },
             "prompt": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.automation.common.params.prompt" },
             "cronExpression": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.automation.common.params.cronExpression" },
+            "timezone": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.automation.common.params.timezone" },
             "status": { "type": "string", "enum": ["active", "paused", "archived"], "x-i18n-description-key": "agent.toolCatalog.tools.automation.common.params.status" }
         },
         "additionalProperties": false

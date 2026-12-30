@@ -16,6 +16,7 @@ impl AutomationRuntime {
         &self,
         automation_code: &str,
         scheduler_expression: &str,
+        timezone: &str,
         repository: Arc<Mutex<Box<dyn AutomationRepository>>>,
         event_bus: EventBusHandle,
         execution_runner: Arc<Mutex<Option<Arc<dyn AutomationExecutionRunner>>>>,
@@ -23,11 +24,29 @@ impl AutomationRuntime {
         self.unregister(automation_code);
         let schedule =
             Schedule::from_str(scheduler_expression).map_err(|_| AutomationError::InvalidCron)?;
+        let tz = match crate::shared::time::parse_time_zone(timezone) {
+            Some(tz) => tz,
+            None => {
+                tracing::warn!(
+                    automation_code,
+                    timezone,
+                    "Automation timezone is invalid; falling back to UTC"
+                );
+                chrono_tz::Tz::UTC
+            }
+        };
         let automation_code = automation_code.to_string();
         let job_code = automation_code.clone();
         let handle = tokio::spawn(async move {
-            run_scheduled_automation(job_code, schedule, repository, event_bus, execution_runner)
-                .await;
+            run_scheduled_automation(
+                job_code,
+                schedule,
+                tz,
+                repository,
+                event_bus,
+                execution_runner,
+            )
+            .await;
         });
         self.jobs
             .lock()
@@ -102,15 +121,17 @@ impl Drop for AutomationRuntime {
 async fn run_scheduled_automation(
     automation_code: String,
     schedule: Schedule,
+    timezone: chrono_tz::Tz,
     repository: Arc<Mutex<Box<dyn AutomationRepository>>>,
     event_bus: EventBusHandle,
     execution_runner: Arc<Mutex<Option<Arc<dyn AutomationExecutionRunner>>>>,
 ) {
     loop {
-        let Some(scheduled_at) = schedule.upcoming(Utc).next() else {
+        let Some(scheduled_at) = schedule.upcoming(timezone).next() else {
             return;
         };
-        let delay = (scheduled_at - Utc::now())
+        let scheduled_at_utc = scheduled_at.with_timezone(&Utc);
+        let delay = (scheduled_at_utc - Utc::now())
             .to_std()
             .unwrap_or(Duration::ZERO);
         tokio::time::sleep(delay).await;
@@ -120,7 +141,7 @@ async fn run_scheduled_automation(
             execution_runner.clone(),
             &automation_code,
             AutomationTriggerSource::Scheduler,
-            Some(format_timestamp(scheduled_at)),
+            Some(format_timestamp(scheduled_at_utc)),
         );
     }
 }

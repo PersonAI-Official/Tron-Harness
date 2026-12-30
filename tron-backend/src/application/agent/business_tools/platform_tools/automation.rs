@@ -134,6 +134,7 @@ struct AutomationCreateInput {
     model_code: Option<String>,
     prompt: String,
     cron_expression: String,
+    timezone: Option<String>,
     status: Option<String>,
 }
 
@@ -149,6 +150,10 @@ impl Tool for AutomationCreateTool {
     ) -> Result<ToolExecutionResult, ToolError> {
         let input: AutomationCreateInput = parse_tool_input(request.input)?;
         let workspace_code = resolve_workspace_code(&input.workspace_code, context)?;
+        let timezone = input
+            .timezone
+            .and_then(|value| optional_trimmed(Some(value)))
+            .or_else(|| Some(context.time_zone.clone()));
         let output = self
             .automations
             .create_automation(CreateAutomationCommand {
@@ -160,6 +165,7 @@ impl Tool for AutomationCreateTool {
                 concurrency_mode: None,
                 prompt: input.prompt,
                 cron_expression: input.cron_expression,
+                timezone,
                 status: parse_automation_status(input.status.as_deref())?,
             })
             .map_err(service_tool_error)?;
@@ -183,6 +189,7 @@ struct AutomationUpdateInput {
     model_code: Option<String>,
     prompt: Option<String>,
     cron_expression: Option<String>,
+    timezone: Option<String>,
     status: Option<String>,
 }
 
@@ -218,6 +225,7 @@ impl Tool for AutomationUpdateTool {
                     concurrency_mode: None,
                     prompt: input.prompt,
                     cron_expression: input.cron_expression,
+                    timezone: input.timezone,
                 },
             )
             .map_err(service_tool_error)?;

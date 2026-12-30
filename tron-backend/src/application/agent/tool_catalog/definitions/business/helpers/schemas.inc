@@ -74,6 +74,7 @@ pub(super) fn task_mutation_schema(create: bool) -> Value {
         "parentTaskCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.parentTaskCode" },
         "title": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.title" },
         "dueAt": { "type": ["integer", "null"], "minimum": 0, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.dueAt" },
+        "timezone": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.timezone" },
         "description": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.common.params.description" },
         "priority": { "type": "string", "enum": ["low", "medium", "high", "extra_high"], "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.priority" },
         "taskType": { "type": "string", "enum": ["general", "feature", "bug"], "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.taskType" },

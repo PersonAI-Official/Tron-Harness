@@ -39,6 +39,8 @@ pub struct AgentInvocationService {
     collaboration_owner: Option<crate::domain::agent::AgentCollaborationOwner>,
     runtime_input: Option<(String, serde_json::Value)>,
     assistant_work_context: Option<crate::application::assistant::AssistantService>,
+    profiles: Option<crate::application::profile::ProfileRegistryService>,
+    time_zone_override: Option<String>,
     workspaces: WorkspaceService,
     variables: VariableService,
     skills: SkillRegistryService,
@@ -102,6 +104,8 @@ impl AgentInvocationService {
             collaboration_owner: None,
             runtime_input: None,
             assistant_work_context: None,
+            profiles: None,
+            time_zone_override: None,
             workspaces,
             variables,
             skills,
@@ -166,6 +170,23 @@ impl AgentInvocationService {
         assistants: crate::application::assistant::AssistantService,
     ) -> Self {
         self.assistant_work_context = Some(assistants);
+        self
+    }
+
+    pub fn with_profiles(
+        mut self,
+        profiles: crate::application::profile::ProfileRegistryService,
+    ) -> Self {
+        self.profiles = Some(profiles);
+        self
+    }
+
+    pub fn with_time_zone(mut self, time_zone: impl Into<String>) -> Self {
+        let trimmed = time_zone.into();
+        let trimmed = trimmed.trim();
+        if !trimmed.is_empty() {
+            self.time_zone_override = Some(trimmed.to_owned());
+        }
         self
     }
 
@@ -252,6 +273,8 @@ impl AgentInvocationService {
         .with_execution_identity(self.platform_scope, self.collaboration_owner.clone())
         .with_tool_execution_mode(self.tool_execution_mode)
         .with_assistant_work_context(self.assistant_work_context.clone())
+        .with_profiles(self.profiles.clone())
+        .with_time_zone(self.time_zone_override.clone())
         .with_navigation(self.navigation.clone());
         match &self.auto_model_router {
             Some(router) => builder.with_model_router(router.clone()),
@@ -369,8 +392,7 @@ impl AgentInvocationService {
             collaboration: _collaboration,
             metadata,
             execution,
-        } = orchestrator
-            .execute(command, user_code, locale, sink, reservation)
+        } = Box::pin(orchestrator.execute(command, user_code, locale, sink, reservation))
             .await?;
         let AgentRunExecutionMetadata {
             run_code,

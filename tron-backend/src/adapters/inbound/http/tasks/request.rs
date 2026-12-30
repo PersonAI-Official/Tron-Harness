@@ -11,6 +11,7 @@ pub struct CreateTaskRequest {
     pub workspace_code: Option<String>,
     pub owner_assistant_code: Option<String>,
     pub due_at: Option<i64>,
+    pub timezone: Option<String>,
     pub parent_task_code: Option<String>,
     pub title: String,
     pub description: Option<String>,
@@ -35,6 +36,7 @@ impl From<CreateTaskRequest> for CreateTaskCommand {
             workspace_code: request.workspace_code,
             owner_assistant_code: request.owner_assistant_code,
             due_at: request.due_at,
+            timezone: request.timezone,
             parent_task_code: request.parent_task_code,
             title: request.title,
             description: request.description,
@@ -55,6 +57,7 @@ impl From<CreateTaskRequest> for CreateTaskCommand {
 pub struct UpdateTaskRequest {
     #[serde(default, deserialize_with = "deserialize_optional_deadline")]
     pub due_at: Option<Option<i64>>,
+    pub timezone: Option<String>,
     pub title: Option<String>,
     pub description: Option<Option<String>>,
     pub priority: Option<TaskPriority>,
@@ -77,6 +80,7 @@ impl From<UpdateTaskRequest> for UpdateTaskCommand {
     fn from(request: UpdateTaskRequest) -> Self {
         Self {
             due_at: request.due_at,
+            timezone: request.timezone,
             title: request.title,
             description: request.description,
             priority: request.priority,

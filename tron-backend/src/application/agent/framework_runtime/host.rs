@@ -46,7 +46,9 @@ pub use capability_queue::{
 pub(super) mod collaboration;
 #[path = "host_subagents.rs"]
 mod subagents;
-pub use collaboration::{AssistantThreadCatalogItem, ThreadFeedback, ThreadFeedbackSink};
+pub use collaboration::{
+    AssistantThreadCatalogItem, AssistantThreadRecoveryRequest, ThreadFeedback, ThreadFeedbackSink,
+};
 pub use subagents::{SubagentRecord, SubagentView};
 #[path = "host_continuation.rs"]
 mod host_continuation;

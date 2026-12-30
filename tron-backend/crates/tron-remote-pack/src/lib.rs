@@ -100,6 +100,18 @@ impl TronRemotePack {
         workspace: Option<&str>,
         assistant_code: Option<&str>,
     ) -> Result<Value, RpcError> {
+        self.get_with_scope_headers(path, query, workspace, assistant_code, &[])
+            .await
+    }
+
+    async fn get_with_scope_headers(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        workspace: Option<&str>,
+        assistant_code: Option<&str>,
+        extra_headers: &[(&str, &str)],
+    ) -> Result<Value, RpcError> {
         let mut request = self
             .client
             .get(format!("{}{}", self.http_base, path))
@@ -114,6 +126,9 @@ impl TronRemotePack {
         {
             request = request.header("X-Assistant-Code", code);
         }
+        for (name, value) in extra_headers {
+            request = request.header(*name, *value);
+        }
         let response = request
             .send()
             .await
@@ -123,6 +138,73 @@ impl TronRemotePack {
             .await
             .map_err(|e| RpcError::internal(format!("tron response invalid: {e}")))?;
         unwrap_envelope(envelope)
+    }
+
+    async fn get_artifact_content(
+        &self,
+        path: &str,
+        disposition: Option<&str>,
+        workspace: Option<&str>,
+        assistant_code: Option<&str>,
+    ) -> Result<Value, RpcError> {
+        const MAX_ARTIFACT_BYTES: u64 = 2 * 1024 * 1024 + 512 * 1024;
+        let mut request = self
+            .client
+            .get(format!("{}{}", self.http_base, path))
+            .header("Accept-Language", "zh-CN");
+        if let Some(disp) = disposition.map(str::trim).filter(|v| !v.is_empty()) {
+            request = request.query(&[("disposition", disp)]);
+        }
+        if let Some(code) = workspace.map(str::trim).filter(|value| !value.is_empty()) {
+            request = request.header("X-Workspace-Code", code);
+        }
+        if let Some(code) = assistant_code
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            request = request.header("X-Assistant-Code", code);
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|e| RpcError::internal(format!("tron request failed: {e}")))?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let detail = response.text().await.unwrap_or_default();
+            return Err(RpcError::internal(format!(
+                "tron artifact download returned {status}: {detail}"
+            )));
+        }
+        if let Some(len) = response.content_length()
+            && len > MAX_ARTIFACT_BYTES
+        {
+            return Err(RpcError::new(
+                "REMOTE_RESULT_TOO_LARGE",
+                "artifact exceeds remote download limit",
+            ));
+        }
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| RpcError::internal(format!("tron artifact read failed: {e}")))?;
+        if bytes.len() as u64 > MAX_ARTIFACT_BYTES {
+            return Err(RpcError::new(
+                "REMOTE_RESULT_TOO_LARGE",
+                "artifact exceeds remote download limit",
+            ));
+        }
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        Ok(json!({
+            "contentType": content_type,
+            "byteSize": bytes.len(),
+            "dataBase64": encoded,
+        }))
     }
 
     async fn post(&self, path: &str, body: Value) -> Result<Value, RpcError> {
@@ -158,6 +240,18 @@ impl TronRemotePack {
         workspace: Option<&str>,
         assistant_code: Option<&str>,
     ) -> Result<Value, RpcError> {
+        self.post_with_scope_headers(path, body, workspace, assistant_code, &[])
+            .await
+    }
+
+    async fn post_with_scope_headers(
+        &self,
+        path: &str,
+        body: Value,
+        workspace: Option<&str>,
+        assistant_code: Option<&str>,
+        extra_headers: &[(&str, &str)],
+    ) -> Result<Value, RpcError> {
         let mut request = self
             .client
             .post(format!("{}{}", self.http_base, path))
@@ -171,6 +265,9 @@ impl TronRemotePack {
             .filter(|value| !value.is_empty())
         {
             request = request.header("X-Assistant-Code", code);
+        }
+        for (name, value) in extra_headers {
+            request = request.header(*name, *value);
         }
         let response = request
             .send()
@@ -915,6 +1012,34 @@ impl RpcMethod for TronMethod {
                 )?;
                 Ok(json!({"groups": groups, "nextCursor": next_cursor}))
             }
+            "tron.chat.historyQuery" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() {
+                    return Err(RpcError::invalid_params("sessionCode is required"));
+                }
+                let size = params
+                    .get("size")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(50)
+                    .clamp(1, 200);
+                let mut body = json!({ "size": size });
+                if let Some(cursor) = params.get("cursor").filter(|value| !value.is_null()) {
+                    body["cursor"] = cursor.clone();
+                }
+                self.pack
+                    .post_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}/history/query"),
+                        body,
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
             "tron.chat.protocolEvents" => {
                 let session_code = params
                     .get("sessionCode")
@@ -951,7 +1076,10 @@ impl RpcMethod for TronMethod {
                                     | "TOOL_CALL_ARGS"
                                     | "TOOL_CALL_END"
                                     | "TOOL_CALL_RESULT"
+                                    | "REASONING_MESSAGE_START"
                                     | "REASONING_MESSAGE_CONTENT"
+                                    | "REASONING_MESSAGE_END"
+                                    | "CUSTOM"
                             )
                         })
                         .map(|mut event| {
@@ -1211,6 +1339,458 @@ impl RpcMethod for TronMethod {
                     .await?;
                 Ok(Value::Array(events))
             }
+            "tron.chat.elicitations" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() {
+                    return Err(RpcError::invalid_params("sessionCode is required"));
+                }
+                self.pack
+                    .get_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}/elicitations"),
+                        &[],
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.respondElicitation" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let elicitation_id = params
+                    .get("elicitationId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let action = params
+                    .get("action")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() || elicitation_id.is_empty() || action.is_empty() {
+                    return Err(RpcError::invalid_params(
+                        "sessionCode, elicitationId and action are required",
+                    ));
+                }
+                let mut body = json!({ "action": action });
+                if let Some(content) = params.get("content") {
+                    body["content"] = content.clone();
+                }
+                self.pack
+                    .post_with_scope(
+                        &format!(
+                            "/api/v1/chats/sessions/{session_code}/elicitations/{elicitation_id}/respond"
+                        ),
+                        body,
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.plan" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() {
+                    return Err(RpcError::invalid_params("sessionCode is required"));
+                }
+                self.pack
+                    .get_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}/plan"),
+                        &[],
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.approvePlan" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() {
+                    return Err(RpcError::invalid_params("sessionCode is required"));
+                }
+                let mut body = json!({});
+                if let Some(rev) = params.get("expectedRevision").and_then(Value::as_i64) {
+                    body["expectedRevision"] = json!(rev);
+                }
+                self.pack
+                    .post_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}/plan/approve"),
+                        body,
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.artifacts" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() {
+                    return Err(RpcError::invalid_params("sessionCode is required"));
+                }
+                self.pack
+                    .get_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}/artifacts"),
+                        &[],
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.artifactContent" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let run_code = params
+                    .get("runCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let item_code = params
+                    .get("itemCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() || run_code.is_empty() || item_code.is_empty() {
+                    return Err(RpcError::invalid_params(
+                        "sessionCode, runCode and itemCode are required",
+                    ));
+                }
+                self.pack
+                    .get_artifact_content(
+                        &format!(
+                            "/api/v1/chats/sessions/{session_code}/artifacts/{run_code}/{item_code}/content"
+                        ),
+                        params.get("disposition").and_then(Value::as_str),
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.attachmentContent" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let attachment_code = params
+                    .get("attachmentCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() || attachment_code.is_empty() {
+                    return Err(RpcError::invalid_params(
+                        "sessionCode and attachmentCode are required",
+                    ));
+                }
+                self.pack
+                    .get_artifact_content(
+                        &format!(
+                            "/api/v1/chats/sessions/{session_code}/attachments/{attachment_code}"
+                        ),
+                        None,
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.branch" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let message_code = params
+                    .get("messageCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() || message_code.is_empty() {
+                    return Err(RpcError::invalid_params(
+                        "sessionCode and messageCode are required",
+                    ));
+                }
+                self.pack
+                    .post_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}/branch"),
+                        json!({ "messageCode": message_code }),
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.usageSummary" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() {
+                    return Err(RpcError::invalid_params("sessionCode is required"));
+                }
+                self.pack
+                    .get_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}/usage-summary"),
+                        &[],
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.sudoInputs" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() {
+                    return Err(RpcError::invalid_params("sessionCode is required"));
+                }
+                self.pack
+                    .get_with_scope_headers(
+                        &format!("/api/v1/chats/sessions/{session_code}/sudo-inputs"),
+                        &[],
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                        &[("x-tron-sudo-input", "1")],
+                    )
+                    .await
+            }
+            "tron.chat.answerSudoInput" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let request_id = params
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() || request_id.is_empty() {
+                    return Err(RpcError::invalid_params(
+                        "sessionCode and requestId are required",
+                    ));
+                }
+                let password = params.get("password").cloned().unwrap_or(Value::Null);
+                self.pack
+                    .post_with_scope_headers(
+                        &format!(
+                            "/api/v1/chats/sessions/{session_code}/sudo-inputs/{request_id}/answer"
+                        ),
+                        json!({ "password": password }),
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                        &[("x-tron-sudo-input", "1")],
+                    )
+                    .await
+            }
+            "tron.chat.terminals" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() {
+                    return Err(RpcError::invalid_params("sessionCode is required"));
+                }
+                self.pack
+                    .get_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}/terminals"),
+                        &[],
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.terminalRead" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let terminal_id = params
+                    .get("terminalId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() || terminal_id.is_empty() {
+                    return Err(RpcError::invalid_params(
+                        "sessionCode and terminalId are required",
+                    ));
+                }
+                let cursor = params
+                    .get("cursor")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    .to_string();
+                self.pack
+                    .get_with_scope(
+                        &format!(
+                            "/api/v1/chats/sessions/{session_code}/terminals/{terminal_id}"
+                        ),
+                        &[("cursor", cursor.as_str())],
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.terminalStop" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let terminal_id = params
+                    .get("terminalId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() || terminal_id.is_empty() {
+                    return Err(RpcError::invalid_params(
+                        "sessionCode and terminalId are required",
+                    ));
+                }
+                self.pack
+                    .post_with_scope(
+                        &format!(
+                            "/api/v1/chats/sessions/{session_code}/terminals/{terminal_id}/stop"
+                        ),
+                        json!({}),
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.commands" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() {
+                    return Err(RpcError::invalid_params("sessionCode is required"));
+                }
+                self.pack
+                    .get_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}/commands"),
+                        &[],
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.commandOutput" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let task_id = params
+                    .get("taskId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() || task_id.is_empty() {
+                    return Err(RpcError::invalid_params(
+                        "sessionCode and taskId are required",
+                    ));
+                }
+                let stdout_cursor = params
+                    .get("stdoutCursor")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    .to_string();
+                let stderr_cursor = params
+                    .get("stderrCursor")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    .to_string();
+                self.pack
+                    .get_with_scope(
+                        &format!(
+                            "/api/v1/chats/sessions/{session_code}/commands/{task_id}/output"
+                        ),
+                        &[
+                            ("stdoutCursor", stdout_cursor.as_str()),
+                            ("stderrCursor", stderr_cursor.as_str()),
+                        ],
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.commandStop" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let task_id = params
+                    .get("taskId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() || task_id.is_empty() {
+                    return Err(RpcError::invalid_params(
+                        "sessionCode and taskId are required",
+                    ));
+                }
+                self.pack
+                    .post_with_scope(
+                        &format!(
+                            "/api/v1/chats/sessions/{session_code}/commands/{task_id}/stop"
+                        ),
+                        json!({}),
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
             "tron.navigation.menus" => self.pack.navigation_menus().await,
             "tron.skins.list" => self.pack.get("/api/v1/system/skins", &[]).await,
             "tron.skins.active" => self.pack.get("/api/v1/system/skins/active", &[]).await,
@@ -1234,6 +1814,7 @@ impl RemotePack for TronRemotePack {
             "tron.projects.list",
             "tron.directories.list",
             "tron.session.groups",
+            "tron.chat.historyQuery",
             "tron.chat.protocolEvents",
             "tron.chat.setWorkingDirectory",
             "tron.chat.steer",
@@ -1242,6 +1823,23 @@ impl RemotePack for TronRemotePack {
             "tron.chat.userInputRequests",
             "tron.chat.a2uiState",
             "tron.chat.a2uiAction",
+            "tron.chat.elicitations",
+            "tron.chat.respondElicitation",
+            "tron.chat.plan",
+            "tron.chat.approvePlan",
+            "tron.chat.artifacts",
+            "tron.chat.artifactContent",
+            "tron.chat.attachmentContent",
+            "tron.chat.branch",
+            "tron.chat.usageSummary",
+            "tron.chat.sudoInputs",
+            "tron.chat.answerSudoInput",
+            "tron.chat.terminals",
+            "tron.chat.terminalRead",
+            "tron.chat.terminalStop",
+            "tron.chat.commands",
+            "tron.chat.commandOutput",
+            "tron.chat.commandStop",
             "tron.navigation.menus",
             "tron.skins.list",
             "tron.skins.active",

@@ -33,7 +33,7 @@ struct SqliteTaskReader {
 impl TaskReadRepository for SqliteTaskReader {
     fn get_task(&self, code: &str) -> Result<Task, TaskError> {
         let code = code.to_owned();
-        self.connection.call_read(move|c|c.query_row("SELECT id,task_code,workspace_code,parent_task_code,title,description,execution_result,flow_code,status,previous_status,priority,task_type,source_type,source_url,agent_code,model_code,progress_value,created_at,updated_at,archived_at,owner_assistant_code,due_at,planned_start_at,next_followup_at,work_session_code,schedule_version FROM tasks WHERE task_code=?1",[code],row_to_task).optional().map_err(storage_error)?.ok_or(TaskError::NotFound),||TaskError::StorageFailure)
+        self.connection.call_read(move|c|c.query_row("SELECT id,task_code,workspace_code,parent_task_code,title,description,execution_result,flow_code,status,previous_status,priority,task_type,source_type,source_url,agent_code,model_code,progress_value,created_at,updated_at,archived_at,owner_assistant_code,due_at,planned_start_at,next_followup_at,work_session_code,schedule_version,timezone FROM tasks WHERE task_code=?1",[code],row_to_task).optional().map_err(storage_error)?.ok_or(TaskError::NotFound),||TaskError::StorageFailure)
     }
     fn page(
         &self,
@@ -422,7 +422,7 @@ impl SqliteTaskRepositorySql<'_> {
 
     fn list_tasks(&mut self) -> Result<Vec<Task>, TaskError> {
         let mut statement = self.connection.prepare(
-            "SELECT id, task_code, workspace_code, parent_task_code, title, description, execution_result, flow_code, status, previous_status, priority, task_type, source_type, source_url, agent_code, model_code, progress_value, created_at, updated_at, archived_at, owner_assistant_code, due_at, planned_start_at, next_followup_at, work_session_code, schedule_version FROM tasks ORDER BY id ASC"
+            "SELECT id, task_code, workspace_code, parent_task_code, title, description, execution_result, flow_code, status, previous_status, priority, task_type, source_type, source_url, agent_code, model_code, progress_value, created_at, updated_at, archived_at, owner_assistant_code, due_at, planned_start_at, next_followup_at, work_session_code, schedule_version, timezone FROM tasks ORDER BY id ASC"
         ).map_err(storage_error)?;
         statement
             .query_map([], row_to_task)
@@ -572,8 +572,8 @@ fn next_task_id(connection: &Connection) -> Result<i64, TaskError> {
 fn insert_task_row(connection: &Connection, task: &Task) -> Result<(), TaskError> {
     connection
         .execute(
-            "INSERT INTO tasks (id, task_code, workspace_code, parent_task_code, title, description, execution_result, flow_code, status, previous_status, priority, task_type, source_type, source_url, agent_code, model_code, progress_value, created_at, updated_at, archived_at, owner_assistant_code, due_at, planned_start_at, next_followup_at, work_session_code, schedule_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
-            params![task.id.value(), task.task_code, task.workspace_code, task.parent_task_code, task.title, task.description, task.execution_result, task.flow_code, task.status, task.previous_status, task_priority_to_storage(task.priority), task_type_to_storage(task.task_type), task_source_type_to_storage(task.source_type), task.source_url, task.agent_code, task.model_code, i64::from(task.progress), timestamp_to_millis(&task.created_at), timestamp_to_millis(&task.updated_at), option_timestamp_to_millis(task.archived_at.as_deref()), task.owner_assistant_code, task.due_at, task.planned_start_at, task.next_followup_at, task.work_session_code, task.schedule_version],
+            "INSERT INTO tasks (id, task_code, workspace_code, parent_task_code, title, description, execution_result, flow_code, status, previous_status, priority, task_type, source_type, source_url, agent_code, model_code, progress_value, created_at, updated_at, archived_at, owner_assistant_code, due_at, planned_start_at, next_followup_at, work_session_code, schedule_version, timezone) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
+            params![task.id.value(), task.task_code, task.workspace_code, task.parent_task_code, task.title, task.description, task.execution_result, task.flow_code, task.status, task.previous_status, task_priority_to_storage(task.priority), task_type_to_storage(task.task_type), task_source_type_to_storage(task.source_type), task.source_url, task.agent_code, task.model_code, i64::from(task.progress), timestamp_to_millis(&task.created_at), timestamp_to_millis(&task.updated_at), option_timestamp_to_millis(task.archived_at.as_deref()), task.owner_assistant_code, task.due_at, task.planned_start_at, task.next_followup_at, task.work_session_code, task.schedule_version, task.timezone],
         )
         .map_err(storage_error)?;
     Ok(())
@@ -582,8 +582,8 @@ fn insert_task_row(connection: &Connection, task: &Task) -> Result<(), TaskError
 fn update_task_row(connection: &Connection, task: &Task) -> Result<(), TaskError> {
     let changed = connection
         .execute(
-            "UPDATE tasks SET parent_task_code = ?2, title = ?3, description = ?4, execution_result = ?5, flow_code = ?6, status = ?7, previous_status = ?8, priority = ?9, task_type = ?10, source_type = ?11, source_url = ?12, agent_code = ?13, model_code = ?14, progress_value = ?15, updated_at = ?16, archived_at = ?17, due_at = ?18, planned_start_at = ?19, next_followup_at = ?20, work_session_code = ?21, schedule_version = schedule_version + 1 WHERE task_code = ?1 AND schedule_version = ?22",
-            params![task.task_code, task.parent_task_code, task.title, task.description, task.execution_result, task.flow_code, task.status, task.previous_status, task_priority_to_storage(task.priority), task_type_to_storage(task.task_type), task_source_type_to_storage(task.source_type), task.source_url, task.agent_code, task.model_code, i64::from(task.progress), timestamp_to_millis(&task.updated_at), option_timestamp_to_millis(task.archived_at.as_deref()), task.due_at, task.planned_start_at, task.next_followup_at, task.work_session_code, task.schedule_version],
+            "UPDATE tasks SET parent_task_code = ?2, title = ?3, description = ?4, execution_result = ?5, flow_code = ?6, status = ?7, previous_status = ?8, priority = ?9, task_type = ?10, source_type = ?11, source_url = ?12, agent_code = ?13, model_code = ?14, progress_value = ?15, updated_at = ?16, archived_at = ?17, due_at = ?18, planned_start_at = ?19, next_followup_at = ?20, work_session_code = ?21, timezone = ?23, schedule_version = schedule_version + 1 WHERE task_code = ?1 AND schedule_version = ?22",
+            params![task.task_code, task.parent_task_code, task.title, task.description, task.execution_result, task.flow_code, task.status, task.previous_status, task_priority_to_storage(task.priority), task_type_to_storage(task.task_type), task_source_type_to_storage(task.source_type), task.source_url, task.agent_code, task.model_code, i64::from(task.progress), timestamp_to_millis(&task.updated_at), option_timestamp_to_millis(task.archived_at.as_deref()), task.due_at, task.planned_start_at, task.next_followup_at, task.work_session_code, task.schedule_version, task.timezone],
         )
         .map_err(storage_error)?;
     if changed == 0 {
@@ -703,6 +703,7 @@ fn row_to_task(row: &Row<'_>) -> rusqlite::Result<Task> {
         workspace_code: row.get(2)?,
         owner_assistant_code: row.get(20)?,
         due_at: row.get(21)?,
+        timezone: row.get(26)?,
         planned_start_at: row.get(22)?,
         next_followup_at: row.get(23)?,
         work_session_code: row.get(24)?,

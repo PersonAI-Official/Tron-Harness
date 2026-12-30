@@ -1,7 +1,9 @@
 import { requestApi } from "@/shared/api/httpClient";
 
-export function previewAutomationSchedule(cronExpression: string) {
-  return requestApi<{ executionTimes: number[] }>("GET /api/v1/automations/schedule-preview", { queryParams: { cronExpression } });
+export function previewAutomationSchedule(cronExpression: string, timezone?: string) {
+  return requestApi<{ executionTimes: number[]; timezone: string }>("GET /api/v1/automations/schedule-preview", {
+    queryParams: { cronExpression, timezone },
+  });
 }
 import type {
   AutomationDetailData,

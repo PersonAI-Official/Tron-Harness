@@ -32,6 +32,7 @@ function emptyTaskDetail(taskCode: string): TaskDetailData {
     subtasks: [],
     taskCode,
     taskType: "Feature",
+    timezone: "",
     title: "",
     updatedAt: "",
     workspaceCode: "",

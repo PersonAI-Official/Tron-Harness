@@ -526,6 +526,7 @@ impl ChatService {
             supports_user_input_requests,
             transcript_input_kind: None,
             transcript_input_metadata: Some(json!({"annotations": annotations, "requestedSkills": requested_skills, "resume": command.resume, "a2uiClientCapabilities":command.client_capabilities.and_then(|c|c.a2ui),"a2uiMetadata":command.a2ui_metadata,"contextCompaction": context_compaction})),
+            message_sender_override: command.message_sender_override,
         };
         let resumed_goal = if let Some((goal_code, revision)) = goal_resume {
             self.ensure_goal_agent(&effective_agent_code)

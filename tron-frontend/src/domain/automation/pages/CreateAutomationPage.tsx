@@ -10,12 +10,14 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
 import { Button } from "@/components/ui/button";
-import { Field, SelectInput, TextArea, TextInput } from "@/components/forms";
+import { Field, SelectInput, TextArea, TextInput, TimeZoneSelect } from "@/components/forms";
 import { OptionSelect } from "@/components/option-select";
 import { PageHeader } from "@/shared/layout/PageHeader";
+import { useUserTimeZone } from "@/shared/hooks/useUserTimeZone";
 import { useWorkspaceSpaces } from "@/shared/hooks/useWorkspaceSpaces";
 import { useToast } from "@/components/ui/toast";
 import { createAutomation, previewAutomationSchedule } from "@/domain/automation/api";
+import { SchedulePreviewResult } from "@/domain/automation/components";
 import { editableAutomationStatuses } from "@/domain/automation/constants";
 import { createMockAutomation } from "@/domain/automation/mock/data";
 import type {
@@ -45,6 +47,7 @@ export function CreateAutomationPage() {
   const pageT = (key: string, defaultValue: string, options?: Record<string, unknown>) => (
     t(`automationCreate.${key}`, { defaultValue, ...options })
   );
+  const { timeZone: userTimeZone } = useUserTimeZone();
   const dataSource = getServiceDataSource("automation");
   const { selectedPrimarySpace, selectedSecondarySpace } = useWorkspaceSpaces();
   const activeWorkspace = selectedSecondarySpace ?? selectedPrimarySpace;
@@ -52,7 +55,10 @@ export function CreateAutomationPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [cronExpression, setCronExpression] = useState("*/30 * * * *");
+  const [timezone, setTimezone] = useState(userTimeZone);
+  const [timezoneTouched, setTimezoneTouched] = useState(false);
   const [previewTimes, setPreviewTimes] = useState<number[] | null>(null);
+  const [previewZone, setPreviewZone] = useState<string>("");
   const [previewError, setPreviewError] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const previewRequest = useRef(0);
@@ -94,6 +100,12 @@ export function CreateAutomationPage() {
     () => automationModelCodeFromOption(modelOptions, selectedModelOptionCode),
     [modelOptions, selectedModelOptionCode],
   );
+
+  useEffect(() => {
+    if (!timezoneTouched && userTimeZone) {
+      setTimezone(userTimeZone);
+    }
+  }, [timezoneTouched, userTimeZone]);
 
   useEffect(() => {
     if (agentOptions.some((agent) => agent.agentCode === selectedAgentCode)) return;
@@ -169,6 +181,7 @@ export function CreateAutomationPage() {
           name,
           prompt,
           status,
+          timezone,
           workspaceCode: activeWorkspaceCode,
         })
         : createMockAutomation({
@@ -180,6 +193,7 @@ export function CreateAutomationPage() {
           name,
           prompt,
           status,
+          timezone,
           workspaceCode: activeWorkspaceCode,
         });
       toast.success(pageT("messages.created", "Automation {{code}} created", { code: created.automationCode }));
@@ -275,20 +289,59 @@ export function CreateAutomationPage() {
               </SelectInput>
             </Field>
           </div>
-          <Field label={pageT("fields.cron", "Cron expression")}>
-            <div className="flex items-center gap-2">
-              <TextInput aria-label={pageT("fields.cron", "Cron expression")} className="min-w-0 flex-1 font-mono" placeholder="*/15 * * * *" value={cronExpression} onChange={(event) => { previewRequest.current += 1; setPreviewLoading(false); setCronExpression(event.target.value); setPreviewTimes(null); setPreviewError(""); }} />
-              <Button type="button" variant="outline" disabled={previewLoading} onClick={async () => {
-                const request = ++previewRequest.current;
-                setPreviewLoading(true); setPreviewError(""); setPreviewTimes(null);
-                try { const result = await previewAutomationSchedule(cronExpression); if (request === previewRequest.current) setPreviewTimes(result.executionTimes); }
-                catch (error) { if (request === previewRequest.current) setPreviewError(isApiError(error) && error.code === "AUTOMATION_CRON_INVALID" ? pageT("errors.invalidCron", "Could not preview this schedule. Check the Cron expression.") : pageT("errors.previewUnavailable", "Schedule preview is unavailable. Check the server and try again.")); }
-                finally { if (request === previewRequest.current) setPreviewLoading(false); }
-              }}>{pageT("actions.preview", "Preview next 5 runs")}</Button>
-            </div>
-            {previewError ? <p role="alert" className="mt-2 text-sm text-[var(--color-error)]">{previewError}</p> : null}
-            {previewTimes ? <div className="mt-2 text-sm text-[var(--color-on-surface-variant)]"><p>{pageT("values.previewTimezone", "Next runs (your local time; schedule evaluated in UTC)")}</p>{previewTimes.length ? <ol>{previewTimes.map((time) => <li key={time}>{new Date(time).toLocaleString()}</li>)}</ol> : <p>{pageT("values.noFutureRuns", "No future runs")}</p>}</div> : null}
-          </Field>
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_280px]">
+            <Field label={pageT("fields.cron", "Cron expression")}>
+              <div className="flex items-center gap-2">
+                <TextInput aria-label={pageT("fields.cron", "Cron expression")} className="min-w-0 flex-1 font-mono" placeholder="*/15 * * * *" value={cronExpression} onChange={(event) => { previewRequest.current += 1; setPreviewLoading(false); setCronExpression(event.target.value); setPreviewTimes(null); setPreviewError(""); }} />
+                <Button type="button" variant="outline" disabled={previewLoading} onClick={async () => {
+                  const request = ++previewRequest.current;
+                  setPreviewLoading(true); setPreviewError(""); setPreviewTimes(null);
+                  try {
+                    const result = await previewAutomationSchedule(cronExpression, timezone);
+                    if (request === previewRequest.current) {
+                      setPreviewTimes(result.executionTimes);
+                      setPreviewZone(result.timezone || timezone);
+                    }
+                  }
+                  catch (error) {
+                    if (request === previewRequest.current) {
+                      setPreviewError(
+                        isApiError(error) && error.code === "AUTOMATION_CRON_INVALID"
+                          ? pageT("errors.invalidCron", "Could not preview this schedule. Check the Cron expression.")
+                          : isApiError(error) && error.code === "AUTOMATION_TIMEZONE_INVALID"
+                            ? pageT("errors.invalidTimezone", "Select a valid IANA time zone.")
+                            : pageT("errors.previewUnavailable", "Schedule preview is unavailable. Check the server and try again."),
+                      );
+                    }
+                  }
+                  finally { if (request === previewRequest.current) setPreviewLoading(false); }
+                }}>{pageT("actions.preview", "Preview next 5 runs")}</Button>
+              </div>
+              <SchedulePreviewResult
+                emptyLabel={pageT("values.noFutureRuns", "No future runs")}
+                error={previewError}
+                headerLabel={pageT("values.previewTimezone", "Next runs (evaluated in {{timeZone}})", { timeZone: previewZone || timezone })}
+                times={previewTimes}
+                timeZone={previewZone || timezone}
+              />
+            </Field>
+            <Field label={pageT("fields.timezone", "Time zone")}>
+              <TimeZoneSelect
+                ariaLabel={pageT("aria.timezone", "Automation time zone")}
+                emptyLabel={pageT("values.noTimeZones", "No matching time zone")}
+                placeholder={pageT("placeholders.timezone", "Search time zone...")}
+                value={timezone}
+                onChange={(next) => {
+                  previewRequest.current += 1;
+                  setPreviewLoading(false);
+                  setPreviewTimes(null);
+                  setPreviewError("");
+                  setTimezoneTouched(true);
+                  setTimezone(next);
+                }}
+              />
+            </Field>
+          </div>
           <div className="flex min-h-80 flex-1 flex-col gap-1.5">
             <div className="flex items-center justify-between gap-3">
               <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--color-on-surface-variant)]">

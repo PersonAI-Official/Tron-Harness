@@ -320,6 +320,7 @@ async fn run_automation_with_main_agent(
         attachments: Vec::new(),
         client_capabilities: None,
         resume: Vec::new(),
+        message_sender_override: None,
     };
     let prepared = prepare_send_model_with_host(
         &models,
@@ -338,7 +339,9 @@ async fn run_automation_with_main_agent(
         )
         .into_owned()
     })?;
-    let agent = agent.with_auto_model_route(prepared.auto_route, prepared.auto_router);
+    let agent = agent
+        .with_auto_model_route(prepared.auto_route, prepared.auto_router)
+        .with_time_zone(automation.timezone.clone());
     let model = crate::adapters::outbound::model::with_person_ai_conversation(
         prepared.config,
         &session.session_code,

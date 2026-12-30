@@ -23,7 +23,7 @@ export const observability = {
   settingsMaxDiskMb: "Max disk limit (MiB)",
   settingsMaxDiskHint: "Prunes oldest data and reclaims space when exceeded",
   settingsInvalidRange: "Invalid range: retention 1–365 days, traces 100–500,000, disk 16–102,400 MiB.",
-  settingsSave: "Save & Apply",
+  settingsSave: "Apply",
   settingsSaving: "Applying…",
   settingsSaved: "Settings saved and cleanup applied",
   settingsSaveFailed: "Failed to save observability settings",

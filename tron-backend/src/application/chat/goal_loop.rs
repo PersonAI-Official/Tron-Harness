@@ -136,6 +136,7 @@ impl ChatService {
                     limits: None, tools: vec![], attachments: vec![], page_context: None, navigation_domain_code: None,
                     supports_user_input_requests: false,
                     transcript_input_kind: None, transcript_input_metadata: None,
+                    message_sender_override: None,
                 },
                 policy.user_code.clone(), policy.locale.clone(),
             ).await.map_err(ChatSendError::Agent)?;
@@ -403,6 +404,7 @@ impl GoalHarness {
                 "previousVerdict": plan.verdict,
                 "judgeFailureFallback": false,
             })),
+            message_sender_override: None,
         };
         let run = self
             .agent

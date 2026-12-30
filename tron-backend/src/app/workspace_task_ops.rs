@@ -92,6 +92,7 @@ impl PlatformWorkspaceTaskOps {
         .with_short_term_memory(state.short_term_memory.clone())
         .with_active_runs(state.active_runs.clone())
         .with_prompt_service(state.prompts.clone())
+        .with_profiles(state.profiles.clone())
     }
 }
 
@@ -238,7 +239,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
 
     async fn execute(
         &self,
-        _assistant_code: &str,
+        assistant_code: &str,
         user_code: &str,
         locale: &str,
         task_code: &str,
@@ -330,6 +331,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
                 ..Default::default()
             }),
             resume: Vec::new(),
+            message_sender_override: Some(state.assistants.message_sender(assistant_code)),
         };
 
         if let Err(error) = state.tasks.confirm_task_session_owner(&task.task_code) {
@@ -344,6 +346,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
             request,
             user_code.to_owned(),
             locale.to_owned(),
+            None,
         )
         .await
         {
@@ -362,7 +365,7 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
 
     async fn resume(
         &self,
-        _assistant_code: &str,
+        assistant_code: &str,
         user_code: &str,
         locale: &str,
         task_code: &str,
@@ -370,137 +373,169 @@ impl WorkspaceTaskOps for PlatformWorkspaceTaskOps {
         answers: Vec<WorkspaceTaskAnswer>,
     ) -> Result<Value, String> {
         let state = self.state()?;
-        let (task, workspace_code) = Self::load_workspace_task(&state, task_code)?;
-        if task.archived_at.is_some() {
-            return Err("Archived task cannot be resumed".into());
-        }
-        if task.status == CLOSED_STATUS_CODE {
-            return Err("Closed task does not need resume".into());
-        }
-        let executions = state
-            .tasks
-            .list_task_executions(&task.task_code, 1, 5)
-            .map_err(|error| format!("Failed to read task executions: {error:?}"))?
-            .records;
-        let session_code = task
-            .work_session_code
-            .clone()
-            .or_else(|| {
-                executions
-                    .first()
-                    .and_then(|record| record.session_code.clone())
-            })
-            .ok_or_else(|| {
-                "Task has no execution session yet; call assistant_workspace_task_execute instead"
-                    .to_owned()
-            })?;
-        if state
-            .active_runs
-            .snapshot(&session_code)
-            .ok()
-            .flatten()
-            .is_some()
-        {
-            return Err(format!(
-                "Task `{task_code}` session `{session_code}` is already actively running"
-            ));
-        }
-
-        let session = state
-            .chats
-            .get_session(&session_code)
-            .map_err(|error| format!("Task session `{session_code}` not accessible: {error:?}"))?;
-        if session.status != crate::domain::chat::ChatSessionStatus::Active {
-            return Err(format!(
-                "Task session `{session_code}` is archived; execute the task to create a fresh session"
-            ));
-        }
-
-        // Close any orphaned Running execution records left behind by a crash/restart.
-        for exec in executions
-            .iter()
-            .filter(|record| record.status == TaskExecutionStatus::Running)
-        {
-            let _ = state.tasks.finish_task_execution(
-                &task.task_code,
-                &exec.execution_code,
-                TaskExecutionStatus::Failed,
-                Some("Interrupted before completion; recovered by PersonAI".into()),
-            );
-        }
-
-        let resume_entries: Vec<ChatResumeEntry> = answers
-            .into_iter()
-            .map(|answer| ChatResumeEntry {
-                interrupt_id: answer.interaction_id,
-                status: "answered".into(),
-                payload: answer.value,
-            })
-            .collect();
-        let content = if resume_entries.is_empty() {
-            Some(message.unwrap_or_else(|| {
-                tron_i18n::t!(
-                    "agent_runtime.assistant.heartbeat.workspace_task_resume_prompt",
-                    locale = locale
-                )
-                .into_owned()
-            }))
-        } else {
-            message
-        };
-
-        let run_code = generate_agent_run_code();
-        let model_selection = task
-            .model_code
-            .as_deref()
-            .is_none_or(|code| code.trim().is_empty() || code == "PERSON_AI:ROUTE:ChatAuto")
-            .then(ModelSelection::auto);
-        let request = SendChatMessageCommand {
-            annotations: Vec::new(),
-            requested_skills: Vec::new(),
-            a2ui_action_id: None,
-            a2ui_metadata: None,
-            run_code: Some(run_code.clone()),
-            content,
-            workspace_code: Some(workspace_code),
-            task_code: Some(task.task_code.clone()),
-            agent_code: session
-                .agent_code
-                .clone()
-                .or_else(|| Some(task.agent_code.clone())),
-            model_selection,
-            model_code: task.model_code.clone(),
-            system_model_id: task.model_code.clone(),
-            reasoning_effort: None,
-            page_context: None,
-            navigation_domain_code: None,
-            limits: None,
-            tools: Vec::new(),
-            attachments: Vec::new(),
-            client_capabilities: Some(ChatClientCapabilities {
-                user_input_requests: true,
-                ..Default::default()
-            }),
-            resume: resume_entries,
-        };
-
-        dispatch_workspace_task_run(
-            &state,
-            &task.task_code,
-            &session,
-            request,
-            user_code.to_owned(),
-            locale.to_owned(),
-        )
-        .await?;
-
+        let (session_code, run_code) =
+            resume_workspace_task(&state, assistant_code, user_code, locale, task_code, message, answers)
+                .await?;
         Ok(json!({
-            "taskCode": task.task_code,
+            "taskCode": task_code,
             "sessionCode": session_code,
             "runCode": run_code,
             "status": "RESUMED",
         }))
     }
+}
+
+pub(super) async fn resume_workspace_task(
+    state: &AppState,
+    assistant_code: &str,
+    user_code: &str,
+    locale: &str,
+    task_code: &str,
+    message: Option<String>,
+    answers: Vec<WorkspaceTaskAnswer>,
+) -> Result<(String, String), String> {
+    let (task, workspace_code) = PlatformWorkspaceTaskOps::load_workspace_task(state, task_code)?;
+    if task.archived_at.is_some() {
+        return Err("Archived task cannot be resumed".into());
+    }
+    if task.status == CLOSED_STATUS_CODE {
+        return Err("Closed task does not need resume".into());
+    }
+    let executions = state
+        .tasks
+        .list_task_executions(&task.task_code, 1, 5)
+        .map_err(|error| format!("Failed to read task executions: {error:?}"))?
+        .records;
+    let session_code = task
+        .work_session_code
+        .clone()
+        .or_else(|| {
+            executions
+                .first()
+                .and_then(|record| record.session_code.clone())
+        })
+        .ok_or_else(|| {
+            "Task has no execution session yet; call assistant_workspace_task_execute instead"
+                .to_owned()
+        })?;
+    if state
+        .active_runs
+        .snapshot(&session_code)
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        return Err(format!(
+            "Task `{task_code}` session `{session_code}` is already actively running"
+        ));
+    }
+
+    let session = state
+        .chats
+        .get_session(&session_code)
+        .map_err(|error| format!("Task session `{session_code}` not accessible: {error:?}"))?;
+    if session.status != crate::domain::chat::ChatSessionStatus::Active {
+        return Err(format!(
+            "Task session `{session_code}` is archived; execute the task to create a fresh session"
+        ));
+    }
+
+    // Close any orphaned Running execution records left behind by a crash/restart.
+    for exec in executions
+        .iter()
+        .filter(|record| record.status == TaskExecutionStatus::Running)
+    {
+        let _ = state.tasks.finish_task_execution(
+            &task.task_code,
+            &exec.execution_code,
+            TaskExecutionStatus::Failed,
+            Some("Interrupted before completion; recovered by PersonAI".into()),
+        );
+    }
+
+    let resume_entries: Vec<ChatResumeEntry> = answers
+        .into_iter()
+        .map(|answer| ChatResumeEntry {
+            interrupt_id: answer.interaction_id,
+            status: "answered".into(),
+            payload: answer.value,
+        })
+        .collect();
+    let goal_resume = if resume_entries.is_empty() {
+        state
+            .short_term_memory
+            .get_active_goal(&session_code)
+            .ok()
+            .flatten()
+            .filter(|view| view.goal.status == "PAUSED")
+            .map(|view| (view.goal.goal_code, view.goal.revision as u64))
+    } else {
+        None
+    };
+    let content = if resume_entries.is_empty() {
+        Some(message.unwrap_or_else(|| {
+            if goal_resume.is_some() {
+                tron_i18n::t!("tron.chat.goal_resume_prompt", locale = locale).into_owned()
+            } else {
+                tron_i18n::t!(
+                    "agent_runtime.assistant.heartbeat.workspace_task_resume_prompt",
+                    locale = locale
+                )
+                .into_owned()
+            }
+        }))
+    } else {
+        message
+    };
+
+    let run_code = generate_agent_run_code();
+    let model_selection = task
+        .model_code
+        .as_deref()
+        .is_none_or(|code| code.trim().is_empty() || code == "PERSON_AI:ROUTE:ChatAuto")
+        .then(ModelSelection::auto);
+    let request = SendChatMessageCommand {
+        annotations: Vec::new(),
+        requested_skills: Vec::new(),
+        a2ui_action_id: None,
+        a2ui_metadata: None,
+        run_code: Some(run_code.clone()),
+        content,
+        workspace_code: Some(workspace_code),
+        task_code: Some(task.task_code.clone()),
+        agent_code: session
+            .agent_code
+            .clone()
+            .or_else(|| Some(task.agent_code.clone())),
+        model_selection,
+        model_code: task.model_code.clone(),
+        system_model_id: task.model_code.clone(),
+        reasoning_effort: None,
+        page_context: None,
+        navigation_domain_code: None,
+        limits: None,
+        tools: Vec::new(),
+        attachments: Vec::new(),
+        client_capabilities: Some(ChatClientCapabilities {
+            user_input_requests: true,
+            ..Default::default()
+        }),
+        resume: resume_entries,
+        message_sender_override: Some(state.assistants.message_sender(assistant_code)),
+    };
+
+    dispatch_workspace_task_run(
+        state,
+        &task.task_code,
+        &session,
+        request,
+        user_code.to_owned(),
+        locale.to_owned(),
+        goal_resume,
+    )
+    .await?;
+
+    Ok((session_code, run_code))
 }
 
 async fn dispatch_workspace_task_run(
@@ -510,6 +545,7 @@ async fn dispatch_workspace_task_run(
     request: SendChatMessageCommand,
     user_code: String,
     locale: String,
+    goal_resume: Option<(String, u64)>,
 ) -> Result<(), String> {
     let session_code = session.session_code.clone();
     let run_code = request
@@ -560,13 +596,17 @@ async fn dispatch_workspace_task_run(
     let presentation = state.agent_presentation.clone();
     let agent_service = PlatformWorkspaceTaskOps::build_workspace_agent_service(state)
         .with_auto_model_route(prepared_model.auto_route, prepared_model.auto_router);
+    let agent_service = match tasks.get_task(task_code).ok().map(|task| task.timezone) {
+        Some(time_zone) => agent_service.with_time_zone(time_zone),
+        None => agent_service,
+    };
     let task_code_owned = task_code.to_owned();
     let session_code_for_task = session_code.clone();
     let run_code_for_task = run_code.clone();
     let (admitted, admission) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
         let result = chats
-            .send_background_message(
+            .send_background_goal_message(
                 &session_code_for_task,
                 request,
                 SendMessageContext {
@@ -578,6 +618,7 @@ async fn dispatch_workspace_task_run(
                 },
                 &presentation,
                 Some(admitted),
+                goal_resume,
             )
             .await;
         let completion = match &result {
@@ -654,14 +695,21 @@ fn task_execution_runtime_values(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .unwrap_or("None");
+    let due_line = task
+        .due_at
+        .and_then(|ms| crate::shared::time::format_millis_in_time_zone(ms, &task.timezone))
+        .map(|formatted| format!("\nDeadline: {formatted}"))
+        .unwrap_or_default();
     let task_context = format!(
-        "Task code: {}\nTitle: {}\nType: {:?}\nStatus: {:?}\nPriority: {:?}\nProgress: {}%\nSource type: {:?}\nSource URL: {}\n\nDescription:\n{}",
+        "Task code: {}\nTitle: {}\nType: {:?}\nStatus: {:?}\nPriority: {:?}\nProgress: {}%\nTimezone: {}{}\nSource type: {:?}\nSource URL: {}\n\nDescription:\n{}",
         task.task_code,
         task.title,
         task.task_type,
         execution_status,
         task.priority,
         task.progress,
+        task.timezone,
+        due_line,
         task.source_type,
         source_url,
         description,

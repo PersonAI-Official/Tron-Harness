@@ -20,7 +20,7 @@ function normalizeAssistantSession(value: AssistantSessionResponse): AssistantSe
 }
 export interface AssistantTask {
   taskCode: string; title: string; status: string;
-  ownerAssistantCode: string; dueAt: number | null; nextFollowupAt: number | null;
+  ownerAssistantCode: string; dueAt: number | null; timezone: string; nextFollowupAt: number | null;
   plannedStartAt: number | null; workSessionCode: string | null; updatedAt: string;
 }
 export interface AssistantTaskDetail extends AssistantTask {
@@ -38,8 +38,8 @@ export const resolveAssistantSession = (assistantCode: string) => requestApi<Ass
 export const listAssistantSessions = (assistantCode: string, signal?: AbortSignal) => requestApi<AssistantSessionResponse[]>("GET /api/v1/assistants/{assistantCode}/sessions", { pathParams: { assistantCode }, signal }).then(items => items.map(normalizeAssistantSession));
 export const listAssistantTasks = (assistantCode: string, signal?: AbortSignal) => requestApi<{ records: AssistantTask[] }>("GET /api/v1/tasks", { queryParams: { ownerAssistantCode: assistantCode, size: 200 }, signal }).then(page => page.records);
 export const getAssistantTask = (taskCode: string, signal?: AbortSignal) => requestApi<AssistantTaskDetail>("GET /api/v1/tasks/{taskCode}", { pathParams: { taskCode }, signal });
-export const createAssistantTask = (assistantCode: string, body: { description: string; dueAt: number | null }) => requestApi<AssistantTask>("POST /api/v1/tasks", { body: { workspaceCode: null, ownerAssistantCode: assistantCode, title: body.description.split("\n")[0].slice(0, 100), description: body.description, dueAt: body.dueAt, priority: "Medium", taskType: "General", sourceType: "Internal", assigneeUserCodes: [], agentCodes: [] } });
-export const updateAssistantTask = (_assistantCode: string, taskCode: string, body: { description?: string; dueAt?: number | null }) => requestApi<AssistantTask>("PATCH /api/v1/tasks/{taskCode}", { pathParams: { taskCode }, body: { ...body, ...(body.description ? { title: body.description.split("\n")[0].slice(0, 100) } : {}) } });
+export const createAssistantTask = (assistantCode: string, body: { description: string; dueAt: number | null; timezone?: string }) => requestApi<AssistantTask>("POST /api/v1/tasks", { body: { workspaceCode: null, ownerAssistantCode: assistantCode, title: body.description.split("\n")[0].slice(0, 100), description: body.description, dueAt: body.dueAt, timezone: body.timezone, priority: "Medium", taskType: "General", sourceType: "Internal", assigneeUserCodes: [], agentCodes: [] } });
+export const updateAssistantTask = (_assistantCode: string, taskCode: string, body: { description?: string; dueAt?: number | null; timezone?: string }) => requestApi<AssistantTask>("PATCH /api/v1/tasks/{taskCode}", { pathParams: { taskCode }, body: { ...body, ...(body.description ? { title: body.description.split("\n")[0].slice(0, 100) } : {}) } });
 export const cancelAssistantTask = (assistantCode: string, taskCode: string) => requestApi<void>("POST /api/v1/assistants/{assistantCode}/tasks/{taskCode}/cancel", { pathParams: { assistantCode, taskCode } });
 export const listAssistantEvents = (assistantCode: string, signal?: AbortSignal) => requestApi<AssistantEvent[]>("GET /api/v1/assistants/{assistantCode}/events", { pathParams: { assistantCode }, signal });
 

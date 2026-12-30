@@ -403,6 +403,7 @@ impl AssistantRepository for SqliteAssistantRepository {
             super::agent_management_repository::delete_platform_internal_agent_records(&tx, &code)
                 .map_err(storage)?;
             tx.execute("DELETE FROM assistant_heartbeat_check_states WHERE assistant_code=?1", [&code]).map_err(storage)?;
+            tx.execute("DELETE FROM assistant_session_recovery_states WHERE assistant_code=?1", [&code]).map_err(storage)?;
             tx.execute("DELETE FROM assistant_events WHERE assistant_code=?1", [&code]).map_err(storage)?;
             tx.execute("DELETE FROM assistant_sessions WHERE assistant_code=?1", [&code]).map_err(storage)?;
             tx.execute("DELETE FROM assistant_souls WHERE assistant_code=?1", [&code]).map_err(storage)?;
@@ -619,7 +620,7 @@ impl AssistantRepository for SqliteAssistantRepository {
     }
     fn claim(&mut self, now: i64, lease_ms: i64) -> Result<Option<AssistantEvent>, AssistantError> {
         self.call(move|c|{let tx=business_transaction(c,rusqlite::TransactionBehavior::Immediate).map_err(storage)?;
- let json:Option<String>=tx.query_row("SELECT e.record_json FROM assistant_events e JOIN assistants d USING(assistant_code) WHERE (d.enabled=1 OR e.source='UserMessage') AND e.available_at<=?1 AND (e.status='Queued' OR (e.status='Running' AND e.lease_until<?1)) AND NOT EXISTS(SELECT 1 FROM assistant_events busy WHERE busy.session_code=e.session_code AND e.session_code IS NOT NULL AND ((busy.status='Running' AND busy.lease_until>=?1) OR (busy.status='AwaitingInput' AND e.source!='UserMessage'))) AND NOT EXISTS(SELECT 1 FROM assistant_events busy WHERE d.kind='Memory' AND e.source!='UserMessage' AND busy.assistant_code=e.assistant_code AND busy.event_id!=e.event_id AND busy.status='Running' AND busy.lease_until>=?1 AND busy.source!='UserMessage') ORDER BY e.available_at,e.event_id LIMIT 1",[now],|r|r.get(0)).optional().map_err(storage)?;
+ let json:Option<String>=tx.query_row("SELECT e.record_json FROM assistant_events e JOIN assistants d USING(assistant_code) WHERE (d.enabled=1 OR e.source='UserMessage') AND e.available_at<=?1 AND (e.status='Queued' OR (e.status='Running' AND e.lease_until<?1)) AND NOT EXISTS(SELECT 1 FROM assistant_events busy WHERE busy.session_code=e.session_code AND e.session_code IS NOT NULL AND ((busy.status='Running' AND busy.lease_until>=?1) OR (busy.status='AwaitingInput' AND e.source!='UserMessage'))) AND NOT EXISTS(SELECT 1 FROM assistant_events busy WHERE e.source='Heartbeat' AND busy.source='Heartbeat' AND busy.assistant_code=e.assistant_code AND busy.event_id!=e.event_id AND busy.status='Running' AND busy.lease_until>=?1) AND NOT EXISTS(SELECT 1 FROM assistant_events busy WHERE d.kind='Memory' AND e.source!='UserMessage' AND busy.assistant_code=e.assistant_code AND busy.event_id!=e.event_id AND busy.status='Running' AND busy.lease_until>=?1 AND busy.source!='UserMessage') ORDER BY e.available_at,e.event_id LIMIT 1",[now],|r|r.get(0)).optional().map_err(storage)?;
  let Some(json)=json else {return Ok(None)};let mut e:AssistantEvent=decode(json)?;e.status=AssistantEventStatus::Running;e.lease_token=Some(eliteforge_agent_core::SessionRecord::new("").id);e.lease_until=Some(now+lease_ms.max(1000));e.attempts+=1;
  tx.execute("UPDATE assistant_events SET status='Running',lease_until=?2,lease_token=?3,attempts=?4,record_json=?5 WHERE event_id=?1",params![e.event_id,e.lease_until,e.lease_token,e.attempts,encode(&e)?]).map_err(storage)?;tx.commit().map_err(storage)?;Ok(Some(e))})
     }
@@ -1260,6 +1261,137 @@ tx.commit().map_err(storage)})
             tx.commit().map_err(storage)
         })
     }
+    fn get_session_recovery_state(
+        &mut self,
+        target_kind: SessionRecoveryTargetKind,
+        target_id: &str,
+    ) -> Result<Option<SessionRecoveryState>, AssistantError> {
+        let kind = target_kind.as_storage_str().to_owned();
+        let target_id = target_id.to_owned();
+        self.call(move |connection| {
+            connection
+                .query_row(
+                    "SELECT target_kind, target_id, assistant_code, origin_failed_run_id,
+                            last_failed_run_id, last_recovery_run_id, attempt_count,
+                            first_failed_at, last_attempt_at, next_retry_at,
+                            last_error, exhausted_at, updated_at
+                     FROM assistant_session_recovery_states
+                     WHERE target_kind = ?1 AND target_id = ?2",
+                    params![kind, target_id],
+                    row_to_session_recovery_state,
+                )
+                .optional()
+                .map_err(storage)
+        })
+    }
+    fn save_session_recovery_state(
+        &mut self,
+        state: &SessionRecoveryState,
+    ) -> Result<(), AssistantError> {
+        let state = state.clone();
+        self.call(move |connection| {
+            let tx = business_transaction(connection, rusqlite::TransactionBehavior::Immediate)
+                .map_err(storage)?;
+            tx.execute(
+                "INSERT INTO assistant_session_recovery_states (
+                     target_kind, target_id, assistant_code, origin_failed_run_id,
+                     last_failed_run_id, last_recovery_run_id, attempt_count,
+                     first_failed_at, last_attempt_at, next_retry_at,
+                     last_error, exhausted_at, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                 ON CONFLICT(target_kind, target_id) DO UPDATE SET
+                     assistant_code = excluded.assistant_code,
+                     origin_failed_run_id = excluded.origin_failed_run_id,
+                     last_failed_run_id = excluded.last_failed_run_id,
+                     last_recovery_run_id = excluded.last_recovery_run_id,
+                     attempt_count = excluded.attempt_count,
+                     first_failed_at = excluded.first_failed_at,
+                     last_attempt_at = excluded.last_attempt_at,
+                     next_retry_at = excluded.next_retry_at,
+                     last_error = excluded.last_error,
+                     exhausted_at = excluded.exhausted_at,
+                     updated_at = excluded.updated_at",
+                params![
+                    state.target_kind.as_storage_str(),
+                    state.target_id,
+                    state.assistant_code,
+                    state.origin_failed_run_id,
+                    state.last_failed_run_id,
+                    state.last_recovery_run_id,
+                    i64::from(state.attempt_count),
+                    state.first_failed_at,
+                    state.last_attempt_at,
+                    state.next_retry_at,
+                    state.last_error,
+                    state.exhausted_at,
+                    state.updated_at,
+                ],
+            )
+            .map_err(storage)?;
+            tx.commit().map_err(storage)
+        })
+    }
+    fn delete_session_recovery_state(
+        &mut self,
+        target_kind: SessionRecoveryTargetKind,
+        target_id: &str,
+    ) -> Result<(), AssistantError> {
+        let kind = target_kind.as_storage_str().to_owned();
+        let target_id = target_id.to_owned();
+        self.call(move |connection| {
+            connection
+                .execute(
+                    "DELETE FROM assistant_session_recovery_states WHERE target_kind = ?1 AND target_id = ?2",
+                    params![kind, target_id],
+                )
+                .map_err(storage)?;
+            Ok(())
+        })
+    }
+    fn prune_session_recovery_states(
+        &mut self,
+        older_than_ms: i64,
+    ) -> Result<usize, AssistantError> {
+        self.call(move |connection| {
+            connection
+                .execute(
+                    "DELETE FROM assistant_session_recovery_states WHERE updated_at < ?1",
+                    [older_than_ms],
+                )
+                .map_err(storage)
+        })
+    }
+}
+
+fn row_to_session_recovery_state(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<SessionRecoveryState> {
+    let kind_raw: String = row.get(0)?;
+    let target_kind = SessionRecoveryTargetKind::from_storage_str(&kind_raw).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(
+            0,
+            rusqlite::types::Type::Text,
+            Box::new(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("unknown SessionRecoveryTargetKind: {kind_raw}"),
+            )),
+        )
+    })?;
+    Ok(SessionRecoveryState {
+        target_kind,
+        target_id: row.get(1)?,
+        assistant_code: row.get(2)?,
+        origin_failed_run_id: row.get(3)?,
+        last_failed_run_id: row.get(4)?,
+        last_recovery_run_id: row.get(5)?,
+        attempt_count: u32::try_from(row.get::<_, i64>(6)?.max(0)).unwrap_or(0),
+        first_failed_at: row.get(7)?,
+        last_attempt_at: row.get(8)?,
+        next_retry_at: row.get(9)?,
+        last_error: row.get(10)?,
+        exhausted_at: row.get(11)?,
+        updated_at: row.get(12)?,
+    })
 }
 
 impl SqliteAssistantRepository {

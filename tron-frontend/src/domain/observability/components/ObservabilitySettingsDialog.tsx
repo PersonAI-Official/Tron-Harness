@@ -163,10 +163,7 @@ export function ObservabilitySettingsDialog() {
           onSubmit={(event) => void handleSubmit(event)}
           className="space-y-5"
         >
-          <section className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--color-on-surface-variant)]">
-              {t("settingsCollectionTitle")}
-            </h3>
+          <section>
             <div className="divide-y divide-[var(--color-outline-variant)] rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)]">
               <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3">
                 <div className="flex items-center gap-1.5 text-sm font-medium">
@@ -198,20 +195,7 @@ export function ObservabilitySettingsDialog() {
             </div>
           </section>
 
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--color-on-surface-variant)]">
-                {t("settingsRetentionTitle")}
-              </h3>
-              {dbBytes != null && (
-                <span className="text-xs tabular-nums text-[var(--color-on-surface-variant)]">
-                  {t("settingsCurrentUsage", {
-                    size: formatBytes(dbBytes, formatNumber),
-                  })}
-                </span>
-              )}
-            </div>
-
+          <section>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field invalid={traceRetentionInvalid} className="gap-1.5">
                 <FieldLabel className="gap-1.5 text-xs sm:text-xs">
@@ -289,18 +273,29 @@ export function ObservabilitySettingsDialog() {
             </div>
           </section>
 
-          <DialogFooter className="-mx-6 -mb-6 px-6 py-4">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={save.isPending}
-              onClick={() => setOpen(false)}
-            >
-              {t("resetCancel")}
-            </Button>
-            <Button type="submit" disabled={invalid || query.isLoading || save.isPending}>
-              {save.isPending ? t("settingsSaving") : t("settingsSave")}
-            </Button>
+          <DialogFooter className="-mx-6 -mb-6 items-center px-6 py-4 sm:justify-between">
+            {dbBytes != null ? (
+              <span className="text-xs tabular-nums text-[var(--color-on-surface-variant)]">
+                {t("settingsCurrentUsage", {
+                  size: formatBytes(dbBytes, formatNumber),
+                })}
+              </span>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={save.isPending}
+                onClick={() => setOpen(false)}
+              >
+                {t("resetCancel")}
+              </Button>
+              <Button type="submit" disabled={invalid || query.isLoading || save.isPending}>
+                {save.isPending ? t("settingsSaving") : t("settingsSave")}
+              </Button>
+            </div>
           </DialogFooter>
         </form>
       </DialogContent>
