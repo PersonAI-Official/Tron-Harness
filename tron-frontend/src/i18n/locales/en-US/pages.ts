@@ -2952,9 +2952,11 @@ export const pages = {
     },
     "categoryNames": {
         "automation": "Automation",
+        "avatars": "Avatars",
         "development": "Development",
         "knowledge": "Knowledge",
         "productivity": "Productivity",
+        "themes": "Themes",
         "tools": "Tools",
         "platform services": "Platform services",
         "agent collaboration": "Agent collaboration",

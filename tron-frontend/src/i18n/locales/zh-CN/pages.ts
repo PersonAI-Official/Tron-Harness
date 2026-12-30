@@ -2879,9 +2879,11 @@ export const pages = {
     },
     "categoryNames": {
         "automation": "自动化",
+        "avatars": "头像",
         "development": "开发",
         "knowledge": "知识",
         "productivity": "效率",
+        "themes": "主题",
         "tools": "工具",
         "platform services": "平台服务",
         "agent collaboration": "智能体协作",
