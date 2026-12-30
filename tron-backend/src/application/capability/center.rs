@@ -47,6 +47,7 @@ pub struct CenterPack {
     pub version: String,
     pub source: String,
     pub category: Option<String>,
+    pub categories: Vec<String>,
     pub installed_version: Option<String>,
     pub enabled: bool,
     /// Enabled pack skills that currently have no enabled agent grant.
@@ -101,6 +102,7 @@ impl CenterPack {
             version: latest.version.clone(),
             source: pack.source.clone(),
             category: pack.category.clone(),
+            categories: pack.categories.clone(),
             installed_version: local.map(|p| p.version.clone()),
             enabled: local.is_some_and(|p| p.effective),
             unassigned_skill_count: local.map_or(0, |p| p.unassigned_skill_count),
@@ -142,6 +144,7 @@ impl CenterPack {
             version: detail.version.clone(),
             source: detail.source.clone(),
             category: detail.category.clone(),
+            categories: detail.categories.clone(),
             installed_version: local.map(|p| p.version.clone()),
             enabled: local.is_some_and(|p| p.effective),
             unassigned_skill_count: local.map_or(0, |p| p.unassigned_skill_count),
@@ -184,7 +187,8 @@ impl CenterPack {
             author: pack.provider,
             version: pack.version.clone(),
             source: if builtin { "official" } else { "local" }.into(),
-            category: pack.category,
+            category: pack.category.clone(),
+            categories: pack.category.into_iter().collect(),
             installed_version: Some(pack.version),
             enabled: pack.effective,
             unassigned_skill_count: pack.unassigned_skill_count,
@@ -423,7 +427,9 @@ pub async fn page(
             && query
                 .category
                 .as_ref()
-                .is_none_or(|c| r.category.as_ref() == Some(c))
+                .is_none_or(|c| {
+                    r.categories.iter().any(|item| item == c) || r.category.as_ref() == Some(c)
+                })
             && (keyword.is_empty()
                 || format!("{} {} {} {}", r.pack_id, r.name, r.description, r.author)
                     .to_lowercase()
@@ -462,6 +468,11 @@ pub async fn categories(
             }
         }
         for pack in &outcome.index.packs {
+            for category in &pack.categories {
+                if !categories.contains(category) {
+                    categories.push(category.clone());
+                }
+            }
             if let Some(category) = &pack.category
                 && !categories.contains(category)
             {

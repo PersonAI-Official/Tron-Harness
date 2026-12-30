@@ -247,13 +247,18 @@ export function CapabilityCenterList({
                         )}
                       </Badge>
                     )}
-                    {pack.category && (
-                      <Badge variant="outline">
-                        {t(`capabilityCenter.categoryNames.${pack.category}`, {
-                          defaultValue: pack.category,
+                    {(pack.categories?.length
+                      ? pack.categories
+                      : pack.category
+                        ? [pack.category]
+                        : []
+                    ).map((cat) => (
+                      <Badge key={cat} variant="outline">
+                        {t(`capabilityCenter.categoryNames.${cat}`, {
+                          defaultValue: cat,
                         })}
                       </Badge>
-                    )}
+                    ))}
                   </div>
                 </div>
               </div>

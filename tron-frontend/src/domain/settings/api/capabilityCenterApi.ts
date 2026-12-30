@@ -39,6 +39,7 @@ export interface CenterPack {
   version: string;
   source: string;
   category: string | null;
+  categories?: string[];
   installedVersion: string | null;
   enabled: boolean;
   lastError: string | null;

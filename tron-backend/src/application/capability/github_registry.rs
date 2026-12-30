@@ -200,6 +200,8 @@ pub struct RegistryPack {
     pub repo_url: String,
     pub source: String,
     pub category: Option<String>,
+    #[serde(default)]
+    pub categories: Vec<String>,
     pub author: String,
     pub stars: Option<u64>,
     pub readme_url: Option<String>,
@@ -238,6 +240,7 @@ pub struct ResolvedReleaseDetail {
     pub version: String,
     pub source: String,
     pub category: Option<String>,
+    pub categories: Vec<String>,
     pub stars: Option<u64>,
     pub repo_url: String,
     pub file_size: u64,
@@ -885,6 +888,7 @@ impl GitHubCapabilityRegistry {
             version: release.version.clone(),
             source: pack.source.clone(),
             category: pack.category.clone(),
+            categories: pack.categories.clone(),
             stars: pack.stars,
             repo_url: pack.repo_url.clone(),
             file_size: release.file_size,
@@ -1242,6 +1246,7 @@ impl GitHubCapabilityRegistry {
             version: extracted.manifest.version.to_string(),
             source: "third_party".into(),
             category: None,
+            categories: Vec::new(),
             stars: repo_meta.as_ref().and_then(|m| m.stars),
             repo_url: format!("https://github.com/{repo}"),
             file_size,
@@ -1747,6 +1752,8 @@ struct RawRegistryPack {
     #[serde(default)]
     category: Option<String>,
     #[serde(default)]
+    categories: Vec<String>,
+    #[serde(default)]
     author: String,
     #[serde(default)]
     stars: Option<u64>,
@@ -1784,6 +1791,29 @@ struct RawRegistryRelease {
     #[serde(default)]
     platforms: Option<Vec<PlatformTarget>>,
     manifest: serde_json::Value,
+}
+
+fn normalize_pack_categories(
+    raw_category: Option<String>,
+    raw_categories: Vec<String>,
+) -> (Option<String>, Vec<String>) {
+    let mut categories = Vec::new();
+    for item in raw_categories {
+        let trimmed = item.trim();
+        if !trimmed.is_empty() && !categories.iter().any(|existing: &String| existing == trimmed) {
+            categories.push(trimmed.to_owned());
+        }
+    }
+    let category = raw_category
+        .map(|c| c.trim().to_owned())
+        .filter(|c| !c.is_empty());
+    if let Some(ref primary) = category
+        && !categories.iter().any(|existing| existing == primary)
+    {
+        categories.insert(0, primary.clone());
+    }
+    let primary = category.or_else(|| categories.first().cloned());
+    (primary, categories)
 }
 
 fn parse_and_validate_index(bytes: &[u8]) -> Result<RegistryIndex, CapabilityCenterError> {
@@ -1918,10 +1948,8 @@ fn parse_and_validate_index(bytes: &[u8]) -> Result<RegistryIndex, CapabilityCen
         } else {
             raw_pack.author.trim().to_owned()
         };
-        let category = raw_pack
-            .category
-            .map(|c| c.trim().to_owned())
-            .filter(|c| !c.is_empty());
+        let (category, categories) =
+            normalize_pack_categories(raw_pack.category, raw_pack.categories);
 
         packs.push(RegistryPack {
             pack_id: raw_pack.pack_id,
@@ -1931,6 +1959,7 @@ fn parse_and_validate_index(bytes: &[u8]) -> Result<RegistryIndex, CapabilityCen
             repo,
             source: raw_pack.source,
             category,
+            categories,
             author,
             stars: raw_pack.stars,
             readme_url,
