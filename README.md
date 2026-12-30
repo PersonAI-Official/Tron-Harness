@@ -172,59 +172,9 @@ Background work requires the backend to stay running and uses configured models 
 
 ## Contributing
 
-Tron is a single repository built with **Rust + React + Electron**; agent execution is powered by the [EliteForge Agent Framework](https://gitee.com/person-ai/eliteforge-agent-framework). The frontend handles interaction, the backend carries business logic and agent execution, and Electron manages desktop windows and the backend environment.
+We welcome contributions of all kinds—including code, documentation, capability packs, and work created together with agents.
 
-```text
-Tron/
-├─ tron-frontend/       React + TypeScript interface and chat component packages
-├─ tron-backend/        Rust services, business logic, and agent runtime integration
-│  ├─ crates/           Tron native capability packs
-│  └─ examples/         Capability pack examples
-├─ electron/            Desktop shell, WSL2 connection, and installer configuration
-├─ scripts/             Version sync and WSL build scripts
-└─ Makefile             Entry points for install, run, check, and build
-```
-
-Start with [AGENTS.md](AGENTS.md) and read the development conventions in the directories you modify. For details, see the [frontend stack](tron-frontend/docs/前端技术栈.md) and the [backend stack](tron-backend/docs/后端技术栈.md).
-
-| Command | Purpose |
-| --- | --- |
-| `make help` | Show all common commands and parameters |
-| `make fe-check` | Type-check TypeScript and build the frontend |
-| `make be-check` | Compile-check the backend |
-| `make desktop-check` | Check desktop scripts and validate the existing WSL and update flows |
-| `make harness-capability-check` | Compile-check Tron's native capability packs |
-| `make version-check` | Check that component versions are consistent |
-| `make openapi` | Export the OpenAPI description |
-
-<details>
-<summary>Build caches and cleanup</summary>
-
-By default, the Makefile keeps user-level build caches in `~/rust-cache/sccache` and `~/rust-cache/ccache`, or `%USERPROFILE%/rust-cache/` on Windows. Override the root with `RUST_CACHE_DIR`, or set `SCCACHE_DIR` and `CCACHE_DIR` separately.
-
-When `sccache` is installed, Makefile builds enable it automatically. Direct Cargo commands remain controlled by the caller: export `RUSTC_WRAPPER=sccache` and `SCCACHE_DIR` when they should use the same cache.
-
-Cargo artifacts live in `tron-backend/target`; frontend workspace packages are cached by Turbo. `make be-clean-package` cleans only backend crate build artifacts; `make fe-clean`, `make web-clean`, and `make desktop-clean` clean their respective outputs. `make clean` cleans everything and also removes Tron temporary files and desktop dependencies; these commands keep user-level build caches as well as the frontend `.turbo` directory and workspace package `dist` outputs.
-
-</details>
-
-<details>
-<summary>Publishing desktop installers and the WSL2 backend</summary>
-
-Versions are managed centrally in `version.properties`; update them with `make version VERSION=x.y.z`. Pull requests and pushes to `main` or `master` trigger CI; running the GitHub Actions `Build packages` workflow manually builds installers and the x86_64 WSL backend.
-
-After pushing a `v<version>` tag that matches the repository version, the workflow creates a draft Release once the build succeeds and generates a SHA-256 manifest. Review the artifacts before publishing the draft. macOS packages currently use ad-hoc signing; configure proper signing and notarization before public distribution.
-
-The Windows desktop app uses the Person-AI version service for its first WSL download. After building with `make be-build-wsl WSL_ARCH=all`, upload the backend binaries under `output/wsl2/<version>/<Rust target>/` to the corresponding Tron product version and register the package types:
-
-| Distribution | x86_64 | ARM64 |
-| --- | --- | --- |
-| Ubuntu | `WSL_UBUNTU_X64` | `WSL_UBUNTU_ARM64` |
-| Debian | `WSL_DEBIAN_X64` | `WSL_DEBIAN_ARM64` |
-
-A binary for the same architecture can be registered as both an Ubuntu and a Debian package. The latest version returned by the version service must match the desktop version and include packages for the required platforms before the desktop app can complete its first installation.
-
-</details>
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) ([简体中文](CONTRIBUTING.zh-CN.md)) for the repository layout, development setup, common commands, PR workflow, build caches, and release process. Before making changes, also review [AGENTS.md](AGENTS.md) and the nested conventions in the directories you modify.
 
 ## License
 

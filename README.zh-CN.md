@@ -171,59 +171,9 @@ flowchart LR
 
 ## 参与开发
 
-Tron 使用 **Rust + React + Electron** 单仓库结构，Agent 运行能力基于 [EliteForge Agent Framework](https://gitee.com/person-ai/eliteforge-agent-framework)。前端负责交互，后端承载业务与 Agent 执行，Electron 管理桌面窗口和后端环境。
+欢迎各种形式的贡献，包括代码、文档、能力包，以及与智能体协作完成的改进。
 
-```text
-Tron/
-├─ tron-frontend/       React + TypeScript 界面与聊天组件包
-├─ tron-backend/        Rust 服务、业务逻辑与 Agent 运行集成
-│  ├─ crates/           Tron 原生能力包
-│  └─ examples/         能力包示例
-├─ electron/            桌面壳、WSL2 连接与安装包配置
-├─ scripts/             版本同步与 WSL 构建脚本
-└─ Makefile             安装、运行、检查与构建入口
-```
-
-从 [AGENTS.md](AGENTS.md) 开始，并阅读所修改目录下的开发约定。前后端说明分别见[前端技术栈](tron-frontend/docs/前端技术栈.md)和[后端技术栈](tron-backend/docs/后端技术栈.md)。
-
-| 命令 | 用途 |
-| --- | --- |
-| `make help` | 查看全部常用命令与参数 |
-| `make fe-check` | 检查 TypeScript 并构建前端 |
-| `make be-check` | 编译检查后端 |
-| `make desktop-check` | 检查桌面脚本及已有 WSL、更新流程验证 |
-| `make harness-capability-check` | 编译检查 Tron 原生能力包 |
-| `make version-check` | 检查各组件版本是否一致 |
-| `make openapi` | 导出 OpenAPI 描述 |
-
-<details>
-<summary>构建缓存与清理</summary>
-
-Makefile 默认将用户级编译缓存放在 `~/rust-cache/sccache` 和 `~/rust-cache/ccache`，Windows 对应 `%USERPROFILE%/rust-cache/`。可用 `RUST_CACHE_DIR` 覆盖根目录，或分别设置 `SCCACHE_DIR`、`CCACHE_DIR`。
-
-安装了 `sccache` 时，Makefile 构建会自动启用它。直接执行 Cargo 时由调用方控制；如果也要使用同一缓存，请设置 `RUSTC_WRAPPER=sccache` 和 `SCCACHE_DIR`。
-
-Cargo 产物位于 `tron-backend/target`；前端工作区包由 Turbo 缓存。`make be-clean-package` 仅清理后端 crate 构建产物；`make fe-clean`、`make web-clean`、`make desktop-clean` 分别清理对应产物。`make clean` 执行全部清理，并会清理 Tron 临时文件、桌面依赖；这些命令保留用户级编译缓存以及前端 `.turbo` 和工作区包 `dist`。
-
-</details>
-
-<details>
-<summary>发布桌面安装包与 WSL2 后端</summary>
-
-版本由 `version.properties` 统一管理，使用 `make version VERSION=x.y.z` 更新。PR 以及推送到 `main`、`master` 会触发 CI；手动运行 GitHub Actions 的 `Build packages` 可构建安装包与 x86_64 WSL 后端。
-
-推送与仓库版本一致的 `v<版本号>` 标签后，工作流会在构建成功后创建 Release 草稿，并生成 SHA-256 清单。检查产物后再发布草稿。macOS 包当前使用 ad-hoc 签名，公开分发前需配置正式签名与公证。
-
-Windows 桌面的 WSL 首次下载使用 Person-AI 版本服务。构建 `make be-build-wsl WSL_ARCH=all` 后，将 `output/wsl2/<版本>/<Rust target>/` 中的后端二进制上传至对应 Tron 产品版本，并登记安装包类型：
-
-| 发行版 | x86_64 | ARM64 |
-| --- | --- | --- |
-| Ubuntu | `WSL_UBUNTU_X64` | `WSL_UBUNTU_ARM64` |
-| Debian | `WSL_DEBIAN_X64` | `WSL_DEBIAN_ARM64` |
-
-同架构二进制可分别登记为 Ubuntu、Debian 包。版本服务返回的最新版本必须与桌面版本一致，并包含所需平台的包，桌面才能完成首次安装。
-
-</details>
+仓库结构、开发环境准备、常用命令、PR 流程、构建缓存与发布流程请查阅 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)（[English](CONTRIBUTING.md)）。修改代码前，请同时阅读 [AGENTS.md](AGENTS.md) 及所修改目录下的开发约定。
 
 ## 许可证
 
