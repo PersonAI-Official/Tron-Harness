@@ -733,6 +733,7 @@ impl AppState {
         let skins = crate::application::skin::SkinService::new(Arc::new(
             crate::adapters::outbound::skin::FileSkinStore::new(skin_root),
         ));
+        skins.bind_pack_provider(agent_framework.pack_theme_provider());
         let disk_usage =
             crate::adapters::outbound::observability::disk_usage::LocalDiskUsage::new(&config);
         let session_imports = crate::application::session_import::SessionImportService::new(

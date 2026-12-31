@@ -321,7 +321,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     await refreshSkins();
   }
   async function uninstallSkin(id: string) {
-    if (mutation.current || builtins.some((skin) => skin.id === id)) return;
+    if (mutation.current || builtins.some((skin) => skin.id === id) || id.startsWith("pack:")) return;
     mutation.current = true;
     stopPreviewSkin();
     ++generation.current;

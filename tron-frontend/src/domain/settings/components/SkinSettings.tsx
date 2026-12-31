@@ -94,9 +94,12 @@ export function SkinSettings() {
           const surface = colors["--color-surface-container"] ?? (dark ? "#102017" : "#f1edec");
           const foreground = colors["--color-on-surface"] ?? (dark ? "#e4ffe8" : "#1c1b1b");
           const accent = colors["--color-primary"] ?? (dark ? "#5cff85" : "#000000");
-          const imported = !["default", "brand", "matrix"].includes(skin.id);
+          const imported = skin.source
+            ? skin.source === "imported"
+            : !["default", "brand", "matrix"].includes(skin.id) && !skin.id.startsWith("pack:");
           return <div key={skin.id} data-theme-anchor="card" className="relative min-w-0">
             <Button variant="outline" aria-label={label(skin)} aria-pressed={selected}
+              title={skin.providerName ? `${label(skin)} · ${skin.providerName}` : undefined}
               disabled={loading} onClick={() => void select(skin.id)}
               className="h-auto w-full min-w-0 flex-col items-stretch gap-0 overflow-hidden rounded-lg p-0 text-left aria-pressed:border-ring aria-pressed:ring-1 aria-pressed:ring-ring">
               <span className="flex h-28 gap-3 p-3" style={{ background, color: foreground }} aria-hidden="true">

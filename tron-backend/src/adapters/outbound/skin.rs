@@ -260,6 +260,35 @@ impl SkinStore for FileSkinStore {
         Ok(skins)
     }
 
+    fn get(&self, id: &str) -> Result<Skin, SkinError> {
+        let _guard = self.lock.lock().map_err(|_| SkinError::Storage)?;
+        self.initialize()?;
+        self.read_skin(id)
+    }
+
+    fn active_id(&self) -> Result<Option<String>, SkinError> {
+        let _guard = self.lock.lock().map_err(|_| SkinError::Storage)?;
+        self.initialize()?;
+        Ok(fs::read(self.root.join("active.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .and_then(|value| {
+                value
+                    .get("id")
+                    .and_then(|id| id.as_str())
+                    .map(str::to_owned)
+            }))
+    }
+
+    fn set_active_id(&self, id: &str) -> Result<(), SkinError> {
+        let _guard = self.lock.lock().map_err(|_| SkinError::Storage)?;
+        self.initialize()?;
+        atomic_write(
+            &self.root.join("active.json"),
+            &serde_json::to_vec(&serde_json::json!({"id": id})).map_err(|_| SkinError::Storage)?,
+        )
+    }
+
     fn active(&self) -> Result<Skin, SkinError> {
         let _guard = self.lock.lock().map_err(|_| SkinError::Storage)?;
         self.initialize()?;

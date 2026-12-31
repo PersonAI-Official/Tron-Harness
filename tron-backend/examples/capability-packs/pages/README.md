@@ -52,7 +52,7 @@ make capability-pages-example
 > `eliteforge-agent-framework/crates/framework/eliteforge-agent-capability-wasm-sdk`，
 > 自身带空的 `[workspace]` 表，不进入 Tron 的构建图。
 
-## WASM 后端工具（Tier 2b）
+## WASM 后端工具
 
 `wasm/pomodoro.wasm` 实现 `tron:capability@1.0.0` 的 `tool-provider`，在 WASM 线性内存中
 维护一份番茄钟状态机（`phase` `focus`/`break`、`running`、`remainingSeconds`、

@@ -950,6 +950,7 @@ pub struct ValidatedCapabilityPack {
     pub surfaces: usize,
     pub agents: usize,
     pub avatars: usize,
+    pub themes: usize,
     pub navigation_menus: usize,
 }
 
@@ -1030,6 +1031,7 @@ pub fn validate_capability_pack_dir(path: &Path) -> Result<ValidatedCapabilityPa
         .unwrap_or_default();
     let agents = super::host_agents::read_agent_infos(&root, &manifest)?;
     let avatars = super::host_avatars::validate_avatars_source(&root, &manifest)?;
+    let themes = super::host_themes::validate_themes_source(&root, &manifest)?;
     let navigation_menus =
         super::host_navigation::validate_navigation_source(&root, &manifest, &surfaces)?;
 
@@ -1039,6 +1041,7 @@ pub fn validate_capability_pack_dir(path: &Path) -> Result<ValidatedCapabilityPa
         surfaces: surfaces.len(),
         agents: agents.len(),
         avatars,
+        themes,
         navigation_menus,
     })
 }

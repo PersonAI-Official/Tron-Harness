@@ -376,6 +376,36 @@ impl PackContribution for PackAvatarContribution {
     }
 }
 
+/// Pack-declared appearance themes (`tron/themes.json`).
+struct PackThemeContribution;
+
+impl PackContribution for PackThemeContribution {
+    fn name(&self) -> &'static str {
+        "pack-themes"
+    }
+
+    fn validate_import(
+        &self,
+        _host: &FrameworkHost,
+        installed: &eliteforge_agent_capability_runtime::InstalledCapabilityPack,
+        _probe_backend: bool,
+    ) -> Result<(), String> {
+        super::host_themes::validate_pack_theme_import(&installed.path, &installed.manifest)
+    }
+
+    fn reconcile(
+        &self,
+        host: &FrameworkHost,
+        installed: &[eliteforge_agent_capability_runtime::InstalledCapabilityPack],
+    ) -> Result<(), String> {
+        super::host_themes::reconcile(host, installed)
+    }
+
+    fn cleanup(&self, host: &FrameworkHost, pack_id: &str, _ctx: &PackCleanupContext<'_>) {
+        host.0.pack_themes.remove_pack(pack_id);
+    }
+}
+
 /// Ordered pack lifecycle contributions.
 ///
 /// `reconcile` requires resource ownership before pack agents can bind skills;
@@ -383,6 +413,7 @@ impl PackContribution for PackAvatarContribution {
 pub(super) const PACK_CONTRIBUTIONS: &[&dyn PackContribution] = &[
     &CapabilityResourceContribution,
     &PackAvatarContribution,
+    &PackThemeContribution,
     &PackAgentContribution,
     &NavigationContribution,
     &SkillContribution,

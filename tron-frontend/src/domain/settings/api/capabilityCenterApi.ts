@@ -10,7 +10,7 @@ export type CenterStatus =
 
 export type PlatformScope = "universal" | "platform_specific";
 
-/** Tier 2a/2b/3 runtime declared by the pack manifest; older backends omit it. */
+/** Runtime kind (`declarative` / `wasm` / `native`) declared by the pack manifest; older backends omit it. */
 export type CapabilityRuntimeKind = "declarative" | "wasm" | "native";
 
 export type PackLifecycle = "system" | "builtin" | "external";

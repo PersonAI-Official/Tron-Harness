@@ -1,4 +1,4 @@
-use crate::domain::skin::Skin;
+use crate::application::skin::{SkinDescriptor, SkinSource};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -8,6 +8,11 @@ pub struct SkinVo {
     id: String,
     name: String,
     version: u32,
+    source: SkinSource,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider_name: Option<String>,
     variants: SkinVariantsVo,
     layout: BTreeMap<String, String>,
     resources: ResourceVo,
@@ -26,12 +31,16 @@ pub struct ResourceVo {
     css: Option<String>,
 }
 
-impl From<Skin> for SkinVo {
-    fn from(skin: Skin) -> Self {
+impl From<SkinDescriptor> for SkinVo {
+    fn from(descriptor: SkinDescriptor) -> Self {
+        let skin = descriptor.skin;
         Self {
             id: skin.id,
             name: skin.name,
             version: skin.version,
+            source: descriptor.source,
+            provider_id: descriptor.provider_id,
+            provider_name: descriptor.provider_name,
             variants: SkinVariantsVo {
                 light: skin.variants.light,
                 dark: skin.variants.dark,

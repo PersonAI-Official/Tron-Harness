@@ -93,6 +93,8 @@ pub(super) mod builtin_packs;
 pub(super) mod host_agents;
 #[path = "host_avatars.rs"]
 pub(super) mod host_avatars;
+#[path = "host_themes.rs"]
+pub(super) mod host_themes;
 #[path = "host_pack_contributions.rs"]
 mod host_pack_contributions;
 #[path = "host_pack_isolation.rs"]
@@ -185,6 +187,8 @@ struct Host {
     pack_event_hub: Arc<crate::application::capability::PackEventHub>,
     /// Active capability-pack-contributed agent avatars.
     pack_avatars: Arc<host_avatars::PackAvatarCatalog>,
+    /// Active capability-pack-contributed appearance themes.
+    pack_themes: Arc<host_themes::PackThemeCatalog>,
     /// Persisted capability surface host permission grants, bound from app bootstrap.
     surface_grants: OnceCell<crate::application::capability::CapabilitySurfaceGrantService>,
     /// Persistent Tier 3 sidecar `PageSession`s, one per active pack. Closed
@@ -2043,6 +2047,7 @@ impl FrameworkHost {
             capability_queue_notify: tokio::sync::Notify::new(),
             pack_event_hub: Arc::new(crate::application::capability::PackEventHub::new()),
             pack_avatars: Arc::new(host_avatars::PackAvatarCatalog::new()),
+            pack_themes: Arc::new(host_themes::PackThemeCatalog::new()),
             surface_grants: OnceCell::new(),
             surface_sidecar_sessions: Default::default(),
             surface_tool_pack_cache: Default::default(),
@@ -2127,6 +2132,7 @@ impl FrameworkHost {
             capability_queue_notify: tokio::sync::Notify::new(),
             pack_event_hub: Arc::new(crate::application::capability::PackEventHub::new()),
             pack_avatars: Arc::new(host_avatars::PackAvatarCatalog::new()),
+            pack_themes: Arc::new(host_themes::PackThemeCatalog::new()),
             surface_grants: OnceCell::new(),
             surface_sidecar_sessions: Default::default(),
             surface_tool_pack_cache: Default::default(),
