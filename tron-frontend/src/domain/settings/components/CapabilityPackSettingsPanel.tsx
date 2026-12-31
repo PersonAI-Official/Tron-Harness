@@ -4,9 +4,9 @@ import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TextArea } from "@/components/forms";
 import { SurfaceCard } from "@/shared";
-import { cn } from "@/shared/lib/utils";
 import {
   getCapabilityPackConfiguration,
   resetCapabilityPackConfiguration,
@@ -59,40 +59,6 @@ function translateIssue(issue: SchemaValidationIssue, t: TFunction<"pages">): st
     case "maximum":
       return t(`${prefix}.constraints.maximum`, { max: issue.params?.max ?? "" });
   }
-}
-
-function ViewButton({
-  active,
-  disabled,
-  describedBy,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  disabled?: boolean;
-  describedBy?: string;
-  onClick: () => void;
-  children: string;
-}) {
-  return (
-    <Button
-      type="button"
-      size="sm"
-      variant="ghost"
-      aria-pressed={active}
-      aria-describedby={describedBy}
-      disabled={disabled}
-      onClick={onClick}
-      className={cn(
-        "rounded-md border border-transparent px-2.5",
-        active
-          ? "bg-[var(--color-primary-container)] font-semibold text-[var(--color-on-primary-container)] hover:bg-[var(--color-primary-container)] hover:text-[var(--color-on-primary-container)]"
-          : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] hover:text-[var(--color-on-surface)]",
-      )}
-    >
-      {children}
-    </Button>
-  );
 }
 
 export interface CapabilityPackSettingsPanelProps {
@@ -301,23 +267,26 @@ export function CapabilityPackSettingsPanel({ packId, onSaved }: CapabilityPackS
             <p role="status" className="min-h-5 text-xs leading-5 text-[var(--color-on-surface-variant)]">
               {statusMessage}
             </p>
-            <div
-              role="group"
-              aria-label={settingsT("viewSwitcherLabel")}
-              className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-1"
+            <Tabs
+              value={mode}
+              onValueChange={(value) => {
+                if (value === "form" || value === "json") switchView(value);
+              }}
             >
-              <ViewButton
-                active={mode === "form"}
-                disabled={mode === "json" && jsonError}
-                describedBy={mode === "json" && jsonError ? jsonErrorId : undefined}
-                onClick={() => switchView("form")}
-              >
-                {settingsT("formView")}
-              </ViewButton>
-              <ViewButton active={mode === "json"} onClick={() => switchView("json")}>
-                {settingsT("jsonView")}
-              </ViewButton>
-            </div>
+              <TabsList aria-label={settingsT("viewSwitcherLabel")}>
+                <TabsTrigger
+                  value="form"
+                  disabled={mode === "json" && jsonError}
+                  aria-describedby={mode === "json" && jsonError ? jsonErrorId : undefined}
+                  className="px-2.5"
+                >
+                  {settingsT("formView")}
+                </TabsTrigger>
+                <TabsTrigger value="json" className="px-2.5">
+                  {settingsT("jsonView")}
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
           {actionError ? (
             <div

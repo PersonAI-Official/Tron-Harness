@@ -73,6 +73,7 @@ pub(crate) fn runtime_to_agent_model_config(config: &RuntimeModelConfig) -> Agen
         model_name: config.model_name.clone(),
         thinking_enabled: config.thinking_enabled,
         supports_developer_role: config.supports_developer_role,
+        supports_response_steer: config.supports_response_steer,
         supports_image_input: true,
         reasoning_effort: config.reasoning_effort,
         responses_stateful_enabled: config.responses_stateful_enabled,

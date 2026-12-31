@@ -717,6 +717,7 @@ impl Runtime {
             summaries: host.summary_store().await?,
             sink: None,
         });
+        let host_execution = HostExecution::from_extensions(&request.extensions)?;
         // Human credentials stay in the invoking chat, including nested children.
         if let Some(provider) = parent.and_then(|run| run.extensions.get::<eliteforge_agent_official_plugin_tools_local::SudoPasswordProviderService>()) {
             request.extensions.insert((*provider).clone());
@@ -745,9 +746,11 @@ impl Runtime {
         request.extensions.insert(command_completions);
         request
             .extensions
-            .insert(fw::LiveInputSourceService(Arc::new(HostSteering {
-                control: None,
-            })));
+            .insert(fw::LiveInputSourceService(Arc::new(HostSteering::new(
+                None,
+                Some(host_execution),
+                context.locale.clone(),
+            ))));
         super::super::tools::attach_artifact_runtime(&host, context, &mut request.extensions)
             .await
             .map_err(failure)?;

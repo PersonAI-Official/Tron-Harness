@@ -204,10 +204,6 @@ tron.model_provider.transcription_pool_locked:
   en: "PersonAI transcription cannot restrict its active speech model pool."
   zh-CN: "PersonAI 语音转写无法限定其当前语音模型池。"
 
-tron.model_provider.invalid_skin_id:
-  en: "The market skin ID is invalid."
-  zh-CN: "市场皮肤标识无效。"
-
 # --- Platform variable administration ---
 admin.variables.key_duplicate:
   en: "The platform variable key already exists."

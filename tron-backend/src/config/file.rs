@@ -7,7 +7,7 @@ use std::{
 
 use super::{
     AppConfig, CapabilityCenterConfig, ConfigError, HttpClientProfileConfig,
-    HttpClientProfilesConfig, RemoteAccessConfig, SystemAgentConfig,
+    HttpClientProfilesConfig, RemoteAccessConfig,
     capability_center::CapabilityCenterFileConfig,
     paths::default_application_config_path_from_home, paths::normalize_storage_path,
     resource::ResourceFileConfig,
@@ -155,9 +155,6 @@ impl AppConfig {
         }
         if let Some(value) = overrides.resource {
             self.resource.apply_overrides(value)?;
-        }
-        if let Some(value) = overrides.system_agents {
-            self.system_agents.apply_overrides(value);
         }
         if let Some(value) = overrides.remote_access {
             self.remote_access = value;
@@ -357,7 +354,6 @@ struct AppConfigFile {
     terminal_working_directory: Option<String>,
     skills_registry_root: Option<String>,
     resource: Option<ResourceFileConfig>,
-    system_agents: Option<SystemAgentFileConfig>,
     remote_access: Option<RemoteAccessConfig>,
     http_clients: Option<HttpClientProfilesFileConfig>,
     model_invocation: Option<super::model_invocation::ModelInvocationFileConfig>,
@@ -384,15 +380,6 @@ impl AppConfigFile {
 
 #[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-struct SystemAgentFileConfig {
-    codex_command: Option<String>,
-    opencode_command: Option<String>,
-    dsh_command: Option<String>,
-    agy_command: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
 struct HttpClientProfilesFileConfig {
     default: Option<HttpClientProfileFileConfig>,
     model_inference: Option<HttpClientProfileFileConfig>,
@@ -407,21 +394,4 @@ struct HttpClientProfileFileConfig {
     pool_idle_timeout_ms: Option<u64>,
     pool_max_idle_per_host: Option<usize>,
     tcp_keepalive_ms: Option<u64>,
-}
-
-impl SystemAgentConfig {
-    fn apply_overrides(&mut self, overrides: SystemAgentFileConfig) {
-        if let Some(value) = overrides.codex_command {
-            self.codex_command = value;
-        }
-        if let Some(value) = overrides.dsh_command {
-            self.dsh_command = value;
-        }
-        if let Some(value) = overrides.opencode_command {
-            self.opencode_command = value;
-        }
-        if let Some(value) = overrides.agy_command {
-            self.agy_command = value;
-        }
-    }
 }

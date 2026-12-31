@@ -90,6 +90,46 @@ impl HostExecution {
     }
 }
 
+/// Restores the model-turn baseline when `TronChatModel::generate` is dropped
+/// at an await point by framework soft preemption. Normal completion and error
+/// returns disarm the guard so existing recovery behavior stays unchanged.
+struct HostRunStateRollbackGuard<'a> {
+    state: tokio::sync::MutexGuard<'a, HostRunState>,
+    base_messages: Arc<Vec<crate::domain::agent::AgentMessage>>,
+    base_prepared: Option<crate::application::short_term_memory::PreparedModelContext>,
+    base_turn: TurnStateAdapter,
+    armed: bool,
+}
+
+impl<'a> HostRunStateRollbackGuard<'a> {
+    fn new(
+        state: tokio::sync::MutexGuard<'a, HostRunState>,
+        base_messages: Arc<Vec<crate::domain::agent::AgentMessage>>,
+        base_prepared: Option<crate::application::short_term_memory::PreparedModelContext>,
+        base_turn: TurnStateAdapter,
+    ) -> Self {
+        Self {
+            state,
+            base_messages,
+            base_prepared,
+            base_turn,
+            armed: true,
+        }
+    }
+}
+
+impl Drop for HostRunStateRollbackGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let state = &mut *self.state;
+        state.context.messages = self.base_messages.clone();
+        state.prepared = self.base_prepared.take();
+        state.turn = self.base_turn.clone();
+    }
+}
+
 #[path = "native_models.rs"]
 mod native;
 #[path = "model_retry.rs"]
@@ -142,8 +182,27 @@ impl fw::ChatModel for TronChatModel {
                 .generate(&request)
                 .await;
         }
-        if let Some(retry) = request.extensions.get::<Arc<retry::SessionModelRetry>>() {
-            retry.wait().await;
+        if let Some(retry_state) = request.extensions.get::<Arc<retry::SessionModelRetry>>() {
+            if retry_state.has_backoff()
+                && let Some(channel) = request.extensions.get::<fw::NativeSteerChannelService>()
+            {
+                // A steer arriving during a long retry backoff must not wait
+                // behind the sleep: release the attempt owner, clear the
+                // pending backoff, and let the framework take over as Steered.
+                tokio::select! {
+                    biased;
+                    _ = channel.0.wait_for_pending() => {
+                        channel.0.yield_attempt_to_soft_preempt();
+                        retry_state.reset();
+                        return Err(fw::ModelError::Indeterminate(
+                            "native steer yielded to soft preemption".into(),
+                        ));
+                    }
+                    _ = retry_state.wait() => {}
+                }
+            } else {
+                retry_state.wait().await;
+            }
         }
         let host = HostExecution::from_extensions(&request.extensions)
             .map_err(|e| fw::ModelError::Fatal(e.to_string()))?;
@@ -211,24 +270,26 @@ impl fw::ChatModel for TronChatModel {
             })
             .collect::<Result<Vec<_>, fw::ModelError>>()?;
         state.context.tools = tools;
+        let base_messages = state.context.messages.clone();
+        let base_prepared = state.prepared.take();
+        let base_turn = state.turn.clone();
+        let mut rollback =
+            HostRunStateRollbackGuard::new(state, base_messages, base_prepared, base_turn);
         let HostRunState {
             context,
             turn,
             usage,
             estimate,
             audit,
-            prepared,
             error: native_error,
             final_output,
             last_tool_failure,
             last_model_failure,
             ..
-        } = &mut *state;
+        } = &mut *rollback.state;
         // Captured before the native turn borrows `context` mutably; run-failure
         // text still follows the session locale.
         let locale = context.locale.clone();
-        let mut base_messages = context.messages.clone();
-        let base_prepared = prepared.take();
         let mut base_native_messages = request.messages.clone();
         let mut attempt_request = request;
         let mut output_limit_recoveries = 0usize;
@@ -260,16 +321,23 @@ impl fw::ChatModel for TronChatModel {
                 ) {
                     return;
                 }
+                // Control events still reach the framework through the mpsc
+                // channel, but are never forwarded to the product/host sink as
+                // model deltas.
+                let host_visible = !matches!(
+                    event.kind,
+                    crate::domain::agent::ModelStreamEventKind::MessageAbort
+                );
                 if event.delta.len() > 256 * 1024 || sender.try_send(event.clone()).is_err() {
                     callback_overflow.store(true, std::sync::atomic::Ordering::Release);
                     return;
                 }
-                if let Some(sink) = &sink {
+                if host_visible && let Some(sink) = &sink {
                     sink(event);
                 }
             });
             let applied_calibration_bps = self.calibration.factor_bps();
-            let attempt_prepared = base_prepared.clone().map(|mut p| {
+            let attempt_prepared = rollback.base_prepared.clone().map(|mut p| {
                 p.messages = context.messages.clone();
                 p
             });
@@ -311,7 +379,8 @@ impl fw::ChatModel for TronChatModel {
                     if overflow.load(std::sync::atomic::Ordering::Acquire) {
                         let message = t!("agent_runtime.model.stream_overflow", locale = &locale)
                             .into_owned();
-                        context.messages = base_messages;
+                        rollback.armed = false;
+                        context.messages = rollback.base_messages.clone();
                         *native_error = Some(
                             crate::domain::agent::AgentError::InvalidConfiguration(message.clone()),
                         );
@@ -320,7 +389,7 @@ impl fw::ChatModel for TronChatModel {
                     }
                     if output_limit_recoveries > 0 {
                         // Strip the transient recovery prompt so conversation history stays clean.
-                        let mut clean_messages = base_messages.as_ref().clone();
+                        let mut clean_messages = rollback.base_messages.as_ref().clone();
                         if ok_response.0.finish == crate::domain::agent::ModelFinish::ToolCalls
                             && !ok_response.0.assistant.parts.is_empty()
                         {
@@ -340,7 +409,16 @@ impl fw::ChatModel for TronChatModel {
                         }
                         _ => fw::ModelError::Fatal(message.clone()),
                     };
+                    // A confirmed native steer already owns this attempt; inner
+                    // silent retries would discard the accepted input ordering
+                    // and replay a stale request. Fall through to the framework
+                    // accepted/soft-steer handling instead.
+                    let has_confirmed_native_steer = attempt_request
+                        .extensions
+                        .get::<fw::NativeSteerChannelService>()
+                        .is_some_and(|service| service.0.has_confirmed_inputs());
                     if !overflow.load(std::sync::atomic::Ordering::Acquire)
+                        && !has_confirmed_native_steer
                         && output_limit_recoveries < MAX_OUTPUT_LIMIT_RECOVERIES
                         && is_output_limit_truncation(&error, &classification)
                     {
@@ -357,7 +435,7 @@ impl fw::ChatModel for TronChatModel {
                             locale = &locale
                         )
                         .into_owned();
-                        let mut retry_messages = base_messages.as_ref().clone();
+                        let mut retry_messages = rollback.base_messages.as_ref().clone();
                         retry_messages.push(crate::domain::agent::AgentMessage::user(
                             recovery_text.clone(),
                         ));
@@ -368,6 +446,7 @@ impl fw::ChatModel for TronChatModel {
                         continue;
                     }
                     if !overflow.load(std::sync::atomic::Ordering::Acquire)
+                        && !has_confirmed_native_steer
                         && media_stripped_recoveries == 0
                         && is_media_rejection_error(&error, &classification)
                         && request_has_media(&attempt_request.messages, &context.messages)
@@ -382,25 +461,41 @@ impl fw::ChatModel for TronChatModel {
                         let mut stripped_native = attempt_request.messages.clone();
                         let mut stripped_context = context.messages.as_ref().clone();
                         strip_request_media(&mut stripped_native, &mut stripped_context, &notice);
-                        *turn = TurnStateAdapter::new(
+                        let reset_turn = TurnStateAdapter::new(
                             context.model.protocol,
                             context.model.responses_stateful_enabled
                                 && !context.is_owning_assistant(),
                         );
-                        base_messages = stripped_context.clone().into();
+                        *turn = reset_turn.clone();
+                        rollback.base_turn = reset_turn;
+                        rollback.base_messages = stripped_context.clone().into();
                         base_native_messages = stripped_native.clone();
                         context.messages = stripped_context.into();
                         attempt_request.messages = stripped_native;
                         continue;
                     }
-                    context.messages = base_messages;
-                    *last_model_failure = match &error {
-                        crate::domain::agent::AgentError::ModelFailure(message) => {
-                            Some(message.clone())
-                        }
-                        _ => None,
-                    };
-                    *native_error = Some(error);
+                    rollback.armed = false;
+                    context.messages = rollback.base_messages.clone();
+                    // When a confirmed native steer or pending host input will
+                    // be converted to a soft-steer outcome by the framework,
+                    // do not leak the transient provider error into run state.
+                    let steer_takes_over = has_confirmed_native_steer
+                        || attempt_request
+                            .extensions
+                            .get::<fw::LiveInputSourceService>()
+                            .is_some_and(|source| source.0.has_pending());
+                    if steer_takes_over {
+                        *last_model_failure = None;
+                        *native_error = None;
+                    } else {
+                        *last_model_failure = match &error {
+                            crate::domain::agent::AgentError::ModelFailure(message) => {
+                                Some(message.clone())
+                            }
+                            _ => None,
+                        };
+                        *native_error = Some(error);
+                    }
                     if matches!(&classification, fw::ModelError::Provider(error) if error.category == fw::ProviderErrorCategory::Quota)
                         && let Some(retry) = attempt_request
                             .extensions
@@ -408,17 +503,21 @@ impl fw::ChatModel for TronChatModel {
                     {
                         retry.exhaust(&self.reference);
                     }
-                    if classification.is_transient()
-                        && let Some(retry) = attempt_request
-                            .extensions
-                            .get::<Arc<retry::SessionModelRetry>>()
+                    if let Some(retry_state) = attempt_request
+                        .extensions
+                        .get::<Arc<retry::SessionModelRetry>>()
                     {
-                        retry.failed();
+                        if steer_takes_over {
+                            retry_state.reset();
+                        } else if classification.is_transient() {
+                            retry_state.failed();
+                        }
                     }
                     return Err(classification);
                 }
             }
         };
+        rollback.armed = false;
         *last_model_failure = None;
         *native_error = None;
         if let Some(retry) = attempt_request
@@ -463,33 +562,56 @@ impl fw::ChatModel for TronChatModel {
                 *native_error = Some(crate::domain::agent::AgentError::EmptyFinalOutput(
                     message.clone(),
                 ));
+                rollback.armed = false;
                 return Err(fw::ModelError::Fatal(message));
             }
             final_output.push_str(&text);
         }
         let message =
             super::messages::encode(&response.assistant).map_err(fw::ModelError::Fatal)?;
+        let has_confirmed_native_steer = attempt_request
+            .extensions
+            .get::<fw::NativeSteerChannelService>()
+            .is_some_and(|service| service.0.has_confirmed_inputs());
         let persisted_messages: std::borrow::Cow<'_, [crate::domain::agent::AgentMessage]> = if matches!(
             response.finish,
             crate::domain::agent::ModelFinish::Final | crate::domain::agent::ModelFinish::Continue
         ) {
             let mut messages = context.messages.as_ref().clone();
             messages.extend(response.transcript_messages());
-            turn.apply_model_response(&response, messages.len());
+            // With confirmed native steering the durable transcript gains the
+            // user steer inputs between the old and successor segments; this
+            // local projection cannot reproduce that ordering for a checkpoint.
+            if !has_confirmed_native_steer {
+                turn.apply_model_response(&response, messages.len());
+            }
             std::borrow::Cow::Owned(messages)
         } else {
             std::borrow::Cow::Borrowed(&context.messages)
         };
-        let provider_identity = provider_scope(context)?;
-        let continuation = turn
-            .checkpoint(&persisted_messages)
-            .map_err(fw::ModelError::Fatal)?;
-        let model_context = continuation.map(|continuation| fw::ModelMessageContext {
-            model: self.reference.clone(),
-            protocol: native::protocol(&self.config).into(),
-            format: "tron.responses.v2".into(),
-            data: serde_json::json!({"providerScope": provider_identity, "continuation": continuation}),
-        });
+        let model_context = if has_confirmed_native_steer {
+            // The framework already persisted accepted USER steer messages
+            // into the transcript, so this turn's local checkpoint digest is
+            // stale. Skip the continuation cache and reset turn state; the next
+            // attempt either restores an earlier still-valid checkpoint or
+            // replays from scratch.
+            *turn = TurnStateAdapter::new(
+                context.model.protocol,
+                context.model.responses_stateful_enabled && !context.is_owning_assistant(),
+            );
+            None
+        } else {
+            let provider_identity = provider_scope(context)?;
+            let continuation = turn
+                .checkpoint(&persisted_messages)
+                .map_err(fw::ModelError::Fatal)?;
+            continuation.map(|continuation| fw::ModelMessageContext {
+                model: self.reference.clone(),
+                protocol: native::protocol(&self.config).into(),
+                format: "tron.responses.v2".into(),
+                data: serde_json::json!({"providerScope": provider_identity, "continuation": continuation}),
+            })
+        };
         let metrics = response.token_usage.map(|usage| fw::ProviderMetrics {
             cached_input_tokens: usage.cached_input_tokens.map(u64::from),
             reasoning_tokens: usage.reasoning_tokens.map(u64::from),
@@ -614,6 +736,10 @@ async fn emit_model_event(
                     .await
             }
         }
+        ModelStreamEventKind::MessageAbort => match event.output_index {
+            Some(index) => stream.message_abort(index, &event.delta).await,
+            None => stream.legacy_message_abort(&event.delta).await,
+        },
         ModelStreamEventKind::ToolCallDelta => {}
         ModelStreamEventKind::ToolBoundary => {
             if let Some(index) = event.output_index {

@@ -8,7 +8,7 @@ use crate::domain::{
     model::{
         ConfiguredModelProvider, ConfiguredProviderError, ConfiguredProviderModel,
         ConfiguredProviderModelType, ConfiguredProviderProtocol, ModelError, ModelInputCapability,
-        ModelType,
+        ModelType, default_supports_response_steer,
     },
     reasoning::ReasoningEffort,
 };
@@ -262,6 +262,7 @@ impl ModelProviderService {
                 .map(|provider| provider.encrypted_api_key.clone())
                 .unwrap_or_default(),
         };
+        let protocol = command.protocol;
         for config in &mut command.models {
             config.logical_model_code = config
                 .logical_model_code
@@ -270,6 +271,21 @@ impl ModelProviderService {
                 .filter(|code| !code.is_empty());
             config.model_id = config.model_id.trim().to_owned();
             config.name = config.name.trim().to_owned();
+            let resolved_supports_response_steer = if protocol
+                == ConfiguredProviderProtocol::OpenAiResponses
+                && config.model_type == ConfiguredProviderModelType::Text
+            {
+                config.supports_response_steer.or_else(|| {
+                    Some(default_supports_response_steer(
+                        protocol,
+                        config.model_type,
+                        &config.model_id,
+                    ))
+                })
+            } else {
+                Some(false)
+            };
+            config.supports_response_steer = resolved_supports_response_steer;
             config.supported_reasoning_efforts =
                 ReasoningEffort::normalize(&config.supported_reasoning_efforts);
             if config.model_code.is_none() {

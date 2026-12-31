@@ -174,7 +174,7 @@ impl AgentManagementService {
                 .iter()
                 .any(|agent| agent.agent_code == code)
             || self
-                .supported_agents
+                .supported_agents_snapshot()
                 .iter()
                 .any(|agent| agent.agent_code.eq_ignore_ascii_case(code))
         {

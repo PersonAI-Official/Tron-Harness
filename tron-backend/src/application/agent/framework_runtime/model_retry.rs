@@ -28,6 +28,17 @@ impl SessionModelRetry {
         self.failures.store(0, Ordering::Relaxed);
     }
 
+    /// Whether a retry backoff would currently sleep before the next model call.
+    pub(super) fn has_backoff(&self) -> bool {
+        self.failures.load(Ordering::Relaxed) > 0
+    }
+
+    /// Clear accumulated transient failures after native steering takes over
+    /// the attempt, so the next attempt does not sleep on the old backoff.
+    pub(super) fn reset(&self) {
+        self.failures.store(0, Ordering::Relaxed);
+    }
+
     pub(super) fn exhaust(&self, model: &fw::ModelRef) {
         self.exhausted
             .lock()

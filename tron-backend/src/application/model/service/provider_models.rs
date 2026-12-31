@@ -266,6 +266,7 @@ impl ModelService {
             model_name: model.model_id.clone(),
             thinking_enabled: model.reasoning,
             supports_developer_role: model.supports_developer_role,
+            supports_response_steer: provider.effective_supports_response_steer(model),
             supports_image_input: model.input_capabilities.is_empty()
                 || model
                     .input_capabilities
@@ -351,6 +352,7 @@ impl ModelService {
                     model_name: model.model_id.clone(),
                     thinking_enabled: false,
                     supports_developer_role: false,
+                    supports_response_steer: false,
                     reasoning_effort: None,
                     responses_stateful_enabled: false,
                     temperature: None,

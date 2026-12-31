@@ -250,6 +250,50 @@ impl HostCapabilityPack for ExternalAgentPack {
         )]
     }
 
+    fn config_schema(&self, locale: &str) -> Option<serde_json::Value> {
+        let defaults = crate::config::SystemAgentConfig::default();
+        Some(serde_json::json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "codexCommand": {
+                    "type": "string",
+                    "default": defaults.codex_command,
+                    "title": tron_i18n::translate(locale, "tron.capability.pack_config.external_agent.codex_command.title").into_owned(),
+                    "description": tron_i18n::translate(locale, "tron.capability.pack_config.external_agent.codex_command.description").into_owned()
+                },
+                "opencodeCommand": {
+                    "type": "string",
+                    "default": defaults.opencode_command,
+                    "title": tron_i18n::translate(locale, "tron.capability.pack_config.external_agent.opencode_command.title").into_owned(),
+                    "description": tron_i18n::translate(locale, "tron.capability.pack_config.external_agent.opencode_command.description").into_owned()
+                },
+                "dshCommand": {
+                    "type": "string",
+                    "default": defaults.dsh_command,
+                    "title": tron_i18n::translate(locale, "tron.capability.pack_config.external_agent.dsh_command.title").into_owned(),
+                    "description": tron_i18n::translate(locale, "tron.capability.pack_config.external_agent.dsh_command.description").into_owned()
+                },
+                "agyCommand": {
+                    "type": "string",
+                    "default": defaults.agy_command,
+                    "title": tron_i18n::translate(locale, "tron.capability.pack_config.external_agent.agy_command.title").into_owned(),
+                    "description": tron_i18n::translate(locale, "tron.capability.pack_config.external_agent.agy_command.description").into_owned()
+                }
+            }
+        }))
+    }
+
+    async fn on_configuration_changed(&self, host: &FrameworkHost) {
+        let Some(management) = host.0.agent_management.get().cloned() else {
+            return;
+        };
+        management.update_system_agents(&host.external_agent_commands());
+        if let Err(error) = management.rescan_system_agents().await {
+            tracing::warn!(?error, "failed to rescan external agents after configuration change");
+        }
+    }
+
     async fn install_into(
         &self,
         builder: FrameworkBuilder,

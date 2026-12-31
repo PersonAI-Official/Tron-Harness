@@ -154,28 +154,23 @@ function SkillCandidateReview({ candidate }: { candidate: SkillCandidateDetail }
         <dd className="space-y-2">
           {candidate.status === "PendingApproval" ? (
             <div className="space-y-2">
-              <div className="flex flex-wrap gap-2" role="group" aria-label={text("assignmentScope")}>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={assignmentScope === "AllAgents" ? "secondary" : "outline"}
-                  aria-pressed={assignmentScope === "AllAgents"}
-                  disabled={mutation.isPending}
-                  onClick={() => setAssignmentScope("AllAgents")}
-                >
-                  {text("assignmentAllAgents")}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={assignmentScope === "SpecificAgents" ? "secondary" : "outline"}
-                  aria-pressed={assignmentScope === "SpecificAgents"}
-                  disabled={mutation.isPending}
-                  onClick={() => setAssignmentScope("SpecificAgents")}
-                >
-                  {text("assignmentSpecificAgents")}
-                </Button>
-              </div>
+              <Tabs
+                value={assignmentScope}
+                onValueChange={(value) => {
+                  if (value === "AllAgents" || value === "SpecificAgents") {
+                    setAssignmentScope(value);
+                  }
+                }}
+              >
+                <TabsList aria-label={text("assignmentScope")}>
+                  <TabsTrigger value="AllAgents" disabled={mutation.isPending} className="px-2.5">
+                    {text("assignmentAllAgents")}
+                  </TabsTrigger>
+                  <TabsTrigger value="SpecificAgents" disabled={mutation.isPending} className="px-2.5">
+                    {text("assignmentSpecificAgents")}
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
               {assignmentScope === "SpecificAgents" ? (
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-2">

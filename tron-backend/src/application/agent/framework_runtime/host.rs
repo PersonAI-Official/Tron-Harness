@@ -9,7 +9,9 @@ use super::{
     model::{HostExecution, HostRunState},
     tools::{AttachmentReader, ToolAudit},
 };
-use crate::application::agent::{ActiveRunControl, ModelStreamSink, runtime::ReactAgent};
+use crate::application::agent::{
+    ActiveRunControl, AgentSteerInput, ModelStreamSink, runtime::ReactAgent,
+};
 use crate::application::external_account::{
     ExternalAccountCatalogProvider, ExternalAccountCatalogSnapshot, ExternalAccountRuntimeSnapshot,
     ExternalAccountRuntimeSource, ExternalAccountService, HostExternalAccountBroker,
@@ -2235,6 +2237,106 @@ impl FrameworkHost {
 }
 pub(super) struct HostSteering {
     pub(super) control: Option<ActiveRunControl>,
+    /// Execution context for reading the run locale without a `RunContext`.
+    host: Option<Arc<HostExecution>>,
+    /// Locale captured at run preparation. Native steering conversions run
+    /// while the model turn holds the `HostExecution` state lock, so they must
+    /// never await that lock; this snapshot is the fallback used then.
+    locale: String,
+    /// Run-scoped native steering ownership/fallback state shared with the
+    /// framework and model transport. Attempt ownership is managed by the
+    /// framework/model-http begin guard, never frozen at run preparation.
+    lifecycle: Arc<fw::NativeSteerLifecycle>,
+}
+
+impl HostSteering {
+    pub(super) fn new(
+        control: Option<ActiveRunControl>,
+        host: Option<Arc<HostExecution>>,
+        locale: String,
+    ) -> Self {
+        Self {
+            control,
+            host,
+            locale,
+            lifecycle: Arc::new(fw::NativeSteerLifecycle::new()),
+        }
+    }
+
+    /// Build user messages for native peek/confirm. Mirrors
+    /// `ReactAgent::framework_steering` without requiring the host state lock:
+    /// peek/confirm run inside the in-flight model turn, which already owns
+    /// that lock.
+    fn steering_messages(
+        locale: &str,
+        inputs: Vec<AgentSteerInput>,
+    ) -> Vec<crate::domain::agent::AgentMessage> {
+        inputs
+            .into_iter()
+            .map(|input| {
+                let mut message = crate::application::agent::user_prompt_message(
+                    input.content,
+                    &input.attachments,
+                );
+                crate::application::agent::page_context::record_snapshot(
+                    &mut message,
+                    input.page_context.as_ref(),
+                    locale,
+                );
+                message
+            })
+            .collect()
+    }
+
+    /// Shared message -> LiveInput conversion for durable drains and native
+    /// peek/confirm.
+    fn live_inputs_from_messages(
+        messages: &[crate::domain::agent::AgentMessage],
+        selected: Vec<(
+            Vec<String>,
+            Vec<eliteforge_agent_core::MessageAnnotation>,
+        )>,
+    ) -> Result<Vec<fw::LiveInput>, fw::AgentError> {
+        messages
+            .iter()
+            .zip(selected)
+            .map(|(message, (requested_skills, annotations))| {
+                super::messages::encode(message)
+                    .map(|message| fw::LiveInput {
+                        content: message.content,
+                        requested_skills,
+                        annotations,
+                        provenance: None,
+                    })
+                    .map_err(fw::AgentError::InvalidConfiguration)
+            })
+            .collect()
+    }
+
+    fn encode_steer_messages(
+        locale: &str,
+        inputs: Vec<AgentSteerInput>,
+    ) -> Result<Vec<fw::LiveInput>, fw::AgentError> {
+        let selected = inputs
+            .iter()
+            .map(|input| (input.requested_skills.clone(), input.annotations.clone()))
+            .collect::<Vec<_>>();
+        let messages = Self::steering_messages(locale, inputs);
+        Self::live_inputs_from_messages(&messages, selected)
+    }
+
+    /// Read the current locale when the state lock is free, falling back to the
+    /// preparation snapshot while an in-flight model turn owns the lock.
+    fn conversion_locale(&self) -> String {
+        match &self.host {
+            Some(host) => host
+                .state
+                .try_lock()
+                .map(|state| state.context.locale.clone())
+                .unwrap_or_else(|_| self.locale.clone()),
+            None => self.locale.clone(),
+        }
+    }
 }
 #[async_trait::async_trait]
 impl fw::LiveInputSource for HostSteering {
@@ -2249,6 +2351,21 @@ impl fw::LiveInputSource for HostSteering {
             .into_iter()
             .map(|input| input.content)
             .collect())
+    }
+    fn has_pending(&self) -> bool {
+        self.control
+            .as_ref()
+            .is_some_and(ActiveRunControl::has_pending)
+    }
+    async fn wait_for_pending(&self, _run: &fw::RunContext) {
+        match &self.control {
+            Some(control) => {
+                if control.wait_until_pending().await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            }
+            None => std::future::pending::<()>().await,
+        }
     }
     async fn drain_inputs(
         &self,
@@ -2299,31 +2416,23 @@ impl fw::LiveInputSource for HostSteering {
                 .take_pending_or_begin_finishing()
                 .map_err(|error| fw::AgentError::Run(error.to_string()))?;
         }
+        let host = match &self.host {
+            Some(host) => host.clone(),
+            None => HostExecution::from_extensions(&run.extensions)?,
+        };
         let selected = inputs
             .iter()
             .map(|input| (input.requested_skills.clone(), input.annotations.clone()))
             .collect::<Vec<_>>();
-        let host = HostExecution::from_extensions(&run.extensions)?;
-        let state = host.state.lock().await;
-        let locale = state.context.locale.clone();
-        let messages = host
-            .harness
-            .framework_steering(&state.context, inputs)
-            .map_err(|error| fw::AgentError::Run(error.to_string()))?;
-        let mut live_inputs = messages
-            .iter()
-            .zip(selected)
-            .map(|(message, (requested_skills, annotations))| {
-                super::messages::encode(message)
-                    .map(|message| fw::LiveInput {
-                        content: message.content,
-                        requested_skills,
-                        annotations,
-                        provenance: None,
-                    })
-                    .map_err(fw::AgentError::InvalidConfiguration)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let (locale, messages) = {
+            let state = host.state.lock().await;
+            let messages = host
+                .harness
+                .framework_steering(&state.context, inputs)
+                .map_err(|error| fw::AgentError::Run(error.to_string()))?;
+            (state.context.locale.clone(), messages)
+        };
+        let mut live_inputs = Self::live_inputs_from_messages(&messages, selected)?;
         let system_name =
             tron_i18n::translate(&locale, "agent_runtime.message.sender.system_notification")
                 .into_owned();
@@ -2345,6 +2454,62 @@ impl fw::LiveInputSource for HostSteering {
             requested_skills: Vec::new(),
         }));
         Ok(live_inputs)
+    }
+}
+#[async_trait::async_trait]
+impl fw::NativeSteerChannel for HostSteering {
+    fn native_steer_lifecycle(&self) -> &Arc<fw::NativeSteerLifecycle> {
+        &self.lifecycle
+    }
+
+    async fn wait_for_pending(&self) {
+        match &self.control {
+            Some(control) => {
+                if control.wait_until_pending().await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            }
+            None => std::future::pending::<()>().await,
+        }
+    }
+
+    async fn peek_inputs(&self) -> Result<Vec<fw::LiveInput>, fw::AgentError> {
+        let Some(control) = &self.control else {
+            return Ok(Vec::new());
+        };
+        let inputs = control
+            .peek_pending()
+            .map_err(|error| fw::AgentError::Run(error.to_string()))?;
+        Self::encode_steer_messages(&self.conversion_locale(), inputs)
+    }
+
+    async fn confirm_accepted(&self, count: usize) -> Result<Vec<fw::LiveInput>, fw::AgentError> {
+        let Some(control) = &self.control else {
+            return Ok(Vec::new());
+        };
+        let pending = control
+            .peek_pending()
+            .map_err(|error| fw::AgentError::Run(error.to_string()))?;
+        let take = count.min(pending.len());
+        if take == 0 {
+            return Ok(Vec::new());
+        }
+        // Convert the previewed prefix before consuming so a local conversion
+        // failure leaves the accepted inputs pending for soft steering.
+        let prefix: Vec<AgentSteerInput> = pending.into_iter().take(take).collect();
+        let converted = Self::encode_steer_messages(&self.conversion_locale(), prefix.clone())?;
+        let consumed = control
+            .consume_pending(take)
+            .map_err(|error| fw::AgentError::Run(error.to_string()))?;
+        // Wake framework waiters as soon as the pending queue was consumed;
+        // the transport and fallback paths observe the same lifecycle.
+        self.lifecycle.notify_state_change();
+        if consumed != prefix {
+            // A concurrent drain/finishing transition shifted the queue between
+            // preview and consumption; report exactly what was removed.
+            return Self::encode_steer_messages(&self.conversion_locale(), consumed);
+        }
+        Ok(converted)
     }
 }
 fn map_error(error: fw::AgentError) -> AgentError {

@@ -99,25 +99,27 @@ struct ConfiguredModelResponse {
     supported_reasoning_efforts: Vec<ReasoningEffort>,
     default_reasoning_effort: Option<ReasoningEffort>,
     supports_developer_role: bool,
+    supports_response_steer: bool,
     input_capabilities: Vec<ModelInputCapability>,
     enabled: bool,
 }
-impl From<ConfiguredProviderModel> for ConfiguredModelResponse {
-    fn from(model: ConfiguredProviderModel) -> Self {
+impl ConfiguredModelResponse {
+    fn from_model(provider: &ConfiguredModelProvider, model: &ConfiguredProviderModel) -> Self {
         Self {
-            logical_model_code: model.logical_model_code,
+            logical_model_code: model.logical_model_code.clone(),
             model_type: model.model_type,
-            model_code: model.model_code.unwrap_or_default(),
-            model_id: model.model_id,
-            name: model.name,
+            model_code: model.model_code.clone().unwrap_or_default(),
+            model_id: model.model_id.clone(),
+            name: model.name.clone(),
             dimension: model.dimension,
             context_window_tokens: model.context_window_tokens,
             max_output_tokens: model.max_output_tokens,
             reasoning: model.reasoning,
-            supported_reasoning_efforts: model.supported_reasoning_efforts,
+            supported_reasoning_efforts: model.supported_reasoning_efforts.clone(),
             default_reasoning_effort: model.default_reasoning_effort,
             supports_developer_role: model.supports_developer_role,
-            input_capabilities: model.input_capabilities,
+            supports_response_steer: provider.effective_supports_response_steer(model),
+            input_capabilities: model.input_capabilities.clone(),
             enabled: model.enabled,
         }
     }
@@ -142,6 +144,11 @@ struct ListConfiguredProviderResponse {
 }
 impl From<ConfiguredModelProvider> for ListConfiguredProviderResponse {
     fn from(provider: ConfiguredModelProvider) -> Self {
+        let models = provider
+            .models
+            .iter()
+            .map(|model| ConfiguredModelResponse::from_model(&provider, model))
+            .collect();
         Self {
             provider_id: provider.provider_id,
             provider_type: provider.provider_type,
@@ -154,7 +161,7 @@ impl From<ConfiguredModelProvider> for ListConfiguredProviderResponse {
             enabled: provider.enabled,
             default_reasoning_efforts: provider.default_reasoning_efforts,
             max_request_bytes: provider.max_request_bytes,
-            models: provider.models.into_iter().map(Into::into).collect(),
+            models,
             created_at: provider.created_at,
             updated_at: provider.updated_at,
         }
@@ -180,6 +187,11 @@ struct GetConfiguredProviderResponse {
 }
 impl From<ConfiguredModelProvider> for GetConfiguredProviderResponse {
     fn from(provider: ConfiguredModelProvider) -> Self {
+        let models = provider
+            .models
+            .iter()
+            .map(|model| ConfiguredModelResponse::from_model(&provider, model))
+            .collect();
         Self {
             provider_id: provider.provider_id,
             provider_type: provider.provider_type,
@@ -192,7 +204,7 @@ impl From<ConfiguredModelProvider> for GetConfiguredProviderResponse {
             enabled: provider.enabled,
             default_reasoning_efforts: provider.default_reasoning_efforts,
             max_request_bytes: provider.max_request_bytes,
-            models: provider.models.into_iter().map(Into::into).collect(),
+            models,
             created_at: provider.created_at,
             updated_at: provider.updated_at,
         }
@@ -218,6 +230,11 @@ struct CreateConfiguredProviderResponse {
 }
 impl From<ConfiguredModelProvider> for CreateConfiguredProviderResponse {
     fn from(provider: ConfiguredModelProvider) -> Self {
+        let models = provider
+            .models
+            .iter()
+            .map(|model| ConfiguredModelResponse::from_model(&provider, model))
+            .collect();
         Self {
             provider_id: provider.provider_id,
             provider_type: provider.provider_type,
@@ -230,7 +247,7 @@ impl From<ConfiguredModelProvider> for CreateConfiguredProviderResponse {
             enabled: provider.enabled,
             default_reasoning_efforts: provider.default_reasoning_efforts,
             max_request_bytes: provider.max_request_bytes,
-            models: provider.models.into_iter().map(Into::into).collect(),
+            models,
             created_at: provider.created_at,
             updated_at: provider.updated_at,
         }
@@ -256,6 +273,11 @@ struct UpdateConfiguredProviderResponse {
 }
 impl From<ConfiguredModelProvider> for UpdateConfiguredProviderResponse {
     fn from(provider: ConfiguredModelProvider) -> Self {
+        let models = provider
+            .models
+            .iter()
+            .map(|model| ConfiguredModelResponse::from_model(&provider, model))
+            .collect();
         Self {
             provider_id: provider.provider_id,
             provider_type: provider.provider_type,
@@ -268,7 +290,7 @@ impl From<ConfiguredModelProvider> for UpdateConfiguredProviderResponse {
             enabled: provider.enabled,
             default_reasoning_efforts: provider.default_reasoning_efforts,
             max_request_bytes: provider.max_request_bytes,
-            models: provider.models.into_iter().map(Into::into).collect(),
+            models,
             created_at: provider.created_at,
             updated_at: provider.updated_at,
         }
@@ -365,6 +387,8 @@ pub(super) struct TestConfiguredModelRequest {
     reasoning: bool,
     #[serde(default)]
     supports_developer_role: bool,
+    #[serde(default)]
+    supports_response_steer: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -464,6 +488,19 @@ pub(super) async fn test_model(
         },
     };
     let model_type = request.model_type.model_type();
+    let supports_response_steer = if request.protocol == ConfiguredProviderProtocol::OpenAiResponses
+        && request.model_type == ConfiguredProviderModelType::Text
+    {
+        request.supports_response_steer.unwrap_or_else(|| {
+            crate::domain::model::default_supports_response_steer(
+                request.protocol,
+                request.model_type,
+                model_id,
+            )
+        })
+    } else {
+        false
+    };
     let max_tokens = if matches!(request.model_type, ConfiguredProviderModelType::Text) {
         Some(
             request
@@ -489,6 +526,7 @@ pub(super) async fn test_model(
         supports_developer_role: request.supports_developer_role
             && request.protocol == ConfiguredProviderProtocol::OpenAiChatCompletions
             && request.model_type == ConfiguredProviderModelType::Text,
+        supports_response_steer,
         reasoning_effort: None,
         responses_stateful_enabled: false,
         temperature: None,

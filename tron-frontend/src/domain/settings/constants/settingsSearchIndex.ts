@@ -107,15 +107,19 @@ export const settingsSearchEntries: readonly SettingSearchEntry[] = [
     descriptionKey: "pages:backendEnvironment.description",
     keywords: ["wsl", "linux", "local", "runtime", "backend", "environment", "运行环境", "本机"],
   },
-  {
-    id: "general.system-config",
-    href: "/settings/general",
-    pageTitleKey: "shell:settings.items.general",
-    titleKey: "pages:settingsGeneral.systemConfig.title",
-    descriptionKey: "pages:settingsGeneral.systemConfig.description",
-    keywords: ["system", "config", "backend", "codex", "opencode", "agy", "antigravity", "rag", "mineru", "后端配置", "系统配置"],
-  },
-  ...systemConfigFieldEntries,
+  ...(userSystemConfigGroups.length > 0
+    ? [
+        {
+          id: "general.system-config",
+          href: "/settings/general",
+          pageTitleKey: "shell:settings.items.general",
+          titleKey: "pages:settingsGeneral.systemConfig.title",
+          descriptionKey: "pages:settingsGeneral.systemConfig.description",
+          keywords: ["system", "config", "backend", "后端配置", "系统配置"],
+        },
+        ...systemConfigFieldEntries,
+      ]
+    : []),
   {
     id: "general.notifications",
     href: "/settings/general",
@@ -162,7 +166,7 @@ export const settingsSearchEntries: readonly SettingSearchEntry[] = [
     pageTitleKey: "shell:settings.items.appearance",
     titleKey: "pages:settingsAppearance.skins",
     descriptionKey: "pages:settingsAppearance.skinHint",
-    keywords: ["theme", "skin", "dark", "light", "color", "mode", "import", "market", "主题", "皮肤", "深色", "浅色", "夜间模式"],
+    keywords: ["theme", "skin", "dark", "light", "color", "mode", "import", "主题", "皮肤", "深色", "浅色", "夜间模式"],
   },
   {
     id: "appearance.font-size",

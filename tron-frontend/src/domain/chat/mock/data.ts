@@ -457,8 +457,8 @@ export function getChatAguiEvents(sessionCode: string): ChatAguiEvent[] {
       metadata: {
         budgetBreakdown: JSON.stringify(mockContextBudgetBreakdown),
         taskCode: session.taskCode ?? "unavailable",
-        localDirectory: "/Users/clouds3n/.codex/worktrees/Tron/feature/clouds3n/chat-management/base",
-        branchName: "feature/clouds3n/chat-management/base",
+        localDirectory: "/workspace/Tron/worktrees/feature/chat-management/base",
+        branchName: "feature/chat-management/base",
         usage_audit_json: JSON.stringify(mockUsageAudit),
         usage_estimate_json: JSON.stringify(mockRequestEstimate),
       },

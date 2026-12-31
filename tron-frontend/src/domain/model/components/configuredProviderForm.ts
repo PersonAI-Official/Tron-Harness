@@ -28,11 +28,39 @@ export function supportsModelType(type: ConfiguredProviderModelType, protocol: C
   return ["OpenAiChatCompletions", "OpenAiResponses"].includes(protocol);
 }
 
-export interface ProviderModelDraft extends Omit<ConfiguredProviderModel, "contextWindowTokens" | "maxOutputTokens" | "dimension"> {
+export function isOpenAiGpt6OrNewer(modelId: string): boolean {
+  const normalized = modelId.trim().toLowerCase();
+  const bare = normalized.startsWith("openai/") ? normalized.slice("openai/".length) : normalized;
+  if (!bare.startsWith("gpt-")) return false;
+  const rest = bare.slice("gpt-".length);
+  const digits = /^[0-9]*/.exec(rest)?.[0] ?? "";
+  if (!digits) return false;
+  const next = rest.charAt(digits.length);
+  const validBoundary = next === "" || next === "." || next === "-" || next === "_";
+  const major = Number(digits);
+  return validBoundary && Number.isInteger(major) && major >= 6 && major <= 4_294_967_295;
+}
+
+export function defaultSupportsResponseSteer(protocol: ConfiguredProviderProtocol, modelType: ConfiguredProviderModelType, modelId: string): boolean {
+  if (protocol !== "OpenAiResponses" || modelType !== "Text") return false;
+  return isOpenAiGpt6OrNewer(modelId);
+}
+
+export function reconcileResponseSteer(protocol: ConfiguredProviderProtocol, model: ProviderModelDraft): ProviderModelDraft {
+  if (protocol !== "OpenAiResponses" || model.modelType !== "Text") {
+    return model.supportsResponseSteer ? { ...model, supportsResponseSteer: false } : model;
+  }
+  if (model.supportsResponseSteerManual) return model;
+  return { ...model, supportsResponseSteer: defaultSupportsResponseSteer(protocol, model.modelType, model.modelId) };
+}
+
+export interface ProviderModelDraft extends Omit<ConfiguredProviderModel, "contextWindowTokens" | "maxOutputTokens" | "dimension" | "supportsResponseSteer"> {
   rowId: string;
   dimension: string;
   contextWindowTokens: string;
   maxOutputTokens: string;
+  supportsResponseSteer: boolean;
+  supportsResponseSteerManual?: boolean;
 }
 
 export interface ProviderHeaderDraft { rowId: string; name: string; value: string }
@@ -58,7 +86,7 @@ export function draftRowId() { return `provider-draft-${++draftSequence}`; }
 export function emptyProviderModel(): ProviderModelDraft {
   return {
     rowId: draftRowId(), logicalModelCode: null, dimension: "", modelType: "Text", modelCode: null, modelId: "", name: "", contextWindowTokens: "",
-    maxOutputTokens: "", reasoning: false, supportedReasoningEfforts: [], defaultReasoningEffort: null, supportsDeveloperRole: false,
+    maxOutputTokens: "", reasoning: false, supportedReasoningEfforts: [], defaultReasoningEffort: null, supportsDeveloperRole: false, supportsResponseSteer: false, supportsResponseSteerManual: false,
     inputCapabilities: ["Text"], enabled: true,
   };
 }
@@ -82,6 +110,8 @@ export function configuredProviderToDraft(record: ConfiguredProvider): Configure
       maxOutputTokens: model.maxOutputTokens?.toString() ?? "",
       supportedReasoningEfforts: model.supportedReasoningEfforts ?? [],
       defaultReasoningEffort: model.defaultReasoningEffort ?? null,
+      supportsResponseSteer: model.supportsResponseSteer ?? defaultSupportsResponseSteer(record.protocol, model.modelType ?? "Text", model.modelId),
+      supportsResponseSteerManual: true,
     })),
   };
 }
@@ -90,7 +120,10 @@ export function duplicateProviderDraft(record: ConfiguredProvider): ConfiguredPr
   const draft = configuredProviderToDraft(record);
   return {
     ...draft, apiKey: "", hasApiKey: false, apiKeySummary: null,
-    models: draft.models.map(model => ({ ...model, modelCode: null })),
+    models: draft.models.map(model => ({
+      ...model, modelCode: null,
+      supportsResponseSteerManual: model.supportsResponseSteer !== defaultSupportsResponseSteer(record.protocol, model.modelType, model.modelId),
+    })),
   };
 }
 
@@ -102,16 +135,17 @@ export function presetToDraft(preset: ProviderPreset): ConfiguredProviderDraft |
   };
 }
 
-export function presetModelToDraft(model: ProviderPresetModel, _protocol: ConfiguredProviderProtocol): ProviderModelDraft {
+export function presetModelToDraft(model: ProviderPresetModel, protocol: ConfiguredProviderProtocol): ProviderModelDraft {
   const allowed = ["text", "image"];
   const capabilityNames = { text: "Text", image: "Image", audio: "Audio", video: "Video" } as const;
   const inputs: ProviderInputCapability[] = model.inputCapabilities
     .filter((value) => allowed.includes(value)).map((value) => capabilityNames[value]);
-  return {
+  const draft: ProviderModelDraft = {
     ...emptyProviderModel(), modelId: model.modelId, name: model.name,
     contextWindowTokens: model.contextWindowTokens?.toString() ?? "", reasoning: model.reasoning,
     inputCapabilities: [...new Set<ProviderInputCapability>(["Text", ...inputs])],
   };
+  return reconcileResponseSteer(protocol, draft);
 }
 
 const forbiddenHeaders = new Set([
@@ -178,12 +212,13 @@ export function providerDraftToPayload(draft: ConfiguredProviderDraft): Configur
     requestHeaders: Object.fromEntries(draft.headers.map((header) => [header.name.trim(), header.value])),
     defaultReasoningEfforts: normalizeReasoningEfforts(draft.defaultReasoningEfforts),
     maxRequestBytes: draft.maxRequestMb.trim() === "" ? null : Number(draft.maxRequestMb.trim()) * 1024 * 1024,
-    models: draft.models.map(({ rowId: _rowId, dimension, contextWindowTokens, maxOutputTokens, ...model }) => {
+    models: draft.models.map(({ rowId: _rowId, supportsResponseSteerManual: _supportsResponseSteerManual, dimension, contextWindowTokens, maxOutputTokens, ...model }) => {
       const supportedReasoningEfforts = normalizeReasoningEfforts(model.supportedReasoningEfforts);
       const effectiveEfforts = supportedReasoningEfforts.length ? supportedReasoningEfforts : draft.defaultReasoningEfforts;
       return {
         dimension: ["TextEmbedding", "MultimodalEmbedding"].includes(model.modelType) ? tokenLimit(dimension) : null,
         ...model, logicalModelCode: model.logicalModelCode?.trim() || null, modelId: model.modelId.trim(), name: model.name.trim(),
+        supportsResponseSteer: draft.protocol === "OpenAiResponses" && model.modelType === "Text" ? model.supportsResponseSteer : false,
         supportedReasoningEfforts,
         defaultReasoningEffort: model.defaultReasoningEffort && effectiveEfforts.includes(model.defaultReasoningEffort) ? model.defaultReasoningEffort : null,
         contextWindowTokens: tokenLimit(contextWindowTokens), maxOutputTokens: tokenLimit(maxOutputTokens),

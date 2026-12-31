@@ -503,6 +503,8 @@ impl FrameworkHost {
             summaries,
             sink,
         });
+        let host_execution =
+            HostExecution::from_extensions(&request.extensions).map_err(map_error)?;
         // Capability packs resolve `Arc<dyn ExternalAccountBroker>` from the
         // run extensions to list accounts and lease short-lived tokens.
         self.attach_external_account_broker(&context, &mut request.extensions);
@@ -594,11 +596,32 @@ impl FrameworkHost {
             eliteforge_agent_official_plugin_tools_local::CommandCompletions::new(&session);
         self.register_command_completions(&session, command_completions.clone());
         request.extensions.insert(command_completions);
+        let host_steering = Arc::new(HostSteering::new(
+            steering.clone(),
+            Some(host_execution),
+            context.locale.clone(),
+        ));
         request
             .extensions
-            .insert(fw::LiveInputSourceService(Arc::new(HostSteering {
-                control: steering.clone(),
-            })));
+            .insert(fw::LiveInputSourceService(host_steering.clone()));
+        if steering.is_some() {
+            request
+                .extensions
+                .insert(fw::NativeSteerChannelService(host_steering));
+        }
+        // Run-scoped native WebSocket pooling: every model turn in this run
+        // shares the pool through extensions, and dropping the run extensions
+        // releases its idle sockets without a lifecycle hook or race.
+        request.extensions.insert(
+            eliteforge_agent_official_plugin_model_http::ResponsesWebSocketScope(
+                context.run_code.clone(),
+            ),
+        );
+        request.extensions.insert(
+            eliteforge_agent_official_plugin_model_http::ResponsesWebSocketPoolService(
+                eliteforge_agent_official_plugin_model_http::ResponsesWebSocketPool::new(),
+            ),
+        );
         if let Some(control) = steering {
             request
                 .extensions
@@ -833,6 +856,7 @@ fn final_message_ids(records: &fw::RunRecords) -> Vec<String> {
         .map(|message| &message.history)
         .filter(|message| {
             message.step_id.as_deref() == Some(step.id.as_str())
+                && message.status != fw::HistoryStatus::Interrupted
                 && message.output_index.is_some()
                 && message
                     .content

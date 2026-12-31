@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@/lib/utils";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export interface SegmentedTabItem {
   label: string;
@@ -15,26 +15,20 @@ interface SegmentedTabsProps {
 
 export function SegmentedTabs({ items, onValueChange, value }: SegmentedTabsProps) {
   return (
-    <div className="inline-flex rounded-lg bg-[var(--color-surface-container)] p-1" role="tablist">
-      {items.map((item) => {
-        const selected = item.value === value;
-        return (
-          <button
-            className={cn(
-              "h-8 rounded-md px-3 text-[13px] font-medium transition-colors",
-              selected ? "bg-[var(--color-elevated-surface-strong)] text-[var(--color-on-surface)] shadow-sm" : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]",
-            )}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            key={item.value}
-            onClick={() => onValueChange(item.value)}
-          >
+    <Tabs
+      value={value}
+      onValueChange={(nextValue) => {
+        if (typeof nextValue === "string") onValueChange(nextValue);
+      }}
+    >
+      <TabsList>
+        {items.map((item) => (
+          <TabsTrigger key={item.value} value={item.value} className="px-3">
             {item.label}
-          </button>
-        );
-      })}
-    </div>
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }
 

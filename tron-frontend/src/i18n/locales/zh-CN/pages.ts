@@ -288,8 +288,12 @@ export const pages = {
     protocolBadge: "API 协议",
     compactionTitle: "全局压缩触发比例",
     compactionRatioLabel: "全局压缩触发比例（%）",
-    compactionHelp: "全局压缩始终保持启用，默认 90%。当原生工具与全部消息块的实际总输入达到已分配可用输入预算的该比例时，自动触发全局压缩（仅压缩对话历史并内联摘要至头部）。",
+    compactionHelp: "全局压缩始终保持启用，默认 85%。当原生工具与全部消息块的实际总输入达到已分配可用输入预算的该比例时，自动触发全局压缩（仅压缩对话历史并内联摘要至头部）。",
     compactionStatus: "全局压缩线 {{ratio}}% ({{tokens}})",
+    historyRecentTurnsTitle: "压缩保留近期轮数",
+    historyRecentTurnsLabel: "压缩时保留的近期完整对话轮数",
+    historyRecentTurnsHelp: "触发对话历史压缩时，保留近期完整用户对话原文的轮数（默认 2 轮，范围 1–512）。保存后对新运行生效。",
+    historyRecentTurnsRange: "1–512 轮",
     removeUnavailable: "移除未加载插件块 {{name}}",
   },
   configuredProviders,
@@ -4213,15 +4217,8 @@ export const pages = {
       title: "聊天工作过程",
     },
     systemConfig: {
-      defaultCommand: "默认命令：{{command}}。留空可停用扫描。",
       fields: {
-        systemAgents_codexCommand: "Codex 启动命令",
-        systemAgents_opencodeCommand: "OpenCode 启动命令",
-        systemAgents_dshCommand: "DeepSeek Harness 启动命令",
-        systemAgents_agyCommand: "Antigravity 启动命令",
-        shortTermMemory_compaction_autoEnabled: "自动压缩上下文",
         shortTermMemory_compaction_triggerRatio: "压缩触发比例",
-        shortTermMemory_goalLoop_maxRuns: "目标最多运行次数",
       },
       thresholdPlaceholder: "留空关闭此门槛",
       validation: {
@@ -4237,7 +4234,6 @@ export const pages = {
         resource: { label: "资源" },
         server: { label: "服务端" },
         shortTermMemory: { label: "对话与目标" },
-        systemAgents: { label: "外部智能体" },
       },
       descriptions: systemConfigDescriptions,
       fieldHelp: "查看 {{path}} 字段说明",
@@ -4245,7 +4241,6 @@ export const pages = {
       itemCount_one: "{{count}} 项配置",
       itemCount_other: "{{count}} 项配置",
       actions: {
-        restoreAgentDefaults: "恢复默认启动命令",
         expand: "展开",
         collapse: "收起",
         expandLabel: "展开后端配置",
@@ -4258,7 +4253,7 @@ export const pages = {
       confirmMigration:
         "我已了解这些修改涉及存储或加密配置，重启前可能需要按计划执行数据迁移。",
       description:
-        "设置外部智能体、知识库图片、知识检索及对话行为。修改按各项标注的方式生效。",
+        "设置对话行为与运行时参数。修改按各项标注的方式生效。",
       effects: {
         hotUpdate: "保存后生效",
         migration: "涉及数据迁移",
@@ -6084,17 +6079,6 @@ export const pages = {
     sessionStatusStyleDescription: "选择左侧栏会话运行与待办状态的呈现方式，默认赛博双弧边框，可切换为传统图标模式。",
     sessionStatusStyleCyberArc: "赛博双弧",
     sessionStatusStyleClassic: "传统模式",
-    onlineSkins: "在线主题",
-    marketRefresh: "刷新",
-    marketInstalled: "主题已安装并启用",
-    marketLoading: "正在加载在线主题…",
-    marketFailed: "在线主题加载失败",
-    marketEmpty: "暂无 Tron 在线主题",
-    marketInstall: "安装",
-    marketApply: "启用",
-    marketActive: "使用中",
-    marketPrevious: "上一页",
-    marketNext: "下一页",
 
     preview: {
       title: "组件预览",
@@ -6116,6 +6100,7 @@ export const pages = {
     },
     skins: "主题",
     importSkin: "导入",
+    moreSkins: "更多",
     previewSkin: "预览{{name}}",
     stopPreview: "停止预览",
     skinFailed: "主题应用失败",

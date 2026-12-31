@@ -23,6 +23,7 @@ mod core;
 mod tron_harness;
 
 pub const CORE_RUNTIME_PACK_ID: &str = "framework.core";
+pub const EXTERNAL_AGENT_PACK_ID: &str = "framework.external-agent";
 pub const SMART_TOOL_POLICY_KEY: &str = "smartToolPolicy";
 
 /// Three-tier lifecycle governing whether a pack can be disabled or uninstalled.
@@ -210,6 +211,9 @@ pub(in crate::application::agent::framework_runtime) trait HostCapabilityPack:
 
     /// Async hook invoked when the pack transitions active state.
     async fn on_state_changed(&self, _host: &FrameworkHost, _active: bool) {}
+
+    /// Async hook invoked after pack configuration is persisted or reset.
+    async fn on_configuration_changed(&self, _host: &FrameworkHost) {}
 }
 
 /// Process-wide immutable registry of compiled-in capability packs.

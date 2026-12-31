@@ -598,6 +598,38 @@ tron.capability.pack_config.media_hydration.max_image_edge_px.description:
   en: "Maximum long-edge resolution in pixels when compressing images for the model (512–4096 px). Defaults to 1568 px."
   zh-CN: "压缩图片时的最大长边像素（512–4096 px），默认 1568 px。"
 
+tron.capability.pack_config.external_agent.codex_command.title:
+  en: "Codex command"
+  zh-CN: "Codex 启动命令"
+
+tron.capability.pack_config.external_agent.codex_command.description:
+  en: "Command or executable path for the Codex external agent; defaults to codex. Must be available to the backend process. Leave blank to stop scanning."
+  zh-CN: "启动 Codex 外部智能体的命令或可执行文件路径，默认为 codex。需在后端运行环境中可用；留空停止扫描。"
+
+tron.capability.pack_config.external_agent.opencode_command.title:
+  en: "OpenCode command"
+  zh-CN: "OpenCode 启动命令"
+
+tron.capability.pack_config.external_agent.opencode_command.description:
+  en: "Command or executable path for the OpenCode external agent; defaults to opencode. Must be available to the backend process. Leave blank to stop scanning."
+  zh-CN: "启动 OpenCode 外部智能体的命令或可执行文件路径，默认为 opencode。需在后端运行环境中可用；留空停止扫描。"
+
+tron.capability.pack_config.external_agent.dsh_command.title:
+  en: "DeepSeek Harness command"
+  zh-CN: "DeepSeek Harness 启动命令"
+
+tron.capability.pack_config.external_agent.dsh_command.description:
+  en: "Command or executable path for the DeepSeek Harness external agent; defaults to dsh. On macOS, the desktop bundle is checked if the default command is not on PATH. Leave blank to stop scanning. Login credentials are managed by dsh."
+  zh-CN: "启动 DeepSeek Harness 外部智能体的命令或可执行文件路径，默认为 dsh。macOS 上默认命令不在 PATH 时会查找桌面安装包；留空停止扫描。登录凭据由 dsh 自身管理。"
+
+tron.capability.pack_config.external_agent.agy_command.title:
+  en: "Antigravity command"
+  zh-CN: "Antigravity 启动命令"
+
+tron.capability.pack_config.external_agent.agy_command.description:
+  en: "Command or executable path for the Antigravity CLI external agent; defaults to agy. Must be available to the backend process. Leave blank to stop scanning. Login credentials are managed by agy."
+  zh-CN: "启动 Antigravity CLI 外部智能体的命令或可执行文件路径，默认为 agy。需在后端运行环境中可用；留空停止扫描。登录凭据由 agy 自身管理。"
+
 capabilities.extension.media_hydrator.default.description:
   en: "Default replaceable media compression, deduplication, and recent-N retention pipeline"
   zh-CN: "默认可替换的媒体压缩、去重与最近 N 张保留管道"

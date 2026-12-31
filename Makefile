@@ -431,7 +431,6 @@ web-assets:
 	$(call RUN_IN_DIR,$(FRONTEND_DIR),$(call RUN_WITH_ENV,$(APP_FRONTEND_ENV),$(NPM) run build))
 
 web-build: web-assets
-	$(CARGO) update --manifest-path "$(BACKEND_MANIFEST)"
 	$(CARGO) build --manifest-path "$(BACKEND_MANIFEST)"
 
 .PHONY: web-dev
@@ -522,7 +521,6 @@ ifeq ($(HOST_OS),windows)
 	$(call COPY_FILE,$(BACKEND_DIR)/application.yaml,$(ELECTRON_DIR)/resources/application.yaml)
 	$(call MKDIR,$(ELECTRON_DIR)/resources/binaries)
 	$(NODE) "$(ELECTRON_DIR)/scripts/write-update-config.cjs" "$(ELECTRON_DIR)/resources/update-config.json"
-	$(CARGO) update --manifest-path "$(BACKEND_MANIFEST)"
 	$(CARGO) build --manifest-path "$(BACKEND_MANIFEST)" --release
 	$(call ASSERT_FILE,$(BACKEND_RELEASE_PATH))
 	$(call COPY_FILE,$(BACKEND_RELEASE_PATH),$(DESKTOP_SIDECAR_PATH))
@@ -536,7 +534,6 @@ else
 	cp -- "$(BACKEND_DIR)/application.yaml" "$(ELECTRON_DIR)/resources/application.yaml"
 	$(call MKDIR,$(ELECTRON_DIR)/resources/binaries)
 	$(NODE) "$(ELECTRON_DIR)/scripts/write-update-config.cjs" "$(ELECTRON_DIR)/resources/update-config.json"
-	$(CARGO) update --manifest-path "$(BACKEND_MANIFEST)"
 	# Apple libLTO may be older than rustc's LLVM and unable to read bundled bitcode.
 	@if [ "$$(uname -s)" = Darwin ]; then \
 		CARGO_PROFILE_RELEASE_LTO=false $(CARGO) build --manifest-path "$(BACKEND_MANIFEST)" --release; \

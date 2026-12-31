@@ -24,6 +24,7 @@ pub struct RuntimeModelConfig {
     pub model_name: String,
     pub thinking_enabled: bool,
     pub supports_developer_role: bool,
+    pub supports_response_steer: bool,
     pub reasoning_effort: Option<ReasoningEffort>,
     pub responses_stateful_enabled: bool,
     pub temperature: Option<f64>,

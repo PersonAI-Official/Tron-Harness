@@ -407,16 +407,13 @@ impl AppState {
         let agent_management = build_agent_management_service(
             &config.database_url,
             workspaces.clone(),
-            &config.system_agents,
+            &crate::config::SystemAgentConfig::default(),
         );
         agent_management
             .initialize_default_main_agent()
             .expect("default main Agent");
         if let Err(error) = agent_management.refresh_builtin_agent_defaults() {
             tracing::error!("built-in agent default refresh failed: {error:?}");
-        }
-        if let Err(error) = agent_management.bootstrap_registry() {
-            tracing::error!("agent management bootstrap scan failed: {error:?}");
         }
         let automations = build_automation_service(
             &config.database_url,
@@ -454,6 +451,13 @@ impl AppState {
         .expect("initialize Framework storage configuration");
         agent_framework.bind_runtime_config(runtime_config.clone());
         agent_framework.bind_id_provider(id_provider.clone());
+        agent_framework.migrate_legacy_system_agents_config(std::path::Path::new(
+            &config.application_config_path,
+        ));
+        agent_management.update_system_agents(&agent_framework.external_agent_commands());
+        if let Err(error) = agent_management.bootstrap_registry() {
+            tracing::error!("agent management bootstrap scan failed: {error:?}");
+        }
         let remote_access = Arc::new(std::sync::RwLock::new(config.remote_access.clone()));
         let external_accounts = Arc::new(
             ExternalAccountService::connect(

@@ -127,11 +127,9 @@ button {
 | POST | `/api/v1/system/skins` | 原始 ZIP / JSON 文件字节，返回 `data.skin`；安装不自动激活 |
 | GET | `/api/v1/system/skins/{id}/resources/{path}` | 本地图片、字体、CSS 及包内素材，带 MIME 和 `nosniff` |
 | GET | `/api/v1/system/skins/events` | SSE `skin-changed`；变更后重新读取列表和当前皮肤 |
-| GET | `/api/v1/system/skins/market?current=1&size=20` | 在线主题市场分页 |
-| POST | `/api/v1/system/skins/market/{id}/install` | 下载并安装市场主题；不自动激活 |
 | DELETE | `/api/v1/system/skins/{id}` | 卸载自定义主题 |
 
-已接入切换、ZIP/JSON 导入、在线主题市场、背景及字体；AI 生成、智能体管理工具、音效和图标替换未接入。
+已接入切换、ZIP/JSON 导入、背景及字体；更多主题可通过能力中心（`category=themes`）获取。AI 生成、智能体管理工具、音效和图标替换未接入。
 
 ## 验证
 

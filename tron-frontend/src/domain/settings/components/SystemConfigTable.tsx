@@ -14,7 +14,7 @@ import { useSystemConfig } from "@/domain/settings/hooks/useSystemConfig";
 import { settingHighlightParam } from "@/domain/settings/hooks/useSettingHighlight";
 import type { SystemConfigValue } from "@/domain/settings/model/SystemConfig";
 import { systemConfigHelp } from "../model/systemConfigHelp";
-import { defaultExternalAgentCommand, externalAgentCommandDefaults, userSystemConfigGroups } from "../model/userSystemConfig";
+import { userSystemConfigGroups } from "../model/userSystemConfig";
 
 function NumericConfigInput({ label, value, disabled, onChange, draftValue, onDraftChange, invalid, describedBy, placeholder }: {
   label: string; value: SystemConfigValue; disabled: boolean;
@@ -100,6 +100,8 @@ export function SystemConfigTable() {
     }
   }
 
+  if (userSystemConfigGroups.length === 0) return null;
+
   return (
     <SurfaceCard className="space-y-4 xl:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -138,21 +140,17 @@ export function SystemConfigTable() {
                 </button>
               </h3>
               {expandedGroups.has(group) && <div id={`system-config-group-${group}`}>
-                {group === "systemAgents" && <div className="flex justify-end px-4 py-2">
-                  <Button variant="outline" disabled={saving} onClick={() => setChanges((current) => ({ ...current, ...externalAgentCommandDefaults }))}>
-                    {t("settingsGeneral.systemConfig.actions.restoreAgentDefaults")}
-                  </Button>
-                </div>}
                 {items.map((item) => {
                   const value = Object.hasOwn(changes, item.path) ? changes[item.path] : item.value;
                   const description = systemConfigHelp(item.path, t);
                   const fieldKey = item.path.replaceAll(".", "_");
                   const label = t(`settingsGeneral.systemConfig.fields.${fieldKey}`);
-                  const defaultCommand = defaultExternalAgentCommand(item.path);
                   const threshold = false;
                   const fieldError = null;
                   const errorId = `system-config-error-${item.path.replaceAll(".", "-")}`;
-                  return (
+                  if (userSystemConfigGroups.length === 0) return null;
+
+  return (
                     <div data-setting-id={`general.system-config.${group}.${fieldKey}`} className="grid gap-3 px-4 py-3 lg:grid-cols-[minmax(300px,1fr)_minmax(260px,1.5fr)] lg:items-center" key={item.path}>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -185,7 +183,7 @@ export function SystemConfigTable() {
                         <TextInput
                           aria-label={label}
                           disabled={saving}
-                          placeholder={item.sensitive ? t("settingsGeneral.systemConfig.sensitivePlaceholder") : defaultCommand}
+                          placeholder={item.sensitive ? t("settingsGeneral.systemConfig.sensitivePlaceholder") : undefined}
                           type={item.sensitive ? "password" : "text"}
                           value={value === null ? "" : String(value)}
                           onChange={(event) => update(item.path, item.valueType === "number" ? (event.target.value === "" ? null : Number(event.target.value)) : (item.path.includes(".prices.") && event.target.value === "" ? null : event.target.value))}

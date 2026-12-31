@@ -61,7 +61,6 @@ pub struct AppConfig {
     pub terminal_working_directory: String,
     pub skills_registry_root: String,
     pub resource: ResourceConfig,
-    pub system_agents: SystemAgentConfig,
     pub http_clients: HttpClientProfilesConfig,
     pub model_invocation: ModelInvocationConfig,
     pub short_term_memory: ShortTermMemoryConfig,
@@ -117,6 +116,17 @@ pub struct SystemAgentConfig {
     pub agy_command: String,
 }
 
+impl Default for SystemAgentConfig {
+    fn default() -> Self {
+        Self {
+            codex_command: DEFAULT_SYSTEM_AGENT_CODEX_COMMAND.into(),
+            opencode_command: DEFAULT_SYSTEM_AGENT_OPENCODE_COMMAND.into(),
+            dsh_command: "dsh".into(),
+            agy_command: DEFAULT_SYSTEM_AGENT_AGY_COMMAND.into(),
+        }
+    }
+}
+
 impl AppConfig {
     /// Derive runtime paths from the configured roots without rewriting application.yaml.
     pub(crate) fn scope_to_profile(&mut self, id: &str) -> std::io::Result<()> {
@@ -150,12 +160,6 @@ impl AppConfig {
             terminal_working_directory: DEFAULT_TERMINAL_DIRECTORY.into(),
             skills_registry_root: default_skills_registry_root_from_home(),
             resource: ResourceConfig::with_default_root(default_resource_storage_root_from_home()),
-            system_agents: SystemAgentConfig {
-                codex_command: DEFAULT_SYSTEM_AGENT_CODEX_COMMAND.into(),
-                opencode_command: DEFAULT_SYSTEM_AGENT_OPENCODE_COMMAND.into(),
-                dsh_command: "dsh".into(),
-                agy_command: DEFAULT_SYSTEM_AGENT_AGY_COMMAND.into(),
-            },
             http_clients: HttpClientProfilesConfig::default_profiles(),
             model_invocation: ModelInvocationConfig::default(),
             short_term_memory: ShortTermMemoryConfig::default(),

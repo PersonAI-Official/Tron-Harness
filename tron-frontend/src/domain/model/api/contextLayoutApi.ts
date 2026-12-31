@@ -21,6 +21,7 @@ export interface ContextLayoutDefaults {
   order: string[];
   shares: Record<string, number>;
   compaction: ContextCompactionPolicy;
+  historyRecentTurns: number;
 }
 
 export interface ContextLayoutState {
@@ -30,6 +31,7 @@ export interface ContextLayoutState {
   shares: Record<string, number>;
   blocks: ContextLayoutBlock[];
   compaction: ContextCompactionPolicy;
+  historyRecentTurns: number;
   defaults: ContextLayoutDefaults;
 }
 
@@ -38,7 +40,10 @@ export function fetchContextLayout(signal?: AbortSignal) {
 }
 
 export function updateContextLayout(
-  layout: Pick<ContextLayoutState, "revision" | "order" | "shares"> & { compaction?: ContextCompactionPolicy },
+  layout: Pick<ContextLayoutState, "revision" | "order" | "shares"> & {
+    compaction?: ContextCompactionPolicy;
+    historyRecentTurns?: number;
+  },
 ) {
   return requestApi<ContextLayoutState>("PUT /api/v1/context-layout", { body: layout });
 }

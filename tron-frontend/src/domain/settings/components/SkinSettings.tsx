@@ -1,15 +1,16 @@
 import { Trash2, Check, Sun, Moon, Monitor } from "lucide-react";
 import { AppearanceSection } from "./AppearanceLayout";
-import { OnlineSkinMarket } from "./OnlineSkinMarket";
 import { useRef, useState } from "react";
+import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { InfoTooltip } from "@/components/info-tooltip";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { useTheme } from "@/shared";
-import type { Skin, ColorMode } from "@/shared/theme/Skin";
+import type { Skin } from "@/shared/theme/Skin";
 
 export function SkinSettings() {
   const { t } = useTranslation("pages");
@@ -48,9 +49,14 @@ export function SkinSettings() {
           <h2 className="text-sm font-semibold">{t("settingsAppearance.skins")}</h2>
           <InfoTooltip ariaLabel={t("settingsAppearance.skinHint")}>{t("settingsAppearance.skinHint")}</InfoTooltip>
         </div>
-        <Button variant="outline" disabled={loading} onClick={() => input.current?.click()}>
-          {t("settingsAppearance.importSkin")}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" disabled={loading} onClick={() => input.current?.click()}>
+            {t("settingsAppearance.importSkin")}
+          </Button>
+          <Button variant="outline" nativeButton={false} render={<Link to="/settings/capability-packs?category=themes" />}>
+            {t("settingsAppearance.moreSkins")}
+          </Button>
+        </div>
         <input ref={input} type="file" accept=".zip,.json" className="hidden" aria-label={t("settingsAppearance.importSkin")}
           onChange={(event) => {
             const file = event.target.files?.[0];
@@ -58,17 +64,23 @@ export function SkinSettings() {
             if (file) void install(file);
           }} />
       </div>
-      <div className="flex justify-start">
-        <div className="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label={shellT("theme.mode")}>
+      <Tabs
+        value={colorMode}
+        onValueChange={(value) => {
+          if (value === "light" || value === "dark" || value === "system") {
+            setColorMode(value);
+          }
+        }}
+      >
+        <TabsList aria-label={shellT("theme.mode")}>
           {([{ value: "light", icon: Sun }, { value: "dark", icon: Moon }, { value: "system", icon: Monitor }] as const).map(({ value, icon: Icon }) => (
-            <Button key={value} size="sm" variant="ghost" aria-pressed={colorMode === value}
-              onClick={() => setColorMode(value as ColorMode)}
-              className="gap-1.5 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm">
-              <Icon aria-hidden="true" className="size-3.5" />{shellT(`theme.modes.${value}`)}
-            </Button>
+            <TabsTrigger key={value} value={value} className="px-2.5">
+              <Icon aria-hidden="true" className="size-3.5" />
+              {shellT(`theme.modes.${value}`)}
+            </TabsTrigger>
           ))}
-        </div>
-      </div>
+        </TabsList>
+      </Tabs>
       {error ? <div className="flex items-center gap-3 text-sm" role="alert">
         <span>{t("settingsAppearance.skinLoadFailed")}</span>
         <Button variant="ghost" disabled={loading} onClick={() => void refreshSkins()}>{t("settingsAppearance.retrySkins")}</Button>
@@ -118,7 +130,6 @@ export function SkinSettings() {
           </div>;
         })}
       </div>
-      <OnlineSkinMarket onUninstall={setSkinToUninstall} />
       <ConfirmDialog
         open={Boolean(skinToUninstall)}
         title={t("settingsAppearance.uninstallSkinTitle")}

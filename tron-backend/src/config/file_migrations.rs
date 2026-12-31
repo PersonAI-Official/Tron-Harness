@@ -9,7 +9,7 @@ use serde_yaml::{Mapping, Value};
 
 use super::restrict_config_permissions;
 
-pub(super) const CURRENT_CONFIG_VERSION: u32 = 2;
+pub(super) const CURRENT_CONFIG_VERSION: u32 = 3;
 
 const LEGACY_DEFAULT_OUTPUT_TOKENS: u64 = 16_384;
 const CURRENT_DEFAULT_OUTPUT_TOKENS: u64 = 65_536;
@@ -32,7 +32,11 @@ const REMOVED_MINERU_KEYS: &[&str] = &[
 
 type MigrationFn = fn(&mut Mapping) -> bool;
 
-const MIGRATIONS: &[(u32, MigrationFn)] = &[(1, migrate_v0_to_v1), (2, migrate_v1_to_v2)];
+const MIGRATIONS: &[(u32, MigrationFn)] = &[
+    (1, migrate_v0_to_v1),
+    (2, migrate_v1_to_v2),
+    (3, migrate_v2_to_v3),
+];
 
 /// Inspect raw YAML content and run any pending schema migrations up to
 /// `CURRENT_CONFIG_VERSION`. Returns `Some(migrated_yaml)` when the document
@@ -220,6 +224,50 @@ fn migrate_v0_to_v1(root: &mut Mapping) -> bool {
 ///   in the OS keychain or `TRON_MASTER_KEY`).
 fn migrate_v1_to_v2(root: &mut Mapping) -> bool {
     root.remove(Value::String("variableCrypto".into())).is_some()
+}
+
+/// v2 -> v3:
+/// - Remove dead keys with no runtime consumer. (`systemAgents` is intentionally
+///   migrated in `app.rs` so custom values are preserved in `framework.external-agent`.)
+fn migrate_v2_to_v3(root: &mut Mapping) -> bool {
+    let mut changed = false;
+    let remove_nested = |root: &mut Mapping, path: &[&str]| -> bool {
+        let Some((last, parents)) = path.split_last() else {
+            return false;
+        };
+        let mut current = &mut *root;
+        for segment in parents {
+            let Some(next) = current
+                .get_mut(Value::String((*segment).into()))
+                .and_then(Value::as_mapping_mut)
+            else {
+                return false;
+            };
+            current = next;
+        }
+        current.remove(Value::String((*last).into())).is_some()
+    };
+    for path in [
+        &["modelInvocation", "embedding", "maxBatchTokens"][..],
+        &["modelInvocation", "verification"][..],
+        &["httpClients", "default"][..],
+        &["httpClients", "documentParsing"][..],
+        &["shortTermMemory", "context", "providers", "checkpoint"][..],
+        &["shortTermMemory", "context", "providers", "working"][..],
+        &["shortTermMemory", "compaction", "autoEnabled"][..],
+        &["shortTermMemory", "goalLoop"][..],
+    ] {
+        changed |= remove_nested(root, path);
+    }
+    if root
+        .get(Value::String("httpClients".into()))
+        .and_then(Value::as_mapping)
+        .is_some_and(Mapping::is_empty)
+    {
+        root.remove(Value::String("httpClients".into()));
+        changed = true;
+    }
+    changed
 }
 
 fn is_legacy_ninety_percent(value: &Value) -> bool {

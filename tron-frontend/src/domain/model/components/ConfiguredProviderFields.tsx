@@ -5,7 +5,7 @@ import { InfoTooltip } from "@/components/info-tooltip";
 import { Button } from "@/components/ui/button";
 import { SelectItem } from "@/components/ui/select";
 import type { ConfiguredProviderProtocol } from "@/domain/model/api/configuredProviderApi";
-import { configuredProviderProtocols, draftRowId, type ConfiguredProviderDraft } from "./configuredProviderForm";
+import { configuredProviderProtocols, draftRowId, reconcileResponseSteer, type ConfiguredProviderDraft } from "./configuredProviderForm";
 
 export function ConfiguredProviderFields({ draft, disabled, onChange }: {
   draft: ConfiguredProviderDraft;
@@ -28,7 +28,7 @@ export function ConfiguredProviderFields({ draft, disabled, onChange }: {
         <Field label={text("fields.protocol")} required>
           <SelectInput value={draft.protocol} disabled={disabled} aria-label={text("fields.protocol")}
             onValueChange={(value: ConfiguredProviderProtocol | null) => {
-              if (value) set({ protocol: value, models: draft.models.map((model) => ({
+              if (value) set({ protocol: value, models: draft.models.map((model) => reconcileResponseSteer(value, {
                 ...model, supportsDeveloperRole: value === "OpenAiChatCompletions" && model.supportsDeveloperRole,
                 inputCapabilities: model.inputCapabilities.filter((input) => input === "Text" || input === "Image"),
               })) });

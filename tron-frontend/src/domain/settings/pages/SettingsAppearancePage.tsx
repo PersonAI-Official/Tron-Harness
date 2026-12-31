@@ -14,6 +14,7 @@ import {
 } from "@/shared/lib/systemFontSize";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ItemContent,
   ItemTitle,
@@ -120,23 +121,27 @@ export function SettingsAppearancePage() {
       <AppearanceSection data-setting-id="appearance.typing-effect">
         <div className="flex flex-col items-start justify-between gap-3 @xl/appearance:flex-row @xl/appearance:items-center">
           <ItemTitle>{pageT("settingsAppearance.typingEffect")}</ItemTitle>
-          <div className="flex flex-wrap gap-2" role="group" aria-label={pageT("settingsAppearance.typingEffect")}>
-            {[
-              { value: "off", label: pageT("settingsAppearance.typingEffectOff") },
-              { value: "particles", label: pageT("settingsAppearance.typingEffectParticles") },
-              { value: "glow", label: pageT("settingsAppearance.typingEffectGlow") },
-              { value: "ripple", label: pageT("settingsAppearance.typingEffectRipple") },
-            ].map((option) => (
-              <Button
-                key={option.value}
-                aria-pressed={typingEffect === option.value}
-                variant={typingEffect === option.value ? "secondary" : "ghost"}
-                onClick={() => setTypingEffect(option.value as TypingEffect)}
-              >
-                {option.label}
-              </Button>
-            ))}
-          </div>
+          <Tabs
+            value={typingEffect}
+            onValueChange={(value) => {
+              if (value === "off" || value === "particles" || value === "glow" || value === "ripple") {
+                setTypingEffect(value as TypingEffect);
+              }
+            }}
+          >
+            <TabsList aria-label={pageT("settingsAppearance.typingEffect")}>
+              {[
+                { value: "off", label: pageT("settingsAppearance.typingEffectOff") },
+                { value: "particles", label: pageT("settingsAppearance.typingEffectParticles") },
+                { value: "glow", label: pageT("settingsAppearance.typingEffectGlow") },
+                { value: "ripple", label: pageT("settingsAppearance.typingEffectRipple") },
+              ].map((option) => (
+                <TabsTrigger key={option.value} value={option.value} className="px-2.5">
+                  {option.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </div>
         {typingEffect !== "off" ? (
           <>

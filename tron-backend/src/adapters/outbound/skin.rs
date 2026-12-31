@@ -67,12 +67,6 @@ impl FileSkinStore {
             .and_then(|bytes| parse_skin(&bytes))
             .and_then(|skin| {
                 if skin.id == id {
-                    let mut skin = skin;
-                    skin.market_id = self
-                        .checked_resource(id, "market-source.json")
-                        .ok()
-                        .and_then(|path| fs::read(path).ok())
-                        .and_then(|bytes| serde_json::from_slice::<String>(&bytes).ok());
                     Ok(skin)
                 } else {
                     Err(SkinError::Invalid)
@@ -105,14 +99,14 @@ impl FileSkinStore {
 }
 
 impl FileSkinStore {
-    fn install_package(&self, bytes: &[u8], market_id: Option<&str>) -> Result<Skin, SkinError> {
+    fn install_package(&self, bytes: &[u8]) -> Result<Skin, SkinError> {
         if bytes.len() > MAX_PACKAGE {
             return Err(SkinError::Invalid);
         }
         let _guard = self.lock.lock().map_err(|_| SkinError::Storage)?;
         self.initialize()?;
         let staging = tempfile::tempdir_in(&self.root).map_err(|_| SkinError::Storage)?;
-        let mut skin = if bytes.starts_with(b"PK") {
+        let skin = if bytes.starts_with(b"PK") {
             let mut archive =
                 zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| SkinError::Invalid)?;
             if archive.len() > 128 {
@@ -232,12 +226,6 @@ impl FileSkinStore {
                 )
             })?;
         }
-        if let Some(id) = market_id {
-            let metadata = serde_json::to_vec(id).map_err(|_| SkinError::Storage)?;
-            fs::write(staging.path().join("market-source.json"), metadata)
-                .map_err(|_| SkinError::Storage)?;
-            skin.market_id = Some(id.to_owned());
-        }
         fs::rename(staging.path(), self.root.join(&skin.id)).map_err(|_| SkinError::Storage)?;
         Ok(skin)
     }
@@ -318,11 +306,7 @@ impl SkinStore for FileSkinStore {
     }
 
     fn install(&self, bytes: &[u8]) -> Result<Skin, SkinError> {
-        self.install_package(bytes, None)
-    }
-
-    fn install_market(&self, bytes: &[u8], market_id: &str) -> Result<Skin, SkinError> {
-        self.install_package(bytes, Some(market_id))
+        self.install_package(bytes)
     }
 
     fn uninstall(&self, id: &str) -> Result<(), SkinError> {

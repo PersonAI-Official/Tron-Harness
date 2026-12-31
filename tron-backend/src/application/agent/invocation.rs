@@ -542,6 +542,7 @@ pub(crate) fn build_system_runtime_model_config(
         model_name: model_name.to_string(),
         thinking_enabled: true,
         supports_developer_role: false,
+        supports_response_steer: false,
         supports_image_input: true,
         reasoning_effort: None,
         responses_stateful_enabled: false,

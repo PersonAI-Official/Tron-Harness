@@ -63,6 +63,7 @@ pub(super) struct ContextLayoutVo {
     shares: BTreeMap<String, u32>,
     blocks: Vec<ContextLayoutBlockVo>,
     compaction: ContextCompactionPolicyVo,
+    history_recent_turns: usize,
     defaults: ContextLayoutDefaultsVo,
 }
 #[derive(Debug, Serialize)]
@@ -71,6 +72,7 @@ pub(super) struct ContextLayoutDefaultsVo {
     order: Vec<String>,
     shares: BTreeMap<String, u32>,
     compaction: ContextCompactionPolicyVo,
+    history_recent_turns: usize,
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -85,6 +87,8 @@ pub(super) struct UpdateContextLayoutRequest {
     shares: BTreeMap<String, u32>,
     #[serde(default)]
     compaction: Option<UpdateContextCompactionRequest>,
+    #[serde(default)]
+    history_recent_turns: Option<usize>,
 }
 
 pub(super) struct LayoutError {
@@ -237,12 +241,17 @@ pub(super) async fn update(
             return Err(LayoutError::invalid(&headers));
         }
         changes.push(SystemConfigChange {
-            path: "shortTermMemory.compaction.autoEnabled".into(),
-            value: serde_json::json!(true),
-        });
-        changes.push(SystemConfigChange {
             path: "shortTermMemory.compaction.triggerRatio".into(),
             value: serde_json::json!(format_percentage(compaction.trigger_ratio_bps)),
+        });
+    }
+    if let Some(history_recent_turns) = request.history_recent_turns {
+        if !(1..=512).contains(&history_recent_turns) {
+            return Err(LayoutError::invalid(&headers));
+        }
+        changes.push(SystemConfigChange {
+            path: "shortTermMemory.context.providers.historyRecentTurns".into(),
+            value: serde_json::json!(history_recent_turns),
         });
     }
     let saved = state
@@ -307,10 +316,12 @@ fn build_layout(
         compaction: ContextCompactionPolicyVo {
             trigger_ratio_bps: built_in_all.compaction.trigger_ratio_bps,
         },
+        history_recent_turns: built_in.history_recent_turns,
     };
     let compaction = ContextCompactionPolicyVo {
         trigger_ratio_bps: config.compaction.trigger_ratio_bps,
     };
+    let history_recent_turns = providers.history_recent_turns;
     let blocks = std::iter::once("protocol".to_owned())
         .chain(order.iter().cloned())
         .map(|id| {
@@ -386,6 +397,7 @@ fn build_layout(
         shares,
         blocks,
         compaction,
+        history_recent_turns,
         defaults,
     }
 }

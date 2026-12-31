@@ -105,7 +105,8 @@ export function ConfiguredProviderPage({ providerId }: { providerId?: string }) 
           && previous.contextWindowTokens === model.contextWindowTokens
           && previous.maxOutputTokens === model.maxOutputTokens
           && previous.reasoning === model.reasoning
-          && previous.supportsDeveloperRole === model.supportsDeveloperRole;
+          && previous.supportsDeveloperRole === model.supportsDeveloperRole
+          && previous.supportsResponseSteer === model.supportsResponseSteer;
         if (unchanged) {
           next[model.rowId] = state;
         } else {
@@ -169,6 +170,7 @@ export function ConfiguredProviderPage({ providerId }: { providerId?: string }) 
         maxOutputTokens: output && Number.isSafeInteger(output) && output > 0 ? output : null,
         reasoning: model.reasoning,
         supportsDeveloperRole: model.supportsDeveloperRole,
+        supportsResponseSteer: model.supportsResponseSteer,
       }, controller.signal);
       if (!controller.signal.aborted) {
         setRowState({ status: result.ok ? "passed" : "failed", result });

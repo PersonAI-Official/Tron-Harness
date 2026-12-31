@@ -23,6 +23,7 @@ export interface ConfiguredProviderModel {
   supportedReasoningEfforts: ReasoningEffort[];
   defaultReasoningEffort: ReasoningEffort | null;
   supportsDeveloperRole: boolean;
+  supportsResponseSteer?: boolean;
   inputCapabilities: ProviderInputCapability[];
   enabled: boolean;
 }
@@ -107,6 +108,7 @@ export interface ConfiguredModelTestRequest {
   maxOutputTokens?: number | null;
   reasoning: boolean;
   supportsDeveloperRole: boolean;
+  supportsResponseSteer?: boolean;
 }
 
 export interface ConfiguredModelTestResult {

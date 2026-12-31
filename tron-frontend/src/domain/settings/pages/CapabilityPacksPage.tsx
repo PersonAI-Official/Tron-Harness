@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, LoaderCircle, PackageSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SelectInput } from "@/components/forms";
 import { SelectItem } from "@/components/ui/select";
 import { SearchField } from "@/components/search-field/SearchField";
@@ -271,29 +272,28 @@ export function CapabilityPacksPage() {
   return (
     <div data-theme-part="capability-packs-page" className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="group"
-          aria-label={text("view")}
-          className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-1"
+        <Tabs
+          value={activeView}
+          onValueChange={(value) => {
+            if (
+              value === "all" ||
+              value === "installed" ||
+              value === "pending_config" ||
+              value === "updatable"
+            ) {
+              filters({ status: value });
+            }
+          }}
+          className="max-w-full"
         >
-          {(
-            ["all", "installed", "pending_config", "updatable"] as const
-          ).map((status) => {
-            const active = activeView === status;
-            return (
-              <Button
-                key={status}
-                size="sm"
-                variant="ghost"
-                aria-pressed={active}
-                onClick={() => filters({ status })}
-                className={cn(
-                  "rounded-md border border-transparent",
-                  active
-                    ? "bg-[var(--color-primary-container)] font-semibold text-[var(--color-on-primary-container)] hover:bg-[var(--color-primary-container)] hover:text-[var(--color-on-primary-container)]"
-                    : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] hover:text-[var(--color-on-surface)]"
-                )}
-              >
+          <TabsList
+            aria-label={text("view")}
+            className="max-w-full flex-wrap justify-start box-border! group-data-horizontal/tabs:h-auto"
+          >
+            {(
+              ["all", "installed", "pending_config", "updatable"] as const
+            ).map((status) => (
+              <TabsTrigger key={status} value={status} className="flex-none px-2.5">
                 {text(
                   status === "all"
                     ? "discover"
@@ -311,10 +311,10 @@ export function CapabilityPacksPage() {
                 updatableCount > 0
                   ? ` (${formatNumber(updatableCount)})`
                   : null}
-              </Button>
-            );
-          })}
-        </div>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"

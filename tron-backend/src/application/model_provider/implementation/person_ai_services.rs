@@ -3,9 +3,7 @@ use super::{ModelProviderError, ModelProviderService, server_api_error};
 use crate::domain::model_provider::ModelProviderCode;
 use crab_serverapi::{
     AuthorizedClientContext, ServerApiError,
-    base::PageResult,
     checkin::{CheckinClient, CheckinRecord, CheckinStatus},
-    skin::{SkinMarketClient, SkinMarketItem, SkinMarketQuery},
 };
 
 impl ModelProviderService {
@@ -154,41 +152,6 @@ impl ModelProviderService {
         let client =
             CheckinClient::new(credentials.server_base_url.clone()).map_err(server_api_error)?;
         self.person_ai_service_result(client.checkin(&credentials.context()).await)
-    }
-
-    pub async fn skin_market(
-        &self,
-        page: i32,
-        size: i32,
-    ) -> Result<PageResult<SkinMarketItem>, ModelProviderError> {
-        let credentials = self.active_credentials(ModelProviderCode::PersonAi).await?;
-        let client =
-            SkinMarketClient::new(credentials.server_base_url.clone()).map_err(server_api_error)?;
-        // The SDK sends X-Product-Code from credentials.context(); tags describe style, not the product.
-        let query = SkinMarketQuery::of(page, size);
-        self.person_ai_service_result(client.list(&credentials.context(), &query).await)
-    }
-
-    pub async fn download_market_skin(&self, id: &str) -> Result<Vec<u8>, ModelProviderError> {
-        if id.is_empty()
-            || id.len() > 128
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-        {
-            return Err(ModelProviderError::InvalidSelection(
-                tron_i18n::Message::new("tron.model_provider.invalid_skin_id"),
-            ));
-        }
-        let credentials = self.active_credentials(ModelProviderCode::PersonAi).await?;
-        let client =
-            SkinMarketClient::new(credentials.server_base_url.clone()).map_err(server_api_error)?;
-        let download =
-            self.person_ai_service_result(client.download(&credentials.context(), id).await)?;
-        let url = download
-            .file_url
-            .ok_or_else(|| ModelProviderError::Remote("Missing theme download URL".into()))?;
-        client.download_zip(&url).await.map_err(server_api_error)
     }
 }
 

@@ -102,7 +102,7 @@ let tasks: TaskDetailData[] = [
     priority: "High",
     progress: 65,
     sourceType: "GitHub",
-    sourceUrl: "https://github.com/clouds3n/tron/issues/42",
+    sourceUrl: "https://github.com/example/tron/issues/42",
     status: "IN_PROGRESS",
     subtasks: [],
     taskCode: "TSK-SEED-BUG",

@@ -81,3 +81,13 @@ docs/features/
 
 # Explicit local checkouts for shared Agent projects
 .agent-deps/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks

@@ -288,8 +288,12 @@ export const pages = {
     protocolBadge: "API protocol",
     compactionTitle: "Global compression trigger",
     compactionRatioLabel: "Global compression trigger (%)",
-    compactionHelp: "Global compression is always enabled (90% by default). Automatically triggers global compression (compressing only conversation history inline at its head) when native tools plus all message blocks reach this share of the allocated input budget.",
+    compactionHelp: "Global compression is always enabled (85% by default). Automatically triggers global compression (compressing only conversation history inline at its head) when native tools plus all message blocks reach this share of the allocated input budget.",
     compactionStatus: "Compaction at {{ratio}}% ({{tokens}})",
+    historyRecentTurnsTitle: "Recent turns kept on compaction",
+    historyRecentTurnsLabel: "Recent complete turns kept verbatim on compaction",
+    historyRecentTurnsHelp: "Number of recent complete user turns preserved verbatim when older conversation history is summarized (default 2, range 1–512). Applies to new runs.",
+    historyRecentTurnsRange: "1–512 turns",
     removeUnavailable: "Remove unloaded plugin block {{name}}",
   },
   configuredProviders,
@@ -4302,15 +4306,8 @@ export const pages = {
       title: "Chat work process",
     },
     systemConfig: {
-      defaultCommand: "Default command: {{command}}. Leave blank to disable scanning.",
       fields: {
-        systemAgents_codexCommand: "Codex command",
-        systemAgents_opencodeCommand: "OpenCode command",
-        systemAgents_dshCommand: "DeepSeek Harness command",
-        systemAgents_agyCommand: "Antigravity command",
-        shortTermMemory_compaction_autoEnabled: "Auto-compact context",
         shortTermMemory_compaction_triggerRatio: "Compaction threshold",
-        shortTermMemory_goalLoop_maxRuns: "Maximum runs per goal",
       },
       thresholdPlaceholder: "Leave blank to disable this threshold",
       validation: {
@@ -4326,7 +4323,6 @@ export const pages = {
         resource: { label: "Resource" },
         server: { label: "Server" },
         shortTermMemory: { label: "Conversations and goals" },
-        systemAgents: { label: "External agents" },
       },
       descriptions: systemConfigDescriptions,
       fieldHelp: "Show help for {{path}}",
@@ -4334,7 +4330,6 @@ export const pages = {
       itemCount_one: "{{count}} setting",
       itemCount_other: "{{count}} settings",
       actions: {
-        restoreAgentDefaults: "Restore default commands",
         expand: "Expand",
         collapse: "Collapse",
         expandLabel: "Expand backend configuration",
@@ -4347,7 +4342,7 @@ export const pages = {
       confirmMigration:
         "I understand that these changes affect storage or encryption and may require a planned data migration before restart.",
       description:
-        "Configure external agents, knowledge-base images, knowledge retrieval, and conversation behavior. Each setting indicates when changes take effect.",
+        "Configure conversation behavior and runtime settings. Each setting indicates when changes take effect.",
       effects: {
         hotUpdate: "Applies on save",
         migration: "Data migration",
@@ -6275,17 +6270,6 @@ export const pages = {
     sessionStatusStyleDescription: "Choose how sidebar session states are displayed. Defaults to Cyber Dual-Arc borders, or switch to Classic icons.",
     sessionStatusStyleCyberArc: "Cyber Dual-Arc",
     sessionStatusStyleClassic: "Classic",
-    onlineSkins: "Online themes",
-    marketRefresh: "Refresh",
-    marketInstalled: "Theme installed and applied",
-    marketLoading: "Loading online themes…",
-    marketFailed: "Could not load online themes",
-    marketEmpty: "No online themes for Tron yet",
-    marketInstall: "Install",
-    marketApply: "Apply",
-    marketActive: "Active",
-    marketPrevious: "Previous",
-    marketNext: "Next",
 
     preview: {
       title: "Component preview",
@@ -6307,6 +6291,7 @@ export const pages = {
     },
     skins: "Themes",
     importSkin: "Import",
+    moreSkins: "More",
     previewSkin: "Preview {{name}}",
     stopPreview: "Stop preview",
     skinFailed: "Could not apply the theme",

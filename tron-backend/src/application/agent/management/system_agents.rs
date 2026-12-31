@@ -72,14 +72,15 @@ impl AgentManagementService {
     pub(super) fn bootstrap_system_agents(
         &self,
     ) -> Result<SystemAgentSyncResult, AgentManagementError> {
+        let supported_agents = self.supported_agents_snapshot();
         let (available_count, unavailable_count) = self.sync_system_agent_availability(false)?;
-        for supported in &self.supported_agents {
+        for supported in &supported_agents {
             let _ =
                 self.resolve_cached_model_catalog(&supported.agent_code, &supported.command_name);
         }
         let records = self.list_platform_system_agents()?;
         Ok(SystemAgentSyncResult {
-            scanned_count: self.supported_agents.len(),
+            scanned_count: supported_agents.len(),
             available_count,
             unavailable_count,
             records,
@@ -89,6 +90,7 @@ impl AgentManagementService {
     pub async fn rescan_system_agents(
         &self,
     ) -> Result<SystemAgentSyncResult, AgentManagementError> {
+        let scanned_count = self.supported_agents_snapshot().len();
         let (available_count, unavailable_count) = self.sync_system_agent_availability(true)?;
         let available_agents = self
             .repository()
@@ -106,7 +108,7 @@ impl AgentManagementService {
 
         let records = self.list_platform_system_agents()?;
         Ok(SystemAgentSyncResult {
-            scanned_count: self.supported_agents.len(),
+            scanned_count,
             available_count,
             unavailable_count,
             records,
@@ -190,8 +192,9 @@ impl AgentManagementService {
         let mut available_count = 0usize;
         let mut unavailable_count = 0usize;
         let mut discovered_agent_codes = HashSet::new();
+        let supported_agents = self.supported_agents_snapshot();
 
-        for supported in &self.supported_agents {
+        for supported in &supported_agents {
             let existing_entry = existing.get(&supported.agent_code);
             let availability = self.probe.is_available(&supported.command_name);
             let (available, availability_error) = match availability {
@@ -247,8 +250,7 @@ impl AgentManagementService {
         for (agent_code, old_entry) in &existing {
             if let Some(base) = old_entry.base_agent_code.as_deref() {
                 let mut entry = old_entry.clone();
-                let supported = self
-                    .supported_agents
+                let supported = supported_agents
                     .iter()
                     .find(|agent| agent.agent_code == base);
                 let base_entry = refreshed.get(base);
@@ -420,10 +422,10 @@ impl AgentManagementService {
     }
 
     fn command_name_for_base(&self, base_code: &str, fallback: &str) -> String {
-        self.supported_agents
-            .iter()
+        self.supported_agents_snapshot()
+            .into_iter()
             .find(|agent| agent.agent_code == base_code)
-            .map(|agent| agent.command_name.clone())
+            .map(|agent| agent.command_name)
             .filter(|cmd| !cmd.trim().is_empty())
             .unwrap_or_else(|| fallback.to_string())
     }

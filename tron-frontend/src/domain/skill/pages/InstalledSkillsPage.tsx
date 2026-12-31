@@ -20,7 +20,6 @@ import {
 import { TablePagination } from "@/components/table-pagination";
 import { useTablePagination } from "@/shared/hooks/useTablePagination";
 import { SurfaceCard } from "@/shared";
-import { cn } from "@/shared/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import {
   fetchRegistrySkills,
@@ -210,34 +209,24 @@ function InstalledSkillList() {
                 ))}
               </SelectPopup>
             </Select>
-            <div
-              role="group"
-              aria-label={t("installedSkills.filters.assignment")}
-              className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] p-1"
+            <Tabs
+              value={assignmentFilter}
+              onValueChange={(value) => {
+                if (value === "all" || value === "unassigned") {
+                  setAssignmentFilter(value);
+                }
+              }}
             >
-              {(["all", "unassigned"] as const).map((value) => {
-                const active = assignmentFilter === value;
-                return (
-                  <Button
-                    key={value}
-                    size="sm"
-                    variant="ghost"
-                    aria-pressed={active}
-                    onClick={() => setAssignmentFilter(value)}
-                    className={cn(
-                      "rounded-md border border-transparent",
-                      active
-                        ? "bg-[var(--color-primary-container)] font-semibold text-[var(--color-on-primary-container)] hover:bg-[var(--color-primary-container)] hover:text-[var(--color-on-primary-container)]"
-                        : "text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container)] hover:text-[var(--color-on-surface)]"
-                    )}
-                  >
+              <TabsList aria-label={t("installedSkills.filters.assignment")}>
+                {(["all", "unassigned"] as const).map((value) => (
+                  <TabsTrigger key={value} value={value} className="px-2.5">
                     {value === "all"
                       ? t("installedSkills.filters.allAssignments")
                       : t("installedSkills.unassigned")}
-                  </Button>
-                );
-              })}
-            </div>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
             <div className="flex items-center gap-3">
               <Button variant="outline" disabled={busy} onClick={() => void sync()}>
                 {t("installedSkills.actions.update")}

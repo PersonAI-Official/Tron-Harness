@@ -2,7 +2,6 @@ export type ColorMode = "light" | "dark" | "system";
 export type ResolvedColorMode = Exclude<ColorMode, "system">;
 
 export interface Skin {
-  marketId?: string | null;
   id: string;
   name: string;
   version: number;

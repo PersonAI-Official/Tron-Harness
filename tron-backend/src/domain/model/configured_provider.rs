@@ -126,6 +126,11 @@ pub struct ConfiguredProviderModel {
     #[serde(default)]
     pub default_reasoning_effort: Option<ReasoningEffort>,
     pub supports_developer_role: bool,
+    /// Whether this OpenAI Responses text model supports native `response.steer`
+    /// over WebSocket. `None` resolves via `default_supports_response_steer`
+    /// (`true` for OpenAI GPT-6+ models under OpenAiResponses, `false` otherwise).
+    #[serde(default)]
+    pub supports_response_steer: Option<bool>,
     pub input_capabilities: Vec<ModelInputCapability>,
     pub enabled: bool,
 }
@@ -175,6 +180,42 @@ impl ConfiguredModelProvider {
         };
         ReasoningEffort::normalize(declared)
     }
+
+    pub fn effective_supports_response_steer(&self, model: &ConfiguredProviderModel) -> bool {
+        model.supports_response_steer.unwrap_or_else(|| {
+            default_supports_response_steer(self.protocol, model.model_type, &model.model_id)
+        })
+    }
+}
+
+pub fn default_supports_response_steer(
+    protocol: ConfiguredProviderProtocol,
+    model_type: ConfiguredProviderModelType,
+    model_id: &str,
+) -> bool {
+    if protocol != ConfiguredProviderProtocol::OpenAiResponses
+        || model_type != ConfiguredProviderModelType::Text
+    {
+        return false;
+    }
+    is_openai_gpt6_or_newer(model_id)
+}
+
+/// Matches OpenAI GPT-6+ model identifiers such as `gpt-6`, `gpt-6.1`,
+/// `gpt-6-mini`, `gpt-6-codex`, `gpt-7`, `openai/gpt-6`, case-insensitively.
+pub fn is_openai_gpt6_or_newer(model_id: &str) -> bool {
+    let normalized = model_id.trim().to_ascii_lowercase();
+    let bare = normalized.strip_prefix("openai/").unwrap_or(&normalized);
+    let Some(rest) = bare.strip_prefix("gpt-") else {
+        return false;
+    };
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return false;
+    }
+    let next_char = rest.as_bytes().get(digits.len()).copied();
+    let valid_boundary = matches!(next_char, None | Some(b'.' | b'-' | b'_'));
+    valid_boundary && digits.parse::<u32>().is_ok_and(|major| major >= 6)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

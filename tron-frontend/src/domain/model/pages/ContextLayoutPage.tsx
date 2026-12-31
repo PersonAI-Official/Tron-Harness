@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { GripVertical, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { TextInput } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { InfoTooltip } from "@/components/info-tooltip";
 import { PageHeader } from "@/shared";
@@ -26,7 +27,9 @@ export function ContextLayoutPage() {
   const [shares, setShares] = useState<Record<string, number>>({});
   const [previewWindow, setPreviewWindow] = useState(1_000_000);
   const [previewOutputReserve, setPreviewOutputReserve] = useState(65_536);
-  const [compactionTriggerRatioBps, setCompactionTriggerRatioBps] = useState<number | null>(9_000);
+  const [compactionTriggerRatioBps, setCompactionTriggerRatioBps] = useState<number | null>(8_500);
+  const [historyRecentTurns, setHistoryRecentTurns] = useState<number | null>(2);
+  const [historyRecentTurnsDraft, setHistoryRecentTurnsDraft] = useState("2");
   const [resetOpen, setResetOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -44,7 +47,10 @@ export function ContextLayoutPage() {
       setLayout(result);
       setOrder(result.order);
       setShares(result.shares ?? {});
-      setCompactionTriggerRatioBps(result.compaction?.triggerRatioBps ?? 9_000);
+      setCompactionTriggerRatioBps(result.compaction?.triggerRatioBps ?? 8_500);
+      const turns = result.historyRecentTurns ?? 2;
+      setHistoryRecentTurns(turns);
+      setHistoryRecentTurnsDraft(String(turns));
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : t("contextLayout.loadFailed"));
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -56,6 +62,10 @@ export function ContextLayoutPage() {
     && compactionTriggerRatioBps !== null
     && compactionTriggerRatioBps >= 1
     && compactionTriggerRatioBps <= 10_000;
+  const historyRecentTurnsValid = Number.isSafeInteger(historyRecentTurns)
+    && historyRecentTurns !== null
+    && historyRecentTurns >= 1
+    && historyRecentTurns <= 512;
   const currentCompaction: ContextCompactionPolicy | null = compactionTriggerRatioBps !== null
     ? { triggerRatioBps: compactionTriggerRatioBps }
     : null;
@@ -63,11 +73,13 @@ export function ContextLayoutPage() {
     JSON.stringify(order) !== JSON.stringify(layout.order)
     || JSON.stringify(shares) !== JSON.stringify(layout.shares)
     || compactionTriggerRatioBps !== layout.compaction.triggerRatioBps
+    || historyRecentTurns !== layout.historyRecentTurns
   );
   const canReset = layout?.defaults != null && (
     JSON.stringify(order) !== JSON.stringify(layout.defaults.order)
     || JSON.stringify(shares) !== JSON.stringify(layout.defaults.shares)
     || compactionTriggerRatioBps !== layout.defaults.compaction.triggerRatioBps
+    || historyRecentTurns !== layout.defaults.historyRecentTurns
   );
   const total = Object.values(shares).reduce((sum, value) => sum + value, 0);
   const protocolShareValid = Number.isSafeInteger(shares.protocol) && shares.protocol >= 1 && shares.protocol <= 10_000;
@@ -75,7 +87,8 @@ export function ContextLayoutPage() {
     && protocolShareValid
     && order.every(id => Number.isSafeInteger(shares[id]) && shares[id] >= 1 && shares[id] <= 10_000)
     && Object.keys(shares).length === order.length + 1
-    && compactionValid;
+    && compactionValid
+    && historyRecentTurnsValid;
   const number = new Intl.NumberFormat(i18n.language);
 
   function moveBlock(sourceId: string, targetId: string) {
@@ -94,6 +107,8 @@ export function ContextLayoutPage() {
     setOrder([...layout.defaults.order]);
     setShares({ ...layout.defaults.shares });
     setCompactionTriggerRatioBps(layout.defaults.compaction.triggerRatioBps);
+    setHistoryRecentTurns(layout.defaults.historyRecentTurns);
+    setHistoryRecentTurnsDraft(String(layout.defaults.historyRecentTurns));
     setDraggedId(null);
     setError("");
     setNotice(t("contextLayout.resetDraft"));
@@ -108,11 +123,14 @@ export function ContextLayoutPage() {
         order,
         shares,
         compaction: currentCompaction,
+        historyRecentTurns: historyRecentTurns ?? undefined,
       });
       setLayout(updated);
       setOrder(updated.order);
       setShares(updated.shares);
       setCompactionTriggerRatioBps(updated.compaction.triggerRatioBps);
+      setHistoryRecentTurns(updated.historyRecentTurns);
+      setHistoryRecentTurnsDraft(String(updated.historyRecentTurns));
     } catch (reason) { setError(reason instanceof Error ? reason.message : t("contextLayout.saveFailed")); }
     finally { setSaving(false); }
   }
@@ -191,12 +209,42 @@ export function ContextLayoutPage() {
                 value={compactionTriggerRatioBps}
                 disabled={saving}
                 label={t("contextLayout.compactionRatioLabel")}
-                placeholder="90"
+                placeholder="85"
                 onChange={value => { setCompactionTriggerRatioBps(value); setError(""); setNotice(""); }}
               />
             </div>
             <div className="min-w-0 text-right text-sm tabular-nums text-[var(--color-on-surface-variant)]">
               {compactionThresholdTokens != null ? `${number.format(compactionThresholdTokens)} tokens` : "—"}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 items-center gap-3 px-4 py-3 @min-[54rem]:grid-cols-[minmax(0,1fr)_10rem_6rem] @min-[72rem]:grid-cols-[minmax(0,1fr)_16rem_9rem] @min-[72rem]:gap-5">
+            <div className="col-span-2 flex min-w-0 items-center gap-2 @min-[54rem]:col-span-1">
+              <span className="text-sm font-medium">{t("contextLayout.historyRecentTurnsTitle")}</span>
+              <InfoTooltip ariaLabel={t("contextLayout.historyRecentTurnsTitle")}>
+                <p className="max-w-[22rem] whitespace-normal text-xs leading-5">{t("contextLayout.historyRecentTurnsHelp")}</p>
+              </InfoTooltip>
+            </div>
+            <div className="min-w-0">
+              <TextInput
+                aria-label={t("contextLayout.historyRecentTurnsLabel")}
+                aria-invalid={!historyRecentTurnsValid || undefined}
+                disabled={saving}
+                type="text"
+                inputMode="numeric"
+                placeholder="2"
+                value={historyRecentTurnsDraft}
+                onChange={event => {
+                  const raw = event.target.value;
+                  if (!/^\d*$/.test(raw)) return;
+                  setHistoryRecentTurnsDraft(raw);
+                  setHistoryRecentTurns(raw ? Number(raw) : null);
+                  setError("");
+                  setNotice("");
+                }}
+              />
+            </div>
+            <div className="min-w-0 text-right text-sm tabular-nums text-[var(--color-on-surface-variant)]">
+              {t("contextLayout.historyRecentTurnsRange")}
             </div>
           </div>
         </section>

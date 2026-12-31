@@ -19,6 +19,8 @@ pub struct AgentModelConfig {
     pub thinking_enabled: bool,
     #[serde(default)]
     pub supports_developer_role: bool,
+    #[serde(default)]
+    pub supports_response_steer: bool,
     #[serde(default = "default_supports_image_input")]
     pub supports_image_input: bool,
     pub reasoning_effort: Option<ReasoningEffort>,

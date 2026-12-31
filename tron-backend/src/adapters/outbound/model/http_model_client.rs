@@ -122,6 +122,9 @@ pub(crate) fn limits(
 pub struct HttpModelClient {
     pub(crate) factory: Arc<dyn sdk::ModelTransportFactory>,
     pub(crate) executor: Arc<eliteforge_agent_framework::ModelClient>,
+    /// Shared fallback pool for native Responses WebSocket calls when the host
+    /// does not provide a run-scoped pool through extensions.
+    websocket_pool: sdk::ResponsesWebSocketPool,
     runtime_config: Option<crate::application::system_config::BackendRuntimeConfig>,
     authorization_bound: bool,
 }
@@ -130,6 +133,7 @@ impl HttpModelClient {
         Self {
             factory,
             executor: Arc::default(),
+            websocket_pool: sdk::ResponsesWebSocketPool::new(),
             runtime_config: None,
             authorization_bound: false,
         }
@@ -175,6 +179,38 @@ impl HttpModelClient {
             wire.max_request_bytes = Some(self.invocation_config().max_request_bytes);
         }
         Ok(wire)
+    }
+    /// Build native steering options for a streamed model call. Never enables
+    /// native WebSocket for manual compaction or models that did not opt in.
+    fn native_steer_options(
+        &self,
+        config: &sdk::AgentModelConfig,
+        extensions: &fw::Extensions,
+    ) -> Option<sdk::ResponsesSteerOptions> {
+        if config.protocol != sdk::AgentModelProtocol::Responses
+            || !config.supports_response_steer
+            || extensions.get::<fw::ContextCompactionRequest>().is_some()
+        {
+            return None;
+        }
+        let channel = extensions.get::<fw::NativeSteerChannelService>()?;
+        if channel.0.ws_disabled_for_run() {
+            // Already fell back for this run; go straight to HTTP SSE instead
+            // of retrying the WebSocket handshake on every model turn.
+            return None;
+        }
+        let pool = extensions
+            .get::<sdk::ResponsesWebSocketPoolService>()
+            .map(|service| service.0.clone())
+            .unwrap_or_else(|| self.websocket_pool.clone());
+        let scope = extensions
+            .get::<sdk::ResponsesWebSocketScope>()
+            .map(|scope| scope.0.clone());
+        Some(sdk::ResponsesSteerOptions::new(
+            channel.0.clone(),
+            pool,
+            scope,
+        ))
     }
     fn chat_binding(
         &self,
@@ -288,6 +324,15 @@ impl ModelClient for HttpModelClient {
             input.previous_response_id = product.previous_response_id.clone();
             input.response_input_items = product.response_input_items.clone();
             let wire = self.effective_sdk_config(config)?;
+            if sink.is_none()
+                && let Some(channel) = admitted.extensions.get::<fw::NativeSteerChannelService>()
+            {
+                // Non-streaming calls never enter the native WebSocket path.
+                // Release this attempt's native owner early so pending host
+                // steering can preempt softly, without permanently disabling
+                // WS for later turns.
+                channel.0.yield_attempt_to_soft_preempt();
+            }
             let transport = self
                 .factory
                 .create(&wire)
@@ -296,15 +341,18 @@ impl ModelClient for HttpModelClient {
             let client = sdk::HttpProtocolClient::new(transport);
             let response = match sink {
                 Some(sink) => {
-                    client
-                        .generate_stream(
-                            &wire,
-                            &input,
-                            Arc::new(move |event| {
-                                sink(crate::domain::agent::ModelStreamEvent::from(event));
-                            }),
-                        )
-                        .await
+                    let callback: Arc<dyn Fn(sdk::ModelStreamEvent) + Send + Sync> =
+                        Arc::new(move |event| {
+                            sink(crate::domain::agent::ModelStreamEvent::from(event));
+                        });
+                    match self.native_steer_options(&wire, &admitted.extensions) {
+                        Some(options) => {
+                            client
+                                .generate_stream_with_steer(&wire, &input, callback, Some(options))
+                                .await
+                        }
+                        None => client.generate_stream(&wire, &input, callback).await,
+                    }
                 }
                 None => client.generate(&wire, &input).await,
             }
@@ -326,6 +374,7 @@ impl ModelClient for HttpModelClient {
                 .map_err(|e| sdk::encode_model_error(&e))?,
             ),
             executor: self.executor.clone(),
+            websocket_pool: self.websocket_pool.clone(),
             runtime_config: self.runtime_config.clone(),
             authorization_bound: true,
         })))
@@ -349,6 +398,7 @@ impl ModelClient for HttpModelClient {
                 let client: Arc<dyn ModelClient> = Arc::new(Self {
                     factory,
                     executor: self.executor.clone(),
+                    websocket_pool: self.websocket_pool.clone(),
                     runtime_config: self.runtime_config.clone(),
                     authorization_bound: true,
                 });
@@ -374,7 +424,10 @@ impl ModelClient for HttpModelClient {
                 + 'a,
         >,
     > {
-        Box::pin(async move { Ok(self.executor.close_observed().await) })
+        Box::pin(async move {
+            self.websocket_pool.close().await;
+            Ok(self.executor.close_observed().await)
+        })
     }
     fn generate_observed<'a>(
         &'a self,
@@ -473,6 +526,7 @@ impl ModelClient for HttpModelClient {
     }
     fn close<'a>(&'a self) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
         Box::pin(async move {
+            self.websocket_pool.close().await;
             self.executor.close().await;
         })
     }

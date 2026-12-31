@@ -121,7 +121,6 @@ interface ThemeContextValue {
   refreshSkins: () => Promise<void>;
   selectSkin: (id: string) => Promise<void>;
   importSkin: (file: File) => Promise<void>;
-  installMarketSkin: (id: string) => Promise<void>;
   uninstallSkin: (id: string) => Promise<void>;
   previewSkin: (id: string) => Promise<void>;
   stopPreviewSkin: () => void;
@@ -326,24 +325,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     finally { mutation.current = false; setLoading(false); }
     await refreshSkins();
   }
-  async function installMarketSkin(id: string) {
-    if (mutation.current) return;
-    mutation.current = true;
-    stopPreviewSkin();
-    const request = ++generation.current;
-    setLoading(true);
-    try {
-      const { skin } = await skinApi.installMarket(id);
-      if (request !== generation.current) return;
-      setSkins((current) => [...current.filter((item) => item.id !== skin.id), skin]);
-      await skinApi.activate(skin.id);
-      if (request === generation.current) setActiveSkin(skin);
-    } finally {
-      mutation.current = false;
-      setLoading(false);
-      if (request === generation.current) void refreshSkins();
-    }
-  }
   async function uninstallSkin(id: string) {
     if (mutation.current || builtins.some((skin) => skin.id === id)) return;
     mutation.current = true;
@@ -474,7 +455,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setBackgroundImage,
     clearBackgroundImage,
     theme: displayedMode === "dark" ? "matrix-dark" : "light", colorMode, setColorMode, resolvedMode: displayedMode, activeSkin: displayedSkin, skins,
-    loading, error, refreshSkins, selectSkin, importSkin, installMarketSkin, uninstallSkin, previewSkin, stopPreviewSkin, previewSkinId,
+    loading, error, refreshSkins, selectSkin, importSkin, uninstallSkin, previewSkin, stopPreviewSkin, previewSkinId,
   }}>
     <BackgroundLayer
       matrix={previewSkinId ? previewSkinId === "matrix" : displayedSkin.id === "matrix"}

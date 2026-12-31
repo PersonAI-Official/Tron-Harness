@@ -7,7 +7,7 @@ metadata:
 
 # Tron Theme Specification and Authoring
 
-Deliver JSON or ZIP theme packs ready to be imported from "Settings -> Appearance" or installed from the online theme marketplace. Follow the user's requested style, mode, and assets; every theme must provide both light and dark palettes. Do not modify Tron source code to create a normal theme pack.
+Deliver JSON or ZIP theme packs ready to be imported from "Settings -> Appearance" or installed through the Capability Center. Follow the user's requested style, mode, and assets; every theme must provide both light and dark palettes. Do not modify Tron source code to create a normal theme pack.
 
 Scripts require Python 3.9+ using only the standard library. The `scripts/` paths below are relative to the directory containing this `SKILL.md`; resolve them to absolute paths under that directory when executing, and use the user's project path for outputs.
 

@@ -30,6 +30,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { InfoTooltip } from "@/components/info-tooltip";
 import { useWorkspaceSpaces, useTabPanelConfig, useTheme, type TargetPageFrameInspectionResult, useRightPanelTabs } from "@/shared";
 
@@ -1760,24 +1761,23 @@ function ContextMemoryBlockRow({ block, assistantCode, sessionCode }: { block: C
                   title={t("chat.shortTermMemory.contextPanel.copyRawJson")}
                   value={rawDetail}
                 />
-                <div className="flex items-center rounded-md bg-[var(--color-surface-container-low)] p-0.5">
-                <button
-                  aria-pressed={detailViewMode === "preview"}
-                  className={cn("rounded px-2 py-1 text-xs transition-colors", detailViewMode === "preview" ? "bg-[var(--color-elevated-surface)] text-[var(--color-on-surface)] shadow-sm" : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]")}
-                  type="button"
-                  onClick={() => setDetailViewMode("preview")}
+                <Tabs
+                  value={detailViewMode}
+                  onValueChange={(value) => {
+                    if (value === "preview" || value === "raw") {
+                      setDetailViewMode(value);
+                    }
+                  }}
                 >
-                  {t("chat.shortTermMemory.contextPanel.detailViewTree")}
-                </button>
-                <button
-                  aria-pressed={detailViewMode === "raw"}
-                  className={cn("rounded px-2 py-1 text-xs transition-colors", detailViewMode === "raw" ? "bg-[var(--color-elevated-surface)] text-[var(--color-on-surface)] shadow-sm" : "text-[var(--color-on-surface-variant)] hover:text-[var(--color-on-surface)]")}
-                  type="button"
-                  onClick={() => setDetailViewMode("raw")}
-                >
-                  {t("chat.shortTermMemory.contextPanel.detailViewRaw")}
-                </button>
-                </div>
+                  <TabsList className="h-7">
+                    <TabsTrigger value="preview" className="h-6 px-2.5 text-xs">
+                      {t("chat.shortTermMemory.contextPanel.detailViewTree")}
+                    </TabsTrigger>
+                    <TabsTrigger value="raw" className="h-6 px-2.5 text-xs">
+                      {t("chat.shortTermMemory.contextPanel.detailViewRaw")}
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
               </div>
             ) : null}
           </div>

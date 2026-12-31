@@ -421,6 +421,102 @@ impl FrameworkHost {
         cfg.normalized()
     }
 
+    pub(crate) fn external_agent_commands(&self) -> crate::config::SystemAgentConfig {
+        let mut cfg = crate::config::SystemAgentConfig::default();
+        if let Ok(value) =
+            self.pack_configuration(super::host_pack_registry::EXTERNAL_AGENT_PACK_ID)
+        {
+            if let Some(cmd) = value.get("codexCommand").and_then(Value::as_str) {
+                cfg.codex_command = cmd.trim().to_owned();
+            }
+            if let Some(cmd) = value.get("opencodeCommand").and_then(Value::as_str) {
+                cfg.opencode_command = cmd.trim().to_owned();
+            }
+            if let Some(cmd) = value.get("dshCommand").and_then(Value::as_str) {
+                cfg.dsh_command = cmd.trim().to_owned();
+            }
+            if let Some(cmd) = value.get("agyCommand").and_then(Value::as_str) {
+                cfg.agy_command = cmd.trim().to_owned();
+            }
+        }
+        cfg
+    }
+
+    /// One-time startup migration for legacy `systemAgents` entries in `application.yaml`.
+    /// Persists them into `framework.external-agent` only when the pack has no stored
+    /// configuration yet, then removes the legacy section from YAML so future resets stay reset.
+    pub(crate) fn migrate_legacy_system_agents_config(&self, config_path: &std::path::Path) {
+        let Ok(raw) = std::fs::read_to_string(config_path) else {
+            return;
+        };
+        let Ok(mut doc) = serde_yaml::from_str::<serde_yaml::Value>(&raw) else {
+            return;
+        };
+        let Some(root) = doc.as_mapping_mut() else {
+            return;
+        };
+        let Some(legacy_value) = root.get(serde_yaml::Value::String("systemAgents".into())) else {
+            return;
+        };
+        let defaults = crate::config::SystemAgentConfig::default();
+        let read_field = |key: &str, default: &str| -> String {
+            legacy_value
+                .get(key)
+                .and_then(serde_yaml::Value::as_str)
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_else(|| default.to_owned())
+        };
+        let migrated = json!({
+            "codexCommand": read_field("codexCommand", &defaults.codex_command),
+            "opencodeCommand": read_field("opencodeCommand", &defaults.opencode_command),
+            "dshCommand": read_field("dshCommand", &defaults.dsh_command),
+            "agyCommand": read_field("agyCommand", &defaults.agy_command),
+        });
+        let pack_id = super::host_pack_registry::EXTERNAL_AGENT_PACK_ID;
+        match super::capability_state::load_pack_configuration(&self.0.state_path, pack_id) {
+            Ok(None) => {
+                if let Err(error) = super::capability_state::persist_pack_configuration(
+                    &self.0.state_path,
+                    pack_id,
+                    Some(migrated),
+                ) {
+                    tracing::warn!(%error, "failed to migrate legacy systemAgents into capability pack config");
+                    return;
+                }
+            }
+            Ok(Some(_)) => {}
+            Err(error) => {
+                tracing::warn!(%error, "failed to inspect capability pack config for legacy systemAgents migration");
+                return;
+            }
+        }
+        root.remove(serde_yaml::Value::String("systemAgents".into()));
+        let Ok(next_yaml) = serde_yaml::to_string(&doc) else {
+            return;
+        };
+        let parent = config_path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let write_result = (|| -> std::io::Result<()> {
+            use std::io::Write;
+            let mut file = tempfile::NamedTempFile::new_in(parent)?;
+            file.write_all(next_yaml.as_bytes())?;
+            file.persist(config_path).map_err(|error| error.error)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(config_path, std::fs::Permissions::from_mode(0o600));
+            }
+            Ok(())
+        })();
+        if let Err(error) = write_result {
+            tracing::warn!(path = %config_path.display(), %error, "failed to remove migrated systemAgents section from application.yaml");
+        } else {
+            tracing::info!(path = %config_path.display(), "migrated legacy systemAgents config into framework.external-agent pack");
+        }
+    }
+
     pub(crate) fn pack_configuration_snapshot(
         &self,
         id: &str,
@@ -536,6 +632,9 @@ impl FrameworkHost {
             )
             .map_err(PackConfigurationError::SaveFailed)?;
             self.clear_pack_and_dependent_failures(id);
+            if let Some(pack) = super::host_pack_registry::host_pack_registry().get(id) {
+                pack.on_configuration_changed(self).await;
+            }
             return self.pack_configuration_snapshot(id, locale);
         }
         self.ensure_external_idle()
@@ -566,6 +665,9 @@ impl FrameworkHost {
             return Err(PackConfigurationError::SaveFailed(error));
         }
         self.clear_pack_failure(id);
+        if let Some(pack) = super::host_pack_registry::host_pack_registry().get(id) {
+            pack.on_configuration_changed(self).await;
+        }
         self.pack_configuration_snapshot(id, locale)
     }
 }

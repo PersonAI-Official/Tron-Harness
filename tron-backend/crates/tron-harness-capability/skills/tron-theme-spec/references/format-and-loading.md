@@ -51,7 +51,6 @@ my-theme.zip
 | version | Package protocol version. Fixed at `3`, not the theme release version; v1/v2 packs must add both palettes and upgrade |
 | variants.light / variants.dark / layout | Both palettes are required, each with `background`, `on-surface`, `primary`, and `on-primary` `--color-*` tokens; `layout` is optional; variable names match `--[a-z0-9-]+`, max 100 chars; non-empty string values max 512 UTF-8 bytes; max 1024 entries across all three maps |
 | resources | Optional `background`, `font`, and `css`. Must be stored inside the ZIP; standalone JSON cannot reference local assets or CSS |
-| marketId | Appears only in backend responses, written during marketplace installation; do not put it in `skin.json` (unknown fields are rejected) |
 
 JS, HTML, SVG, audio, and icon replacements are not supported. JSON custom property values reject semicolons, braces, angle brackets, backslashes, `@`, CSS comments, `url()`, and `!important`. `var()`, `calc()`, and `color-mix()` are allowed as long as they avoid forbidden characters and variable cycles; syntax and color contrast still require browser verification.
 
@@ -61,11 +60,9 @@ CSS may use colors, opacity, borders, shadows, filters, gradients, backgrounds, 
 
 ZIP archives are limited to 20 MiB compressed, 40 MiB uncompressed total, 128 entries, and 256 KiB for `skin.json`. The packager includes only the manifest and referenced assets—never READMEs, OS metadata, or scripts.
 
-## Built-in Themes and Online Marketplace
+## Built-in Themes
 
 Built-in themes are returned in fixed order: `default`, `brand`, `matrix`. `matrix` is an active built-in theme; `light`, `matrix-dark`, and `matrix-particles` are retired IDs and cannot be imported or activated. Legacy directories may remain on disk, but listing and activation ignore them.
-
-The "Appearance" page's online theme marketplace uses the unified account service: listing, installation, and activation are proxied by the current backend, so the frontend talks only to local endpoints. Marketplace installation saves the remote ZIP into `skins/<id>/` and writes a read-only `market-source.json`; `marketId` in the response maps installed themes back to marketplace entries. Marketplace installs activate automatically on success; manual imports do not auto-activate.
 
 ## Three Delivery Modes
 
@@ -97,11 +94,11 @@ The output ZIP is the delivery artifact; always make subsequent edits in `assets
 1. Open "Settings -> Appearance".
 2. Click "Import Theme" and select the ZIP or JSON file. Import installs only without auto-activating.
 3. Click the theme card. After saving the theme ID, the frontend loads the palette and assets for the current display mode and swaps in the new theme once ready.
-4. Alternatively, expand "Online Themes" and install a marketplace entry; marketplace installation activates automatically on success.
+4. Alternatively, click "More" in Settings -> Appearance to browse theme packs in the Capability Center (`/settings/capability-packs?category=themes`).
 5. Check button states, inputs, table rows, Composer, chat history rail, image thumbnails, and dialogs on real pages.
 6. Refresh or restart to confirm persistence from the backend. Switch back to the default theme to restore default styling.
 
-Duplicate IDs are rejected on import. When publishing a revision, choose a new ID (e.g. `ocean-v2`) with `version: 3`. The Appearance page supports uninstalling custom and marketplace themes; overwrite-updates and export UI are not currently provided.
+Duplicate IDs are rejected on import. When publishing a revision, choose a new ID (e.g. `ocean-v2`) with `version: 3`. The Appearance page supports uninstalling custom themes; overwrite-updates and export UI are not currently provided.
 
 ## Storage and Multi-Window Sync
 
@@ -138,7 +135,6 @@ Legacy single-palette packs must add `variants.light` and `variants.dark` and up
 - CSS using non-allowlisted functions, external references, nested rules, or unsafe declarations: import rejected with the offending CSS file and rule reported.
 - Background/font request, decode, or activation save failure: frontend keeps the current theme without destroying old assets prematurely; the user can re-select a built-in theme. Asset requests and decoding each have a 10-second timeout phase.
 - Remote asset network failure on an active theme: that window keeps its current theme or built-in base while the Appearance page still shows the theme list and retry controls. Backend `active` ID is not overwritten by one window's network issue.
-- Marketplace list or download failure: the Appearance page retains installed themes and the active theme while showing errors and retry controls; remote failures never become active state.
 - When multi-window networks diverge, one window may temporarily keep an older theme. SSE reconnection and window focus trigger a re-read; instant consistency across disconnected windows is not guaranteed.
 - Successful switching clears old decoration layers, observers, dynamic styles, `FontFace`, and Blob URLs; stale async requests cannot overwrite a newer selection.
 
@@ -155,8 +151,6 @@ Use the current Tron instance's Profile protection and access configuration with
 | DELETE | `/api/v1/system/skins/{id}` | Uninstalls a custom theme; built-in or retired IDs return protected / not found |
 | GET | `/api/v1/system/skins/{id}/resources/{path}` | Binary image/font/CSS with MIME type and `nosniff` |
 | GET | `/api/v1/system/skins/events` | SSE `skin-changed` to trigger reload |
-| GET | `/api/v1/system/skins/market?current=1&size=20` | Marketplace page; `data` contains `current` / `size` / `total` / `records` |
-| POST | `/api/v1/system/skins/market/{id}/install` | Downloads and installs a marketplace theme; returns `data.skin`; does not auto-activate |
 
 API activation verifies only that local resources exist—it does not prove clients can decode them or reach remote URLs. Use the Appearance page for real rendering verification.
 

@@ -10,7 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { ConfiguredModelTestResult, ConfiguredProviderModelType, ConfiguredProviderProtocol, ProviderInputCapability } from "@/domain/model/api/configuredProviderApi";
 import { normalizeReasoningEfforts, reasoningEffortOptions } from "@/domain/model/constants/modelPageOptions";
 import type { ReasoningEffort } from "@/domain/model/model";
-import { configuredProviderModelTypes, emptyProviderModel, isMediaModel, isMultimodalModel, supportsModelType, type ProviderModelDraft } from "./configuredProviderForm";
+import { configuredProviderModelTypes, emptyProviderModel, isMediaModel, isMultimodalModel, reconcileResponseSteer, supportsModelType, type ProviderModelDraft } from "./configuredProviderForm";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const contextWindowPresets = [
@@ -116,6 +116,7 @@ export function ConfiguredProviderModels({ presetId, models, protocol, disabled,
   const text = (key: string) => t(`configuredProviders.${key}`);
   const effortLabel = (value: ReasoningEffort) => t(`common:reasoningEffort.values.${value}`);
   const update = (rowId: string, patch: Partial<ProviderModelDraft>) => onChange(models.map((model) => model.rowId === rowId ? { ...model, ...patch } : model));
+  const updateModel = (model: ProviderModelDraft, patch: Partial<ProviderModelDraft>) => update(model.rowId, reconcileResponseSteer(protocol, { ...model, ...patch }));
   const effortValues = (values: Iterable<string>) => normalizeReasoningEfforts(Array.from(values) as ReasoningEffort[]);
   return (
     <section className="space-y-4 border-t border-[var(--color-outline-variant)] pt-6" aria-labelledby="provider-models-heading">
@@ -183,8 +184,9 @@ export function ConfiguredProviderModels({ presetId, models, protocol, disabled,
                 value={model.modelType} disabled={disabled} onValueChange={(value) => {
                   if (!value) return;
                   const modelType = value as ConfiguredProviderModelType;
-                  update(model.rowId, modelType === "Text" ? { modelType, inputCapabilities: ["Text"] } : {
+                  updateModel(model, modelType === "Text" ? { modelType, inputCapabilities: ["Text"] } : {
                     modelType, reasoning: false, supportedReasoningEfforts: [], defaultReasoningEffort: null, supportsDeveloperRole: false,
+                    supportsResponseSteer: false,
                     inputCapabilities: isMultimodalModel(modelType) ? ["Text", "Image"] : modelType === "SpeechRecognition" ? ["Audio"] : modelType === "RealtimeSpeech" ? ["Text", "Audio"] : ["Text"],
                     maxOutputTokens: "", contextWindowTokens: "",
                   });
@@ -195,7 +197,7 @@ export function ConfiguredProviderModels({ presetId, models, protocol, disabled,
             </Field>
             <Field label={text("models.modelId")} required>
               <TextInput aria-label={t("configuredProviders.models.idNumber", { number: index + 1 })} value={model.modelId}
-                autoComplete="off" spellCheck={false} onChange={(event) => update(model.rowId, { modelId: event.currentTarget.value })} />
+                autoComplete="off" spellCheck={false} onChange={(event) => updateModel(model, { modelId: event.currentTarget.value })} />
             </Field>
             {["TextEmbedding", "MultimodalEmbedding", "TextRerank", "MultimodalRerank"].includes(model.modelType) && <Field label={<span className="inline-flex items-center gap-1">{text("models.logicalCode")}<InfoTooltip ariaLabel={text("models.logicalCode")}>{text("models.logicalCodeHelp")}</InfoTooltip></span>}>
               <TextInput aria-label={text("models.logicalCode")} value={model.logicalModelCode ?? ""} autoComplete="off" spellCheck={false} onChange={event => update(model.rowId, { logicalModelCode: event.currentTarget.value })} />
@@ -223,6 +225,11 @@ export function ConfiguredProviderModels({ presetId, models, protocol, disabled,
               checked={model.reasoning} disabled={disabled} onCheckedChange={(reasoning) => update(model.rowId, { reasoning, ...(reasoning ? {} : { supportedReasoningEfforts: [], defaultReasoningEffort: null }) })} />}
             {protocol === "OpenAiChatCompletions" && model.modelType === "Text" && <ToggleSwitch label={text("models.developerRole")} ariaLabel={t("configuredProviders.models.developerNumber", { number: index + 1 })}
               checked={model.supportsDeveloperRole} disabled={disabled} onCheckedChange={(supportsDeveloperRole) => update(model.rowId, { supportsDeveloperRole })} />}
+            {protocol === "OpenAiResponses" && model.modelType === "Text" && <span className="inline-flex items-center gap-1">
+              <ToggleSwitch label={text("models.responseSteer")} ariaLabel={t("configuredProviders.models.responseSteerNumber", { number: index + 1 })}
+                checked={model.supportsResponseSteer} disabled={disabled} onCheckedChange={(supportsResponseSteer) => updateModel(model, { supportsResponseSteer, supportsResponseSteerManual: true })} />
+              <InfoTooltip ariaLabel={text("models.responseSteer")}>{text("models.responseSteerHint")}</InfoTooltip>
+            </span>}
           </div>
           {model.modelType === "Text" && model.reasoning ? (() => {
             const effectiveEfforts = model.supportedReasoningEfforts.length

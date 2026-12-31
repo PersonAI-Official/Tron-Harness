@@ -2,7 +2,10 @@ use std::{
     collections::{BTreeMap, VecDeque},
     error::Error,
     fmt::{self, Display, Formatter},
-    sync::{Arc, Mutex, Weak},
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use tokio::sync::watch;
@@ -101,6 +104,8 @@ struct ActiveRunEntry {
     supports_steer: bool,
     cancellation_sender: watch::Sender<bool>,
     pending_input: tokio::sync::Notify,
+    /// Lock-free mirror of whether unconfirmed steering inputs are queued.
+    has_pending: AtomicBool,
     execution_mode: Arc<tron_harness_capability::TronToolExecutionModeState>,
     state: Mutex<ActiveRunMutableState>,
 }
@@ -316,6 +321,7 @@ impl ActiveRunRegistry {
             supports_steer,
             cancellation_sender,
             pending_input: tokio::sync::Notify::new(),
+            has_pending: AtomicBool::new(false),
             execution_mode: Arc::new(Default::default()),
             state: Mutex::new(ActiveRunMutableState {
                 starting,
@@ -439,13 +445,12 @@ impl ActiveRunRegistry {
             let Some(entry) = entry else {
                 return self.group_snapshot(session_code);
             };
-            let (starting, finishing, compacting) = {
+            let (finishing, compacting) = {
                 let state = entry
                     .state
                     .lock()
                     .map_err(|_| ActiveRunError::RegistryUnavailable)?;
                 (
-                    state.starting,
                     state.finishing,
                     state.context_compaction || state.compaction_phase,
                 )
@@ -461,7 +466,7 @@ impl ActiveRunRegistry {
                 return Ok(Some(ActiveRunSnapshot {
                     run_code: entry.run_code.clone(),
                     runtime_adapter_key: entry.runtime_adapter_key.clone(),
-                    supports_steer: entry.supports_steer && !starting && !finishing && !compacting,
+                    supports_steer: entry.supports_steer && !finishing && !compacting,
                     operation_kind: compacting.then(|| "ContextCompaction".into()),
                     state: if finishing {
                         ActiveRunState::Finishing
@@ -497,6 +502,7 @@ impl ActiveRunRegistry {
             }
             state.finishing = true;
             state.pending.clear();
+            entry.has_pending.store(false, Ordering::Release);
         }
         entry.cancellation_sender.send_replace(true);
         Ok(ActiveRunSnapshot {
@@ -526,6 +532,7 @@ impl ActiveRunRegistry {
             if !state.finishing {
                 state.finishing = true;
                 state.pending.clear();
+                entry.has_pending.store(false, Ordering::Release);
                 entry.cancellation_sender.send_replace(true);
                 stopped += 1;
             }
@@ -604,13 +611,12 @@ impl ActiveRunEntry {
         if state.finishing || state.context_compaction || state.compaction_phase {
             return Err(ActiveRunError::RunFinishing);
         }
-        if state.starting {
-            return Err(ActiveRunError::RunStarting);
-        }
         match accept() {
             Ok((value, input)) => {
                 state.pending.push_back(input);
-                self.pending_input.notify_one();
+                self.has_pending.store(true, Ordering::Release);
+                drop(state);
+                self.pending_input.notify_waiters();
                 Ok(Ok(value))
             }
             Err(error) => Ok(Err(error)),
@@ -619,6 +625,13 @@ impl ActiveRunEntry {
 }
 
 impl ActiveRunControl {
+    /// Whether unconfirmed steering input is waiting for native preemption.
+    /// Once a native transport confirms acceptance, the inputs are removed from
+    /// this queue and travel back through the model stream instead.
+    pub fn has_pending(&self) -> bool {
+        self.entry.has_pending.load(Ordering::Acquire)
+    }
+
     pub(crate) fn set_execution_mode(&self, mode: crate::domain::agent::ToolExecutionMode) {
         self.entry.execution_mode.store(match mode {
             crate::domain::agent::ToolExecutionMode::Controlled => {
@@ -641,13 +654,62 @@ impl ActiveRunControl {
 
     pub(super) async fn wait_for_pending(&self) -> Result<Vec<AgentSteerInput>, ActiveRunError> {
         loop {
-            let notified = self.entry.pending_input.notified();
             let inputs = self.take_pending()?;
             if !inputs.is_empty() {
                 return Ok(inputs);
             }
+            self.wait_until_pending().await?;
+        }
+    }
+
+    /// Wait until unconfirmed steering input is available without consuming it.
+    /// Registers the waiter before re-checking so a concurrent enqueue cannot
+    /// be missed.
+    pub async fn wait_until_pending(&self) -> Result<(), ActiveRunError> {
+        loop {
+            let notified = self.entry.pending_input.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.has_pending() {
+                return Ok(());
+            }
             notified.await;
         }
+    }
+
+    /// Preview unconfirmed steering inputs without removing or confirming them.
+    pub fn peek_pending(&self) -> Result<Vec<AgentSteerInput>, ActiveRunError> {
+        let state = self
+            .entry
+            .state
+            .lock()
+            .map_err(|_| ActiveRunError::RegistryUnavailable)?;
+        if state.finishing || state.context_compaction || state.compaction_phase {
+            return Ok(Vec::new());
+        }
+        Ok(state.pending.iter().cloned().collect())
+    }
+
+    /// Remove the first `count` pending inputs after the upstream transport
+    /// acknowledged them. Native steering inputs travel back to the framework
+    /// through the stream and are never requeued for the generic drain.
+    pub fn consume_pending(&self, count: usize) -> Result<Vec<AgentSteerInput>, ActiveRunError> {
+        let mut state = self
+            .entry
+            .state
+            .lock()
+            .map_err(|_| ActiveRunError::RegistryUnavailable)?;
+        if state.finishing || state.context_compaction || state.compaction_phase {
+            return Ok(Vec::new());
+        }
+        let take = count.min(state.pending.len());
+        let consumed: Vec<AgentSteerInput> = state.pending.drain(..take).collect();
+        if state.pending.is_empty() {
+            self.entry.has_pending.store(false, Ordering::Release);
+        }
+        drop(state);
+        self.entry.pending_input.notify_waiters();
+        Ok(consumed)
     }
 
     pub fn take_pending(&self) -> Result<Vec<AgentSteerInput>, ActiveRunError> {
@@ -659,7 +721,11 @@ impl ActiveRunControl {
         if state.finishing || state.context_compaction || state.compaction_phase {
             return Ok(Vec::new());
         }
-        Ok(state.pending.drain(..).collect())
+        let inputs: Vec<AgentSteerInput> = state.pending.drain(..).collect();
+        self.entry.has_pending.store(false, Ordering::Release);
+        drop(state);
+        self.entry.pending_input.notify_waiters();
+        Ok(inputs)
     }
 
     pub fn take_pending_or_begin_finishing(&self) -> Result<Vec<AgentSteerInput>, ActiveRunError> {
@@ -669,13 +735,23 @@ impl ActiveRunControl {
             .lock()
             .map_err(|_| ActiveRunError::RegistryUnavailable)?;
         if state.finishing {
+            self.entry.has_pending.store(false, Ordering::Release);
+            drop(state);
+            self.entry.pending_input.notify_waiters();
             return Ok(Vec::new());
         }
         if state.pending.is_empty() {
             state.finishing = true;
+            self.entry.has_pending.store(false, Ordering::Release);
+            drop(state);
+            self.entry.pending_input.notify_waiters();
             return Ok(Vec::new());
         }
-        Ok(state.pending.drain(..).collect())
+        let inputs: Vec<AgentSteerInput> = state.pending.drain(..).collect();
+        self.entry.has_pending.store(false, Ordering::Release);
+        drop(state);
+        self.entry.pending_input.notify_waiters();
+        Ok(inputs)
     }
 }
 

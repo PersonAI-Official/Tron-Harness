@@ -384,7 +384,7 @@ pub struct AgentManagementService {
     capabilities: Arc<std::sync::OnceLock<crate::application::capability::CapabilityResources>>,
     avatars: avatars::AgentAvatarRegistry,
     workspaces: WorkspaceService,
-    supported_agents: Vec<SupportedSystemAgentDefinition>,
+    supported_agents: Arc<std::sync::RwLock<Vec<SupportedSystemAgentDefinition>>>,
     probe: Arc<dyn SystemCommandProbe>,
     model_catalog: Arc<Mutex<HashMap<(String, String), CachedModelCatalogEntry>>>,
     refresh_coordinator: Arc<ModelRefreshCoordinator>,
@@ -414,7 +414,7 @@ impl AgentManagementService {
             repository: Arc::new(Mutex::new(Box::new(repository))),
             tool_metadata: Default::default(),
             workspaces,
-            supported_agents,
+            supported_agents: Arc::new(std::sync::RwLock::new(supported_agents)),
             probe,
             model_catalog: Arc::new(Mutex::new(HashMap::new())),
             refresh_coordinator: Arc::new(ModelRefreshCoordinator::default()),
@@ -422,6 +422,21 @@ impl AgentManagementService {
             capabilities: Default::default(),
             avatars: avatars::AgentAvatarRegistry::with_builtins(),
         }
+    }
+
+    pub fn update_system_agents(&self, config: &SystemAgentConfig) {
+        let next = supported_system_agents_from_config(config);
+        *self
+            .supported_agents
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = next;
+    }
+
+    fn supported_agents_snapshot(&self) -> Vec<SupportedSystemAgentDefinition> {
+        self.supported_agents
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
     }
 
     pub fn bootstrap_registry(&self) -> Result<SystemAgentSyncResult, AgentManagementError> {

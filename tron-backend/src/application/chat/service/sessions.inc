@@ -1225,6 +1225,10 @@ impl ChatService {
         } else {
             ChatMessageChannel::MainAgent
         };
+        // Normalization is pure input preparation; keep it out of the active-run
+        // lock so the admission callback only performs durable side effects.
+        let page_context =
+            crate::application::agent::page_context::normalized(command.page_context.as_ref());
 
         match self
             .active_runs
@@ -1254,9 +1258,7 @@ impl ChatService {
                     annotations.clone(),
                 )?;
                 let input = AgentSteerInput {
-                    page_context: crate::application::agent::page_context::normalized(
-                        command.page_context.as_ref(),
-                    ),
+                    page_context,
                     annotations: annotations.clone(),
                     steer_code: message.message_code.clone(),
                     requested_skills: requested_skills.clone(),

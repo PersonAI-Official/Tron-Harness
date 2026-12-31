@@ -1,4 +1,4 @@
-configVersion: 1
+configVersion: 3
 bindAddress: 127.0.0.1
 navigation:
   maxDepth: 16
@@ -49,12 +49,6 @@ resource:
     maxCommitBytes: 1073741824
     maxBinaryNameLength: 255
 
-systemAgents:
-  codexCommand: codex
-  opencodeCommand: opencode
-  dshCommand: dsh
-  agyCommand: agy
-
 # Model budgets are read at the next invocation; batch limits at the next embedding batch.
 modelInvocation:
   # Shared by reasoning, final text and tool arguments; explicit model limits win.
@@ -68,11 +62,7 @@ modelInvocation:
     callTimeoutSeconds: 180
     operationTimeoutSeconds: 600
     maxBatchInputs: 32
-    maxBatchTokens: 32768
   rerank:
-    callTimeoutSeconds: 60
-    operationTimeoutSeconds: 180
-  verification:
     callTimeoutSeconds: 60
     operationTimeoutSeconds: 180
   agentRunTimeoutSeconds: 259200
@@ -84,18 +74,6 @@ modelInvocation:
     autoApprove: true
     startupTimeoutSeconds: 20
     idleTimeoutSeconds: 600
-
-httpClients:
-  default:
-    connectTimeoutMs: 1500
-    poolIdleTimeoutMs: 90000
-    poolMaxIdlePerHost: 32
-    tcpKeepaliveMs: 30000
-  documentParsing:
-    connectTimeoutMs: 1500
-    poolIdleTimeoutMs: 90000
-    poolMaxIdlePerHost: 8
-    tcpKeepaliveMs: 30000
 
 shortTermMemory:
   context:
@@ -149,16 +127,6 @@ shortTermMemory:
           triggerRatio: "100%"
           targetRatio: "80%"
           minGainTokens: 1
-      checkpoint:
-        strategy: keep
-        triggerRatio: "100%"
-        targetRatio: "80%"
-        minGainTokens: 1
-      working:
-        strategy: keep
-        triggerRatio: "100%"
-        targetRatio: "80%"
-        minGainTokens: 1
       history:
         strategy: checkpoint
         triggerRatio: "100%"
@@ -167,10 +135,7 @@ shortTermMemory:
       historyRecentTurns: 2
       maxAuxiliaryCallsPerStep: 16
   compaction:
-    autoEnabled: true
     triggerRatio: "85%"
-  goalLoop:
-    maxRuns: 20
 
 eventBus:
   enabled: true

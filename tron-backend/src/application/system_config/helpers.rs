@@ -5,7 +5,13 @@ use serde_yaml::Value;
 
 use super::{SystemConfigError, SystemConfigItem};
 
-const REMOVED_CONFIG_SECTIONS: &[&str] = &["auth", "mineru", "ragRetrieval", "variableCrypto"];
+const REMOVED_CONFIG_SECTIONS: &[&str] = &[
+    "auth",
+    "mineru",
+    "ragRetrieval",
+    "systemAgents",
+    "variableCrypto",
+];
 // Internal schema-tracking metadata preserved on disk, never edited via UI.
 const INTERNAL_METADATA_PATHS: &[&str] = &["configVersion"];
 // Removed settings have no runtime consumer and must not reappear from old YAML.
@@ -14,6 +20,14 @@ const REMOVED_CONFIG_PATHS: &[&str] = &[
     "resource.limits.maxDepth",
     "resource.limits.maxValidationErrors",
     "resource.limits.maxBinaries",
+    "modelInvocation.embedding.maxBatchTokens",
+    "modelInvocation.verification",
+    "httpClients.default",
+    "httpClients.documentParsing",
+    "shortTermMemory.context.providers.checkpoint",
+    "shortTermMemory.context.providers.working",
+    "shortTermMemory.compaction.autoEnabled",
+    "shortTermMemory.goalLoop",
 ];
 
 pub(super) fn parse_yaml(content: &str, path: &Path) -> Result<Value, SystemConfigError> {
@@ -119,7 +133,6 @@ fn effect_reason(path: &str, runtime_bound: bool) -> &'static str {
         "migration" => "storedData",
         _ if path.starts_with("httpClients.") => "httpPool",
         _ if path.starts_with("eventBus.") => "eventQueues",
-        _ if path.starts_with("systemAgents.") => "agentRegistry",
         _ if path.starts_with("remoteAccess.") => "listener",
         _ if matches!(path, "bindAddress" | "port") => "listener",
         _ if path.starts_with("resource.storage.") => "storageClients",
@@ -319,26 +332,6 @@ pub(super) fn effective_context_value(
         json!(effective.model_invocation),
     )?;
     set_value_at_path(&mut value, "remoteAccess", json!(effective.remote_access))?;
-    for (field, command) in [
-        (
-            "systemAgents.codexCommand",
-            effective.system_agents.codex_command,
-        ),
-        (
-            "systemAgents.opencodeCommand",
-            effective.system_agents.opencode_command,
-        ),
-        (
-            "systemAgents.dshCommand",
-            effective.system_agents.dsh_command,
-        ),
-        (
-            "systemAgents.agyCommand",
-            effective.system_agents.agy_command,
-        ),
-    ] {
-        set_value_at_path(&mut value, field, json!(command))?;
-    }
     let config = AppConfig::effective_short_term_memory(content, path)
         .map_err(|error| SystemConfigError::InvalidYaml(error.to_string()))?;
     let ratio = |bps: u32| format!("{}%", f64::from(bps) / 100.0);
@@ -371,17 +364,11 @@ pub(super) fn effective_context_value(
                 "order": providers.order, "shares": providers.shares, "dataBlocks": data_blocks,
                 "checkpoint": policy(&providers.checkpoint),
                 "working": policy(&providers.working),
-                "history": policy(&providers.history), "prices": providers.prices,
+                "history": policy(&providers.history),
+                "historyRecentTurns": providers.history_recent_turns,
+                "prices": providers.prices,
                 "maxAuxiliaryCallsPerStep": providers.max_auxiliary_calls_per_step
             }),
-        ),
-        (
-            "shortTermMemory.goalLoop.maxRuns",
-            json!(config.goal_loop.max_runs),
-        ),
-        (
-            "shortTermMemory.compaction.autoEnabled",
-            json!(config.compaction.auto_enabled),
         ),
         (
             "shortTermMemory.compaction.triggerRatio",

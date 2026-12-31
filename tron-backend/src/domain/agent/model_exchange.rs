@@ -159,6 +159,8 @@ pub enum ModelStreamEventKind {
     ReasoningSummary,
     MessageStart,
     MessageEnd,
+    /// The transport aborted an open output item; `delta` carries the reason.
+    MessageAbort,
     ToolBoundary,
     ToolCallDelta,
 }

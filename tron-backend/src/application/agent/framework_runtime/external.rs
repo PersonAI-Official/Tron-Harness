@@ -245,6 +245,7 @@ async fn forward_event(
         }
         ModelStreamEventKind::MessageStart
         | ModelStreamEventKind::MessageEnd
+        | ModelStreamEventKind::MessageAbort
         | ModelStreamEventKind::ToolBoundary
         | ModelStreamEventKind::ToolCallDelta => {}
     }
