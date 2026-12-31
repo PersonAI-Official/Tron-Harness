@@ -247,6 +247,24 @@
     "promptBody": "Persisted session plan document format:\nWrite plan.md in {{user_language}}, using standard GitHub-flavored Markdown. Keep the document self-contained, concrete and actionable.\n\nRecommended sections, in order:\n## Goal & Context\nThe user's goal, relevant background, constraints and assumptions.\n## Scope & Non-Goals\nWhat is in scope and what is explicitly excluded.\n## Key Decisions & Trade-offs\nThe decisions taken in the plan, the alternatives considered and their trade-offs.\n## Proposed Changes\nGroup concrete changes by module or layer. For each change, name the real file paths you inspected and describe exactly what to add, modify or remove; avoid vague statements.\n## Verification Plan\nHow the result will be verified: checks, commands or acceptance criteria that prove the goal is met.\n## Risks & Rollback\nKnown risks, edge cases and how to roll back or recover.\n## Open Questions\nDecisions that still need the user's confirmation. Omit this section when there are none.\n\nRules:\n- Reference only files and paths you actually inspected or verified exist; mark any proposed new path clearly as new.\n- Prefer concrete, executable steps over general descriptions.\n- Do not leave placeholder text."
   },
   {
+    "catalogKey": "agent.todo-guidance",
+    "promptCode": "DEV_AGENT_TODO_GUIDANCE",
+    "displayName": "Todo list guidance",
+    "category": "DEVELOPER",
+    "version": 1,
+    "runtimeRequired": false,
+    "parameters": [
+      {
+        "name": "user_language",
+        "type": "STRING",
+        "description": "The user's current interface language.",
+        "runtimeProvider": "CHAT_USER_LANGUAGE"
+      }
+    ],
+    "description": "Sets the language and wording rules for session todo list items.",
+    "promptBody": "Todo list content:\nWhen calling `todo_update` or `assistant_todo_update`, write each item's `content` concisely in {{user_language}}. Preserve tool names, commands, file paths, and other technical identifiers as written."
+  },
+  {
     "catalogKey": "agent.goal-autonomy",
     "promptCode": "SYS_AGENT_GOAL_AUTONOMY",
     "displayName": "Autonomous goal execution",

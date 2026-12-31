@@ -122,6 +122,12 @@ agent.toolCatalog.domains.memory.description:
 agent.toolCatalog.domains.memory.name:
   en: "Session to-dos"
 
+agent.toolCatalog.domains.notification.description:
+  en: "Query, read, archive, and clean up notifications in the platform notification center."
+
+agent.toolCatalog.domains.notification.name:
+  en: "Notification center"
+
 agent.toolCatalog.domains.prompt.description:
   en: "List, inspect, create, update, and delete platform prompts."
 
@@ -691,6 +697,75 @@ agent.toolCatalog.tools.platform.mcp.update.name:
 
 agent.toolCatalog.tools.platform.mcp.update.sampleResultSummary:
   en: "Returns the updated platform MCP server."
+
+agent.toolCatalog.tools.platform.notification.common.params.ids:
+  en: "List of notification IDs (1 to 500 items; pass a single-item array for one notification)."
+
+agent.toolCatalog.tools.platform.notification.delete.description:
+  en: "Delete one or more notifications directly by ID, regardless of archived state. Fails atomically if any ID does not exist."
+
+agent.toolCatalog.tools.platform.notification.delete.name:
+  en: "Delete notifications"
+
+agent.toolCatalog.tools.platform.notification.delete.sampleResultSummary:
+  en: "Returns the count of deleted notifications."
+
+agent.toolCatalog.tools.platform.notification.delete_archived.description:
+  en: "Delete all archived notifications from the notification center."
+
+agent.toolCatalog.tools.platform.notification.delete_archived.name:
+  en: "Delete all archived notifications"
+
+agent.toolCatalog.tools.platform.notification.delete_archived.sampleResultSummary:
+  en: "Returns the count of deleted archived notifications."
+
+agent.toolCatalog.tools.platform.notification.get.description:
+  en: "Read one notification from the notification center by notificationId."
+
+agent.toolCatalog.tools.platform.notification.get.name:
+  en: "Get notification"
+
+agent.toolCatalog.tools.platform.notification.get.sampleResultSummary:
+  en: "Returns one notification record."
+
+agent.toolCatalog.tools.platform.notification.page.description:
+  en: "Page and filter notifications in the platform notification center."
+
+agent.toolCatalog.tools.platform.notification.page.name:
+  en: "Page notifications"
+
+agent.toolCatalog.tools.platform.notification.page.params.assistantCode:
+  en: "Optional assistant code filter."
+
+agent.toolCatalog.tools.platform.notification.page.params.category:
+  en: "Optional category filter (case-insensitive exact match)."
+
+agent.toolCatalog.tools.platform.notification.page.params.resolved:
+  en: "Optional resolution filter: true for resolved notifications, false for unresolved."
+
+agent.toolCatalog.tools.platform.notification.page.params.search:
+  en: "Optional case-insensitive keyword matching title, body, category, or assistant code."
+
+agent.toolCatalog.tools.platform.notification.page.params.status:
+  en: "Optional status filter: all, unread, read, or archived. all excludes archived records unless includeArchived is true."
+
+agent.toolCatalog.tools.platform.notification.page.sampleResultSummary:
+  en: "Returns paged platform notifications."
+
+agent.toolCatalog.tools.platform.notification.update.description:
+  en: "Update the read and/or archived state of one or more notifications. Provide at least one of read or archived. Setting archived to true marks unread notifications as read unless read is explicitly false. Fails atomically if any ID does not exist."
+
+agent.toolCatalog.tools.platform.notification.update.name:
+  en: "Update notifications"
+
+agent.toolCatalog.tools.platform.notification.update.params.archived:
+  en: "Optional archived state: true archives, false unarchives."
+
+agent.toolCatalog.tools.platform.notification.update.params.read:
+  en: "Optional read state: true marks read, false marks unread."
+
+agent.toolCatalog.tools.platform.notification.update.sampleResultSummary:
+  en: "Returns the count of updated notifications."
 
 agent.toolCatalog.tools.platform.prompt.create.description:
   en: "Create a prompt in platform settings. Add one variables entry for every {{name}} placeholder in promptBody. MANAGED must bind an existing non-sensitive platform-scope variable with a non-empty value (workspace variables are rejected). RUNTIME requires one of the exact registered name/type/runtimeProvider pairs documented on variables.items; other combinations, including CHAT_USER_MESSAGE with any other placeholder name, are rejected."

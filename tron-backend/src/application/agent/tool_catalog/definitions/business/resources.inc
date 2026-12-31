@@ -116,6 +116,9 @@ fn tool_key_for_platform(tool_code: &'static str, suffix: &'static str) -> &'sta
         ("platform.mcp.delete", "description") => {
             "agent.toolCatalog.tools.platform.mcp.delete.description"
         }
+        ("platform.notification.get", "description") => {
+            "agent.toolCatalog.tools.platform.notification.get.description"
+        }
         ("platform.resource.get", "description") => {
             "agent.toolCatalog.tools.platform.resource.get.description"
         }

@@ -19,6 +19,37 @@ pub use workspace_tasks::register_workspace_task_tools;
 const MEMORY_ASSISTANT_NAME: &str = "Self-learning Agent";
 const MEMORY_ASSISTANT_LEGACY_NAME: &str = "自主学习";
 
+fn normalize_notification_ids(ids: Vec<String>) -> Result<Vec<String>, AssistantError> {
+    if ids.is_empty() || ids.len() > 500 || ids.iter().any(|id| id.is_empty() || id.len() > 128) {
+        return Err(AssistantError::Invalid);
+    }
+    Ok(ids
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotificationPageStatus {
+    All,
+    Unread,
+    Read,
+    Archived,
+}
+
+#[derive(Debug, Clone)]
+pub struct NotificationPageQuery {
+    pub current: usize,
+    pub size: usize,
+    pub search: Option<String>,
+    pub status: Option<NotificationPageStatus>,
+    pub category: Option<String>,
+    pub assistant_code: Option<String>,
+    pub resolved: Option<bool>,
+    pub include_archived: bool,
+}
+
 pub trait AssistantRepository: Send {
     fn soul(&mut self, _code: &str) -> Result<AssistantSoul, AssistantError> {
         Err(AssistantError::Storage)
@@ -177,6 +208,15 @@ pub trait AssistantRepository: Send {
         now: i64,
     ) -> Result<PlatformNotification, AssistantError>;
     fn notifications(&mut self) -> Result<Vec<PlatformNotification>, AssistantError>;
+    fn notification(&mut self, _id: &str) -> Result<Option<PlatformNotification>, AssistantError> {
+        Err(AssistantError::Storage)
+    }
+    fn page_notifications(
+        &mut self,
+        _query: &NotificationPageQuery,
+    ) -> Result<(usize, Vec<PlatformNotification>), AssistantError> {
+        Err(AssistantError::Storage)
+    }
     /// Current notification records visible to this PersonAI and session owner.
     fn scoped_notifications(
         &mut self,
@@ -202,6 +242,18 @@ pub trait AssistantRepository: Send {
         _archive: bool,
         _now: i64,
     ) -> Result<usize, AssistantError> {
+        Err(AssistantError::Storage)
+    }
+    fn set_notifications_state(
+        &mut self,
+        _ids: &[String],
+        _read: Option<bool>,
+        _archived: Option<bool>,
+        _now: i64,
+    ) -> Result<usize, AssistantError> {
+        Err(AssistantError::Storage)
+    }
+    fn delete_notifications(&mut self, _ids: &[String]) -> Result<usize, AssistantError> {
         Err(AssistantError::Storage)
     }
     fn delete_archived_notification(&mut self, id: &str) -> Result<(), AssistantError>;
@@ -752,6 +804,15 @@ impl AssistantService {
     pub fn notifications(&self) -> Result<Vec<PlatformNotification>, AssistantError> {
         self.repo()?.notifications()
     }
+    pub fn notification(&self, id: &str) -> Result<Option<PlatformNotification>, AssistantError> {
+        self.repo()?.notification(id)
+    }
+    pub fn page_notifications(
+        &self,
+        query: NotificationPageQuery,
+    ) -> Result<(usize, Vec<PlatformNotification>), AssistantError> {
+        self.repo()?.page_notifications(&query)
+    }
     pub fn update_notification(
         &self,
         id: &str,
@@ -766,17 +827,30 @@ impl AssistantService {
         ids: Vec<String>,
         archive: bool,
     ) -> Result<usize, AssistantError> {
-        if ids.is_empty() || ids.len() > 500 || ids.iter().any(|id| id.is_empty() || id.len() > 128)
-        {
-            return Err(AssistantError::Invalid);
-        }
-        let ids = ids
-            .into_iter()
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect::<Vec<_>>();
+        let ids = normalize_notification_ids(ids)?;
         self.repo()?
             .update_notifications(&ids, archive, chrono::Utc::now().timestamp_millis())
+    }
+    pub fn set_notifications_state(
+        &self,
+        ids: Vec<String>,
+        read: Option<bool>,
+        archived: Option<bool>,
+    ) -> Result<usize, AssistantError> {
+        if read.is_none() && archived.is_none() {
+            return Err(AssistantError::Invalid);
+        }
+        let ids = normalize_notification_ids(ids)?;
+        self.repo()?.set_notifications_state(
+            &ids,
+            read,
+            archived,
+            chrono::Utc::now().timestamp_millis(),
+        )
+    }
+    pub fn delete_notifications(&self, ids: Vec<String>) -> Result<usize, AssistantError> {
+        let ids = normalize_notification_ids(ids)?;
+        self.repo()?.delete_notifications(&ids)
     }
     pub fn delete_archived_notification(&self, id: &str) -> Result<(), AssistantError> {
         self.repo()?.delete_archived_notification(id)

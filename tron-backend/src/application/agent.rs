@@ -59,7 +59,7 @@ pub(crate) use agui_stream::{
 };
 pub use business_tools::{
     CHAT_ASK_USER_TOOL, ask_user_definition, register_default_agent_tools,
-    tool_record_to_effective_tool,
+    register_platform_notification_tools, tool_record_to_effective_tool,
 };
 pub use canonical_event::CanonicalRuntimeEvent;
 pub use dto::{AgentInvocationCommand, AgentInvocationResult, AgentPageContext, AgentPageTarget};

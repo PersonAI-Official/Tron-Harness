@@ -27,6 +27,7 @@ import type {
 import { fetchWorkspaceInternalAgents, fetchWorkspaceSystemAgents } from "@/domain/agent/api/agentManagementApi";
 import { listWorkspaceInternalAgentsMock, listWorkspaceSystemAgentsMock } from "@/domain/agent/mock";
 import { fetchModelSelectOptions } from "@/domain/model/api/modelApi";
+import { MODEL_PROVIDERS_UPDATED_EVENT } from "@/shared/lib/shellEvents";
 import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import { isApiError } from "@/shared/api/httpClient";
 
@@ -159,6 +160,28 @@ export function CreateAutomationPage() {
 
     return () => controller.abort();
   }, [activeWorkspaceCode, dataSource, toast]);
+
+  useEffect(() => {
+    if (!activeWorkspaceCode) return;
+    let controller: AbortController | null = null;
+    const refreshModels = () => {
+      controller?.abort();
+      const nextController = new AbortController();
+      controller = nextController;
+      void fetchModelSelectOptions(activeWorkspaceCode, nextController.signal)
+        .then((models) => {
+          if (!nextController.signal.aborted) setWorkspaceModelOptions(models);
+        })
+        .catch(() => {
+          // Keep existing options on background refresh failures.
+        });
+    };
+    window.addEventListener(MODEL_PROVIDERS_UPDATED_EVENT, refreshModels);
+    return () => {
+      controller?.abort();
+      window.removeEventListener(MODEL_PROVIDERS_UPDATED_EVENT, refreshModels);
+    };
+  }, [activeWorkspaceCode]);
 
 
   async function submitAutomation() {

@@ -137,6 +137,7 @@ function MobileNavigationEntry() {
 }
 
 interface TronShellProps {
+  active?: boolean;
   activeItem?: string;
   children: ReactNode;
   contentClassName?: string;
@@ -192,6 +193,7 @@ function compactWorkspacePath(label: string) {
 }
 
 export function TronShell({
+  active = true,
   activeItem = "Apps",
   children,
   contentClassName,
@@ -489,13 +491,17 @@ export function TronShell({
     });
   }, []);
   useLayoutEffect(() => {
+    if (!active) {
+      setApiWorkspaceCode(null);
+      return;
+    }
     setApiWorkspaceCode(activeWorkspaceCode || null);
     if (activeWorkspaceCode) {
       const path = useTabStore.getState().switchWorkspace(activeWorkspaceCode);
       if (path) navigate(path, { replace: true });
     }
     return () => setApiWorkspaceCode(null);
-  }, [activeWorkspaceCode, navigate]);
+  }, [active, activeWorkspaceCode, navigate]);
 
   useEffect(() => {
     if (pathname !== "/chats") return;
@@ -786,8 +792,14 @@ export function TronShell({
   }, [pathname]);
 
   useEffect(() => {
-    setRightDrawerOpen(isRightDrawerViewport && Boolean(activeTab?.rightPanelOpen));
-  }, [activeTab?.id, activeTab?.rightPanelOpen, isRightDrawerViewport]);
+    if (active) return;
+    closeFloatingPanels();
+    setRightDrawerOpen(false);
+  }, [active, closeFloatingPanels]);
+
+  useEffect(() => {
+    setRightDrawerOpen(active && isRightDrawerViewport && Boolean(activeTab?.rightPanelOpen));
+  }, [active, activeTab?.id, activeTab?.rightPanelOpen, isRightDrawerViewport]);
 
   useEffect(() => {
     if (!rightDrawerOpen) {
@@ -922,6 +934,7 @@ export function TronShell({
   }
 
   useEffect(() => {
+    if (!active) return;
     const unsubscribe = window.tronDesktop?.onCloseTabOrWindow?.(() => {
       const { activeTabId: currentTabId, closeTab: closeCurrentTab } = useTabStore.getState();
       if (currentTabId && currentTabId !== DEFAULT_TAB_ID) {
@@ -932,7 +945,7 @@ export function TronShell({
       window.close();
     });
     return () => unsubscribe?.();
-  }, [navigate]);
+  }, [active, navigate]);
 
   useShellShortcuts({
     closeAllTabs: () => closeVisibleTabs(false),
@@ -980,7 +993,7 @@ export function TronShell({
     toggleRightSidebar: () => {
       toggleRightSidebarPanel();
     },
-  }, openSystemSettings);
+  }, openSystemSettings, active);
 
   function handleSidebarNavigationClick() {
     closeFloatingPanels();
@@ -1338,7 +1351,11 @@ export function TronShell({
       <AssistantPageContext.Provider value={getMainAgentPageContext}>
       <WorkspaceSpacesContext.Provider value={workspaceSpacesValue}>
         <SidebarProvider
-          className="tron-skin-canvas tron-shell-frame"
+          hidden={!active}
+          aria-hidden={!active || undefined}
+          inert={!active || undefined}
+          shortcutEnabled={active}
+          className={cn("tron-skin-canvas tron-shell-frame", !active && "!hidden")}
           data-theme-part="app-sidebar-frame"
           data-theme-anchor="app-shell"
           data-tron-entry-ready=""
@@ -1463,7 +1480,7 @@ export function TronShell({
             </Suspense>
           ) : null}
 
-          {hasCapabilityOverlays ? <SlotOutlet name="shell.overlay" route={capabilityRouteInfo} /> : null}
+          {active && hasCapabilityOverlays ? <SlotOutlet name="shell.overlay" route={capabilityRouteInfo} /> : null}
 
           {rightDrawerOpen && isRightDrawerViewport ? (
             <>

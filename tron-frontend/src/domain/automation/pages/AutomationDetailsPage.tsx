@@ -61,6 +61,7 @@ import type {
 import { fetchWorkspaceInternalAgents, fetchWorkspaceSystemAgents } from "@/domain/agent/api/agentManagementApi";
 import { listWorkspaceInternalAgentsMock, listWorkspaceSystemAgentsMock } from "@/domain/agent/mock";
 import { fetchModelSelectOptions } from "@/domain/model/api/modelApi";
+import { MODEL_PROVIDERS_UPDATED_EVENT } from "@/shared/lib/shellEvents";
 import { getServiceDataSource } from "@/shared/api/serviceConfig";
 
 import {
@@ -302,6 +303,29 @@ export function AutomationDetailsPage() {
 
     return () => controller.abort();
   }, [automation.workspaceCode, dataSource, toast]);
+
+  useEffect(() => {
+    const workspaceCode = automation.workspaceCode.trim();
+    if (!workspaceCode) return;
+    let controller: AbortController | null = null;
+    const refreshModels = () => {
+      controller?.abort();
+      const nextController = new AbortController();
+      controller = nextController;
+      void fetchModelSelectOptions(workspaceCode, nextController.signal)
+        .then((models) => {
+          if (!nextController.signal.aborted) setWorkspaceModelOptions(models);
+        })
+        .catch(() => {
+          // Keep existing options on background refresh failures.
+        });
+    };
+    window.addEventListener(MODEL_PROVIDERS_UPDATED_EVENT, refreshModels);
+    return () => {
+      controller?.abort();
+      window.removeEventListener(MODEL_PROVIDERS_UPDATED_EVENT, refreshModels);
+    };
+  }, [automation.workspaceCode]);
 
 
   const detailDirty = name !== automation.name

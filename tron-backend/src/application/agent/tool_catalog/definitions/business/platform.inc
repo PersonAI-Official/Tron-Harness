@@ -215,3 +215,117 @@ fn platform_mcp_mutation_schema() -> serde_json::Value {
         }, "additionalProperties": false
     })
 }
+
+fn platform_notification_page_definition() -> ToolCatalogDefinition {
+    definition(
+        "platform.notification.page",
+        "harness_notification",
+        ToolOperationKind::Query,
+        schema(
+            "agent.toolCatalog.tools.platform.notification.page.description",
+            json!([{ "current": 1, "size": 20, "status": "unread" }]),
+            json!({
+                "type": "object",
+                "properties": {
+                    "current": { "type": "integer", "minimum": 1, "default": 1, "x-i18n-description-key": "agent.toolCatalog.common.params.current" },
+                    "size": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20, "x-i18n-description-key": "agent.toolCatalog.common.params.size" },
+                    "search": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.platform.notification.page.params.search" },
+                    "status": { "type": "string", "enum": ["all", "unread", "read", "archived"], "x-i18n-description-key": "agent.toolCatalog.tools.platform.notification.page.params.status" },
+                    "category": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.platform.notification.page.params.category" },
+                    "assistantCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.platform.notification.page.params.assistantCode" },
+                    "resolved": { "type": "boolean", "x-i18n-description-key": "agent.toolCatalog.tools.platform.notification.page.params.resolved" },
+                    "includeArchived": { "type": "boolean", "default": false, "x-i18n-description-key": "agent.toolCatalog.common.params.includeArchived" }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn platform_notification_get_definition() -> ToolCatalogDefinition {
+    platform_code_definition(
+        "platform.notification.get",
+        "harness_notification",
+        "notificationId",
+        "NOTIF-1",
+        ToolOperationKind::Query,
+    )
+}
+
+fn platform_notification_update_definition() -> ToolCatalogDefinition {
+    definition(
+        "platform.notification.update",
+        "harness_notification",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.platform.notification.update.description",
+            json!([
+                { "ids": ["NOTIF-1"], "read": true },
+                { "ids": ["NOTIF-1", "NOTIF-2"], "archived": true }
+            ]),
+            json!({
+                "type": "object",
+                "required": ["ids"],
+                "properties": {
+                    "ids": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "items": { "type": "string", "minLength": 1 },
+                        "x-i18n-description-key": "agent.toolCatalog.tools.platform.notification.common.params.ids"
+                    },
+                    "read": { "type": "boolean", "x-i18n-description-key": "agent.toolCatalog.tools.platform.notification.update.params.read" },
+                    "archived": { "type": "boolean", "x-i18n-description-key": "agent.toolCatalog.tools.platform.notification.update.params.archived" }
+                },
+                "anyOf": [
+                    { "required": ["read"] },
+                    { "required": ["archived"] }
+                ],
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn platform_notification_delete_definition() -> ToolCatalogDefinition {
+    definition(
+        "platform.notification.delete",
+        "harness_notification",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.platform.notification.delete.description",
+            json!([{ "ids": ["NOTIF-1", "NOTIF-2"] }]),
+            json!({
+                "type": "object",
+                "required": ["ids"],
+                "properties": {
+                    "ids": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "items": { "type": "string", "minLength": 1 },
+                        "x-i18n-description-key": "agent.toolCatalog.tools.platform.notification.common.params.ids"
+                    }
+                },
+                "additionalProperties": false
+            }),
+        ),
+    )
+}
+
+fn platform_notification_delete_archived_definition() -> ToolCatalogDefinition {
+    definition(
+        "platform.notification.delete_archived",
+        "harness_notification",
+        ToolOperationKind::Command,
+        schema(
+            "agent.toolCatalog.tools.platform.notification.delete_archived.description",
+            json!([{}]),
+            json!({
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+            }),
+        ),
+    )
+}

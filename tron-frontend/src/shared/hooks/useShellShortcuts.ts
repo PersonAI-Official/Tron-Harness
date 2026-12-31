@@ -36,6 +36,7 @@ const openPlatformSettingsShortcut: ShellShortcutBinding = {
 export function useShellShortcuts(
   handlers: ShellShortcutHandlers,
   onOpenPlatformSettings: ShellShortcutHandler,
+  enabled = true,
 ) {
   const shortcutBindings = useAppShellStore((state) => state.shortcutBindings);
   const handlersRef = useRef(handlers);
@@ -50,6 +51,8 @@ export function useShellShortcuts(
   });
 
   useEffect(() => {
+    if (!enabled) return;
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented
@@ -87,5 +90,5 @@ export function useShellShortcuts(
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [shortcutBindings]);
+  }, [enabled, shortcutBindings]);
 }

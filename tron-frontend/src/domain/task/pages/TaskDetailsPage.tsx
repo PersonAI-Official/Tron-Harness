@@ -66,6 +66,7 @@ import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import { fetchWorkspaceInternalAgents, fetchWorkspaceSystemAgents } from "@/domain/agent/api";
 import { listWorkspaceInternalAgentsMock, listWorkspaceSystemAgentsMock } from "@/domain/agent/mock";
 import { fetchModelSelectOptions } from "@/domain/model/api/modelApi";
+import { MODEL_PROVIDERS_UPDATED_EVENT } from "@/shared/lib/shellEvents";
 import {
   automationModelCodeFromOption,
   automationModelOptionsForAgent,
@@ -284,6 +285,28 @@ export function TaskDetailsPage() {
       active = false;
     };
   }, [pageT, task.workspaceCode, toast]);
+
+  useEffect(() => {
+    if (!task.workspaceCode) return;
+    let controller: AbortController | null = null;
+    const refreshModels = () => {
+      controller?.abort();
+      const nextController = new AbortController();
+      controller = nextController;
+      void fetchModelSelectOptions(task.workspaceCode, nextController.signal)
+        .then((models) => {
+          if (!nextController.signal.aborted) setWorkspaceModelOptions(models);
+        })
+        .catch(() => {
+          // Keep existing options on background refresh failures.
+        });
+    };
+    window.addEventListener(MODEL_PROVIDERS_UPDATED_EVENT, refreshModels);
+    return () => {
+      controller?.abort();
+      window.removeEventListener(MODEL_PROVIDERS_UPDATED_EVENT, refreshModels);
+    };
+  }, [task.workspaceCode]);
 
   useEffect(() => {
     if (configuredAgentOption.modelOptionSource !== "workspace") return;

@@ -1,6 +1,7 @@
 mod automation;
 mod common;
 mod platform_mcp;
+mod platform_notification;
 mod platform_prompt;
 mod platform_resource;
 mod platform_variable;
@@ -17,10 +18,10 @@ use std::sync::Arc;
 
 use crate::{
     application::{
-        automation::AutomationService, chat::ChatService, mcp::McpService, project::ProjectService,
-        prompt::PromptService, resource::ResourceService, skill::SkillRegistryService,
-        task::TaskService, topic::TopicService, variable::VariableService,
-        workspace::WorkspaceService,
+        assistant::AssistantService, automation::AutomationService, chat::ChatService,
+        mcp::McpService, project::ProjectService, prompt::PromptService,
+        resource::ResourceService, skill::SkillRegistryService, task::TaskService,
+        topic::TopicService, variable::VariableService, workspace::WorkspaceService,
     },
     domain::agent::Tool,
 };
@@ -69,4 +70,8 @@ pub(super) fn platform_business_tools(services: PlatformToolServices) -> Vec<Arc
     tools.extend(variable::tools(variables));
     tools.extend(resource::tools(resources));
     tools
+}
+
+pub(super) fn platform_notification_tools(assistants: AssistantService) -> Vec<Arc<dyn Tool>> {
+    platform_notification::tools(assistants)
 }

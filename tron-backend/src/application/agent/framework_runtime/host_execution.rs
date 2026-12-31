@@ -348,6 +348,13 @@ impl FrameworkHost {
                 // prompt management apply to the next plan-mode run.
                 keys.extend_from_slice(&["agent.plan-mode-guidance", "agent.plan-format"]);
             }
+            if context
+                .short_term_memory
+                .as_ref()
+                .is_some_and(|memory| memory.todo_enabled)
+            {
+                keys.push("agent.todo-guidance");
+            }
             let user_language = match crate::shared::locale::SupportedLocale::from_request(
                 Some(context.locale.as_str()),
             ) {

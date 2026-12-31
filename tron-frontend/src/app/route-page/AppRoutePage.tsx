@@ -32,6 +32,7 @@ import { MotionReveal } from "@/shared/motion";
 import {
   useMemo,
   useEffect,
+  useRef,
   ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -240,6 +241,15 @@ function WorkspaceRoutes() {
   );
   const useActiveLocationSearch = activeTabOwnsLocation(activeTabPath, pathname);
   const resolved = resolveAppRoute(pathname, search);
+  const isSettingsRoute = resolved?.route.layout === "settings";
+  const hasVisitedConsoleRef = useRef(!isSettingsRoute);
+  const lastConsoleRouteRef = useRef(isSettingsRoute ? undefined : resolved);
+  if (!isSettingsRoute) {
+    hasVisitedConsoleRef.current = true;
+    if (resolved) {
+      lastConsoleRouteRef.current = resolved;
+    }
+  }
   const capabilityPageMatch = resolved?.route.pageId === "capability.page"
     ? matchPath({ path: "/capability-pages/:packId/:surfaceId", end: true }, pathname)
     : null;
@@ -394,7 +404,7 @@ function WorkspaceRoutes() {
           replayKey={isCurrentTab ? "active" : "cached"}
           className="h-full"
         >
-          <TabVisibilityProvider visible={isCurrentTab}>
+          <TabVisibilityProvider visible={isCurrentTab && !isSettingsRoute}>
             <WorkspaceTabScope workspaceCode={cachedTab.workspaceCode}>
               <TabPanelRegistryProvider tabId={cachedTab.tabId}>
                 <CachedRouteLocationProvider path={`${cachedPathname}${searchParam}`}>
@@ -408,7 +418,7 @@ function WorkspaceRoutes() {
         </MotionReveal>
       );
     });
-  }, [activeTabId, cachedTabsList, search, useActiveLocationSearch, workspaceCode, capabilityCatalog.packs, keepAliveMountedTabIds]);
+  }, [activeTabId, cachedTabsList, search, useActiveLocationSearch, workspaceCode, capabilityCatalog.packs, keepAliveMountedTabIds, isSettingsRoute]);
 
   useEffect(() => {
     const currentPath = `${pathname}${search}`;
@@ -550,49 +560,47 @@ function WorkspaceRoutes() {
     return <Navigate replace to={`${pathname === "/observability" ? "/settings/observability/dashboard" : `/settings${pathname}`}${search}`} />;
   }
 
-  if (resolved?.route.layout === "settings") {
-    const { route } = resolved;
-    // Settings 页面不使用 keep-alive，直接渲染
-    return (
-      <ModelSetupGuardProvider>
+  const shellRoute = isSettingsRoute ? lastConsoleRouteRef.current?.route : resolved?.route;
+  const shouldRenderConsoleShell = hasVisitedConsoleRef.current;
+
+  return (
+    <ModelSetupGuardProvider>
+      {shouldRenderConsoleShell ? (
+        <TronShell
+          active={!isSettingsRoute}
+          activeItem={
+            shellRoute?.activeNav ?? (!isSettingsRoute ? resolveActiveItem(pathname)?.label : undefined) ?? "Apps"
+          }
+          contentClassName={shellRoute?.shellConfig?.contentClassName}
+          searchPlaceholder={
+            shellRoute?.shellConfig?.searchPlaceholder
+              ? t("shell:placeholders.search")
+              : undefined
+          }
+          userMenuContent={<ProfileMenuLink />}
+        >
+          {cachedRouteContents}
+          {!isSettingsRoute && !resolved && pathname !== "/workspace" ? <ConsoleFallbackPage /> : null}
+          <SessionImportOnboardingPrompt enabled={!isSettingsRoute && pathname === "/workspace" && Boolean(readiness.data?.chatReady)} />
+        </TronShell>
+      ) : null}
+      {isSettingsRoute && resolved ? (
         <SettingsShell
-          activeItem={route.pageId === "settings.capabilityPage"
+          activeItem={resolved.route.pageId === "settings.capabilityPage"
             ? settingsCapabilityActiveItem ?? t("capability:settings.extensionsGroup")
-            : route.settingsNav ?? route.title}
-          contentClassName={route.shellConfig?.contentClassName}
+            : resolved.route.settingsNav ?? resolved.route.title}
+          contentClassName={resolved.route.shellConfig?.contentClassName}
           items={scopedSettingsNavigation}
         >
           <MotionReveal preset="fade" replayKey={pathname} className="h-full">
           <Routes>
-            <Route path={new URL(route.route, "https://tron.local").pathname} element={<SuspendedRoute>{ /^observability\./.test(route.pageId)
-              ? <PlatformWorkspaceScope inlineFilter={["observability.dashboard", "observability.logs", "observability.metrics", "observability.traces", "observability.traceDetail"].includes(route.pageId)} showScopeHelp={!["observability.dashboard", "observability.logs", "observability.traces", "observability.metrics"].includes(route.pageId)} allowAll={route.pageId.startsWith("observability.")}><resolved.Component key={routeRenderKey} /></PlatformWorkspaceScope>
+            <Route path={new URL(resolved.route.route, "https://tron.local").pathname} element={<SuspendedRoute>{ /^observability\./.test(resolved.route.pageId)
+              ? <PlatformWorkspaceScope inlineFilter={["observability.dashboard", "observability.logs", "observability.metrics", "observability.traces", "observability.traceDetail"].includes(resolved.route.pageId)} showScopeHelp={!["observability.dashboard", "observability.logs", "observability.traces", "observability.metrics"].includes(resolved.route.pageId)} allowAll={resolved.route.pageId.startsWith("observability.")}><resolved.Component key={routeRenderKey} /></PlatformWorkspaceScope>
               : <resolved.Component key={routeRenderKey} /> }</SuspendedRoute>} />
           </Routes>
           </MotionReveal>
         </SettingsShell>
-      </ModelSetupGuardProvider>
-    );
-  }
-
-  const route = resolved?.route;
-  return (
-    <ModelSetupGuardProvider>
-      <TronShell
-        activeItem={
-          route?.activeNav ?? resolveActiveItem(pathname)?.label ?? "Apps"
-        }
-        contentClassName={route?.shellConfig?.contentClassName}
-        searchPlaceholder={
-          route?.shellConfig?.searchPlaceholder
-            ? t("shell:placeholders.search")
-            : undefined
-        }
-        userMenuContent={<ProfileMenuLink />}
-      >
-        {cachedRouteContents}
-        {!resolved && pathname !== "/workspace" ? <ConsoleFallbackPage /> : null}
-        <SessionImportOnboardingPrompt enabled={pathname === "/workspace" && Boolean(readiness.data?.chatReady)} />
-      </TronShell>
+      ) : null}
     </ModelSetupGuardProvider>
   );
 }

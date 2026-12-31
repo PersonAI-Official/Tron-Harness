@@ -49,6 +49,7 @@ pub(crate) fn assistant_workspace_tool(tool: &ToolCatalogRecord) -> bool {
                 | "harness_session"
                 | "harness_prompt"
                 | "harness_mcp"
+                | "harness_notification"
                 | "harness_worktree"
                 | "chat_attachment"
                 | "word"

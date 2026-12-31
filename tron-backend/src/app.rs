@@ -696,6 +696,11 @@ impl AppState {
         mcp.bind_notifications(Arc::new(AssistantMcpNotificationSink {
             assistants: assistants.clone(),
         }));
+        crate::application::agent::register_platform_notification_tools(
+            agent_tool_registry.as_ref(),
+            assistants.clone(),
+        )
+        .expect("platform notification tools should register");
         crate::application::assistant::register_assistant_tools(
             agent_tool_registry.as_ref(),
             assistants.clone(),

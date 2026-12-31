@@ -774,7 +774,31 @@ impl fw::ToolResultProcessor for ToolAudit {
             // batch validation and budget errors must retain their real cause.
             // Preserve the product distinction between an absent registration
             // and a registered/native binding which is currently unavailable.
-            let diagnostic = if !state.tool_catalog.contains_key(&invocation.call.call_name) {
+            let gateway = state
+                .tool_catalog
+                .get(fw::TOOL_EXECUTE_CALL_NAME)
+                .is_some_and(|id| id == fw::TOOL_EXECUTE_ID);
+            let diagnostic = if let Some(tool_id) = state.tool_catalog.get(&invocation.call.call_name)
+            {
+                if gateway
+                    && state.context.is_tool_authorized(&invocation.call.call_name)
+                    && state
+                        .context
+                        .tools
+                        .iter()
+                        .any(|tool| tool.tool_name == invocation.call.call_name)
+                    && !invocation.run.is_tool_revoked(tool_id)
+                {
+                    Some(format!(
+                        "tool `{}` is not exposed for direct calls; invoke it via `{}` with {{\"tool\":\"{}\",\"arguments\":...}}",
+                        invocation.call.call_name,
+                        fw::TOOL_EXECUTE_CALL_NAME,
+                        invocation.call.call_name,
+                    ))
+                } else {
+                    None
+                }
+            } else {
                 host.harness
                     .framework_registry()
                     .resolve_allowed(
@@ -787,8 +811,6 @@ impl fw::ToolResultProcessor for ToolAudit {
                     )
                     .err()
                     .map(|error| error.to_string())
-            } else {
-                None
             };
             result =
                 fw::ToolOutput::error(diagnostic.unwrap_or_else(|| {

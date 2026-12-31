@@ -1,5 +1,7 @@
 use super::framework_storage::{SharedDatabase, business_transaction};
-use crate::application::assistant::AssistantRepository;
+use crate::application::assistant::{
+    AssistantRepository, NotificationPageQuery, NotificationPageStatus,
+};
 use crate::domain::assistant::*;
 use eliteforge_agent_core as fw;
 use rusqlite::{OptionalExtension, params};
@@ -964,6 +966,107 @@ tx.commit().map_err(storage)})
     fn notifications(&mut self) -> Result<Vec<PlatformNotification>, AssistantError> {
         self.call(|c|{let mut q=c.prepare("SELECT record_json FROM platform_notifications ORDER BY created_at DESC LIMIT 500").map_err(storage)?;q.query_map([],|r|r.get::<_,String>(0)).map_err(storage)?.map(|r|decode(r.map_err(storage)?)).collect()})
     }
+    fn notification(&mut self, id: &str) -> Result<Option<PlatformNotification>, AssistantError> {
+        let id = id.to_owned();
+        self.call(move |c| {
+            let json: Option<String> = c
+                .query_row(
+                    "SELECT record_json FROM platform_notifications WHERE notification_id=?1",
+                    [&id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(storage)?;
+            json.map(decode).transpose()
+        })
+    }
+    fn page_notifications(
+        &mut self,
+        query: &NotificationPageQuery,
+    ) -> Result<(usize, Vec<PlatformNotification>), AssistantError> {
+        let current = query.current.max(1);
+        let size = query.size.clamp(1, 100);
+        let assistant_code = query
+            .assistant_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        let category = query
+            .category
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_lowercase);
+        let search = query
+            .search
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_lowercase);
+        let status = query.status;
+        let resolved = query.resolved;
+        let include_archived = query.include_archived;
+        let status_code = match status {
+            Some(NotificationPageStatus::Unread) => "unread",
+            Some(NotificationPageStatus::Read) => "read",
+            Some(NotificationPageStatus::Archived) => "archived",
+            Some(NotificationPageStatus::All) | None => "all",
+        };
+        let skip = current.saturating_sub(1).saturating_mul(size);
+        self.call(move |c| {
+            let predicate = "
+                (?1 IS NULL OR assistant_code = ?1)
+                AND (
+                    (?2 = 'archived' AND archived_at IS NOT NULL)
+                    OR (?2 = 'unread' AND archived_at IS NULL AND read_at IS NULL)
+                    OR (?2 = 'read' AND archived_at IS NULL AND read_at IS NOT NULL)
+                    OR (?2 = 'all' AND (?3 OR archived_at IS NULL))
+                )";
+            let mut stmt = c
+                .prepare(&format!(
+                    "SELECT record_json FROM platform_notifications WHERE {predicate} ORDER BY created_at DESC, notification_id DESC"
+                ))
+                .map_err(storage)?;
+            let rows = stmt
+                .query_map(params![assistant_code, status_code, include_archived], |r| {
+                    r.get::<_, String>(0)
+                })
+                .map_err(storage)?;
+            let mut total = 0usize;
+            let mut records = Vec::new();
+            for row in rows {
+                let notice: PlatformNotification = decode(row.map_err(storage)?)?;
+                if let Some(target_category) = &category
+                    && !notice.category.eq_ignore_ascii_case(target_category)
+                {
+                    continue;
+                }
+                if let Some(want_resolved) = resolved
+                    && notice.resolved_at.is_some() != want_resolved
+                {
+                    continue;
+                }
+                if let Some(needle) = &search {
+                    let matched = notice.title.to_lowercase().contains(needle)
+                        || notice.body.to_lowercase().contains(needle)
+                        || notice.category.to_lowercase().contains(needle)
+                        || notice
+                            .assistant_code
+                            .as_deref()
+                            .is_some_and(|code| code.to_lowercase().contains(needle));
+                    if !matched {
+                        continue;
+                    }
+                }
+                if total >= skip && records.len() < size {
+                    records.push(notice);
+                }
+                total += 1;
+            }
+            Ok((total, records))
+        })
+    }
     fn scoped_notifications(
         &mut self,
         assistant: &str,
@@ -1071,6 +1174,108 @@ tx.commit().map_err(storage)})
             }
             tx.commit().map_err(storage)?;
             Ok(count)
+        })
+    }
+    fn set_notifications_state(
+        &mut self,
+        ids: &[String],
+        read: Option<bool>,
+        archived: Option<bool>,
+        now: i64,
+    ) -> Result<usize, AssistantError> {
+        let count = ids.len();
+        if count == 0 {
+            return Ok(0);
+        }
+        let placeholders = (1..=count)
+            .map(|i| format!("?{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let values: Vec<rusqlite::types::Value> = ids
+            .iter()
+            .map(|id| rusqlite::types::Value::Text(id.clone()))
+            .collect();
+        self.call(move |c| {
+            let tx = business_transaction(c, rusqlite::TransactionBehavior::Immediate)
+                .map_err(storage)?;
+            let records = {
+                let mut statement = tx
+                    .prepare(&format!(
+                        "SELECT record_json FROM platform_notifications WHERE notification_id IN ({placeholders})"
+                    ))
+                    .map_err(storage)?;
+                statement
+                    .query_map(rusqlite::params_from_iter(values.iter()), |row| {
+                        row.get::<_, String>(0)
+                    })
+                    .map_err(storage)?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(storage)?
+            };
+            if records.len() != count {
+                return Err(AssistantError::NotFound);
+            }
+            for json in records {
+                let mut notification: PlatformNotification = decode(json)?;
+                match read {
+                    Some(true) => notification.read_at = notification.read_at.or(Some(now)),
+                    Some(false) => notification.read_at = None,
+                    None => {}
+                }
+                match archived {
+                    Some(true) => {
+                        notification.archived_at = notification.archived_at.or(Some(now));
+                        if read.is_none() {
+                            notification.read_at = notification.read_at.or(Some(now));
+                        }
+                    }
+                    Some(false) => notification.archived_at = None,
+                    None => {}
+                }
+                tx.execute(
+                    "UPDATE platform_notifications SET read_at=?3,archived_at=?4,record_json=?2 WHERE notification_id=?1",
+                    params![
+                        notification.id,
+                        encode(&notification)?,
+                        notification.read_at,
+                        notification.archived_at
+                    ],
+                )
+                .map_err(storage)?;
+            }
+            tx.commit().map_err(storage)?;
+            Ok(count)
+        })
+    }
+    fn delete_notifications(&mut self, ids: &[String]) -> Result<usize, AssistantError> {
+        let count = ids.len();
+        if count == 0 {
+            return Ok(0);
+        }
+        let placeholders = (1..=count)
+            .map(|i| format!("?{i}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let values: Vec<rusqlite::types::Value> = ids
+            .iter()
+            .map(|id| rusqlite::types::Value::Text(id.clone()))
+            .collect();
+        self.call(move |c| {
+            let tx = business_transaction(c, rusqlite::TransactionBehavior::Immediate)
+                .map_err(storage)?;
+            let deleted = tx
+                .execute(
+                    &format!(
+                        "DELETE FROM platform_notifications WHERE notification_id IN ({placeholders})"
+                    ),
+                    rusqlite::params_from_iter(values.iter()),
+                )
+                .map_err(storage)?;
+            if deleted != count {
+                return Err(AssistantError::NotFound);
+            }
+            tx.commit().map_err(storage)?;
+            Ok(deleted)
         })
     }
     fn delete_archived_notification(&mut self, id: &str) -> Result<(), AssistantError> {
@@ -1487,4 +1692,205 @@ fn row_to_heartbeat_check_state(
         consecutive_failures: u32::try_from(failures.max(0)).unwrap_or(u32::MAX),
         updated_at: row.get(11)?,
     })
+}
+
+#[cfg(test)]
+mod notification_tests {
+    use super::*;
+
+    fn test_repo() -> (SqliteAssistantRepository, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "tron-notif-test-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let db_path = dir.join("test.db");
+        let conn = rusqlite::Connection::open(&db_path).expect("open db");
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS platform_notifications (
+                notification_id TEXT PRIMARY KEY,
+                dedup_key TEXT NOT NULL UNIQUE,
+                assistant_code TEXT,
+                target_session_code TEXT,
+                candidate_code TEXT,
+                read_at INTEGER,
+                archived_at INTEGER,
+                record_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );",
+        )
+        .expect("create table");
+        drop(conn);
+        let repo =
+            SqliteAssistantRepository::connect(db_path.to_str().expect("utf8 path"))
+                .expect("connect repo");
+        (repo, dir)
+    }
+
+    fn notice(
+        id: &str,
+        assistant_code: Option<&str>,
+        title: &str,
+        body: &str,
+        category: &str,
+        created_at: i64,
+    ) -> PlatformNotification {
+        PlatformNotification {
+            id: id.into(),
+            dedup_key: format!("dedup:{id}"),
+            assistant_code: assistant_code.map(str::to_owned),
+            title: title.into(),
+            body: body.into(),
+            category: category.into(),
+            target: serde_json::json!({}),
+            read_at: None,
+            resolved_at: None,
+            archived_at: None,
+            created_at,
+        }
+    }
+
+    #[test]
+    fn notification_page_get_update_and_delete_round_trip() {
+        let (mut repo, dir) = test_repo();
+        repo.notify(&notice("n1", Some("a1"), "MCP Ready", "Server online", "mcp", 100))
+            .expect("insert n1");
+        repo.notify(&notice("n2", Some("a1"), "MCP Error", "Timeout", "mcp", 200))
+            .expect("insert n2");
+        repo.notify(&notice("n3", Some("a2"), "Build Done", "Artifact ready", "task", 300))
+            .expect("insert n3");
+
+        repo.update_notification("n2", true, false, 250)
+            .expect("mark n2 read");
+        repo.resolve_notification("n2", 260).expect("resolve n2");
+        repo.update_notification("n3", true, true, 350)
+            .expect("archive n3");
+
+        // Direct get works for archived notifications too.
+        let fetched = repo
+            .notification("n3")
+            .expect("get n3")
+            .expect("n3 exists");
+        assert!(fetched.read_at.is_some());
+        assert!(fetched.archived_at.is_some());
+        assert!(repo.notification("missing").expect("get missing").is_none());
+
+        // Default page excludes archived.
+        let (total, records) = repo
+            .page_notifications(&NotificationPageQuery {
+                current: 1,
+                size: 20,
+                search: None,
+                status: None,
+                category: None,
+                assistant_code: None,
+                resolved: None,
+                include_archived: false,
+            })
+            .expect("page default");
+        assert_eq!(total, 2);
+        assert_eq!(
+            records.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+            vec!["n2", "n1"]
+        );
+
+        // Include archived.
+        let (total, _) = repo
+            .page_notifications(&NotificationPageQuery {
+                current: 1,
+                size: 1,
+                search: None,
+                status: Some(NotificationPageStatus::All),
+                category: None,
+                assistant_code: None,
+                resolved: None,
+                include_archived: true,
+            })
+            .expect("page all with archived");
+        assert_eq!(total, 3);
+
+        // Status + category + resolved + search filters.
+        let (total, records) = repo
+            .page_notifications(&NotificationPageQuery {
+                current: 1,
+                size: 20,
+                search: Some("timeout".into()),
+                status: Some(NotificationPageStatus::Read),
+                category: Some("MCP".into()),
+                assistant_code: Some("a1".into()),
+                resolved: Some(true),
+                include_archived: false,
+            })
+            .expect("page filtered");
+        assert_eq!(total, 1);
+        assert_eq!(records[0].id, "n2");
+
+        // Archived status.
+        let (total, records) = repo
+            .page_notifications(&NotificationPageQuery {
+                current: 1,
+                size: 20,
+                search: None,
+                status: Some(NotificationPageStatus::Archived),
+                category: None,
+                assistant_code: None,
+                resolved: None,
+                include_archived: false,
+            })
+            .expect("page archived");
+        assert_eq!(total, 1);
+        assert_eq!(records[0].id, "n3");
+
+        // Unarchived delete fails with Conflict; archived delete succeeds.
+        assert!(matches!(
+            repo.delete_archived_notification("n1"),
+            Err(AssistantError::Conflict)
+        ));
+        repo.delete_archived_notification("n3")
+            .expect("delete archived n3");
+        assert!(repo.notification("n3").expect("n3 gone").is_none());
+
+        // Batch state updates: mark read/unread, archive/unarchive.
+        assert_eq!(
+            repo.set_notifications_state(&["n1".into(), "n2".into()], Some(true), Some(true), 400)
+                .expect("batch archive"),
+            2
+        );
+        let n1 = repo.notification("n1").expect("get n1").expect("n1 exists");
+        assert!(n1.read_at.is_some());
+        assert!(n1.archived_at.is_some());
+        assert_eq!(
+            repo.set_notifications_state(&["n1".into()], Some(false), Some(false), 450)
+                .expect("unarchive and mark unread"),
+            1
+        );
+        let n1 = repo.notification("n1").expect("get n1").expect("n1 exists");
+        assert!(n1.read_at.is_none());
+        assert!(n1.archived_at.is_none());
+
+        // Missing ID rolls back atomically.
+        assert!(matches!(
+            repo.delete_notifications(&["n1".into(), "missing".into()]),
+            Err(AssistantError::NotFound)
+        ));
+        assert!(repo.notification("n1").expect("n1 still exists").is_some());
+
+        // Direct delete removes unarchived notification without archiving first.
+        assert_eq!(
+            repo.delete_notifications(&["n1".into()])
+                .expect("direct delete unarchived n1"),
+            1
+        );
+        assert!(repo.notification("n1").expect("n1 gone").is_none());
+
+        // Remaining archived notification can be cleared by delete_archived_notifications.
+        assert_eq!(
+            repo.delete_archived_notifications()
+                .expect("delete all archived"),
+            1
+        );
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

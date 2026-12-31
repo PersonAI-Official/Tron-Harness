@@ -122,6 +122,34 @@ pub(super) async fn assemble(
             }
         }
     }
+    if context
+        .short_term_memory
+        .as_ref()
+        .is_some_and(|memory| memory.todo_enabled)
+    {
+        let managed = input.run.extensions.get::<fw::ManagedDeveloperPrompts>();
+        let key = "agent.todo-guidance";
+        let fallback;
+        let text = match managed.as_ref() {
+            Some(prompts) => prompts.0.get(key).map(String::as_str),
+            None => {
+                fallback = crate::domain::prompt::builtin_prompt_text(key).map(|template| {
+                    let user_language = match tron_harness_capability::run_locale(input.run) {
+                        tron_i18n::Locale::ZhCn => "Simplified Chinese",
+                        tron_i18n::Locale::EnUs => "English",
+                    };
+                    template.replace("{{user_language}}", user_language)
+                });
+                fallback.as_deref()
+            }
+        };
+        if let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) {
+            let message = fw::Message::system(text);
+            if !instructions.contains(&message) {
+                instructions.push(message);
+            }
+        }
+    }
     let is_tool_domains = |message: &crate::domain::agent::AgentMessage| {
         message.parts.iter().any(|part| {
             matches!(

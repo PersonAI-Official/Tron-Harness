@@ -365,6 +365,51 @@ fn tool_key(tool_code: &'static str, suffix: &'static str) -> &'static str {
         ("platform.mcp.delete", "sampleResultSummary") => {
             "agent.toolCatalog.tools.platform.mcp.delete.sampleResultSummary"
         }
+        ("platform.notification.page", "name") => {
+            "agent.toolCatalog.tools.platform.notification.page.name"
+        }
+        ("platform.notification.page", "description") => {
+            "agent.toolCatalog.tools.platform.notification.page.description"
+        }
+        ("platform.notification.page", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.platform.notification.page.sampleResultSummary"
+        }
+        ("platform.notification.get", "name") => {
+            "agent.toolCatalog.tools.platform.notification.get.name"
+        }
+        ("platform.notification.get", "description") => {
+            "agent.toolCatalog.tools.platform.notification.get.description"
+        }
+        ("platform.notification.get", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.platform.notification.get.sampleResultSummary"
+        }
+        ("platform.notification.update", "name") => {
+            "agent.toolCatalog.tools.platform.notification.update.name"
+        }
+        ("platform.notification.update", "description") => {
+            "agent.toolCatalog.tools.platform.notification.update.description"
+        }
+        ("platform.notification.update", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.platform.notification.update.sampleResultSummary"
+        }
+        ("platform.notification.delete", "name") => {
+            "agent.toolCatalog.tools.platform.notification.delete.name"
+        }
+        ("platform.notification.delete", "description") => {
+            "agent.toolCatalog.tools.platform.notification.delete.description"
+        }
+        ("platform.notification.delete", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.platform.notification.delete.sampleResultSummary"
+        }
+        ("platform.notification.delete_archived", "name") => {
+            "agent.toolCatalog.tools.platform.notification.delete_archived.name"
+        }
+        ("platform.notification.delete_archived", "description") => {
+            "agent.toolCatalog.tools.platform.notification.delete_archived.description"
+        }
+        ("platform.notification.delete_archived", "sampleResultSummary") => {
+            "agent.toolCatalog.tools.platform.notification.delete_archived.sampleResultSummary"
+        }
         ("platform.resource.query", "name") => {
             "agent.toolCatalog.tools.platform.resource.query.name"
         }

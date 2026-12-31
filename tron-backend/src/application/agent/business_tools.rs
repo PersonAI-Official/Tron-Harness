@@ -77,6 +77,16 @@ pub fn register_default_agent_tools(
     Ok(())
 }
 
+pub fn register_platform_notification_tools(
+    registry: &ToolRegistry,
+    assistants: crate::application::assistant::AssistantService,
+) -> Result<(), ToolError> {
+    for tool in platform_tools::platform_notification_tools(assistants) {
+        registry.register(tool)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn framework_local_scope(
     context: &crate::domain::agent::AgentRunContext,
 ) -> Result<
