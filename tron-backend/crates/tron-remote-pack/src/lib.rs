@@ -1147,7 +1147,10 @@ impl RpcMethod for TronMethod {
                             "content": content,
                             "attachments": [],
                             "annotations": [],
-                            "requestedSkills": [],
+                            "requestedSkills": params
+                                .get("requestedSkills")
+                                .cloned()
+                                .unwrap_or_else(|| json!([])),
                         }),
                         Some(workspace.as_str()),
                         Some(assistant_code.as_str()),
@@ -1791,6 +1794,35 @@ impl RpcMethod for TronMethod {
                     )
                     .await
             }
+            "tron.chat.inputSuggestions" => {
+                let mut query_params: Vec<(&str, &str)> = Vec::new();
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let agent_code = params
+                    .get("agentCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if !session_code.is_empty() {
+                    query_params.push(("sessionCode", session_code.as_str()));
+                }
+                if !agent_code.is_empty() {
+                    query_params.push(("agentCode", agent_code.as_str()));
+                }
+                self.pack
+                    .get_with_scope(
+                        "/api/v1/chats/input-suggestions",
+                        &query_params,
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
             "tron.navigation.menus" => self.pack.navigation_menus().await,
             "tron.skins.list" => self.pack.get("/api/v1/system/skins", &[]).await,
             "tron.skins.active" => self.pack.get("/api/v1/system/skins/active", &[]).await,
@@ -1840,6 +1872,7 @@ impl RemotePack for TronRemotePack {
             "tron.chat.commands",
             "tron.chat.commandOutput",
             "tron.chat.commandStop",
+            "tron.chat.inputSuggestions",
             "tron.navigation.menus",
             "tron.skins.list",
             "tron.skins.active",
