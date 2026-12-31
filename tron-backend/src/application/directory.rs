@@ -311,6 +311,45 @@ impl DirectoryService {
             .delete_directory(&directory.workspace_code, code)
             .map_err(DirectoryArchiveError::Chat)
     }
+
+    pub async fn archive_sessions_async(
+        &self,
+        code: &str,
+        chats: &crate::application::chat::ChatService,
+    ) -> Result<Vec<String>, DirectoryArchiveError> {
+        let directory = self.repository.get(code)?;
+        self.check_workspace(&directory.workspace_code)?;
+        chats
+            .archive_directory_sessions_async(&directory.workspace_code, code)
+            .await
+            .map_err(DirectoryArchiveError::Chat)
+    }
+
+    pub async fn archive_async(
+        &self,
+        code: &str,
+        chats: &crate::application::chat::ChatService,
+    ) -> Result<Vec<String>, DirectoryArchiveError> {
+        let directory = self.repository.get(code)?;
+        self.check_workspace(&directory.workspace_code)?;
+        chats
+            .archive_directory_async(&directory.workspace_code, code)
+            .await
+            .map_err(DirectoryArchiveError::Chat)
+    }
+
+    pub async fn delete_async(
+        &self,
+        code: &str,
+        chats: &crate::application::chat::ChatService,
+    ) -> Result<Vec<String>, DirectoryArchiveError> {
+        let directory = self.repository.get(code)?;
+        self.check_workspace(&directory.workspace_code)?;
+        chats
+            .delete_directory_async(&directory.workspace_code, code)
+            .await
+            .map_err(DirectoryArchiveError::Chat)
+    }
 }
 
 pub enum DirectoryArchiveError {

@@ -25,6 +25,11 @@ pub(crate) fn attach_judge(request: &mut fw::RunRequest) -> Result<(), fw::Agent
         crate::domain::prompt::builtin_prompt_text("agent.goal-judge").ok_or_else(|| {
             fw::AgentError::InvalidConfiguration("goal judge guidance is missing".into())
         })?;
+    let user_language = match crate::shared::locale::SupportedLocale::from_request(None) {
+        crate::shared::locale::SupportedLocale::ZhCn => "Simplified Chinese",
+        crate::shared::locale::SupportedLocale::EnUs => "English",
+    };
+    let judge = judge.replace("{{user_language}}", user_language);
     request.extensions.insert(fw::NonInteractive);
     request.extensions.insert(fw::ManagedDeveloperPrompts(
         std::collections::BTreeMap::from([(

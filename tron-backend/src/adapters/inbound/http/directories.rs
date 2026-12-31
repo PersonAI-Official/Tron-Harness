@@ -369,22 +369,21 @@ async fn archive_sessions(
     Path(code): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    match tokio::task::spawn_blocking(move || {
-        state.directories.archive_sessions(&code, &state.chats)
-    })
-    .await
+    match state
+        .directories
+        .archive_sessions_async(&code, &state.chats)
+        .await
     {
-        Ok(Ok(session_codes)) => Json(ApiResponse::protocol_success(ArchiveDirectoryResponse {
+        Ok(session_codes) => Json(ApiResponse::protocol_success(ArchiveDirectoryResponse {
             session_codes,
         }))
         .into_response(),
-        Ok(Err(crate::application::directory::DirectoryArchiveError::Directory(error))) => {
+        Err(crate::application::directory::DirectoryArchiveError::Directory(error)) => {
             error_response(error, &headers)
         }
-        Ok(Err(crate::application::directory::DirectoryArchiveError::Chat(error))) => {
+        Err(crate::application::directory::DirectoryArchiveError::Chat(error)) => {
             crate::adapters::inbound::http::chats::error_mapper::chat_error_response(error)
         }
-        Err(_) => error_response(DirectoryError::StorageFailure, &headers),
     }
 }
 
@@ -393,19 +392,17 @@ async fn archive(
     Path(code): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    match tokio::task::spawn_blocking(move || state.directories.archive(&code, &state.chats)).await
-    {
-        Ok(Ok(session_codes)) => Json(ApiResponse::protocol_success(ArchiveDirectoryResponse {
+    match state.directories.archive_async(&code, &state.chats).await {
+        Ok(session_codes) => Json(ApiResponse::protocol_success(ArchiveDirectoryResponse {
             session_codes,
         }))
         .into_response(),
-        Ok(Err(crate::application::directory::DirectoryArchiveError::Directory(error))) => {
+        Err(crate::application::directory::DirectoryArchiveError::Directory(error)) => {
             error_response(error, &headers)
         }
-        Ok(Err(crate::application::directory::DirectoryArchiveError::Chat(error))) => {
+        Err(crate::application::directory::DirectoryArchiveError::Chat(error)) => {
             crate::adapters::inbound::http::chats::error_mapper::chat_error_response(error)
         }
-        Err(_) => error_response(DirectoryError::StorageFailure, &headers),
     }
 }
 
@@ -420,18 +417,17 @@ async fn delete(
     Path(code): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    match tokio::task::spawn_blocking(move || state.directories.delete(&code, &state.chats)).await {
-        Ok(Ok(session_codes)) => Json(ApiResponse::protocol_success(DeleteDirectoryResponse {
+    match state.directories.delete_async(&code, &state.chats).await {
+        Ok(session_codes) => Json(ApiResponse::protocol_success(DeleteDirectoryResponse {
             session_codes,
         }))
         .into_response(),
-        Ok(Err(crate::application::directory::DirectoryArchiveError::Directory(error))) => {
+        Err(crate::application::directory::DirectoryArchiveError::Directory(error)) => {
             error_response(error, &headers)
         }
-        Ok(Err(crate::application::directory::DirectoryArchiveError::Chat(error))) => {
+        Err(crate::application::directory::DirectoryArchiveError::Chat(error)) => {
             crate::adapters::inbound::http::chats::error_mapper::chat_error_response(error)
         }
-        Err(_) => error_response(DirectoryError::StorageFailure, &headers),
     }
 }
 

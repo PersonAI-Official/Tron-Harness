@@ -35,7 +35,10 @@ pub use service::management::{
     ManagedChatSession,
 };
 pub(crate) use service::SendStreamParams;
-pub use service::{ArtifactContent, ChatSendError, ChatService, SendMessageContext};
+pub use service::{
+    ArtifactContent, ChatSendError, ChatService, ChatSessionChange, ChatSessionChangeKind,
+    SendMessageContext,
+};
 pub use steer::ChatSteerError;
 
 pub(crate) mod a2ui_error;

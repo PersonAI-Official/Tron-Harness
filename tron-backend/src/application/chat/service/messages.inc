@@ -167,6 +167,9 @@ impl ChatService {
             admission_signal,
             goal_resume,
         } = stream;
+        // Declared before PreparedSendAdmission so Rust's reverse drop order
+        // releases `_session_run_guard` before emitting `RunFinished`.
+        let _run_notify_guard;
         let PreparedSendAdmission {
             session,
             agent,
@@ -197,6 +200,8 @@ impl ChatService {
             },
             goal_resume,
         )?;
+        let admitted_run_code = invocation.run_code.as_deref().unwrap_or_default();
+        _run_notify_guard = self.start_session_run_notification(&session, admitted_run_code);
         if let Some(signal) = admission_signal {
             let _ = signal.send(());
         }
@@ -462,6 +467,22 @@ impl ChatService {
                 annotations.clone(),
             )?)
         };
+        if !transcript_user_content.is_empty() {
+            let pending_provenance = command.message_sender_override.clone().map(|sender| {
+                eliteforge_agent_core::MessageProvenance {
+                    sender,
+                    source: Some("AssistantAction".to_owned()),
+                    correlation: None,
+                }
+            });
+            self.active_runs.set_pending_user_message(
+                session_code,
+                &run_code,
+                transcript_user_content.clone(),
+                eliteforge_agent_core::unix_time_ms(),
+                pending_provenance,
+            );
+        }
         if should_generate_title
             && !content.is_empty()
             && !context_compaction

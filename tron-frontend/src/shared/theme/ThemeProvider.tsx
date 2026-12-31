@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { applySystemFontSize, parseSystemFontSize, sessionTitleSizeStorageKey, defaultSystemFontSize, isSystemFontSize, readStoredSystemFontSize, systemFontSizeStorageKey } from "@/shared/lib/systemFontSize";
+import { applySystemFontSize, defaultSessionTitleSize, isSessionTitleSize, parseSessionTitleSize, sessionTitleSizeStorageKey, defaultSystemFontSize, isSystemFontSize, readStoredSystemFontSize, systemFontSizeStorageKey } from "@/shared/lib/systemFontSize";
 import { useProfileStore } from "@/store/profileStore";
 import { skinApi } from "./skinApi";
 import { prepareSkin, type PreparedSkin } from "./skinEngine";
@@ -89,8 +89,8 @@ function readColorMode(): ColorMode {
   return previous === "light" ? "light" : previous === "matrix-dark" ? "dark" : "system";
 }
 interface ThemeContextValue {
-  sessionTitleSize: number | undefined;
-  setSessionTitleSize: (size: number | undefined) => void;
+  sessionTitleSize: number;
+  setSessionTitleSize: (size: number) => void;
   fontSize: number;
   setFontSize: (size: number) => void;
   typingEffect: TypingEffect;
@@ -144,17 +144,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [previewSkinId, setPreviewSkinId] = useState<string | null>(null);
   const [sessionTitleSize, setSessionTitleSize] = useState(() =>
-    parseSystemFontSize(localStorage.getItem(sessionTitleSizeStorageKey)),
+    parseSessionTitleSize(localStorage.getItem(sessionTitleSizeStorageKey)) ?? defaultSessionTitleSize,
   );
   useLayoutEffect(() => {
     const property = "--tron-session-title-size";
-    if (sessionTitleSize === undefined) {
-      document.documentElement.style.removeProperty(property);
-      localStorage.removeItem(sessionTitleSizeStorageKey);
-    } else {
-      document.documentElement.style.setProperty(property, `${sessionTitleSize}px`);
-      localStorage.setItem(sessionTitleSizeStorageKey, String(sessionTitleSize));
-    }
+    document.documentElement.style.setProperty(property, `${sessionTitleSize}px`);
+    localStorage.setItem(sessionTitleSizeStorageKey, String(sessionTitleSize));
   }, [sessionTitleSize]);
 
   const [fontSize, setFontSize] = useState(() => readStoredSystemFontSize(localStorage) ?? defaultSystemFontSize);
@@ -425,7 +420,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   return <ThemeContext.Provider value={{
     sessionTitleSize,
     setSessionTitleSize: (size) => {
-      if (size === undefined || isSystemFontSize(size)) setSessionTitleSize(size);
+      if (isSessionTitleSize(size)) setSessionTitleSize(size);
     },
     fontSize, setFontSize: (size) => { if (isSystemFontSize(size)) setFontSize(size); },
     typingEffect, setTypingEffect: (effect) => {

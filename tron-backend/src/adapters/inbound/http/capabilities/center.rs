@@ -474,7 +474,7 @@ async fn detail(
     };
     let pack = local.iter().find(|p| p.id == detail.pack_id);
     Ok(Json(ApiResponse::protocol_success(DetailResponse {
-        pack: CenterPack::from_resolved_detail(&detail, pack),
+        pack: CenterPack::from_resolved_detail(&detail, pack, &auth.locale),
         manifest: detail.manifest_value,
         readme: detail.readme,
         readme_url: detail.readme_url,

@@ -116,7 +116,7 @@ export function CapabilityCenterList({
   };
   return (
     <ul
-      className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4"
+      className="grid min-w-0 auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4"
       aria-label={text("results")}
     >
       {records.map((pack) => {
@@ -134,11 +134,17 @@ export function CapabilityCenterList({
         const showFooter = pack.stars != null || hasActions;
         const sourceStyle =
           SOURCE_CARD_STYLE[pack.source] ?? SOURCE_CARD_STYLE.official;
+        const localizedDescription = capabilityDescription(
+          t,
+          "Pack",
+          pack.packId,
+          pack.description
+        );
         const descriptionText = pack.builtin
-          ? capabilityDescription(t, "Pack", pack.packId, pack.description)
+          ? localizedDescription
           : pack.releaseId
-            ? pack.description
-            : pack.description.trim() || text("localDescription");
+            ? localizedDescription
+            : localizedDescription.trim() || text("localDescription");
         const isHighlighted = Boolean(
           highlightedPackId && pack.packId === highlightedPackId
         );
@@ -156,7 +162,7 @@ export function CapabilityCenterList({
                     data-theme-part="capability-center-card"
                     data-source={pack.source}
                     className={cn(
-                      "relative isolate h-full min-w-0 gap-3 p-4",
+                      "relative isolate h-full w-full min-w-0 gap-3 p-4",
                       sourceStyle.stripe,
                       isHighlighted &&
                         "ring-2 ring-[var(--color-primary)] ring-offset-2 ring-offset-[var(--color-surface)]"
@@ -194,10 +200,10 @@ export function CapabilityCenterList({
               ) : null}
               <div className="pointer-events-none relative flex min-w-0 items-start gap-3">
                 <div className="min-w-0 flex-1 space-y-2">
-                  <h2 className="line-clamp-2 break-words text-sm font-semibold leading-5">
+                  <h2 className="line-clamp-2 min-h-10 break-words text-sm font-semibold leading-5">
                     {pack.name}
                   </h2>
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex h-[3.25rem] content-start flex-wrap items-center gap-1.5 overflow-hidden sm:h-[2.75rem]">
                     {pack.lifecycle === "system" ? (
                       <Badge
                         variant="info"
@@ -277,12 +283,12 @@ export function CapabilityCenterList({
                     {text("packFailed")}: {pack.lastError}
                   </p>
                 )}
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--color-on-surface-variant)]">
-                  <span className="inline-flex min-w-0 items-center gap-1 break-words">
+                <div className="flex min-w-0 flex-nowrap items-center justify-between gap-x-3 text-xs text-[var(--color-on-surface-variant)]">
+                  <span className="inline-flex min-w-0 flex-1 items-center gap-1">
                     {renderSourceMetaIcon(pack.source, sourceStyle.metaIcon)}
                     <span className="truncate">{pack.author}</span>
                   </span>
-                  <span className="break-all font-mono tabular-nums">
+                  <span className="shrink-0 font-mono tabular-nums">
                     {pack.updateAvailable
                       ? `${pack.installedVersion} → ${pack.version}`
                       : pack.installedVersion ?? pack.version}
@@ -295,10 +301,10 @@ export function CapabilityCenterList({
                 )}
               </div>
               {showFooter ? (
-                <div className="pointer-events-none relative mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-outline-variant)] pt-3">
+                <div className="pointer-events-none relative mt-auto flex flex-nowrap items-center justify-between gap-2 border-t border-[var(--color-outline-variant)] pt-3">
                   {pack.stars != null ? (
                     <span
-                      className="inline-flex items-center gap-1 text-xs tabular-nums text-[var(--color-on-surface-variant)]"
+                      className="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums text-[var(--color-on-surface-variant)]"
                       aria-label={t("capabilityCenter.starsCount", {
                         value: formatNumber(pack.stars),
                       })}
@@ -309,7 +315,7 @@ export function CapabilityCenterList({
                   ) : (
                     <span />
                   )}
-                  <div className="flex flex-wrap items-center justify-end gap-2">
+                  <div className="flex shrink-0 items-center justify-end gap-2">
                     {pack.installedVersion && (
                       <>
                         {pack.canUninstall && (

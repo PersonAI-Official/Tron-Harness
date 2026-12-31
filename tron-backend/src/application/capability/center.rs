@@ -7,7 +7,7 @@ use crate::application::{
             GitHubCapabilityRegistry, PlatformScope, PlatformTarget, RegistryIndex,
             RegistryPack, RegistryRelease, ResolvedReleaseDetail, current_host_platform,
             derive_platform_metadata, derive_tier_labels, is_compatible_with_host,
-            runtime_kind_label,
+            resolve_localized_text, runtime_kind_label,
         },
     },
 };
@@ -77,6 +77,7 @@ impl CenterPack {
         pack: &RegistryPack,
         local: Option<&CapabilityPackInfo>,
         last_error: Option<String>,
+        locale: &str,
     ) -> Self {
         let latest = &pack.releases[0];
         let update_available =
@@ -97,7 +98,7 @@ impl CenterPack {
             pack_id: pack.pack_id.clone(),
             release_id: Some(latest.release_id.clone()),
             name: pack.name.clone(),
-            description: pack.description.clone(),
+            description: resolve_localized_text(&pack.description, locale),
             author: pack.author.clone(),
             version: latest.version.clone(),
             source: pack.source.clone(),
@@ -130,6 +131,7 @@ impl CenterPack {
     pub fn from_resolved_detail(
         detail: &ResolvedReleaseDetail,
         local: Option<&CapabilityPackInfo>,
+        locale: &str,
     ) -> Self {
         let update_available =
             local.is_some_and(|p| !p.builtin && newer(&detail.version, &p.version));
@@ -139,7 +141,7 @@ impl CenterPack {
             pack_id: detail.pack_id.clone(),
             release_id: Some(detail.release_id.clone()),
             name: detail.name.clone(),
-            description: detail.description.clone(),
+            description: resolve_localized_text(&detail.description, locale),
             author: detail.author.clone(),
             version: detail.version.clone(),
             source: detail.source.clone(),
@@ -355,6 +357,7 @@ pub async fn page(
                     pack,
                     local_pack,
                     errors.get(&pack.pack_id).cloned(),
+                    locale,
                 );
                 // The store only lists packs that can run on this host (or are
                 // universal); platform-specific packs for other hosts stay hidden.
@@ -395,6 +398,7 @@ pub async fn page(
                         remote_pack,
                         Some(&pack),
                         errors.get(&pack.id).cloned(),
+                        locale,
                     ));
                 } else {
                     let (scope, platforms, compatible, platform, runtime) =

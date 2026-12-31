@@ -213,6 +213,27 @@ impl ProjectService {
             .map_err(ProjectContainerError::Chat)
     }
 
+    pub async fn mutate_container_async(
+        &self,
+        project_code: &str,
+        chats: &crate::application::chat::ChatService,
+        mutation: crate::application::chat::ContainerMutation,
+    ) -> Result<Vec<String>, ProjectContainerError> {
+        let project = {
+            self.repository
+                .lock()
+                .expect("project repository mutex poisoned")
+                .get_project(project_code)
+                .map_err(ProjectContainerError::Project)?
+        };
+        self.active_workspace(&project.workspace_code)
+            .map_err(ProjectContainerError::Project)?;
+        chats
+            .mutate_project_async(&project.workspace_code, project_code, mutation)
+            .await
+            .map_err(ProjectContainerError::Chat)
+    }
+
     pub fn resolve_execution_context(
         &self,
         workspace_code: &str,

@@ -285,7 +285,29 @@ fn external_agent_rejection_message(detail: &str, locale: SupportedLocale) -> Op
 fn is_incomplete_model_transport(detail: &str) -> bool {
     let detail = detail.to_ascii_lowercase();
     detail.contains("model transport ended before a complete response")
+        || detail.contains("model stream ended without terminal response")
+        || detail.contains("model stream completed without output")
+        || detail.contains("model sse ended inside a frame")
         || detail.contains("model connection unavailable")
+}
+
+#[cfg(test)]
+mod incomplete_transport_tests {
+    use super::*;
+
+    #[test]
+    fn classifies_unterminated_and_empty_stream_errors_as_incomplete_transport() {
+        for detail in [
+            "operation result is unknown: model stream ended without terminal response",
+            "operation result is unknown: model stream completed without output",
+            "operation result is unknown: model SSE ended inside a frame",
+            "operation result is unknown: model transport ended before a complete response",
+            "model connection unavailable",
+        ] {
+            assert!(is_incomplete_model_transport(detail), "expected match: {detail}");
+        }
+        assert!(!is_incomplete_model_transport("model output stopped abnormally"));
+    }
 }
 
 pub(super) fn context_budget_message(detail: &str, locale: SupportedLocale) -> Option<String> {

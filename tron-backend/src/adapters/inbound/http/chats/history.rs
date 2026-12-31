@@ -213,18 +213,14 @@ pub async fn read_history(
         Ok(chat) => chat,
         Err(error) => return super::error_mapper::chat_error_response(error),
     };
-    let show_live_messages = query.cursor.is_none()
-        && matches!(
-            chat.source_type,
-            crate::domain::chat::ChatSessionSourceType::Task
-                | crate::domain::chat::ChatSessionSourceType::Automation
-        );
+    let show_live_messages = query.cursor.is_none();
     let result = async {
         let framework = state
             .agent_framework
             .storage_framework()
             .await
             .map_err(|_| fw::StateError::Backend("framework unavailable".into()))?;
+        let is_first_page = query.cursor.is_none();
         let history = framework
             .history()
             .map_err(|_| fw::StateError::Backend("history unavailable".into()))?
@@ -243,8 +239,11 @@ pub async fn read_history(
             history,
             HistoryMediaScope::from_chat(&chat),
         );
+        if is_first_page {
+            project_pending_user_message(&mut response, &state.active_runs, &session);
+        }
         if show_live_messages && !response.active_runs.is_empty()
-            && let Ok(events) = state.agent_presentation.protocol_events(&session)
+            && let Ok(events) = state.agent_presentation.live_assistant_text_events(&session)
         {
             append_live_assistant_messages(&mut response, events);
         }
@@ -274,6 +273,56 @@ pub async fn read_history(
 }
 // Agent UI polls structured history while an external run is active. Project the
 // still-streaming messages into that view until Framework commits their records.
+fn project_pending_user_message(
+    response: &mut ReadHistoryResponse,
+    active_runs: &crate::application::agent::ActiveRunRegistry,
+    session_code: &str,
+) {
+    let Some(pending) = active_runs.pending_user_message(session_code) else {
+        return;
+    };
+    let Ok(pending_run_id) = fw::RunId::parse_str(&pending.run_code) else {
+        return;
+    };
+    let already_persisted = response.records.messages.iter().any(|message| {
+        message.role == fw::Role::User && message.run_id == pending_run_id
+    });
+    if already_persisted {
+        return;
+    }
+
+    let content = fw::Content(vec![fw::ContentBlock::Text {
+        text: pending.content,
+    }]);
+    let mut message = fw::HistoryMessage::user(pending_run_id, &content);
+    message.id = format!("pending-user:{}", pending.run_code);
+    message.created_at_ms = pending.created_at_ms;
+    message.provenance = pending.provenance;
+    response.records.messages.push(message);
+
+    let has_run = response.runs.iter().any(|run| run.id == pending_run_id);
+    if !has_run {
+        let run = fw::HistoryRun {
+            id: pending_run_id,
+            session_id: session_code.to_string(),
+            parent_run_id: None,
+            root_run_id: pending_run_id,
+            status: fw::HistoryStatus::Running,
+            started_at_ms: pending.created_at_ms,
+            finished_at_ms: None,
+            error: None,
+        };
+        response.runs.push(run.clone());
+        if !response
+            .active_runs
+            .iter()
+            .any(|active| active.id == pending_run_id)
+        {
+            response.active_runs.push(run);
+        }
+    }
+}
+
 fn append_live_assistant_messages(
     history: &mut ReadHistoryResponse,
     events: Vec<crate::domain::agent::AgentAguiProtocolEvent>,

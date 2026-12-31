@@ -1250,6 +1250,151 @@ impl ChatRepository for SqliteChatRepository {
     fn delete_expired_heartbeat_session(&mut self, id: &str) -> Result<(), ChatError> {
         self.delete_session_internal(id, true)
     }
+    fn cancel_inactive_session_runs(&mut self, session_codes: &[String]) -> Result<usize, ChatError> {
+        let mut seeds: Vec<String> = Vec::with_capacity(session_codes.len());
+        let mut seen = std::collections::BTreeSet::new();
+        for code in session_codes {
+            let trimmed = code.trim();
+            if !trimmed.is_empty() && seen.insert(trimmed.to_owned()) {
+                seeds.push(trimmed.to_owned());
+            }
+        }
+        if seeds.is_empty() {
+            return Ok(0);
+        }
+        blocking(async {
+            let f = self.framework().await?;
+            let db = self.host.shared_database().await.map_err(chat_error)?;
+            db.transaction(async {
+                let identities = db
+                    .call(move |c| -> rusqlite::Result<Vec<String>> {
+                        let mut identities = seeds.clone();
+                        let mut frontier = seeds;
+                        while !frontier.is_empty() {
+                            let list = InList::new(1, frontier.iter().map(String::as_str));
+                            let sql = format!(
+                                "SELECT id FROM ef_sessions WHERE deleted_at_ms IS NULL AND owner_session_id IN ({})",
+                                list.placeholders()
+                            );
+                            let mut query = c.prepare(&sql)?;
+                            let children = query
+                                .query_map(list.params(), |row| row.get::<_, String>(0))?
+                                .collect::<Result<Vec<_>, _>>()?;
+                            frontier = children
+                                .into_iter()
+                                .filter(|id| !identities.contains(id))
+                                .collect();
+                            identities.extend(frontier.iter().cloned());
+                        }
+                        Ok(identities)
+                    })
+                    .await
+                    .map_err(|e| fw::StateError::Backend(e.to_string()))?;
+
+                if let Ok(goals) = f.goals() {
+                    for id in &identities {
+                        if let Some(mut goal) = goals.active(id).await?
+                            && goal.status == fw::GoalStatus::Active
+                        {
+                            let revision = goal.revision;
+                            goal.status = fw::GoalStatus::Cancelled;
+                            goal.reason = Some("session_stopped".into());
+                            goal.updated_at_ms = fw::lifecycle_time_ms();
+                            goals.update(goal, revision).await?;
+                        }
+                    }
+                }
+
+                db.call(move |c| -> rusqlite::Result<usize> {
+                    let id_list = InList::new(1, identities.iter().map(String::as_str));
+                    let id_p = id_list.placeholders();
+                    let run_ids: Vec<String> = {
+                        let sql = format!(
+                            "SELECT id FROM ef_runs WHERE (session_id IN ({id_p}) OR owner_session_id IN ({id_p})) AND status IN ('RUNNING', 'WAITING')"
+                        );
+                        let mut query = c.prepare(&sql)?;
+                        query
+                            .query_map(id_list.params(), |row| row.get::<_, String>(0))?
+                            .collect::<Result<Vec<_>, _>>()?
+                    };
+                    if !run_ids.is_empty() {
+                        let now = chrono::Utc::now().timestamp_millis();
+                        let runs = InList::new(1, run_ids.iter().map(String::as_str));
+                        let p = runs.placeholders();
+                        let now_idx = run_ids.len() + 1;
+                        let mut with_now: Vec<rusqlite::types::Value> = run_ids
+                            .iter()
+                            .cloned()
+                            .map(rusqlite::types::Value::Text)
+                            .collect();
+                        with_now.push(rusqlite::types::Value::Integer(now));
+                        c.execute(
+                            &format!(
+                                "UPDATE ef_runs SET status='CANCELLED', finished_at_ms=COALESCE(finished_at_ms, ?{now_idx}), lease_owner=NULL, lease_until_ms=0 WHERE id IN ({p})"
+                            ),
+                            rusqlite::params_from_iter(with_now.iter().cloned()),
+                        )?;
+                        c.execute(
+                            &format!("DELETE FROM ef_run_checkpoints WHERE run_id IN ({p})"),
+                            runs.params(),
+                        )?;
+                        c.execute(
+                            &format!(
+                                "UPDATE ef_interactions SET status='CLOSED' WHERE run_id IN ({p}) AND status='PENDING' AND answered_at_ms IS NULL"
+                            ),
+                            runs.params(),
+                        )?;
+                        c.execute(
+                            &format!(
+                                "UPDATE ef_messages SET status='Interrupted' WHERE run_id IN ({p}) AND status='Running'"
+                            ),
+                            runs.params(),
+                        )?;
+                        c.execute(
+                            &format!(
+                                "UPDATE ef_run_steps SET status='Interrupted', finished_at_ms=?{now_idx} WHERE run_id IN ({p}) AND status='Running'"
+                            ),
+                            rusqlite::params_from_iter(with_now),
+                        )?;
+                        c.execute(
+                            &format!(
+                                "UPDATE ef_tool_calls SET status='Unknown' WHERE run_id IN ({p}) AND status='Running'"
+                            ),
+                            runs.params(),
+                        )?;
+                        let ver_idx = identities.len() + 1;
+                        let ts_idx = identities.len() + 2;
+                        let mut session_params: Vec<rusqlite::types::Value> = identities
+                            .iter()
+                            .cloned()
+                            .map(rusqlite::types::Value::Text)
+                            .collect();
+                        session_params.push(rusqlite::types::Value::Text(
+                            fw::RunId::new_v4().to_string(),
+                        ));
+                        session_params.push(rusqlite::types::Value::Integer(now));
+                        c.execute(
+                            &format!(
+                                "UPDATE ef_sessions SET history_version=?{ver_idx}, context_revision=context_revision+1, updated_at_ms=?{ts_idx} WHERE id IN ({id_p}) AND deleted_at_ms IS NULL"
+                            ),
+                            rusqlite::params_from_iter(session_params),
+                        )?;
+                    }
+                    c.execute(
+                        &format!(
+                            "UPDATE ef_branches SET lease_owner=NULL, lease_until_ms=0 WHERE session_id IN ({id_p}) AND (lease_owner IS NOT NULL OR lease_until_ms > 0)"
+                        ),
+                        id_list.params(),
+                    )?;
+                    Ok(run_ids.len())
+                })
+                .await
+                .map_err(|e| fw::StateError::Backend(e.to_string()))
+            })
+            .await
+            .map_err(chat_error)
+        })
+    }
     fn list_sessions_scoped(
         &mut self,
         workspace: Option<&str>,

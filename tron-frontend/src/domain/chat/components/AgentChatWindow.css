@@ -41,8 +41,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Messages sit directly on the transcript canvas, using the public role hooks. */
-.ef-chat [data-theme-part="chat-message-user"],
+/* Assistant messages sit directly on the transcript canvas; user messages keep their bubble. */
 .ef-chat [data-theme-part="chat-message-assistant"] {
   background: transparent;
   border: 0;

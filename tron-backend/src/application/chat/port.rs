@@ -71,6 +71,15 @@ pub trait ChatRepository: Send {
     fn delete_expired_heartbeat_session(&mut self, session_code: &str) -> Result<(), ChatError> {
         self.delete_session(session_code)
     }
+    /// Cancel persisted waiting/lingering runs, pending interactions,
+    /// checkpoints, active goals and branch leases for sessions whose
+    /// in-memory runs have already been stopped.
+    fn cancel_inactive_session_runs(
+        &mut self,
+        _session_codes: &[String],
+    ) -> Result<usize, ChatError> {
+        Ok(0)
+    }
     fn list_sessions(&mut self) -> Result<Vec<ChatSession>, ChatError> {
         self.list_sessions_scoped(None, None)
     }

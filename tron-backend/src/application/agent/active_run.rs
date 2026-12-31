@@ -98,6 +98,14 @@ struct ActiveRunRegistryInner {
     groups: Mutex<BTreeMap<String, Arc<group::ActiveRunGroup>>>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingUserMessageSnapshot {
+    pub run_code: String,
+    pub content: String,
+    pub created_at_ms: u64,
+    pub provenance: Option<eliteforge_agent_core::MessageProvenance>,
+}
+
 struct ActiveRunEntry {
     run_code: String,
     runtime_adapter_key: String,
@@ -116,6 +124,7 @@ struct ActiveRunMutableState {
     finishing: bool,
     context_compaction: bool,
     compaction_phase: bool,
+    pending_user_message: Option<PendingUserMessageSnapshot>,
     pending: VecDeque<AgentSteerInput>,
 }
 
@@ -429,6 +438,46 @@ impl ActiveRunRegistry {
         entry.accept_steer(accept)
     }
 
+    pub fn set_pending_user_message(
+        &self,
+        session_code: &str,
+        run_code: &str,
+        content: String,
+        created_at_ms: u64,
+        provenance: Option<eliteforge_agent_core::MessageProvenance>,
+    ) {
+        let Ok(entries) = self.inner.entries.lock() else {
+            return;
+        };
+        let Some(entry) = entries.get(session_code).cloned() else {
+            return;
+        };
+        drop(entries);
+        if entry.run_code != run_code {
+            return;
+        }
+        if let Ok(mut state) = entry.state.lock() {
+            state.pending_user_message = Some(PendingUserMessageSnapshot {
+                run_code: run_code.to_string(),
+                content,
+                created_at_ms,
+                provenance,
+            });
+        }
+    }
+
+    pub fn pending_user_message(&self, session_code: &str) -> Option<PendingUserMessageSnapshot> {
+        let entry = self
+            .inner
+            .entries
+            .lock()
+            .ok()?
+            .get(session_code)
+            .cloned()?;
+        let state = entry.state.lock().ok()?;
+        state.pending_user_message.clone()
+    }
+
     pub fn snapshot(
         &self,
         session_code: &str,
@@ -512,6 +561,36 @@ impl ActiveRunRegistry {
             operation_kind: None,
             state: ActiveRunState::Finishing,
         })
+    }
+
+    /// Unconditionally cancel any active run or continuation group for a
+    /// session (including compaction or already-finishing runs). Returns
+    /// `Ok(true)` when a running entry or group was transitioned to finishing.
+    pub fn force_stop_session(&self, session_code: &str) -> Result<bool, ActiveRunError> {
+        let group_stopped = self.force_stop_group(session_code)?;
+        let entry = self
+            .inner
+            .entries
+            .lock()
+            .map_err(|_| ActiveRunError::RegistryUnavailable)?
+            .get(session_code)
+            .cloned();
+        let Some(entry) = entry else {
+            return Ok(group_stopped);
+        };
+        let newly_stopped = {
+            let mut state = entry
+                .state
+                .lock()
+                .map_err(|_| ActiveRunError::RegistryUnavailable)?;
+            let was_active = !state.finishing;
+            state.finishing = true;
+            state.pending.clear();
+            entry.has_pending.store(false, Ordering::Release);
+            was_active
+        };
+        entry.cancellation_sender.send_replace(true);
+        Ok(newly_stopped || group_stopped)
     }
 
     /// Cancel every in-process run before Electron tears down the profile

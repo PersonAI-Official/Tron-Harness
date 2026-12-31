@@ -70,19 +70,16 @@ async fn mutate_project_container(
     project_code: String,
     mutation: crate::application::chat::ContainerMutation,
 ) -> Response {
-    match tokio::task::spawn_blocking(move || {
-        state
-            .projects
-            .mutate_container(&project_code, &state.chats, mutation)
-    })
-    .await
+    match state
+        .projects
+        .mutate_container_async(&project_code, &state.chats, mutation)
+        .await
     {
-        Ok(Ok(session_codes)) => Json(ApiResponse::success(ArchiveProjectResponse {
+        Ok(session_codes) => Json(ApiResponse::success(ArchiveProjectResponse {
             session_codes,
         }))
         .into_response(),
-        Ok(Err(error)) => container_error_response(error),
-        Err(_) => project_error_response(crate::domain::project::ProjectError::StorageFailure),
+        Err(error) => container_error_response(error),
     }
 }
 

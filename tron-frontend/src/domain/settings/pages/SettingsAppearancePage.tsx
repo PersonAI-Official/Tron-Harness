@@ -8,8 +8,11 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@/shared";
 import { AppearanceRow, AppearanceSection } from "../components/AppearanceLayout";
 import {
+  isSessionTitleSize,
   isSystemFontSize,
+  maximumSessionTitleSize,
   maximumSystemFontSize,
+  minimumSessionTitleSize,
   minimumSystemFontSize,
 } from "@/shared/lib/systemFontSize";
 import { Input } from "@/components/ui/input";
@@ -41,10 +44,15 @@ export function SettingsAppearancePage() {
     setAgentReplySpeed,
   } = useTheme();
   const [draftFontSize, setDraftFontSize] = useState(String(fontSize));
+  const [draftSessionTitleSize, setDraftSessionTitleSize] = useState(String(sessionTitleSize));
 
   useEffect(() => {
     setDraftFontSize(String(fontSize));
   }, [fontSize]);
+
+  useEffect(() => {
+    setDraftSessionTitleSize(String(sessionTitleSize));
+  }, [sessionTitleSize]);
 
   function handleFontSizeChange(value: string) {
     setDraftFontSize(value);
@@ -57,6 +65,20 @@ export function SettingsAppearancePage() {
   function restoreCurrentFontSize() {
     if (!isSystemFontSize(Number(draftFontSize))) {
       setDraftFontSize(String(fontSize));
+    }
+  }
+
+  function handleSessionTitleSizeChange(value: string) {
+    setDraftSessionTitleSize(value);
+    const nextSize = Number(value);
+    if (isSessionTitleSize(nextSize)) {
+      setSessionTitleSize(nextSize);
+    }
+  }
+
+  function restoreCurrentSessionTitleSize() {
+    if (!isSessionTitleSize(Number(draftSessionTitleSize))) {
+      setDraftSessionTitleSize(String(sessionTitleSize));
     }
   }
 
@@ -100,18 +122,19 @@ export function SettingsAppearancePage() {
         <AppearanceRow>
           <ItemContent><ItemTitle>{pageT("settingsAppearance.sessionTitleSize")}</ItemTitle></ItemContent>
           <ItemActions>
-            <OptionSelect
-              ariaLabel={pageT("settingsAppearance.sessionTitleSize")}
-              options={[
-                { value: "auto", label: pageT("settingsAppearance.followFontSize", { size: fontSize }) },
-                ...Array.from({ length: maximumSystemFontSize - minimumSystemFontSize + 1 }, (_, index) => {
-                  const size = minimumSystemFontSize + index;
-                  return { value: String(size), label: `${size} px` };
-                }),
-              ]}
-              value={String(sessionTitleSize ?? "auto")}
-              onChange={(value) => setSessionTitleSize(value === "auto" ? undefined : Number(value))}
+            <Input
+              className="w-24"
+              aria-label={pageT("settingsAppearance.sessionTitleSize")}
+              max={maximumSessionTitleSize}
+              min={minimumSessionTitleSize}
+              step={1}
+              type="text"
+              inputMode="numeric"
+              value={draftSessionTitleSize}
+              onBlur={restoreCurrentSessionTitleSize}
+              onChange={(event) => { if (/^\d*$/.test(event.target.value)) handleSessionTitleSizeChange(event.target.value); }}
             />
+            <ItemDescription className="flex-shrink-0">px</ItemDescription>
           </ItemActions>
         </AppearanceRow>
       </AppearanceSection>

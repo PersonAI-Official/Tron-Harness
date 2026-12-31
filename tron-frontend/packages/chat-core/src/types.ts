@@ -458,6 +458,19 @@ export interface ChatAdapterCapabilities {
   supportsUserInputRequests?: boolean;
 }
 
+export type ChatSessionChangeKind =
+  | "metadata_changed"
+  | "run_started"
+  | "run_finished"
+  | "history_changed"
+  | "resync";
+
+export interface ChatSessionChangeEvent {
+  sessionCode: string;
+  kind?: ChatSessionChangeKind;
+  runCode?: string | null;
+}
+
 export interface ChatAdapter {
   loadA2uiState?: (id: string, signal?: AbortSignal) => Promise<A2uiState>;
   sendA2uiActionStream?: (session: ChatSession, input: A2uiActionInput, handlers?: ChatStreamHandlers, signal?: AbortSignal) => Promise<ChatSendResult>;
@@ -505,6 +518,10 @@ export interface ChatAdapter {
     input: ChatAttachmentUploadInput,
     signal?: AbortSignal,
   ) => Promise<ChatMessageAttachment>;
+  subscribeSessionChanges?: (
+    sessionCode: string,
+    onChange: (event?: ChatSessionChangeEvent) => void,
+  ) => () => void;
   streamMessage: (
     session: ChatSession,
     input: SendChatMessageInput,

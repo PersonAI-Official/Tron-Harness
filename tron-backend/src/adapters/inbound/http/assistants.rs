@@ -34,6 +34,10 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/assistants/{code}/sessions",
             get(sessions).post(resolve_session),
         )
+        .route(
+            "/api/v1/assistants/{code}/sessions/events",
+            get(sessions_events),
+        )
         .route("/api/v1/assistants/{code}/events", get(events))
         .route(
             "/api/v1/assistants/{code}/heartbeat-checks",
@@ -490,6 +494,71 @@ pub struct ListAssistantEventResponse {
     result: Option<String>,
     created_at: i64,
 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssistantSessionChangeSsePayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<crate::application::chat::ChatSessionChangeKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_code: Option<String>,
+}
+
+fn assistant_session_sse_event(payload: AssistantSessionChangeSsePayload) -> axum::response::sse::Event {
+    let data = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_owned());
+    axum::response::sse::Event::default()
+        .event("session-changed")
+        .data(data)
+}
+
+async fn sessions_events(
+    State(s): State<AppState>,
+    _auth: RequestAuthContext,
+    Path(code): Path<String>,
+) -> Result<Response, AssistantApiError> {
+    s.assistants.get(&code)?;
+    let mut receiver = s.chats.subscribe_session_changes();
+    let stream = async_stream::stream! {
+        yield Ok::<_, std::convert::Infallible>(assistant_session_sse_event(
+            AssistantSessionChangeSsePayload {
+                reason: Some("connected"),
+                session_code: None,
+                kind: None,
+                run_code: None,
+            },
+        ));
+        loop {
+            match receiver.recv().await {
+                Ok(change) => {
+                    if change.assistant_code.as_deref() == Some(code.as_str()) {
+                        yield Ok(assistant_session_sse_event(AssistantSessionChangeSsePayload {
+                            reason: None,
+                            session_code: change.session_code,
+                            kind: Some(change.kind),
+                            run_code: change.run_code,
+                        }));
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    yield Ok(assistant_session_sse_event(AssistantSessionChangeSsePayload {
+                        reason: Some("lagged"),
+                        session_code: None,
+                        kind: None,
+                        run_code: None,
+                    }));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    };
+    Ok(axum::response::sse::Sse::new(stream)
+        .keep_alive(axum::response::sse::KeepAlive::new().interval(std::time::Duration::from_secs(20)))
+        .into_response())
+}
+
 async fn events(
     State(s): State<AppState>,
     Path(code): Path<String>,

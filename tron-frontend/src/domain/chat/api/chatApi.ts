@@ -4,6 +4,7 @@ export const chatApiEndpoints = {
   getSessionDirectoryContext: "GET /api/v1/chats/sessions/directory-context?sessionCode={sessionCode}",
   getSessionWorkspaces: "GET /api/v1/chats/sessions/workspaces",
   listChatSessionGroups: "GET /api/v1/chats/session-groups?workspaceCode={workspaceCode}",
+  chatSessionGroupsEvents: "/api/v1/chats/session-groups/events",
   archiveChatSession: "POST /api/v1/chats/sessions/{sessionCode}/archive",
   deleteChatSession: "DELETE /api/v1/chats/sessions/{sessionCode}",
   createChatSession: "POST /api/v1/chats/sessions",

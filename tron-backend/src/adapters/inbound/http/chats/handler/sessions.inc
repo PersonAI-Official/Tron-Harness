@@ -16,6 +16,77 @@ pub async fn list_session_groups(
     }
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionChangeSsePayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workspace_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<crate::application::chat::ChatSessionChangeKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    run_code: Option<String>,
+}
+
+fn session_groups_sse_event(payload: SessionChangeSsePayload) -> Event {
+    let data = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_owned());
+    Event::default().event("session-groups-changed").data(data)
+}
+
+pub async fn session_groups_events(
+    State(state): State<AppState>,
+    _auth: RequestAuthContext,
+    Query(query): Query<ChatSessionQuery>,
+) -> Response {
+    let Some(workspace_code) = normalized_required(query.workspace_code) else {
+        return chat_error_response(ChatError::WorkspaceRequired);
+    };
+    let mut receiver = state.chats.subscribe_session_changes();
+    let stream = async_stream::stream! {
+        // Refresh on every connection, including reconnects after a missed change.
+        yield Ok::<_, std::convert::Infallible>(session_groups_sse_event(
+            SessionChangeSsePayload {
+                reason: Some("connected"),
+                workspace_code: Some(workspace_code.clone()),
+                session_code: None,
+                kind: None,
+                run_code: None,
+            },
+        ));
+        loop {
+            match receiver.recv().await {
+                Ok(change) => {
+                    if !change.workspace_code.is_empty() && change.workspace_code == workspace_code {
+                        yield Ok(session_groups_sse_event(SessionChangeSsePayload {
+                            reason: None,
+                            workspace_code: Some(change.workspace_code),
+                            session_code: change.session_code,
+                            kind: Some(change.kind),
+                            run_code: change.run_code,
+                        }));
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    yield Ok(session_groups_sse_event(SessionChangeSsePayload {
+                        reason: Some("lagged"),
+                        workspace_code: Some(workspace_code.clone()),
+                        session_code: None,
+                        kind: None,
+                        run_code: None,
+                    }));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    };
+    Sse::new(stream)
+        .keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(20)))
+        .into_response()
+}
+
 pub async fn restore_session(
     State(state): State<AppState>,
     _auth: RequestAuthContext,
@@ -66,7 +137,7 @@ pub async fn archive_session(
     _auth: RequestAuthContext,
     Path(session_code): Path<String>,
 ) -> Response {
-    match state.chats.archive_session(&session_code) {
+    match state.chats.stop_and_archive_session(&session_code).await {
         Ok(session) => {
             state
                 .agent_framework
@@ -83,22 +154,15 @@ pub async fn delete_session(
     _auth: RequestAuthContext,
     Path(session_code): Path<String>,
 ) -> Response {
-    let code = session_code.clone();
-    match tokio::task::spawn_blocking({
-        let chats = state.chats.clone();
-        move || chats.delete_session(&session_code)
-    })
-    .await
-    {
-        Ok(Ok(_)) => {
+    match state.chats.stop_and_delete_session(&session_code).await {
+        Ok(_) => {
             state
                 .agent_framework
-                .stop_all_session_command_tasks(&code)
+                .stop_all_session_command_tasks(&session_code)
                 .await;
             Json(ApiResponse::protocol_success(EmptyData {})).into_response()
         }
-        Ok(Err(error)) => chat_error_response(error),
-        Err(_) => chat_error_response(ChatError::StorageFailure),
+        Err(error) => chat_error_response(error),
     }
 }
 

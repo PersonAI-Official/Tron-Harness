@@ -26,8 +26,11 @@ self.addEventListener("connect", ((event: MessageEvent) => {
     if (!stream) {
       const ports = new Set<MessagePort>();
       const source = new EventSource(url, { withCredentials: true });
-      source.addEventListener(eventName, () => {
-        for (const listener of ports) listener.postMessage({ type: "event" });
+      source.addEventListener(eventName, (event) => {
+        const data = typeof (event as MessageEvent).data === "string"
+          ? (event as MessageEvent).data
+          : "";
+        for (const listener of ports) listener.postMessage({ type: "event", data });
       });
       stream = { source, ports };
       streams.set(key, stream);

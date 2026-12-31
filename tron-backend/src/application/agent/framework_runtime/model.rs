@@ -294,11 +294,17 @@ impl fw::ChatModel for TronChatModel {
         let mut attempt_request = request;
         let mut output_limit_recoveries = 0usize;
         let mut media_stripped_recoveries = 0usize;
+        let mut incomplete_stream_recoveries = 0usize;
+        let mut empty_final_output_recoveries = 0usize;
         const MAX_OUTPUT_LIMIT_RECOVERIES: usize = 2;
+        const MAX_INCOMPLETE_STREAM_RECOVERIES: usize = 2;
+        const MAX_EMPTY_FINAL_OUTPUT_RECOVERIES: usize = 1;
         let (response, applied_calibration_bps) = loop {
             let (sender, mut receiver) = tokio::sync::mpsc::channel(1024);
             let overflow = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let callback_overflow = overflow.clone();
+            let attempt_visible_emitted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let callback_visible_emitted = attempt_visible_emitted.clone();
             let sink = host.sink.clone();
             let callback: ModelStreamSink = Arc::new(move |event| {
                 if matches!(
@@ -332,6 +338,7 @@ impl fw::ChatModel for TronChatModel {
                     callback_overflow.store(true, std::sync::atomic::Ordering::Release);
                     return;
                 }
+                callback_visible_emitted.store(true, std::sync::atomic::Ordering::Release);
                 if host_visible && let Some(sink) = &sink {
                     sink(event);
                 }
@@ -387,6 +394,46 @@ impl fw::ChatModel for TronChatModel {
                         *last_model_failure = None;
                         return Err(fw::ModelError::Fatal(message));
                     }
+                    let has_confirmed_native_steer = attempt_request
+                        .extensions
+                        .get::<fw::NativeSteerChannelService>()
+                        .is_some_and(|service| service.0.has_confirmed_inputs());
+                    let has_pending_live_input = attempt_request
+                        .extensions
+                        .get::<fw::LiveInputSourceService>()
+                        .is_some_and(|source| source.0.has_pending());
+                    let is_empty_final =
+                        ok_response.0.finish == crate::domain::agent::ModelFinish::Final
+                            && ok_response.0.output_text().trim().is_empty()
+                            && ok_response.0.output_items.is_empty();
+                    if is_empty_final
+                        && !attempt_visible_emitted.load(std::sync::atomic::Ordering::Acquire)
+                        && !has_confirmed_native_steer
+                        && !has_pending_live_input
+                        && empty_final_output_recoveries < MAX_EMPTY_FINAL_OUTPUT_RECOVERIES
+                    {
+                        empty_final_output_recoveries += 1;
+                        let has_reasoning = ok_response.0.assistant.parts.iter().any(|part| {
+                            matches!(
+                                part,
+                                crate::domain::agent::AgentMessagePart::Reasoning { .. }
+                                    | crate::domain::agent::AgentMessagePart::ReasoningSummary {
+                                        ..
+                                    }
+                            )
+                        });
+                        tracing::warn!(
+                            attempt = empty_final_output_recoveries,
+                            max_attempts = MAX_EMPTY_FINAL_OUTPUT_RECOVERIES,
+                            has_reasoning,
+                            model = %context.model.model_code,
+                            "model returned empty final output before visible output; retrying"
+                        );
+                        context.messages = rollback.base_messages.clone();
+                        *turn = rollback.base_turn.clone();
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        continue;
+                    }
                     if output_limit_recoveries > 0 {
                         // Strip the transient recovery prompt so conversation history stays clean.
                         let mut clean_messages = rollback.base_messages.as_ref().clone();
@@ -417,6 +464,55 @@ impl fw::ChatModel for TronChatModel {
                         .extensions
                         .get::<fw::NativeSteerChannelService>()
                         .is_some_and(|service| service.0.has_confirmed_inputs());
+                    let has_pending_live_input = attempt_request
+                        .extensions
+                        .get::<fw::LiveInputSourceService>()
+                        .is_some_and(|source| source.0.has_pending());
+                    if !overflow.load(std::sync::atomic::Ordering::Acquire)
+                        && !attempt_visible_emitted.load(std::sync::atomic::Ordering::Acquire)
+                        && !has_confirmed_native_steer
+                        && !has_pending_live_input
+                        && incomplete_stream_recoveries < MAX_INCOMPLETE_STREAM_RECOVERIES
+                        && is_retryable_incomplete_stream(&classification)
+                    {
+                        incomplete_stream_recoveries += 1;
+                        let backoff = std::time::Duration::from_secs(
+                            1_u64 << incomplete_stream_recoveries.saturating_sub(1),
+                        );
+                        tracing::warn!(
+                            attempt = incomplete_stream_recoveries,
+                            max_attempts = MAX_INCOMPLETE_STREAM_RECOVERIES,
+                            backoff_seconds = backoff.as_secs(),
+                            model = %context.model.model_code,
+                            error = %message,
+                            "model stream ended without terminal response before visible output; retrying"
+                        );
+                        context.messages = rollback.base_messages.clone();
+                        *turn = rollback.base_turn.clone();
+                        tokio::time::sleep(backoff).await;
+                        if attempt_request
+                            .extensions
+                            .get::<fw::NativeSteerChannelService>()
+                            .is_some_and(|service| service.0.has_confirmed_inputs())
+                            || attempt_request
+                                .extensions
+                                .get::<fw::LiveInputSourceService>()
+                                .is_some_and(|source| source.0.has_pending())
+                        {
+                            rollback.armed = false;
+                            context.messages = rollback.base_messages.clone();
+                            *last_model_failure = None;
+                            *native_error = None;
+                            if let Some(retry_state) = attempt_request
+                                .extensions
+                                .get::<Arc<retry::SessionModelRetry>>()
+                            {
+                                retry_state.reset();
+                            }
+                            return Err(classification);
+                        }
+                        continue;
+                    }
                     if !overflow.load(std::sync::atomic::Ordering::Acquire)
                         && !has_confirmed_native_steer
                         && output_limit_recoveries < MAX_OUTPUT_LIMIT_RECOVERIES
@@ -749,6 +845,20 @@ async fn emit_model_event(
     }
 }
 
+fn is_retryable_incomplete_stream(error: &fw::ModelError) -> bool {
+    matches!(
+        error,
+        fw::ModelError::Indeterminate(message)
+            if matches!(
+                message.as_str(),
+                "model stream ended without terminal response"
+                    | "model stream completed without output"
+                    | "model SSE ended inside a frame"
+                    | "model transport ended before a complete response"
+            )
+    )
+}
+
 fn is_output_limit_truncation(
     error: &crate::domain::agent::AgentError,
     classification: &fw::ModelError,
@@ -945,4 +1055,33 @@ fn provider_scope(
     ))
     .map_err(|e| fw::ModelError::Fatal(e.to_string()))?;
     Ok(format!("{:x}", Sha256::digest(identity)))
+}
+
+#[cfg(test)]
+mod incomplete_stream_tests {
+    use super::*;
+
+    #[test]
+    fn allowlists_only_unterminated_empty_and_incomplete_frame_streams() {
+        for message in [
+            "model stream ended without terminal response",
+            "model stream completed without output",
+            "model SSE ended inside a frame",
+            "model transport ended before a complete response",
+        ] {
+            assert!(
+                is_retryable_incomplete_stream(&fw::ModelError::Indeterminate(message.into())),
+                "expected retryable: {message}"
+            );
+        }
+        assert!(!is_retryable_incomplete_stream(
+            &fw::ModelError::Indeterminate("responses websocket stream ended after streamed output".into())
+        ));
+        assert!(!is_retryable_incomplete_stream(
+            &fw::ModelError::Indeterminate("other unknown error".into())
+        ));
+        assert!(!is_retryable_incomplete_stream(&fw::ModelError::Fatal(
+            "model stream ended without terminal response".into()
+        )));
+    }
 }

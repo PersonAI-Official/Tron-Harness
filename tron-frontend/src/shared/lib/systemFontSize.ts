@@ -4,7 +4,24 @@ export const maximumSystemFontSize = 20;
 export const systemFontSizeStorageKey = "tron.systemFontSize";
 export const systemFontSizeCssVariable = "--tron-system-font-size";
 
+export const defaultSessionTitleSize = 11;
+export const minimumSessionTitleSize = 10;
+export const maximumSessionTitleSize = 20;
 export const sessionTitleSizeStorageKey = "tron.sessionTitleSize";
+
+export function isSessionTitleSize(value: unknown): value is number {
+  return typeof value === "number"
+    && Number.isInteger(value)
+    && value >= minimumSessionTitleSize
+    && value <= maximumSessionTitleSize;
+}
+
+export function parseSessionTitleSize(value: string | null): number | undefined {
+  if (value === null || value.trim() === "") return undefined;
+
+  const fontSize = Number(value);
+  return isSessionTitleSize(fontSize) ? fontSize : undefined;
+}
 
 interface StorageReader {
   getItem: (key: string) => string | null;

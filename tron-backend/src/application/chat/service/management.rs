@@ -153,39 +153,37 @@ impl ChatService {
         &self,
         codes: &[String],
     ) -> Result<Vec<String>, ChatSessionStopError> {
-        // Main runs stop through the registry; a RunMismatch from a concurrent
-        // replacement is retried on the next iteration.
+        if codes.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Cancel ACTIVE goals first so autonomous goal loops cannot admit new
+        // runs while we stop the current ones.
+        self.cancel_active_goals(codes)
+            .map_err(|_| ChatSessionStopError::Storage)?;
+        // Main runs and continuation groups stop through the registry,
+        // including runs in context compaction or already transitioning.
         let mut stopped: Vec<String> = Vec::new();
         for code in codes {
-            loop {
-                let snapshot = self
-                    .active_runs
-                    .snapshot(code)
-                    .map_err(|_| ChatSessionStopError::Storage)?;
-                let Some(run) = snapshot else { break };
-                if run.state == ActiveRunState::Finishing {
-                    break;
-                }
-                match self.active_runs.request_stop(code, &run.run_code) {
-                    Ok(_) => {
-                        stopped.push(code.clone());
-                        break;
-                    }
-                    Err(ActiveRunError::NoActiveRun) | Err(ActiveRunError::RunMismatch { .. }) => {
-                        continue;
-                    }
-                    Err(_) => return Err(ChatSessionStopError::Storage),
-                }
+            let newly_stopped = self
+                .active_runs
+                .force_stop_session(code)
+                .map_err(|_| ChatSessionStopError::Storage)?;
+            if newly_stopped {
+                stopped.push(code.clone());
             }
         }
         // Subagent child runs stop with their parent run; the request above
-        // also cancels the continuation group root. Detached children and
-        // Threads own independent lifetimes and must be stopped directly.
+        // also cancels the continuation group root. Detached children,
+        // Threads, pending MCP elicitations, sudo prompts and command tasks
+        // must be stopped directly.
         if let Some(framework) = self.framework_host() {
             for code in codes {
                 framework.cancel_mcp_elicitations_for_session(code);
+                framework.cancel_sudo_inputs_for_session(code);
             }
-            for code in codes { framework.stop_session_command_tasks(code).await; }
+            for code in codes {
+                framework.stop_session_command_tasks(code).await;
+            }
             let threads = framework
                 .cancel_threads_for_sessions(codes)
                 .await
@@ -211,15 +209,24 @@ impl ChatService {
         let deadline = tokio::time::Instant::now()
             + tokio::time::Duration::from_millis(STOP_SETTLE_TIMEOUT_MS);
         loop {
-            let busy = codes
-                .iter()
-                .filter(|code| {
-                    self.active_runs
-                        .snapshot(code)
-                        .map(|snapshot| snapshot.is_some())
-                        .unwrap_or(true)
-                })
-                .count();
+            let mut busy = 0usize;
+            for code in codes {
+                let active = self
+                    .active_runs
+                    .snapshot(code)
+                    .map(|snapshot| snapshot.is_some())
+                    .unwrap_or(true);
+                if active {
+                    busy += 1;
+                    // Re-issue cancellation in case a follow-up turn or prompt
+                    // arrived before the previous run exited.
+                    let _ = self.active_runs.force_stop_session(code);
+                    if let Some(framework) = self.framework_host() {
+                        framework.cancel_mcp_elicitations_for_session(code);
+                        framework.cancel_sudo_inputs_for_session(code);
+                    }
+                }
+            }
             if busy == 0 {
                 break;
             }
@@ -233,31 +240,168 @@ impl ChatService {
             }
             tokio::time::sleep(tokio::time::Duration::from_millis(STOP_SETTLE_POLL_MS)).await;
         }
+        // Cancel persisted WAITING runs (e.g. awaiting user input / approval),
+        // stale RUNNING rows, active goals and lingering branch leases so the
+        // storage layer considers the sessions idle.
+        let service = self.clone();
+        let settle_codes = codes.to_vec();
+        let cancelled = tokio::task::spawn_blocking(move || {
+            service.repository().cancel_inactive_session_runs(&settle_codes)
+        })
+        .await
+        .map_err(|_| ChatSessionStopError::Storage)?
+        .map_err(|_| ChatSessionStopError::Storage)?;
+        if cancelled > 0 {
+            tracing::info!(
+                sessions = codes.len(),
+                cancelled,
+                "settled waiting or inactive session runs"
+            );
+        }
         Ok(stopped)
     }
 
-    /// Ensure the sessions are quiescent before a destructive mutation.
-    /// Cancels ACTIVE goals because they admit new runs autonomously.
-    pub async fn ensure_sessions_stopped(&self, codes: &[String]) -> Result<(), ChatError> {
+    fn cancel_active_goals(&self, codes: &[String]) -> Result<(), ChatError> {
+        let Some(memory) = self.execution_memory.as_ref() else {
+            return Ok(());
+        };
         for code in codes {
-            if let Some(memory) = self.execution_memory.as_ref() {
-                let goal = memory
-                    .get_active_goal(code)
+            let goal = memory
+                .get_active_goal(code)
+                .map_err(|_| ChatError::StorageFailure)?;
+            if goal.is_some_and(|goal| goal.goal.status == "ACTIVE") {
+                memory
+                    .cancel_goal(crate::application::short_term_memory::GoalSessionCommand {
+                        session_code: code.clone(),
+                        goal_code: None,
+                    })
                     .map_err(|_| ChatError::StorageFailure)?;
-                if goal.is_some_and(|goal| goal.goal.status == "ACTIVE") {
-                    memory
-                        .cancel_goal(crate::application::short_term_memory::GoalSessionCommand {
-                            session_code: code.clone(),
-                            goal_code: None,
-                        })
-                        .map_err(|_| ChatError::StorageFailure)?;
-                }
             }
         }
+        Ok(())
+    }
+
+    /// Ensure the sessions are quiescent before a destructive mutation.
+    /// Cancels ACTIVE goals, stops in-memory runs, and settles WAITING runs.
+    pub async fn ensure_sessions_stopped(&self, codes: &[String]) -> Result<(), ChatError> {
         self.stop_sessions_unchecked(codes)
             .await
             .map_err(|_| ChatError::SessionRunActive)?;
+        self.cancel_active_goals(codes)?;
         Ok(())
+    }
+
+    /// Automatically stop any in-progress runs/goals/waiting prompts of a
+    /// session before archiving it.
+    pub async fn stop_and_archive_session(
+        &self,
+        session_code: &str,
+    ) -> Result<ChatSession, ChatError> {
+        let code = session_code.to_owned();
+        let existing = tokio::task::spawn_blocking({
+            let service = self.clone();
+            let code = code.clone();
+            move || service.get_session(&code)
+        })
+        .await
+        .map_err(|_| ChatError::StorageFailure)??;
+        if existing.status == ChatSessionStatus::Archived {
+            return tokio::task::spawn_blocking({
+                let service = self.clone();
+                move || service.archive_session(&code)
+            })
+            .await
+            .map_err(|_| ChatError::StorageFailure)?;
+        }
+        for attempt in 0..2 {
+            self.ensure_sessions_stopped(std::slice::from_ref(&code))
+                .await?;
+            let result = tokio::task::spawn_blocking({
+                let service = self.clone();
+                let code = code.clone();
+                move || service.archive_session(&code)
+            })
+            .await
+            .map_err(|_| ChatError::StorageFailure)?;
+            match result {
+                Ok(session) => return Ok(session),
+                Err(ChatError::SessionRunActive) if attempt == 0 => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(ChatError::SessionRunActive)
+    }
+
+    /// Automatically stop any in-progress runs/goals/waiting prompts of a
+    /// session before permanently deleting it.
+    pub async fn stop_and_delete_session(
+        &self,
+        session_code: &str,
+    ) -> Result<ChatSession, ChatError> {
+        let code = session_code.to_owned();
+        tokio::task::spawn_blocking({
+            let service = self.clone();
+            let code = code.clone();
+            move || service.get_session(&code)
+        })
+        .await
+        .map_err(|_| ChatError::StorageFailure)??;
+        for attempt in 0..2 {
+            self.ensure_sessions_stopped(std::slice::from_ref(&code))
+                .await?;
+            let result = tokio::task::spawn_blocking({
+                let service = self.clone();
+                let code = code.clone();
+                move || service.delete_session(&code)
+            })
+            .await
+            .map_err(|_| ChatError::StorageFailure)?;
+            match result {
+                Ok(session) => return Ok(session),
+                Err(ChatError::SessionRunActive) if attempt == 0 => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(ChatError::SessionRunActive)
+    }
+
+    /// Automatically stop all in-progress sessions in a container (topic or
+    /// directory subtree) before archiving or deleting it.
+    pub async fn stop_and_mutate_container(
+        &self,
+        container: crate::application::chat::ChatContainer,
+        mutation: crate::application::chat::ContainerMutation,
+    ) -> Result<Vec<String>, ChatError> {
+        for attempt in 0..2 {
+            let snapshot = tokio::task::spawn_blocking({
+                let service = self.clone();
+                let container = container.clone();
+                move || service.repository().container_snapshot(&container)
+            })
+            .await
+            .map_err(|_| ChatError::StorageFailure)??;
+            if !snapshot.session_codes.is_empty() {
+                self.ensure_sessions_stopped(&snapshot.session_codes)
+                    .await?;
+            }
+            let result = tokio::task::spawn_blocking({
+                let service = self.clone();
+                let container = container.clone();
+                move || service.mutate_container(container, mutation)
+            })
+            .await
+            .map_err(|_| ChatError::StorageFailure)?;
+            match result {
+                Ok(codes) => return Ok(codes),
+                Err(ChatError::SessionRunActive | ChatError::SessionLocationChanged)
+                    if attempt == 0 =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Err(ChatError::SessionRunActive)
     }
 
     /// Archive sessions in batch. Sessions that still run after the caller's

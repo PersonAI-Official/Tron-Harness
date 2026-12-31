@@ -396,10 +396,15 @@ impl Tool for SessionArchiveTool {
         let input: SessionCodeInput = parse_tool_input(request.input)?;
         let workspace_code = resolve_optional_workspace_code(&input.workspace_code, context)?;
         let session = load_workspace_session(&self.chats, &workspace_code, &input.session_code)?;
-        let archived = self
-            .chats
-            .archive_session(&session.session_code)
-            .map_err(service_tool_error)?;
+        if context.conversation_code.as_deref() == Some(session.session_code.as_str()) {
+            return Err(service_tool_error(
+                crate::domain::chat::ChatError::SessionRunActive,
+            ));
+        }
+        let archived = crate::adapters::outbound::persistence::sqlite::framework_storage::blocking(
+            self.chats.stop_and_archive_session(&session.session_code),
+        )
+        .map_err(service_tool_error)?;
         json_observation(self.name(), &archived)
     }
 }
@@ -448,10 +453,15 @@ impl Tool for SessionDeleteTool {
         let input: SessionCodeInput = parse_tool_input(request.input)?;
         let workspace_code = resolve_optional_workspace_code(&input.workspace_code, context)?;
         let session = load_workspace_session(&self.chats, &workspace_code, &input.session_code)?;
-        let deleted = self
-            .chats
-            .delete_session(&session.session_code)
-            .map_err(service_tool_error)?;
+        if context.conversation_code.as_deref() == Some(session.session_code.as_str()) {
+            return Err(service_tool_error(
+                crate::domain::chat::ChatError::SessionRunActive,
+            ));
+        }
+        let deleted = crate::adapters::outbound::persistence::sqlite::framework_storage::blocking(
+            self.chats.stop_and_delete_session(&session.session_code),
+        )
+        .map_err(service_tool_error)?;
         json_observation(self.name(), &deleted)
     }
 }

@@ -120,7 +120,7 @@ const MessageItem = ({
   }
 
   async function archive() {
-    if (pendingAction || running) return;
+    if (pendingAction) return;
     setPendingAction("archive");
     try {
       await archiveChatSession(session.sessionCode);
@@ -175,7 +175,7 @@ const MessageItem = ({
   }
 
   async function remove() {
-    if (pendingAction || running) return;
+    if (pendingAction) return;
     setPendingAction("delete");
     try {
       await deleteChatSession(session.sessionCode);
@@ -272,8 +272,9 @@ const MessageItem = ({
               data-session-unread={unread ? "true" : undefined}
               data-session-active={active ? "true" : undefined}
               disableDefaultHover={hasSemanticSurface}
+              style={{ fontSize: "var(--tron-session-title-size, 1rem)" }}
               className={cn(
-                "tron-session-status-row group/session relative flex h-auto min-h-11 min-w-0 cursor-pointer items-center rounded-[var(--tron-session-status-radius,0.625rem)] py-2 pl-3",
+                "tron-session-status-row group/session relative flex h-auto min-h-[2.75em] min-w-0 cursor-pointer items-center rounded-[var(--tron-session-status-radius,0.625rem)] py-[0.5em] pl-3",
                 !hasSemanticSurface && active && "bg-sidebar-accent text-sidebar-accent-foreground",
               )}
               {...dragHandleProps}
@@ -290,7 +291,7 @@ const MessageItem = ({
                   draggable={false}
                   title={statusLabel ? `${session.title} · ${statusLabel}` : session.title}
                   aria-label={statusLabel ? `${session.title} (${statusLabel})` : session.title}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 text-base"
+                  className="flex min-w-0 flex-1 items-center gap-1.5"
                   onClick={(event) => {
                     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                     markReadNow();
@@ -343,7 +344,7 @@ const MessageItem = ({
                       <span className="size-1.5 shrink-0 rounded-full bg-[var(--color-primary)]" aria-hidden="true" />
                     ) : null
                   ) : null}
-                  <span className="min-w-0 line-clamp-2 break-words leading-snug" style={{ fontSize: "var(--tron-session-title-size, 1rem)" }}>{session.title}</span>
+                  <span className="min-w-0 line-clamp-2 break-words leading-snug">{session.title}</span>
                   {isPackPage ? (
                     <span
                       className="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--color-outline-variant)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--color-on-surface-variant)]"
@@ -391,11 +392,12 @@ const MessageItem = ({
                       "group-hover/session:pointer-events-auto group-hover/session:opacity-100",
                       "group-focus-within/session:pointer-events-auto group-focus-within/session:opacity-100",
                       "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
+                      pendingAction && "pointer-events-auto opacity-100",
                     )}
                   >
                     <ActionButton
                       needHover
-                      disabled={running || Boolean(pendingAction)}
+                      disabled={Boolean(pendingAction)}
                       className="size-6 justify-center rounded hover:bg-sidebar-accent disabled:pointer-events-none disabled:opacity-40"
                       onClick={(event) => {
                         event.preventDefault();
@@ -404,7 +406,9 @@ const MessageItem = ({
                       }}
                       aria-label={t("common:actions.archive", "Archive")}
                     >
-                      <Archive size={16} aria-hidden="true" />
+                      {pendingAction === "archive"
+                        ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+                        : <Archive size={16} aria-hidden="true" />}
                     </ActionButton>
                   </div>
                 </div>
@@ -426,7 +430,7 @@ const MessageItem = ({
           <ContextMenuItem className={contextMenuItemClassName} onClick={() => void copySessionId()}>
             <Copy aria-hidden="true" />{t("shell:chatSidebar.session.copyId")}
           </ContextMenuItem>
-          <ContextMenuItem className={contextMenuItemClassName} disabled={running || Boolean(pendingAction)} onClick={() => void archive()}>
+          <ContextMenuItem className={contextMenuItemClassName} disabled={Boolean(pendingAction)} onClick={() => void archive()}>
             <Archive aria-hidden="true" />{t("common:actions.archive", "Archive")}
           </ContextMenuItem>
           <ContextMenuItem
@@ -439,7 +443,7 @@ const MessageItem = ({
           <ContextMenuSeparator />
           <ContextMenuItem
             className={cn(contextMenuItemClassName, "text-destructive focus:bg-destructive/10 focus:text-destructive dark:focus:bg-destructive/20")}
-            disabled={running || Boolean(pendingAction)}
+            disabled={Boolean(pendingAction)}
             onClick={() => setDeleteOpen(true)}
           >
             <Trash2 aria-hidden="true" />{t("shell:chatSidebar.session.delete")}

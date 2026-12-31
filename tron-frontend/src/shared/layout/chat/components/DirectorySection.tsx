@@ -14,6 +14,7 @@ import { cn } from "@/shared/lib/utils";
 import { useCreateChatTab } from "../hooks/useCreateChatTab";
 import { sortPinnedSessions, splitPinnedSessionIds } from "../hooks/usePinnedSessionCodes";
 import { SidebarDropIndicator, useSidebarSortableItem } from "../hooks/useSidebarDragSort";
+import { readSidebarExpandState, useSidebarExpandState } from "../hooks/useSidebarExpandState";
 import ActionButton from "./ActionButton";
 import { DirectoryEditDialog } from "./DirectoryEditDialog";
 import Item from "./Item";
@@ -58,15 +59,20 @@ export function DirectorySection(props: DirectorySectionProps) {
   const { items, loading, error, refresh, applyOrder, restoreItems } = useDirectories(props.workspaceCode);
   const tree = useMemo(() => makeTree(items), [items]);
   const rootCodes = useMemo(() => tree.map((node) => node.directory.directoryCode), [tree]);
-  const [open, setOpen] = useState(true);
-  const [toggleAllState, setToggleAllState] = useState<{ open: boolean; version: number }>({ open: true, version: 0 });
+  const [open, setOpen] = useSidebarExpandState(`directorySection:${props.workspaceCode}:open`, true);
+  const [toggleAllState, setToggleAllState] = useState<{ open: boolean; version: number }>(() => ({
+    open: readSidebarExpandState(`directorySection:${props.workspaceCode}:allExpanded`, true),
+    version: 0,
+  }));
+  const [, setAllExpandedStored] = useSidebarExpandState(`directorySection:${props.workspaceCode}:allExpanded`, true);
   const handleToggleAll = useCallback(() => {
     setToggleAllState((prev) => {
       const nextOpen = !prev.open;
+      setAllExpandedStored(nextOpen);
       if (nextOpen) setOpen(true);
       return { open: nextOpen, version: prev.version + 1 };
     });
-  }, []);
+  }, [setAllExpandedStored, setOpen]);
 
   const handleReorderDirectories = useCallback(async (nextCodes: string[]) => {
     if (!props.workspaceCode) return;
@@ -132,12 +138,12 @@ function DirectoryNode({
   const { t } = useTranslation("shell");
   const toast = useToast();
   const directory = node.directory;
-  const [open, setOpen] = useState(toggleAllState.open);
+  const [open, setOpen] = useSidebarExpandState(`directory:${directory.directoryCode}:open`, toggleAllState.open);
   useEffect(() => {
     if (toggleAllState.version > 0) {
       setOpen(toggleAllState.open);
     }
-  }, [toggleAllState.open, toggleAllState.version]);
+  }, [toggleAllState.open, toggleAllState.version, setOpen]);
   const [editOpen, setEditOpen] = useState(false);
   const [archiveSessionsOpen, setArchiveSessionsOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -220,11 +226,12 @@ function DirectoryNode({
       <ContextMenu>
         <ContextMenuTrigger className="block w-full text-left">
           <Item
-            className="group/directory flex min-w-0 items-center gap-1 pl-2"
+            style={{ fontSize: "var(--tron-session-title-size, 1rem)" }}
+            className="group/directory flex h-auto min-h-[2em] py-[0.25em] min-w-0 items-center gap-1 pl-2"
             {...dragHandleProps}
             left={
               <Tooltip><TooltipTrigger render={<button type="button" aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 truncate text-left text-muted-foreground group-hover/directory:text-foreground transition-colors" onClick={() => setOpen((value) => !value)}>
-                <Icon size={16} className="shrink-0" aria-hidden="true" /><span className="truncate">{directory.name}</span>{!directory.available ? <span className="text-xs opacity-60">{t("chatSidebar.directory.unavailable")}</span> : null}
+                <Icon size={16} className="shrink-0" aria-hidden="true" /><span className="truncate" style={{ fontSize: "var(--tron-session-title-size, 1rem)" }}>{directory.name}</span>{!directory.available ? <span className="text-xs opacity-60">{t("chatSidebar.directory.unavailable")}</span> : null}
               </button>} /><TooltipContent side="bottom" align="start" sideOffset={8} className="max-w-sm break-all">{directory.path}</TooltipContent></Tooltip>
             }
             right={

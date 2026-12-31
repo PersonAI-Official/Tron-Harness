@@ -11,10 +11,17 @@ impl ChatService {
         version: &str,
     ) -> Result<String, fw::StateError> {
         let run = fw::RunId::new_v4().to_string();
-        let _reservation = self
+        let reservation = self
             .active_runs
             .reserve(session, &run, "HISTORY_EDIT", false)
             .map_err(|_| fw::StateError::Busy)?;
-        host.delete_history_turn(session, root, version).await
+        let revision = host.delete_history_turn(session, root, version).await?;
+        drop(reservation);
+        self.notify_session_event_by_code(
+            session,
+            super::ChatSessionChangeKind::HistoryChanged,
+            Some(root.to_string()),
+        );
+        Ok(revision)
     }
 }

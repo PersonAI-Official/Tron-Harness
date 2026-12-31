@@ -99,6 +99,7 @@ import { approveSessionPlan, chatApiEndpoints } from "@/domain/chat/api";
 import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import { useAguiWorkReplayPreferences } from "@/domain/settings/model/aguiWorkReplayPreferences";
 import { AgentChatWindow, type AgentChatSubmitter } from "@/domain/chat/components/AgentChatWindow";
+import { dispatchChatSessionResync } from "@/domain/chat/api/sessionChangeSubscription";
 import { ChatWorkingDirectoryControl } from "@/domain/chat/components/ChatWorkingDirectoryControl";
 import { useDirectories } from "@/domain/directory/hooks/useDirectories";
 import { ChatDraftResources } from "../model/chatDraftResources";
@@ -2234,7 +2235,6 @@ export function ChatManagementPage() {
   const [activeChatDataRefreshKey, setActiveChatDataRefreshKey] = useState(0);
   const [activeChatReplayRefreshKey, setActiveChatReplayRefreshKey] = useState(0);
   const [shortTermMemoryRefreshKey, setShortTermMemoryRefreshKey] = useState(0);
-  const [goalResumeReloads, setGoalResumeReloads] = useState<Record<string, number>>({});
   const goalActionInFlight = useRef(false);
   const groups = useChatSessionGroupList(activeWorkspaceCode, activeChatDataRefreshKey);
   const [sessionGroups, setSessionGroups] = useState<ChatSessionGroup[]>(() => orderSessionGroups(groups));
@@ -3762,8 +3762,9 @@ export function ChatManagementPage() {
       setShortTermMemoryRefreshKey((current) => current + 1);
       setActiveChatDataRefreshKey((current) => current + 1);
       if (!sending) {
-        // Reload durable history and attach to the backend-owned run/interaction.
-        setGoalResumeReloads((current) => ({ ...current, [input.sessionCode]: (current[input.sessionCode] ?? 0) + 1 }));
+        // Trigger non-destructive reconciliation alongside backend RunStarted SSE
+        // so scroll position, draft, and expanded cards stay intact.
+        dispatchChatSessionResync(input.sessionCode);
       }
       toast.info(t(`chat.shortTermMemory.resumeResults.${result.disposition}`));
       return true;
@@ -3796,7 +3797,7 @@ export function ChatManagementPage() {
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {activeSession || isDraft ? (
           <AgentChatWindow
-            key={`${composerSessionCode}:${goalResumeReloads[activeSession?.sessionCode ?? ""] ?? 0}`}
+            key={composerSessionCode}
               className="tron-session-detail-chat"
             speechScope={requestedSessionCode || requestedDraftCode || activeSession?.sessionCode}
             agentIdentity={selectedAgent?.kind === "system"

@@ -14,6 +14,7 @@ import { DirectorySection } from "./components/DirectorySection";
 import { ProjectCreateDialog } from "./components/ProjectCreateDialog";
 import { useChatSidebarData } from "./hooks/useChatSidebarData";
 import { usePinnedProjectCodes } from "./hooks/usePinnedProjectCodes";
+import { useSidebarExpandState, readSidebarExpandState } from "./hooks/useSidebarExpandState";
 import { usePinnedSessionCodes } from "./hooks/usePinnedSessionCodes";
 import { SidebarDragProvider } from "./hooks/useSidebarDragSort";
 import { CHAT_PANEL_WIDGET_KEYS } from "@/shared/constants/chatPanelMenu";
@@ -74,15 +75,26 @@ export function ChatNavigationProvider({
     setOptimisticSessionOrder,
     refreshSessions,
   } = useChatSidebarData(workspaceCode);
-  const [projectListExpanded, setProjectListExpanded] = useState(true);
-  const [projectsToggleAllState, setProjectsToggleAllState] = useState<{ open: boolean; version: number }>({ open: true, version: 0 });
+  const [projectListExpanded, setProjectListExpanded] = useSidebarExpandState(
+    `projectsSection:${workspaceCode}:open`,
+    true,
+  );
+  const [projectsToggleAllState, setProjectsToggleAllState] = useState<{ open: boolean; version: number }>(() => ({
+    open: readSidebarExpandState(`projectsSection:${workspaceCode}:allExpanded`, true),
+    version: 0,
+  }));
+  const [, setProjectsAllExpandedStored] = useSidebarExpandState(
+    `projectsSection:${workspaceCode}:allExpanded`,
+    true,
+  );
   const handleToggleAllProjects = useCallback(() => {
     setProjectsToggleAllState((prev) => {
       const nextOpen = !prev.open;
+      setProjectsAllExpandedStored(nextOpen);
       if (nextOpen) setProjectListExpanded(true);
       return { open: nextOpen, version: prev.version + 1 };
     });
-  }, []);
+  }, [setProjectsAllExpandedStored, setProjectListExpanded]);
   const [visibleProjectCount, setVisibleProjectCount] =
     useState(sidebarListPageSize);
   const [selectedProjectCode, setSelectedProjectCode] = useState<string>();

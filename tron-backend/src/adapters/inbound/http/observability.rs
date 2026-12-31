@@ -554,6 +554,7 @@ fn ignored_polling_log_path(path: &str) -> bool {
                 || path.contains("/subagents/")
                 || path.ends_with("/history/query")
                 || path.ends_with("/usage-summary")))
+        || (path.starts_with("/api/v1/assistants/") && path.ends_with("/sessions/events"))
         || matches!(
             path,
             "/api/v1/health"
@@ -565,6 +566,7 @@ fn ignored_polling_log_path(path: &str) -> bool {
                 | "/api/v1/notifications"
                 | "/api/v1/profiles/events"
                 | "/api/v1/system/skins/events"
+                | "/api/v1/chats/session-groups/events"
         )
 }
 

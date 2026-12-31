@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { chatApiEndpoints } from "@/domain/chat/api";
 import type { ChatSession } from "@/domain/chat/model";
-import { useChatSessionGroupList } from "@/domain/chat/hooks";
+import { CHAT_SESSION_GROUPS_QUERY_KEY, useChatSessionGroupList } from "@/domain/chat/hooks";
 import { useProjectList } from "@/domain/project";
+import { buildApiUrl } from "@/shared/api/httpClient";
+import { getServiceDataSource } from "@/shared/api/serviceConfig";
+import { subscribeSharedEvent } from "@/shared/api/sharedEventStream";
+import { parseSessionChangeSsePayload } from "@/domain/chat/api/sessionChangeSubscription";
 import { reorderBySlots } from "@/shared/lib/reorderSlots";
 import { CHAT_SESSIONS_REMOVED_EVENT } from "@/shared/lib/shellEvents";
 
@@ -16,12 +22,36 @@ function isSidebarMovableSource(sourceType: string | null | undefined) {
 }
 
 export function useChatSidebarData(workspaceCode: string) {
+  const queryClient = useQueryClient();
   const projects = useProjectList(workspaceCode);
   const [refreshKey, setRefreshKey] = useState(0);
   const [createdSessions, setCreatedSessions] = useState<ChatSession[]>([]);
   const [sessionOverrides, setSessionOverrides] = useState<Record<string, ChatSession>>({});
   const [optimisticSessionOrders, setOptimisticSessionOrders] = useState<Record<string, string[]>>({});
   const sessionGroups = useChatSessionGroupList(workspaceCode, refreshKey);
+  useEffect(() => {
+    if (!workspaceCode || getServiceDataSource("chat") !== "api") return;
+    let timer: number | undefined;
+    const url = buildApiUrl(chatApiEndpoints.chatSessionGroupsEvents, { workspaceCode });
+    const unsubscribe = subscribeSharedEvent(url, "session-groups-changed", (raw) => {
+      const payload = parseSessionChangeSsePayload(raw);
+      if (payload.sessionCode && (payload.kind === "run_started" || payload.kind === "run_finished")) {
+        void queryClient.invalidateQueries({ queryKey: ["sidebar-session-running", payload.sessionCode] });
+        if (payload.kind === "run_finished") {
+          void queryClient.invalidateQueries({ queryKey: ["sidebar-session-background-tasks", payload.sessionCode] });
+        }
+      }
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        void queryClient.invalidateQueries({ queryKey: [CHAT_SESSION_GROUPS_QUERY_KEY, workspaceCode] });
+      }, 150);
+    });
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [queryClient, workspaceCode]);
   useEffect(() => {
     setOptimisticSessionOrders({});
   }, [workspaceCode]);

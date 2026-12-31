@@ -4,6 +4,7 @@ export type PromptVariableSourceKind = "MANAGED" | "RUNTIME";
 export type PromptRuntimeProvider =
   | "AGENT_VISIBLE_DOMAINS"
   | "CHAT_USER_MESSAGE"
+  | "CHAT_USER_LANGUAGE"
   | "TERMINAL_EXPLAIN_COMMAND"
   | "TERMINAL_EXPLAIN_OUTPUT"
   | "TERMINAL_CURRENT_COMMAND"

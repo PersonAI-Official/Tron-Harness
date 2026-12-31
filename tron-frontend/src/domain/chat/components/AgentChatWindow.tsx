@@ -14,6 +14,7 @@ import type * as Ui from "@personai/agent-ui-chat-core";
 import type { ChatAdapter, ChatClientConfig, ChatMessageAttachment, ChatRuntimeRunState, ChatSession, SendChatMessageInput } from "@tron/chat-core";
 import { createAgentUiAdapter } from "@tron/chat-agent-ui-adapter";
 import { fromUiAttachment, fromUiSession, toUiAttachment, toUiInput, toUiSession } from "@tron/chat-agent-ui-adapter";
+import { createSessionChangeSubscriptionController } from "@/domain/chat/api/sessionChangeSubscription";
 import { useChatInputSuggestions } from "@/domain/chat/hooks/useChatInputSuggestions";
 import { useDeleteTurnConfirmation } from "../hooks/useDeleteTurnConfirmation";
 import { useChatFeedback } from "@/domain/chat/hooks/useChatFeedback";
@@ -506,6 +507,24 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
   }, [queryClient]);
   const terminalTrackerRef = useRef(createLiveTerminalEventTracker());
   const activityTrackerRef = useRef(createLiveActivityTracker());
+  const resolvedWorkspaceCode = activeSession?.workspaceCode ?? config.workspaceCode ?? initialSession?.workspaceCode ?? null;
+  const resolvedAssistantCode = activeSession?.ownerAssistantCode ?? initialSession?.ownerAssistantCode
+    ?? (initialSession?.sourceCode?.startsWith("__assistant:") ? initialSession.sourceCode.slice("__assistant:".length) : null);
+  const sessionChangeControllerRef = useRef<ReturnType<typeof createSessionChangeSubscriptionController> | null>(null);
+  if (!sessionChangeControllerRef.current) {
+    sessionChangeControllerRef.current = createSessionChangeSubscriptionController({
+      visible: chatVisible,
+      workspaceCode: resolvedWorkspaceCode,
+      assistantCode: resolvedAssistantCode,
+    });
+  }
+  useEffect(() => {
+    sessionChangeControllerRef.current?.setContext({
+      visible: chatVisible,
+      workspaceCode: resolvedWorkspaceCode,
+      assistantCode: resolvedAssistantCode,
+    });
+  }, [chatVisible, resolvedWorkspaceCode, resolvedAssistantCode]);
   const uiAdapter = useMemo<Ui.ChatAdapter>(() => {
     const wrapHandlers = (sessionId: string, events?: Ui.ChatStreamHandlers): Ui.ChatStreamHandlers | undefined => {
       if (!events) return undefined;
@@ -562,6 +581,9 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
       sendA2uiActionStream: baseUiAdapter.sendA2uiActionStream
         ? (s, i, events, signal) => baseUiAdapter.sendA2uiActionStream!(s, i, wrapHandlers(s.sessionId, events), signal)
         : undefined,
+      subscribeSessionChanges: (sessionId, onChange) => (
+        sessionChangeControllerRef.current?.subscribe(sessionId, onChange) ?? (() => {})
+      ),
     };
   }, [baseUiAdapter, observeExternalEvent, rememberHistoryFailureTraces, mcpInteractions.capture, mcpInteractions.clearElicitationsForRun]);
   const session = useMemo(() => initialSession ? toUiSession(initialSession,

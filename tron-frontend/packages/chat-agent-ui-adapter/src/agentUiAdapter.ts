@@ -110,5 +110,14 @@ export function createAgentUiAdapter(host: ChatAdapter, config: ChatClientConfig
         { answers, resume, clientCapabilities:input.clientCapabilities, a2uiMetadata:input.a2uiMetadata }, handlers(events), signal));
       return toUiResult(result, nameForResult(result));
     } : undefined,
+    subscribeSessionChanges: host.subscribeSessionChanges ? (sessionId, onChange) => (
+      host.subscribeSessionChanges!(sessionId, (event) => {
+        onChange(event ? {
+          sessionId: event.sessionCode,
+          kind: event.kind,
+          runId: event.runCode ?? null,
+        } : undefined);
+      })
+    ) : undefined,
   };
 }

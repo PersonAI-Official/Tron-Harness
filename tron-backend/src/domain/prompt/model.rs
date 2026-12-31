@@ -69,6 +69,7 @@ pub enum PromptRuntimeProvider {
     /// The tool domains (capability groups) currently visible to an agent run.
     AgentVisibleDomains,
     ChatUserMessage,
+    ChatUserLanguage,
     TerminalExplainCommand,
     TerminalExplainOutput,
     TerminalCurrentCommand,
@@ -84,6 +85,7 @@ impl PromptRuntimeProvider {
         match self {
             Self::AgentVisibleDomains => "AGENT_VISIBLE_DOMAINS",
             Self::ChatUserMessage => "CHAT_USER_MESSAGE",
+            Self::ChatUserLanguage => "CHAT_USER_LANGUAGE",
             Self::TerminalExplainCommand => "TERMINAL_EXPLAIN_COMMAND",
             Self::TerminalExplainOutput => "TERMINAL_EXPLAIN_OUTPUT",
             Self::TerminalCurrentCommand => "TERMINAL_CURRENT_COMMAND",
@@ -99,6 +101,7 @@ impl PromptRuntimeProvider {
         match value {
             "AGENT_VISIBLE_DOMAINS" => Some(Self::AgentVisibleDomains),
             "CHAT_USER_MESSAGE" => Some(Self::ChatUserMessage),
+            "CHAT_USER_LANGUAGE" => Some(Self::ChatUserLanguage),
             "TERMINAL_EXPLAIN_COMMAND" => Some(Self::TerminalExplainCommand),
             "TERMINAL_EXPLAIN_OUTPUT" => Some(Self::TerminalExplainOutput),
             "TERMINAL_CURRENT_COMMAND" => Some(Self::TerminalCurrentCommand),
@@ -115,6 +118,7 @@ impl PromptRuntimeProvider {
         match self {
             Self::AgentVisibleDomains => "Agent tool domains",
             Self::ChatUserMessage => "Chat user message",
+            Self::ChatUserLanguage => "Chat user language",
             Self::TerminalExplainCommand => "Terminal command",
             Self::TerminalExplainOutput => "Terminal output",
             Self::TerminalCurrentCommand => "Terminal current command",

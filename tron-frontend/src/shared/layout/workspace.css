@@ -312,6 +312,7 @@ html[data-tron-window-chrome] :is(.tron-shell-toolbar, .tron-settings-frame > he
   min-height: 0;
   margin: 0 var(--tron-shell-right-gap) var(--tron-shell-bottom-gap) var(--tron-shell-gutter);
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 @media (max-width: 1023px) {
   .tron-settings-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

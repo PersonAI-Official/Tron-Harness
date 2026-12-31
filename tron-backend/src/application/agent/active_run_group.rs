@@ -183,6 +183,33 @@ impl ActiveRunRegistry {
             })
             .transpose()
     }
+    /// Unconditionally mark a session's continuation group as finishing and
+    /// cancel its token/native control, succeeding even if already finishing.
+    pub(super) fn force_stop_group(&self, session: &str) -> Result<bool, ActiveRunError> {
+        let group = self
+            .inner
+            .groups
+            .lock()
+            .map_err(|_| ActiveRunError::RegistryUnavailable)?
+            .get(session)
+            .cloned();
+        let Some(group) = group else {
+            return Ok(false);
+        };
+        let mut s = group
+            .state
+            .lock()
+            .map_err(|_| ActiveRunError::RegistryUnavailable)?;
+        let newly_stopped = !s.finishing;
+        s.finishing = true;
+        if let Some(token) = &s.cancellation {
+            token.cancel();
+        }
+        if let Some((agent, control)) = &s.native {
+            let _ = agent.cancel(control);
+        }
+        Ok(newly_stopped)
+    }
     pub(super) fn stop_groups(&self) -> Result<usize, ActiveRunError> {
         let groups = self
             .inner

@@ -280,7 +280,10 @@ impl ChatService {
             return Ok(existing);
         }
         repository.create_session(&session)?;
-        repository.get_session(&session.session_code)
+        let created = repository.get_session(&session.session_code)?;
+        drop(repository);
+        self.notify_session_event(&created, ChatSessionChangeKind::MetadataChanged, None);
+        Ok(created)
     }
 
     pub fn reorder_sessions(
@@ -301,7 +304,9 @@ impl ChatService {
             return Ok(());
         }
         self.repository()
-            .reorder_sessions(&workspace_code, &session_codes)
+            .reorder_sessions(&workspace_code, &session_codes)?;
+        self.notify_session_changed(&workspace_code);
+        Ok(())
     }
 
     pub fn list_sessions_in_workspace(
@@ -517,7 +522,9 @@ impl ChatService {
         if let Some(framework) = self.framework_host() {
             framework.cancel_mcp_elicitations_for_session(session_code);
         }
-        self.repository().get_session(session_code)
+        let archived = self.repository().get_session(session_code)?;
+        self.notify_session_event(&archived, ChatSessionChangeKind::MetadataChanged, None);
+        Ok(archived)
     }
 
     pub fn archive_directory_sessions(
@@ -575,6 +582,67 @@ impl ChatService {
             },
             mutation,
         )
+    }
+
+    pub async fn archive_directory_sessions_async(
+        &self,
+        workspace_code: &str,
+        directory_code: &str,
+    ) -> Result<Vec<String>, ChatError> {
+        self.stop_and_mutate_container(
+            crate::application::chat::ChatContainer::Directory {
+                workspace_code: workspace_code.into(),
+                directory_code: directory_code.into(),
+            },
+            crate::application::chat::ContainerMutation::ArchiveSessions,
+        )
+        .await
+    }
+
+    pub async fn archive_directory_async(
+        &self,
+        workspace_code: &str,
+        directory_code: &str,
+    ) -> Result<Vec<String>, ChatError> {
+        self.stop_and_mutate_container(
+            crate::application::chat::ChatContainer::Directory {
+                workspace_code: workspace_code.into(),
+                directory_code: directory_code.into(),
+            },
+            crate::application::chat::ContainerMutation::ArchiveContainer,
+        )
+        .await
+    }
+
+    pub async fn delete_directory_async(
+        &self,
+        workspace_code: &str,
+        directory_code: &str,
+    ) -> Result<Vec<String>, ChatError> {
+        self.stop_and_mutate_container(
+            crate::application::chat::ChatContainer::Directory {
+                workspace_code: workspace_code.into(),
+                directory_code: directory_code.into(),
+            },
+            crate::application::chat::ContainerMutation::DeleteContainer,
+        )
+        .await
+    }
+
+    pub async fn mutate_project_async(
+        &self,
+        workspace_code: &str,
+        project_code: &str,
+        mutation: crate::application::chat::ContainerMutation,
+    ) -> Result<Vec<String>, ChatError> {
+        self.stop_and_mutate_container(
+            crate::application::chat::ChatContainer::Project {
+                workspace_code: workspace_code.into(),
+                project_code: project_code.into(),
+            },
+            mutation,
+        )
+        .await
     }
 
     fn mutate_container(
@@ -650,7 +718,9 @@ impl ChatService {
         admission
             .reactivate(session_code)
             .map_err(|_| ChatError::StorageFailure)?;
-        self.repository().get_session(session_code)
+        let restored = self.repository().get_session(session_code)?;
+        self.notify_session_event(&restored, ChatSessionChangeKind::MetadataChanged, None);
+        Ok(restored)
     }
 
     pub fn prepare_session_deletion(&self, session_code: &str) -> Result<(), ChatError> {
@@ -724,6 +794,7 @@ impl ChatService {
         if let Some(framework) = self.framework_host() {
             framework.cancel_mcp_elicitations_for_session(session_code);
         }
+        self.notify_session_event(&session, ChatSessionChangeKind::MetadataChanged, None);
         // The rows are gone once the repository call returns; attachment files
         // are best-effort and must not keep the response waiting for disk I/O.
         let attachment_count = attachments.len();
@@ -908,6 +979,7 @@ impl ChatService {
                 .update_execution_mode(session_code, effective)
                 .map_err(|_| ChatError::StorageFailure)?;
         }
+        self.notify_session_event(&updated, ChatSessionChangeKind::MetadataChanged, None);
         Ok(updated)
     }
 
@@ -1069,7 +1141,9 @@ impl ChatService {
             directory.as_deref(),
             working_directory.as_deref(),
         )?;
-        self.repository().get_session(session_code)
+        let moved = self.repository().get_session(session_code)?;
+        self.notify_session_event(&moved, ChatSessionChangeKind::MetadataChanged, None);
+        Ok(moved)
     }
 
     pub fn list_messages(&self, session_code: &str) -> Result<Vec<ChatMessage>, ChatError> {
@@ -1283,6 +1357,11 @@ impl ChatService {
                         )
                         .map_err(|_| ChatSteerError::RegistryUnavailable)?;
                 }
+                self.notify_session_event(
+                    &session,
+                    ChatSessionChangeKind::HistoryChanged,
+                    Some(result.run_code.clone()),
+                );
                 Ok(result)
             }
             Ok(Err(ChatSendError::Chat(error))) => Err(ChatSteerError::Chat(error)),

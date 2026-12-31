@@ -110,6 +110,11 @@ impl ChatService {
         if let Some(framework) = self.framework_host() {
             framework.cancel_mcp_elicitations_for_session(&session_code);
         }
+        self.notify_session_event_by_code(
+            &session_code,
+            super::service::ChatSessionChangeKind::HistoryChanged,
+            Some(stopped.run_code.clone()),
+        );
         Ok(StopChatRunResult {
             session_code,
             run_code: stopped.run_code,

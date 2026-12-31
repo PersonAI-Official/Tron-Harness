@@ -10,7 +10,7 @@ use super::handler::{
     answer_user_input, archive_session, branch_session, create_session, delete_session, download_artifact,
     download_session_attachment, list_messages, list_session_groups, list_user_input_requests,
     patch_session, reorder_sessions, resolve_artifact, restore_session, send_message,
-    steer_message, stream_message, upload_session_attachment,
+    session_groups_events, steer_message, stream_message, upload_session_attachment,
 };
 use super::plan::{approve_session_plan, get_session_plan, list_session_artifacts};
 use super::run_control::{get_active_run, stop_run};
@@ -80,6 +80,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/chats/sessions/directory-context", get(super::application_context::get_session_directory_context))
         .route("/api/v1/chats/sessions/workspaces", get(super::application_context::get_session_workspaces))
         .route("/api/v1/chats/session-groups", get(list_session_groups))
+        .route("/api/v1/chats/session-groups/events", get(session_groups_events))
         .route("/api/v1/admin/chat-sessions", get(super::session_management::list))
         .route("/api/v1/admin/chat-sessions/stop", post(super::session_management::stop).layer(axum::extract::DefaultBodyLimit::max(16384)))
         .route("/api/v1/admin/chat-sessions/archive", post(super::session_management::archive).layer(axum::extract::DefaultBodyLimit::max(16384)))

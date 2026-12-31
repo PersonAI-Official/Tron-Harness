@@ -9,13 +9,16 @@ import {
   updateMockChatSession,
 } from "@/domain/chat/mock/data";
 import { useEffect, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { chatApiEndpoints } from "@/domain/chat/api";
 import { restoreManagedChatSession } from "@/domain/admin/api/sessionManagementApi";
 import type { ChatSession, ChatSessionGroup, CreateChatSessionInput, UpdateChatSessionInput } from "@/domain/chat/model";
 import { requestApi } from "@/shared/api/httpClient";
 import { rememberChatWorkspace } from "@/shared/api/chatWorkspaceScope";
 import { notifyChatSessionsRemoved, type RemovedChatScope } from "@/shared/lib/shellEvents";
-import { getServiceDataSource, useServiceQuery } from "@/shared/api/serviceConfig";
+import { getServiceDataSource } from "@/shared/api/serviceConfig";
+
+export const CHAT_SESSION_GROUPS_QUERY_KEY = "chat-session-groups";
 
 const recentlyCreatedSessions = new Map<string, ChatSession>();
 
@@ -101,16 +104,29 @@ function mergeRecentlyCreatedSessions(
 }
 
 export function useChatSessionGroupList(workspaceCode: string, refreshKey = 0) {
-  const groups = useServiceQuery<ChatSessionGroup[]>({
-    apiInitialData: () => [],
-    domain: "chat",
+  const queryClient = useQueryClient();
+  const isApi = getServiceDataSource("chat") === "api";
+  const query = useQuery<ChatSessionGroup[]>({
+    queryKey: [CHAT_SESSION_GROUPS_QUERY_KEY, workspaceCode],
+    queryFn: ({ signal }) => (
+      isApi
+        ? requestApi<ChatSessionGroup[]>(chatApiEndpoints.listChatSessionGroups, {
+            queryParams: { workspaceCode },
+            signal,
+          })
+        : Promise.resolve(getChatSessionGroups())
+    ),
     enabled: Boolean(workspaceCode),
-    endpoint: chatApiEndpoints.listChatSessionGroups,
-    mockData: () => getChatSessionGroups(),
-    deps: [workspaceCode],
-    params: { workspaceCode },
-    refreshKey,
+    refetchOnWindowFocus: isApi,
+    staleTime: isApi ? 2500 : Infinity,
+    retry: false,
   });
+  useEffect(() => {
+    if (refreshKey > 0 && workspaceCode) {
+      void queryClient.invalidateQueries({ queryKey: [CHAT_SESSION_GROUPS_QUERY_KEY, workspaceCode] });
+    }
+  }, [queryClient, refreshKey, workspaceCode]);
+  const groups = query.data ?? [];
 
   const mergedGroups = useMemo(
     () => {

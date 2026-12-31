@@ -40,7 +40,8 @@ impl ChatService {
     ) {
         let locale =
             crate::shared::locale::SupportedLocale::from_request(locale.as_deref()).as_str();
-        let Some(prompt) = manual_session_title_prompt(self.prompt_service.as_ref(), user_message)
+        let Some(prompt) =
+            manual_session_title_prompt(self.prompt_service.as_ref(), user_message, locale)
         else {
             self.publish_title_generation_failure(
                 session_code,
@@ -113,6 +114,12 @@ impl ChatService {
                     "agent_runtime.chat.title.persistence_failed",
                     locale = locale
                 ),
+            );
+        } else {
+            self.notify_session_event(
+                &session,
+                super::service::ChatSessionChangeKind::MetadataChanged,
+                None,
             );
         }
     }
@@ -244,14 +251,28 @@ fn is_default_session_title(title: &str) -> bool {
     .any(|default| title.trim().eq_ignore_ascii_case(default))
 }
 
+fn user_language_label(locale: &str) -> &str {
+    match crate::shared::locale::SupportedLocale::from_request(Some(locale)) {
+        crate::shared::locale::SupportedLocale::ZhCn => "Simplified Chinese",
+        crate::shared::locale::SupportedLocale::EnUs => "English",
+    }
+}
+
 fn manual_session_title_prompt(
     prompt_service: Option<&PromptService>,
     user_message: &str,
+    locale: &str,
 ) -> Option<String> {
-    let runtime_values = HashMap::from([(
-        PromptRuntimeProvider::ChatUserMessage,
-        Value::String(user_message.to_string()),
-    )]);
+    let runtime_values = HashMap::from([
+        (
+            PromptRuntimeProvider::ChatUserMessage,
+            Value::String(user_message.to_string()),
+        ),
+        (
+            PromptRuntimeProvider::ChatUserLanguage,
+            Value::String(user_language_label(locale).to_string()),
+        ),
+    ]);
     prompt_service?
         .runtime_prompt_text("chat.session-title", &runtime_values)
         .ok()?

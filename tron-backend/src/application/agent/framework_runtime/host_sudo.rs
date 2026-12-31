@@ -86,6 +86,17 @@ impl FrameworkHost {
             .send(password)
             .map_err(|_| SudoInputError::Unavailable)
     }
+    /// Cancel all pending sudo password prompts for a session so blocked
+    /// command tools unwind immediately instead of waiting for expiry.
+    pub(crate) fn cancel_sudo_inputs_for_session(&self, session: &str) {
+        let mut inputs = self
+            .0
+            .sudo_inputs
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        inputs.retain(|_, input| input.session != session);
+    }
 }
 
 pub(super) struct HostSudoInput {

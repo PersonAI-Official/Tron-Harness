@@ -6,6 +6,7 @@ import type { ChatSession } from "@/domain/chat/model";
 import type { ProjectRecord } from "@/domain/project";
 import { sortPinnedSessions, splitPinnedSessionIds } from "../hooks/usePinnedSessionCodes";
 import { SidebarDropIndicator, useSidebarSortableItem } from "../hooks/useSidebarDragSort";
+import { useSidebarExpandState } from "../hooks/useSidebarExpandState";
 
 import MessageItem from "./MessageItem";
 import ActionsMenu from "./ActionsMenu";
@@ -54,12 +55,15 @@ const SessionGroup = ({
   toggleAllState?: { open: boolean; version: number };
 }) => {
   const { t } = useTranslation("shell");
-  const [open, setOpen] = useState(toggleAllState ? toggleAllState.open : true);
+  const [open, setOpen] = useSidebarExpandState(
+    `project:${project.projectCode}:open`,
+    toggleAllState ? toggleAllState.open : true,
+  );
   useEffect(() => {
     if (toggleAllState && toggleAllState.version > 0) {
       setOpen(toggleAllState.open);
     }
-  }, [toggleAllState?.open, toggleAllState?.version]);
+  }, [toggleAllState?.open, toggleAllState?.version, setOpen]);
   const [visibleSessionCount, setVisibleSessionCount] =
     useState(sessionListPageSize);
   const TopicIcon = open ? FolderOpen : Folder;
@@ -89,8 +93,9 @@ const SessionGroup = ({
     >
       <SidebarDropIndicator edge={dropEdge} />
       <Item
+        style={{ fontSize: "var(--tron-session-title-size, 1rem)" }}
         className={cn(
-          "group/project flex pl-2 w-full min-w-0 items-center gap-1",
+          "group/project flex h-auto min-h-[2em] py-[0.25em] pl-2 w-full min-w-0 items-center gap-1",
         )}
         {...dragHandleProps}
         left={
@@ -104,7 +109,7 @@ const SessionGroup = ({
             }}
           >
             <TopicIcon size={16} className="shrink-0" aria-hidden="true" />
-            <span className="truncate" title={project.name}>{project.name}</span>
+            <span className="truncate" title={project.name} style={{ fontSize: "var(--tron-session-title-size, 1rem)" }}>{project.name}</span>
           </ActionButton>
         }
         right={

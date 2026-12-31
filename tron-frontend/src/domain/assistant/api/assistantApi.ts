@@ -29,6 +29,8 @@ export interface AssistantTaskDetail extends AssistantTask {
 }
 export interface AssistantEvent { eventId: string; source: string; status: string; sessionCode: string | null; createdAt: number; result: string | null; }
 export const assistantQueryKeys = { all: ["assistants"] as const, sessions: (code: string) => ["assistant-sessions", code] as const, tasks: (code: string) => ["assistant-tasks", code] as const, task: (code: string) => ["assistant-task", code] as const };
+export const assistantSessionsEventsEndpoint = (assistantCode: string) =>
+  `/api/v1/assistants/${encodeURIComponent(assistantCode)}/sessions/events`;
 export const listAssistants = (signal?: AbortSignal) => requestApi<Assistant[]>("GET /api/v1/assistants", { signal });
 export const createAssistant = (body: AssistantInput) => requestApi<Assistant>("POST /api/v1/assistants", { body });
 export const updateAssistant = (assistantCode: string, body: Partial<Omit<AssistantInput, "assistantCode" | "name">>) => requestApi<Assistant>("PATCH /api/v1/assistants/{assistantCode}", { pathParams: { assistantCode }, body });

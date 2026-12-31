@@ -190,12 +190,39 @@ pub struct RegistryRelease {
     pub parsed_manifest: Option<CapabilityPackManifest>,
 }
 
+pub type LocalizedTextMap = BTreeMap<String, String>;
+
+/// Resolve a localized text map for the requested locale (e.g. `zh-CN`, `en-US`, `en`).
+pub fn resolve_localized_text(map: &LocalizedTextMap, locale: &str) -> String {
+    if let Some(exact) = map.get(locale) {
+        return exact.clone();
+    }
+    let normalized = locale.replace('_', "-");
+    if let Some(exact) = map.get(&normalized) {
+        return exact.clone();
+    }
+    if let Some((lang, _)) = normalized.split_once('-') {
+        if let Some(val) = map.get(lang) {
+            return val.clone();
+        }
+        let prefix = format!("{lang}-");
+        if let Some((_, val)) = map.iter().find(|(k, _)| k.starts_with(&prefix)) {
+            return val.clone();
+        }
+    }
+    map.get("zh-CN")
+        .or_else(|| map.get("en"))
+        .or_else(|| map.values().next())
+        .cloned()
+        .unwrap_or_default()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistryPack {
     pub pack_id: String,
     pub name: String,
-    pub description: String,
+    pub description: LocalizedTextMap,
     pub repo: String,
     pub repo_url: String,
     pub source: String,
@@ -235,7 +262,7 @@ pub struct ResolvedReleaseDetail {
     pub pack_id: String,
     pub release_id: String,
     pub name: String,
-    pub description: String,
+    pub description: LocalizedTextMap,
     pub author: String,
     pub version: String,
     pub source: String,
@@ -1237,6 +1264,7 @@ impl GitHubCapabilityRegistry {
             (None, Some(default_gh_readme_url))
         };
 
+        let description = BTreeMap::from([("en".to_owned(), description)]);
         let detail = ResolvedReleaseDetail {
             pack_id: extracted.manifest.id.clone(),
             release_id: format!("gh:{encoded}"),
@@ -1746,7 +1774,7 @@ struct RawRegistryPack {
     pack_id: String,
     name: String,
     #[serde(default)]
-    description: String,
+    description: LocalizedTextMap,
     repo: String,
     source: String,
     #[serde(default)]

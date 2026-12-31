@@ -5,6 +5,7 @@ import type { ChatSession, ChatSessionGroup } from "@/domain/chat/model";
 import { requestApi } from "@/shared/api/httpClient";
 import { getServiceDataSource } from "@/shared/api/serviceConfig";
 import { CHAT_SESSIONS_REMOVED_EVENT } from "@/shared/lib/shellEvents";
+import { CHAT_SESSION_GROUPS_QUERY_KEY } from "@/domain/chat/hooks/useChatSessionGroupList";
 import { getChatActiveRun } from "@/domain/chat/hooks/useChatMessageListBySession";
 import { getCompletedSessionRunKey, useSessionReadStore } from "./sessionReadStore";
 
@@ -24,8 +25,6 @@ interface WorkspaceSessionStatusEntry {
   pendingAnswer: boolean;
   pendingApproval: boolean;
 }
-
-const WORKSPACE_STATUS_QUERY_KEY = "sidebar-session-workspace-status";
 
 /** Observe visible sidebar sessions independently of the currently open chat. */
 export function useSessionActivity(session: ChatSession, active: boolean, actionOpen: boolean) {
@@ -53,15 +52,14 @@ export function useSessionActivity(session: ChatSession, active: boolean, action
     retry: false,
   });
 
-  // Share one workspace snapshot across all visible rows: captures pending approvals
-  // (native tool/command/MCP approvals + draft plans), pending answers, and latest run status.
-  const workspaceStatusQuery = useQuery({
-    queryKey: [WORKSPACE_STATUS_QUERY_KEY, workspaceCode],
-    queryFn: async ({ signal }) => {
-      const groups = await requestApi<ChatSessionGroup[]>(chatApiEndpoints.listChatSessionGroups, {
-        queryParams: { workspaceCode: workspaceCode! },
-        signal,
-      });
+  // Share one workspace snapshot across all visible rows and the sidebar list.
+  const workspaceStatusQuery = useQuery<ChatSessionGroup[], Error, WorkspaceSessionStatusEntry | null>({
+    queryKey: [CHAT_SESSION_GROUPS_QUERY_KEY, workspaceCode],
+    queryFn: ({ signal }) => requestApi<ChatSessionGroup[]>(chatApiEndpoints.listChatSessionGroups, {
+      queryParams: { workspaceCode: workspaceCode! },
+      signal,
+    }),
+    select: (groups) => {
       const answerCodes = new Set<string>();
       const approvalCodes = new Set<string>();
       const allSessions: ChatSession[] = [];
@@ -71,22 +69,19 @@ export function useSessionActivity(session: ChatSession, active: boolean, action
         for (const item of group.sessions) allSessions.push(item);
       }
       useSessionReadStore.getState().seedWorkspaceBaseline(workspaceCode!, allSessions);
-      const byCode = new Map<string, WorkspaceSessionStatusEntry>();
-      for (const item of allSessions) {
-        const pendingApproval = approvalCodes.has(item.sessionCode);
-        const pendingAnswer = answerCodes.has(item.sessionCode)
-          || (!pendingApproval && item.lastRunStatus === "AWAITING_USER_INPUT");
-        byCode.set(item.sessionCode, {
-          lastRunCode: item.lastRunCode ?? null,
-          lastRunStatus: item.lastRunStatus ?? null,
-          updatedAt: item.updatedAt,
-          pendingAnswer,
-          pendingApproval,
-        });
-      }
-      return byCode;
+      const item = allSessions.find((entry) => entry.sessionCode === sessionCode);
+      if (!item) return null;
+      const pendingApproval = approvalCodes.has(item.sessionCode);
+      const pendingAnswer = answerCodes.has(item.sessionCode)
+        || (!pendingApproval && item.lastRunStatus === "AWAITING_USER_INPUT");
+      return {
+        lastRunCode: item.lastRunCode ?? null,
+        lastRunStatus: item.lastRunStatus ?? null,
+        updatedAt: item.updatedAt,
+        pendingAnswer,
+        pendingApproval,
+      };
     },
-    select: (byCode) => byCode.get(sessionCode) ?? null,
     enabled: enabled && Boolean(workspaceCode) && getServiceDataSource("chat") === "api",
     refetchOnWindowFocus: true,
     refetchInterval: 3000,
@@ -198,13 +193,13 @@ export function useSessionActivityEvents() {
       // Cancel an older poll so it cannot overwrite the newer runtime signal.
       void client.cancelQueries({ queryKey: ["sidebar-session-running", sessionCode] });
       client.setQueryData(["sidebar-session-running", sessionCode], detail.active);
-      void client.invalidateQueries({ queryKey: [WORKSPACE_STATUS_QUERY_KEY] });
+      void client.invalidateQueries({ queryKey: [CHAT_SESSION_GROUPS_QUERY_KEY] });
       if (!detail.active) {
         void client.invalidateQueries({ queryKey: ["sidebar-session-background-tasks", sessionCode] });
       }
     };
     const onSessionUpdated = () => {
-      void client.invalidateQueries({ queryKey: [WORKSPACE_STATUS_QUERY_KEY] });
+      void client.invalidateQueries({ queryKey: [CHAT_SESSION_GROUPS_QUERY_KEY] });
     };
     const onSessionsRemoved = (event: Event) => {
       const sessionCodes = (event as CustomEvent<{ sessionCodes?: string[] }>).detail?.sessionCodes;

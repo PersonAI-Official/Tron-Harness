@@ -473,6 +473,11 @@ impl GoalHarness {
                 &updated_at,
             )
             .map_err(ChatSendError::Chat)?;
+        self.chat.notify_session_event_by_code(
+            &self.session_code,
+            super::service::ChatSessionChangeKind::HistoryChanged,
+            Some(run.run_code.clone()),
+        );
 
         let content = run.final_output.clone().into();
         let state_value = json!({"runCode":run.run_code});

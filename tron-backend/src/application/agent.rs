@@ -49,7 +49,7 @@ mod usage_snapshots;
 
 pub use active_run::{
     ActiveRunCancellation, ActiveRunControl, ActiveRunError, ActiveRunGuard, ActiveRunRegistry,
-    ActiveRunSnapshot, ActiveRunState, AgentSteerInput,
+    ActiveRunSnapshot, ActiveRunState, AgentSteerInput, PendingUserMessageSnapshot,
 };
 pub use agui_stream::{
     AgentAguiReplayStore, AgentAguiStreamError, AgentAguiStreamService, protocol_event_identity,

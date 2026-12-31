@@ -465,6 +465,54 @@ impl AgentAguiStreamService {
         })
     }
 
+    /// Filtered view for live history projection: skips JSON decoding for
+    /// non-text frames while in transient buffer mode.
+    pub fn live_assistant_text_events(
+        &self,
+        stream_key: &str,
+    ) -> Result<Vec<AgentAguiProtocolEvent>, AgentAguiStreamError> {
+        let stream_key = normalized_stream_key(stream_key)?;
+        if self.transient_protocol {
+            let frames = {
+                let buffer = self
+                    .protocol_buffer
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                buffer
+                    .sessions
+                    .get(&stream_key)
+                    .map(|session| {
+                        session
+                            .frames
+                            .iter()
+                            .filter(|frame| {
+                                matches!(
+                                    frame.sse_event.as_ref(),
+                                    "TEXT_MESSAGE_START" | "TEXT_MESSAGE_CONTENT"
+                                )
+                            })
+                            .cloned()
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+            };
+            return Ok(frames
+                .into_iter()
+                .map(|frame| frame.to_protocol_event())
+                .collect());
+        }
+        Ok(self
+            .protocol_events(&stream_key)?
+            .into_iter()
+            .filter(|event| {
+                matches!(
+                    event.sse_event.as_str(),
+                    "TEXT_MESSAGE_START" | "TEXT_MESSAGE_CONTENT"
+                )
+            })
+            .collect())
+    }
+
     pub fn protocol_events(
         &self,
         stream_key: &str,

@@ -1007,63 +1007,94 @@ impl McpService {
         // bound profile owner so connected-account MCP servers still gate and
         // materialize exactly like interactive runs.
         let runtime_owner = self.resolve_owner(runtime.user_code.as_deref());
-        for server in self.resolve_runtime_servers(
+        let servers = self.resolve_runtime_servers(
             &runtime.workspace_code,
             access_mode,
             selected_server_codes,
             Some(agent_code),
-        )? {
-            // Local, side-effect-free readiness gate BEFORE `connection_config`:
-            // an unconnected/missing-scope server must never be contacted, must
-            // not register tools or skills, and must not be marked UNHEALTHY —
-            // an unconfigured account is not an unhealthy server.
-            let readiness = self
-                .evaluate_auth_readiness(
-                    &server,
-                    runtime_owner.as_deref(),
-                    Some(&runtime.workspace_code),
-                    runtime_locale,
-                )
-                .await;
-            if !readiness.ready {
-                let detail = readiness.message.clone().unwrap_or_default();
-                tracing::info!(
-                    server_code = %server.server_code,
-                    readiness = readiness.status.as_str(),
-                    "MCP server skipped: authentication is not ready"
-                );
-                if runtime.interactive {
-                    warnings.push(runtime_readiness_warning(
-                        &server,
-                        &detail,
+        )?;
+
+        enum ServerMaterializationOutcome {
+            NotReady(String),
+            Failed(String),
+            Ready(
+                Box<(
+                    McpClient,
+                    Vec<fw::ToolBinding>,
+                    Result<McpSkillCatalog, PluginMcpError>,
+                )>,
+            ),
+        }
+
+        // Gate and discover all selected MCP servers concurrently so one slow
+        // or unreachable server cannot stall the rest before the run starts.
+        // Results are applied below in the original server order.
+        let discovered_outcomes = futures_util::future::join_all(servers.iter().map(|server| {
+            let service = self.clone();
+            let runtime_owner = runtime_owner.clone();
+            async move {
+                // Local, side-effect-free readiness gate BEFORE `connection_config`:
+                // an unconnected/missing-scope server must never be contacted, must
+                // not register tools or skills, and must not be marked UNHEALTHY —
+                // an unconfigured account is not an unhealthy server.
+                let readiness = service
+                    .evaluate_auth_readiness(
+                        server,
+                        runtime_owner.as_deref(),
+                        Some(&runtime.workspace_code),
                         runtime_locale,
-                    ));
-                }
-                continue;
-            }
-            // Connection/discovery is a heap-bounded seam: keep the handshake
-            // future off this materialization state machine.
-            let discovered = Box::pin(self.discover_server_runtime(
-                &server,
-                variable_values,
-                runtime,
-            ))
-            .await;
-            let (client, bindings, skills) = match discovered {
-                Ok(value) => value,
-                Err(error) => {
-                    let detail = runtime_error_message(&error);
-                    let message = self
-                        .google_mcp_diagnostic(&server, runtime)
-                        .await
-                        .unwrap_or(detail);
-                    self.record_runtime_health(
-                        &server.server_code,
-                        Some(message.clone()),
+                    )
+                    .await;
+                if !readiness.ready {
+                    let detail = readiness.message.clone().unwrap_or_default();
+                    tracing::info!(
+                        server_code = %server.server_code,
+                        readiness = readiness.status.as_str(),
+                        "MCP server skipped: authentication is not ready"
                     );
+                    return ServerMaterializationOutcome::NotReady(detail);
+                }
+                // Connection/discovery is a heap-bounded seam: keep the handshake
+                // future off this materialization state machine.
+                match Box::pin(service.discover_server_runtime(server, variable_values, runtime))
+                    .await
+                {
+                    Ok(value) => ServerMaterializationOutcome::Ready(Box::new(value)),
+                    Err(error) => {
+                        let detail = runtime_error_message(&error);
+                        let message = service
+                            .google_mcp_diagnostic(server, runtime)
+                            .await
+                            .unwrap_or(detail);
+                        ServerMaterializationOutcome::Failed(message)
+                    }
+                }
+            }
+        }))
+        .await;
+
+        let mut outcomes = discovered_outcomes.into_iter();
+        for server in servers {
+            let Some(outcome) = outcomes.next() else {
+                break;
+            };
+            let (client, bindings, skills) = match outcome {
+                ServerMaterializationOutcome::NotReady(detail) => {
+                    if runtime.interactive {
+                        warnings.push(runtime_readiness_warning(
+                            &server,
+                            &detail,
+                            runtime_locale,
+                        ));
+                    }
+                    continue;
+                }
+                ServerMaterializationOutcome::Failed(message) => {
+                    self.record_runtime_health(&server.server_code, Some(message.clone()));
                     warnings.push(runtime_warning(&server, &message));
                     continue;
                 }
+                ServerMaterializationOutcome::Ready(value) => *value,
             };
             self.record_runtime_health(&server.server_code, None);
             let protocol_version = client.protocol_version();

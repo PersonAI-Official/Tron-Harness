@@ -504,8 +504,36 @@ fn retry_compaction_transport(error: &fw::AgentError) -> bool {
     matches!(
         error.primary(),
         fw::AgentError::Model(fw::ModelError::Indeterminate(message))
-            if message == "model transport ended before a complete response"
+            if matches!(
+                message.as_str(),
+                "model transport ended before a complete response"
+                    | "model stream ended without terminal response"
+                    | "model stream completed without output"
+                    | "model SSE ended inside a frame"
+            )
     )
+}
+
+#[cfg(test)]
+mod compaction_retry_tests {
+    use super::*;
+
+    #[test]
+    fn retries_all_incomplete_stream_indeterminate_errors() {
+        for message in [
+            "model transport ended before a complete response",
+            "model stream ended without terminal response",
+            "model stream completed without output",
+            "model SSE ended inside a frame",
+        ] {
+            let err = fw::AgentError::Model(fw::ModelError::Indeterminate(message.into()));
+            assert!(retry_compaction_transport(&err), "expected retry: {message}");
+        }
+        let fatal = fw::AgentError::Model(fw::ModelError::Fatal(
+            "model stream ended without terminal response".into(),
+        ));
+        assert!(!retry_compaction_transport(&fatal));
+    }
 }
 
 #[async_trait]

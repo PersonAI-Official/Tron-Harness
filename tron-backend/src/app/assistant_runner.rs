@@ -492,7 +492,7 @@ impl PlatformAssistantExecutor {
         let result = self
             .state
             .chats
-            .send_message(
+            .send_background_message(
                 &session.session_code,
                 crate::application::chat::SendChatMessageCommand {
                     annotations: Vec::new(),
@@ -544,6 +544,8 @@ impl PlatformAssistantExecutor {
                     llm_runtime: None,
                     agent,
                 },
+                &self.state.agent_presentation,
+                None,
             )
             .await
             .map_err(|e| match e {

@@ -568,11 +568,11 @@ tron.capability.extension_impl_pack_disabled:
 
 tron.capability.pack_config.harness.smart_tool_policy.title:
   en: "Smart risk assessment"
-  zh-CN: "Smart risk assessment"
+  zh-CN: "智能风险评估"
 
 tron.capability.pack_config.harness.smart_tool_policy.description:
   en: "Use the conversation model to assess command risk. Unclear cases ask for confirmation; static assessment applies when disabled."
-  zh-CN: "Use the conversation model to assess command risk. Unclear cases ask for confirmation; static assessment applies when disabled."
+  zh-CN: "使用当前会话模型评估命令风险；不明确时请求确认，关闭后使用静态规则评估。"
 
 tron.capability.pack_config.media_hydration.max_image_size_kb.title:
   en: "Max image size (KB)"

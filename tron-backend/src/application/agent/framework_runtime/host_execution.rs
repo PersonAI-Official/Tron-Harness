@@ -348,8 +348,18 @@ impl FrameworkHost {
                 // prompt management apply to the next plan-mode run.
                 keys.extend_from_slice(&["agent.plan-mode-guidance", "agent.plan-format"]);
             }
+            let user_language = match crate::shared::locale::SupportedLocale::from_request(
+                Some(context.locale.as_str()),
+            ) {
+                crate::shared::locale::SupportedLocale::ZhCn => "Simplified Chinese",
+                crate::shared::locale::SupportedLocale::EnUs => "English",
+            };
+            let runtime_values = std::collections::HashMap::from([(
+                crate::domain::prompt::PromptRuntimeProvider::ChatUserLanguage,
+                serde_json::Value::String(user_language.to_string()),
+            )]);
             let resolved = prompts
-                .runtime_prompt_texts(&keys, &std::collections::HashMap::new())
+                .runtime_prompt_texts(&keys, &runtime_values)
                 .map_err(|error| {
                     AgentError::InvalidConfiguration(format!(
                         "managed developer prompts could not be resolved: {error}"

@@ -24,7 +24,6 @@ import {
   getServiceDevices,
   getServicePairing,
   refreshServicePairing,
-  revokeServiceDevice,
   updateRemoteAccess,
   type RemoteAccessStatus,
   type ServiceDevice,
@@ -257,19 +256,6 @@ function RemoteAccessPanel() {
       console.error(reason);
     } finally {
       setPairingLoading(false);
-    }
-  }
-
-  async function revokeDevice(device: ServiceDevice) {
-    if (!window.confirm(t("settingsGeneral.remoteAccess.revokeConfirm"))) return;
-    try {
-      await revokeServiceDevice(device.deviceId);
-      devicesRevision.current += 1;
-      setDevices(await getServiceDevices());
-      toast.success(t("settingsGeneral.remoteAccess.revoked"));
-    } catch (reason) {
-      toast.error(t("settingsGeneral.remoteAccess.revokeFailed"));
-      console.error(reason);
     }
   }
 
@@ -572,17 +558,6 @@ function RemoteAccessPanel() {
                             </p>
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
-                            {!device.revoked && (
-                              <Button
-                                disabled={deletingDeviceId !== null}
-                                onClick={() => void revokeDevice(device)}
-                                size="sm"
-                                type="button"
-                                variant="ghost"
-                              >
-                                {t("settingsGeneral.remoteAccess.revoke")}
-                              </Button>
-                            )}
                             <Button
                               aria-label={t("settingsGeneral.remoteAccess.deleteDeviceAria", {
                                 name: device.name,

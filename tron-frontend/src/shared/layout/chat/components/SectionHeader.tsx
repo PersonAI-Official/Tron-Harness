@@ -18,7 +18,7 @@ interface SectionHeaderProps {
 }
 
 const headerActionClassName =
-  "size-6 shrink-0 justify-center rounded text-sidebar-foreground/60 transition-opacity hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-30 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 group-hover/section:opacity-100 group-has-[:focus-visible]/section:opacity-100";
+  "size-6 shrink-0 justify-center rounded text-sidebar-foreground/60 transition-opacity hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none [@media(hover:hover)]:opacity-0 group-hover/section:opacity-100 group-has-[:focus-visible]/section:opacity-100 group-hover/section:disabled:opacity-30 group-has-[:focus-visible]/section:disabled:opacity-30 [@media(hover:none)]:disabled:opacity-30";
 
 export function SectionHeader({
   label,

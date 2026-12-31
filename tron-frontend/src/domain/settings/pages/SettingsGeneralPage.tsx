@@ -15,6 +15,7 @@ import {
   useAguiWorkReplayPreferences,
 } from "@/domain/settings/model/aguiWorkReplayPreferences";
 import { SystemConfigTable } from "@/domain/settings/components/SystemConfigTable";
+import { userSystemConfigGroups } from "@/domain/settings/model/userSystemConfig";
 import { DesktopBridge } from "@/shared/desktop/DesktopBridge";
 import { UpdateSettingsCard } from "@/domain/update/UpdateSettingsCard";
 import { WebVersionCard } from "@/domain/update/WebVersionCard";
@@ -39,11 +40,11 @@ export function SettingsGeneralPage() {
     <div className="mx-auto w-full max-w-6xl px-1 py-2 sm:px-3 lg:px-5">
       <PageHeader title={shellT("settings.items.general")} />
 
-      <div className="flex flex-col divide-y divide-[var(--color-outline-variant)]">
+      <div className="flex flex-col divide-y divide-[var(--color-outline-variant)] [&>*:empty]:hidden">
         <div data-setting-id="general.update">{desktopBridge.isDesktop() ? <UpdateSettingsCard /> : <WebVersionCard />}</div>
         {desktopBridge.isElectron() && <div data-setting-id="general.backend-environment"><BackendEnvironmentSettings /></div>}
 
-        <div data-setting-id="general.system-config"><SystemConfigTable /></div>
+        {userSystemConfigGroups.length > 0 && <div data-setting-id="general.system-config"><SystemConfigTable /></div>}
 
         <div data-setting-id="general.notifications"><BrowserNotificationSettingsCard /></div>
 
