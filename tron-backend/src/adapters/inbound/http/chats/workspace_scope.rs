@@ -45,13 +45,31 @@ pub async fn require_workspace(
     if !chat && !replay && !runs {
         return next.run(request).await;
     }
-    // PersonAI namespace is explicit and verified against durable ownership. The
-    // submitted workspace is validated separately for execution, not ownership.
-    if let Some(assistant_code) = request
+    let query: std::collections::BTreeMap<String, String> =
+        url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes())
+            .into_owned()
+            .collect();
+    let header_assistant = request
         .headers()
         .get("x-assistant-code")
         .and_then(|v| v.to_str().ok())
-        .map(str::to_owned)
+        .map(str::to_owned);
+    // `<img>` tags on personal-assistant attachment URLs cannot send
+    // `x-assistant-code`, so allow `assistantCode` in the query strictly for
+    // `GET /api/v1/chats/sessions/{session}/attachments/{code}` while keeping
+    // the full ownership checks below.
+    let query_assistant = (request.method() == axum::http::Method::GET
+        && is_session_attachment_download_path(&path))
+    .then(|| query.get("assistantCode").cloned())
+    .flatten();
+    if let (Some(header), Some(query_code)) = (&header_assistant, &query_assistant)
+        && header != query_code
+    {
+        return chat_error_response(ChatError::SessionNotFound);
+    }
+    // PersonAI namespace is explicit and verified against durable ownership. The
+    // submitted workspace is validated separately for execution, not ownership.
+    if let Some(assistant_code) = header_assistant.or(query_assistant)
     {
         if state.assistants.get(&assistant_code).is_err() {
             return chat_error_response(ChatError::SessionNotFound);
@@ -74,10 +92,6 @@ pub async fn require_workspace(
             };
             *request.body_mut() = Body::from(bytes);
         }
-        let query: std::collections::BTreeMap<String, String> =
-            url::form_urlencoded::parse(request.uri().query().unwrap_or("").as_bytes())
-                .into_owned()
-                .collect();
         let mut candidates = vec![];
         for key in ["sessionCode", "conversationCode"] {
             if let Some(v) = payload[key].as_str() {
@@ -363,5 +377,17 @@ fn is_session_operation(code: &str) -> bool {
             | "clear-goal"
             | "update-goal"
             | "reorder"
+    )
+}
+
+fn is_session_attachment_download_path(path: &str) -> bool {
+    let Some(tail) = path.strip_prefix("/api/v1/chats/sessions/") else {
+        return false;
+    };
+    let mut parts = tail.split('/');
+    matches!(
+        (parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some(session), Some("attachments"), Some(attachment), None)
+            if !session.is_empty() && !is_session_operation(session) && !attachment.is_empty()
     )
 }

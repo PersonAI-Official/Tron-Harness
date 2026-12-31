@@ -1,5 +1,5 @@
 import { Folder, FolderOpen, Plus } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -59,6 +59,14 @@ export function DirectorySection(props: DirectorySectionProps) {
   const tree = useMemo(() => makeTree(items), [items]);
   const rootCodes = useMemo(() => tree.map((node) => node.directory.directoryCode), [tree]);
   const [open, setOpen] = useState(true);
+  const [toggleAllState, setToggleAllState] = useState<{ open: boolean; version: number }>({ open: true, version: 0 });
+  const handleToggleAll = useCallback(() => {
+    setToggleAllState((prev) => {
+      const nextOpen = !prev.open;
+      if (nextOpen) setOpen(true);
+      return { open: nextOpen, version: prev.version + 1 };
+    });
+  }, []);
 
   const handleReorderDirectories = useCallback(async (nextCodes: string[]) => {
     if (!props.workspaceCode) return;
@@ -82,6 +90,9 @@ export function DirectorySection(props: DirectorySectionProps) {
         createDisabled={!props.workspaceCode || props.adding}
         createLabel={t("chatSidebar.directory.add")}
         shortcutAction="newDirectory"
+        allExpanded={toggleAllState.open}
+        onToggleAll={handleToggleAll}
+        toggleAllDisabled={tree.length === 0}
       />
       {open && loading && !items.length ? <p className="px-2 text-sm opacity-50">{t("chatSidebar.loading")}</p> : null}
       {open && error ? <button type="button" className="px-2 text-left text-sm text-destructive" onClick={refresh}>{t("chatSidebar.directory.loadFailed")}</button> : null}
@@ -92,6 +103,7 @@ export function DirectorySection(props: DirectorySectionProps) {
           dragScope="directory:root"
           siblingDirectoryCodes={rootCodes}
           onReorderDirectories={handleReorderDirectories}
+          toggleAllState={toggleAllState}
           {...props}
           refresh={refresh}
         />
@@ -106,6 +118,7 @@ function DirectoryNode({
   dragScope,
   siblingDirectoryCodes,
   onReorderDirectories,
+  toggleAllState,
   refresh,
   ...props
 }: DirectorySectionProps & {
@@ -113,12 +126,18 @@ function DirectoryNode({
   dragScope: string;
   siblingDirectoryCodes: string[];
   onReorderDirectories: (directoryCodes: string[]) => void;
+  toggleAllState: { open: boolean; version: number };
   refresh: () => void;
 }) {
   const { t } = useTranslation("shell");
   const toast = useToast();
   const directory = node.directory;
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(toggleAllState.open);
+  useEffect(() => {
+    if (toggleAllState.version > 0) {
+      setOpen(toggleAllState.open);
+    }
+  }, [toggleAllState.open, toggleAllState.version]);
   const [editOpen, setEditOpen] = useState(false);
   const [archiveSessionsOpen, setArchiveSessionsOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -238,6 +257,7 @@ function DirectoryNode({
             dragScope={`directory:child:${directory.directoryCode}`}
             siblingDirectoryCodes={childDirectoryCodes}
             onReorderDirectories={onReorderDirectories}
+            toggleAllState={toggleAllState}
             {...props}
             refresh={refresh}
           />

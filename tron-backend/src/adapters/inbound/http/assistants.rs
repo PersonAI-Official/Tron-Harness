@@ -789,7 +789,15 @@ async fn thread_history(
         message.content = message
             .content
             .drain(..)
-            .filter_map(crate::adapters::inbound::http::chats::history::public_history_block)
+            .filter_map(|block| {
+                crate::adapters::inbound::http::chats::history::public_history_block_for_session(
+                    &h.session_id,
+                    crate::adapters::inbound::http::chats::history::HistoryMediaScope::Assistant(
+                        &code,
+                    ),
+                    block,
+                )
+            })
             .collect();
     }
     Ok(Json(ApiResponse::protocol_success(

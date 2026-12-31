@@ -75,6 +75,14 @@ export function ChatNavigationProvider({
     refreshSessions,
   } = useChatSidebarData(workspaceCode);
   const [projectListExpanded, setProjectListExpanded] = useState(true);
+  const [projectsToggleAllState, setProjectsToggleAllState] = useState<{ open: boolean; version: number }>({ open: true, version: 0 });
+  const handleToggleAllProjects = useCallback(() => {
+    setProjectsToggleAllState((prev) => {
+      const nextOpen = !prev.open;
+      if (nextOpen) setProjectListExpanded(true);
+      return { open: nextOpen, version: prev.version + 1 };
+    });
+  }, []);
   const [visibleProjectCount, setVisibleProjectCount] =
     useState(sidebarListPageSize);
   const [selectedProjectCode, setSelectedProjectCode] = useState<string>();
@@ -146,6 +154,9 @@ export function ChatNavigationProvider({
             createDisabled={!workspaceCode}
             createLabel={t("pages:settingsShortcuts.shortcuts.newTopic.label")}
             shortcutAction="newTopic"
+            allExpanded={projectsToggleAllState.open}
+            onToggleAll={handleToggleAllProjects}
+            toggleAllDisabled={orderedProjects.length === 0}
           />
           {projectListExpanded && orderedProjects.length > 0 ? (
             <div className="space-y-0.5" aria-busy={loading}>
@@ -176,6 +187,7 @@ export function ChatNavigationProvider({
                         window.dispatchEvent(new Event("tron:project-created"))
                       }
                       onSelect={setSelectedProjectCode}
+                      toggleAllState={projectsToggleAllState}
                     />
                   );
                 })}

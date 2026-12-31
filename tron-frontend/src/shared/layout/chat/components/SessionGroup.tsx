@@ -1,7 +1,7 @@
 import { Folder, FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/lib/utils";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ChatSession } from "@/domain/chat/model";
 import type { ProjectRecord } from "@/domain/project";
 import { sortPinnedSessions, splitPinnedSessionIds } from "../hooks/usePinnedSessionCodes";
@@ -33,6 +33,7 @@ const SessionGroup = ({
   onToggleSessionPin,
   onRemoveSessionPin,
   onSelect,
+  toggleAllState,
 }: {
   project: ProjectRecord;
   activeSessionCode: string;
@@ -50,9 +51,15 @@ const SessionGroup = ({
   onToggleSessionPin: (sessionCode: string) => void;
   onRemoveSessionPin: (sessionCode: string) => void;
   onSelect: (projectCode: string) => void;
+  toggleAllState?: { open: boolean; version: number };
 }) => {
   const { t } = useTranslation("shell");
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(toggleAllState ? toggleAllState.open : true);
+  useEffect(() => {
+    if (toggleAllState && toggleAllState.version > 0) {
+      setOpen(toggleAllState.open);
+    }
+  }, [toggleAllState?.open, toggleAllState?.version]);
   const [visibleSessionCount, setVisibleSessionCount] =
     useState(sessionListPageSize);
   const TopicIcon = open ? FolderOpen : Folder;

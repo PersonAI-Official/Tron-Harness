@@ -145,10 +145,24 @@ pub async fn upload_session_attachment(
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct SessionAttachmentContentQuery {
+    #[serde(default)]
+    pub disposition: Option<String>,
+}
+
+fn session_attachment_inline_allowed(content_type: &str) -> bool {
+    matches!(
+        content_type.trim().to_ascii_lowercase().as_str(),
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+    )
+}
+
 pub async fn download_session_attachment(
     State(state): State<AppState>,
     _auth: RequestAuthContext,
     Path((session_code, attachment_code)): Path<(String, String)>,
+    Query(query): Query<SessionAttachmentContentQuery>,
 ) -> Response {
     let (record, bytes) = match state
         .chats
@@ -157,16 +171,22 @@ pub async fn download_session_attachment(
         Ok(result) => result,
         Err(error) => return chat_error_response(error),
     };
+    let inline = query.disposition.as_deref() == Some("inline")
+        && session_attachment_inline_allowed(&record.content_type);
     let mut response = Response::new(Body::from(bytes));
     response.headers_mut().insert(
         CONTENT_TYPE,
         HeaderValue::from_str(&record.content_type)
             .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
     );
+    response.headers_mut().insert(
+        axum::http::header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     if let Ok(value) = HeaderValue::from_str(&record.byte_size.to_string()) {
         response.headers_mut().insert(CONTENT_LENGTH, value);
     }
-    if let Ok(value) = chat_attachment_content_disposition(&record.file_name) {
+    if let Ok(value) = chat_attachment_content_disposition(&record.file_name, inline) {
         response.headers_mut().insert(CONTENT_DISPOSITION, value);
     }
     response

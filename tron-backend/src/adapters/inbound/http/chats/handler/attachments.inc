@@ -184,6 +184,7 @@ fn chat_attachment_request_error(status: StatusCode, locale: SupportedLocale) ->
 
 fn chat_attachment_content_disposition(
     file_name: &str,
+    inline: bool,
 ) -> Result<HeaderValue, axum::http::header::InvalidHeaderValue> {
     let mut encoded = String::new();
     for byte in file_name.as_bytes() {
@@ -199,5 +200,6 @@ fn chat_attachment_content_disposition(
             let _ = write!(encoded, "%{byte:02X}");
         }
     }
-    HeaderValue::from_str(&format!("attachment; filename*=UTF-8''{encoded}"))
+    let kind = if inline { "inline" } else { "attachment" };
+    HeaderValue::from_str(&format!("{kind}; filename*=UTF-8''{encoded}"))
 }

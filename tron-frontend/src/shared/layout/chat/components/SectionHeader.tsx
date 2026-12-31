@@ -1,4 +1,4 @@
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ShellShortcutAction } from "@/shared/lib/keyboardShortcuts";
 import ActionButton from "./ActionButton";
@@ -12,10 +12,29 @@ interface SectionHeaderProps {
   createLabel: string;
   createDisabled?: boolean;
   shortcutAction: ShellShortcutAction;
+  allExpanded?: boolean;
+  onToggleAll?: () => void;
+  toggleAllDisabled?: boolean;
 }
 
-export function SectionHeader({ label, open, onToggle, onCreate, createLabel, createDisabled, shortcutAction }: SectionHeaderProps) {
+const headerActionClassName =
+  "size-6 shrink-0 justify-center rounded text-sidebar-foreground/60 transition-opacity hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-30 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 group-hover/section:opacity-100 group-has-[:focus-visible]/section:opacity-100";
+
+export function SectionHeader({
+  label,
+  open,
+  onToggle,
+  onCreate,
+  createLabel,
+  createDisabled,
+  shortcutAction,
+  allExpanded,
+  onToggleAll,
+  toggleAllDisabled,
+}: SectionHeaderProps) {
   const { t } = useTranslation("common");
+  const ToggleAllIcon = allExpanded ? ChevronsDownUp : ChevronsUpDown;
+  const toggleAllLabel = t(allExpanded ? "actions.collapseAll" : "actions.expandAll");
   return (
     <div className="group/section flex h-7 min-w-0 items-center gap-1 rounded px-2 text-sm font-medium">
       <button
@@ -28,12 +47,22 @@ export function SectionHeader({ label, open, onToggle, onCreate, createLabel, cr
         <span className="truncate">{label}</span>
         <ChevronRight size={12} className={cn("shrink-0 opacity-60 transition-[opacity,transform] motion-reduce:transition-none [@media(hover:hover)]:opacity-0 group-hover/section:opacity-60 group-has-[:focus-visible]/section:opacity-60", open && "rotate-90")} aria-hidden="true" />
       </button>
+      {onToggleAll ? (
+        <ActionButton
+          aria-label={toggleAllLabel}
+          disabled={toggleAllDisabled}
+          onClick={onToggleAll}
+          className={headerActionClassName}
+        >
+          <ToggleAllIcon size={14} aria-hidden="true" />
+        </ActionButton>
+      ) : null}
       <ActionButton
         aria-label={createLabel}
         shortcutAction={shortcutAction}
         disabled={createDisabled}
         onClick={onCreate}
-        className="size-6 shrink-0 justify-center rounded text-sidebar-foreground/60 transition-opacity hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-30 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 group-hover/section:opacity-100 group-has-[:focus-visible]/section:opacity-100"
+        className={headerActionClassName}
       >
         <Plus size={15} aria-hidden="true" />
       </ActionButton>

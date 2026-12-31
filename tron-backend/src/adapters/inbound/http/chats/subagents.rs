@@ -119,12 +119,25 @@ pub async fn read(
         .subagent_history(&session, id, &auth.user().user_code)
         .await
         .map_err(|e| error(e, locale))?;
+    let parent_chat = state.chats.get_session(&session).ok();
+    let scope = parent_chat
+        .as_ref()
+        .map_or(
+            super::history::HistoryMediaScope::None,
+            super::history::HistoryMediaScope::from_chat,
+        );
     let mut records = history.records;
     for message in &mut records.messages {
         message.content = message
             .content
             .drain(..)
-            .filter_map(super::history::public_history_block)
+            .filter_map(|block| {
+                super::history::public_history_block_for_session(
+                    &item.record.session_id,
+                    scope,
+                    block,
+                )
+            })
             .collect();
     }
     let events = state

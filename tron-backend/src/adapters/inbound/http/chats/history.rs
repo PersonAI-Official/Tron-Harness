@@ -44,7 +44,16 @@ pub struct CompactionBlockResponse {
     kind: &'static str,
 }
 impl From<fw::SessionHistory> for ReadHistoryResponse {
-    fn from(mut h: fw::SessionHistory) -> Self {
+    fn from(h: fw::SessionHistory) -> Self {
+        Self::from_history_with_scope(h, HistoryMediaScope::None)
+    }
+}
+
+impl ReadHistoryResponse {
+    pub(crate) fn from_history_with_scope(
+        mut h: fw::SessionHistory,
+        scope: HistoryMediaScope<'_>,
+    ) -> Self {
         let session_id = h.session_id.clone();
         h.records
             .messages
@@ -53,7 +62,7 @@ impl From<fw::SessionHistory> for ReadHistoryResponse {
             message.content = message
                 .content
                 .drain(..)
-                .filter_map(|block| public_history_block_for_session(&session_id, block))
+                .filter_map(|block| public_history_block_for_session(&session_id, scope, block))
                 .collect();
         }
         Self {
@@ -83,8 +92,33 @@ pub(crate) fn is_interaction_answer(message: &fw::HistoryMessage) -> bool {
             if value.get("interaction_id").is_some() && value.get("answer").is_some())
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum HistoryMediaScope<'a> {
+    None,
+    Workspace(&'a str),
+    Assistant(&'a str),
+}
+
+impl<'a> HistoryMediaScope<'a> {
+    pub(crate) fn from_chat(chat: &'a crate::domain::chat::ChatSession) -> Self {
+        if let Some(assistant_code) = chat
+            .source_code
+            .as_deref()
+            .and_then(|source| source.strip_prefix("__assistant:"))
+            .filter(|code| !code.trim().is_empty())
+        {
+            Self::Assistant(assistant_code)
+        } else if !chat.workspace_code.trim().is_empty() {
+            Self::Workspace(&chat.workspace_code)
+        } else {
+            Self::None
+        }
+    }
+}
+
 fn rewrite_local_media_block(
     session_id: &str,
+    scope: HistoryMediaScope<'_>,
     block: fw::HistoryContentBlock,
 ) -> fw::HistoryContentBlock {
     let fw::HistoryContentBlock::Media {
@@ -112,20 +146,36 @@ fn rewrite_local_media_block(
     else {
         return block;
     };
+    // `<img>` requests cannot attach `X-Workspace-Code` / `X-Assistant-Code`
+    // headers, so encode the authorized scope and inline disposition into the
+    // rewritten URL for `require_workspace` and `download_session_attachment`.
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    match scope {
+        HistoryMediaScope::Workspace(workspace_code) if !workspace_code.trim().is_empty() => {
+            query.append_pair("workspaceCode", workspace_code);
+        }
+        HistoryMediaScope::Assistant(assistant_code) if !assistant_code.trim().is_empty() => {
+            query.append_pair("assistantCode", assistant_code);
+        }
+        _ => {}
+    }
+    query.append_pair("disposition", "inline");
     fw::HistoryContentBlock::Media {
         mime_type: mime_type.clone(),
         source: fw::MediaSource::Url(format!(
-            "/api/v1/chats/sessions/{session_id}/attachments/{code}"
+            "/api/v1/chats/sessions/{session_id}/attachments/{code}?{}",
+            query.finish()
         )),
         name: name.clone(),
     }
 }
 
-fn public_history_block_for_session(
+pub(crate) fn public_history_block_for_session(
     session_id: &str,
+    scope: HistoryMediaScope<'_>,
     block: fw::HistoryContentBlock,
 ) -> Option<fw::HistoryContentBlock> {
-    public_history_block(block).map(|block| rewrite_local_media_block(session_id, block))
+    public_history_block(block).map(|block| rewrite_local_media_block(session_id, scope, block))
 }
 
 pub(crate) fn public_history_block(
@@ -189,7 +239,10 @@ pub async fn read_history(
         let details = crate::adapters::outbound::persistence::sqlite::compaction_details::read_compaction_details(
             &state.agent_framework, &session, &history.records.steps,
         ).await?;
-        let mut response = ReadHistoryResponse::from(history);
+        let mut response = ReadHistoryResponse::from_history_with_scope(
+            history,
+            HistoryMediaScope::from_chat(&chat),
+        );
         if show_live_messages && !response.active_runs.is_empty()
             && let Ok(events) = state.agent_presentation.protocol_events(&session)
         {
