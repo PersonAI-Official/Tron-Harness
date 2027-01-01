@@ -6,6 +6,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { usePanel } from "@/shared/hooks/usePanel";
 import { cn } from "@/shared/lib/utils";
 import { DEFAULT_TAB_ID, useTabStore } from "@/store/tabStore";
@@ -28,7 +29,9 @@ export function Panel({ children, contentClassName }: IPanelProps) {
   const updateRightPanelState = useTabStore(
     (state) => state.updateRightPanelState,
   );
+  const isRightDrawerViewport = useIsMobile(1024);
   const storedPanelOpen = Boolean(activeTab?.rightPanelOpen);
+  const dockedPanelOpen = storedPanelOpen && !isRightDrawerViewport;
   const handleRightPanelOpenChange = useCallback(
     (open: boolean) => {
       if (activeTabId) {
@@ -54,7 +57,7 @@ export function Panel({ children, contentClassName }: IPanelProps) {
     panelResize,
   } = usePanel({
     adaptToWidth: true,
-    open: storedPanelOpen,
+    open: dockedPanelOpen,
     initialSize: activeTab?.rightPanelSize,
     onOpenChange: handleRightPanelOpenChange,
     onSizeChange: handleRightPanelSizeChange,
@@ -91,7 +94,7 @@ export function Panel({ children, contentClassName }: IPanelProps) {
           <>
             <ResizableHandle
               withHandle
-              className={!panelOpen ? 'opacity-0' : ''}
+              className={cn("hidden lg:flex", !panelOpen && "opacity-0")}
               disabled={!panelOpen}
               onPointerDown={handlePanelPointerDown}
               onPointerMove={handlePanelPointerMove}

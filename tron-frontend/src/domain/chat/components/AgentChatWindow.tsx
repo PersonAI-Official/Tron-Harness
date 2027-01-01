@@ -2,7 +2,7 @@ import { useComposerDisabled } from "@personai/agent-ui-composer-react";
 import { cn } from "@/lib/utils";
 import { defaultChatAnnotationLabels, zhChatAnnotationLabels } from "@personai/agent-ui-chat-core";
 import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import { GitBranch, LoaderCircle } from "lucide-react";
+import { GitBranch, LayoutPanelLeft, LoaderCircle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
@@ -20,7 +20,8 @@ import { useDeleteTurnConfirmation } from "../hooks/useDeleteTurnConfirmation";
 import { useChatFeedback } from "@/domain/chat/hooks/useChatFeedback";
 import { useAguiWorkReplayPreferences } from "@/domain/settings/model/aguiWorkReplayPreferences";
 import { ChatComposerMetrics, composerMetricsKey } from "./ChatComposerMetrics";
-import { OPEN_CHAT_CONTEXT_EVENT } from "@/shared/lib/shellEvents";
+import { OPEN_CHAT_A2UI_RESULT_EVENT, OPEN_CHAT_CONTEXT_EVENT } from "@/shared/lib/shellEvents";
+import { useA2uiResultBridge } from "@/domain/chat/a2ui/resultBridge";
 import { chatWorkspaceForSession } from "@/shared/api/chatWorkspaceScope";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
@@ -383,11 +384,27 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
       />
     </>;
   }, [onBranchMessage, branchingMessageId, capabilityRoute, t]);
+  const a2uiResultSessionCode = activeSession?.sessionCode ?? activeSessionCode ?? null;
+  const a2uiResultExternal = !config.floating;
+  const a2uiResultView = useA2uiResultBridge((state) => (
+    a2uiResultExternal && a2uiResultSessionCode ? state.views[a2uiResultSessionCode] : undefined
+  ));
+  const setA2uiResultView = useA2uiResultBridge((state) => state.setView);
+  const clearA2uiResultView = useA2uiResultBridge((state) => state.clearSession);
+  const handleA2uiResultChange = useCallback<NonNullable<ChatRuntimeWindowProps["onA2uiResultChange"]>>((view) => {
+    const code = view?.session.sessionId || a2uiResultSessionCode;
+    if (!code) return;
+    if (!view) clearA2uiResultView(code);
+    else setA2uiResultView(code, view);
+  }, [a2uiResultSessionCode, clearA2uiResultView, setA2uiResultView]);
+  const handleA2uiResultReady = useCallback<NonNullable<ChatRuntimeWindowProps["onA2uiResultReady"]>>(() => {
+    if (!a2uiResultExternal) return;
+    const code = activeSession?.sessionCode ?? activeSessionCode;
+    if (!code) return;
+    window.dispatchEvent(new CustomEvent(OPEN_CHAT_A2UI_RESULT_EVENT, { detail: code }));
+  }, [a2uiResultExternal, activeSession?.sessionCode, activeSessionCode]);
   const renderMessageAddon = useCallback<NonNullable<ChatRuntimeWindowProps["renderMessageAddon"]>>((context) => {
     const hostAddon = props.renderMessageAddon?.(context);
-    // Resolve the matching addon entries first: merely having addon-capable
-    // plugins must not emit an empty `.ef-chat__message-addon` container (and
-    // its 8px gap) for every message that has no matching slot.
     const matched = hasMessageAddonEntries
       ? resolveCapabilitySlotEntries(capabilitySlotEntries, {
           name: "chat.message.action",
@@ -395,18 +412,56 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
           message: context.message,
         })
       : [];
-    if (!matched.length) return hostAddon ?? null;
+    const surface = a2uiResultView?.surface;
+    const targetRunId = surface?.updatedRunId ?? surface?.runId;
+    const showCanvasEntry = Boolean(
+      a2uiResultExternal
+      && a2uiResultSessionCode
+      && surface
+      && !context.processMessage
+      && !context.isStreaming
+      && context.message.role === "ASSISTANT"
+      && context.message.runId
+      && (context.message.runId === targetRunId || context.message.runId === surface.runId),
+    );
+    if (!matched.length && !showCanvasEntry) return hostAddon ?? null;
+    const canvasTitle = a2uiResultView?.title || t("chat.a2uiResult.tab");
     return <>
       {hostAddon}
-      <SlotOutlet
-        name="chat.message.action"
-        message={context.message}
-        placement="addon"
-        route={capabilityRoute}
-        slotKey={context.message.messageId ? `message-addon:${context.message.messageId}` : undefined}
-      />
+      {showCanvasEntry ? (
+        <button
+          type="button"
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-outline-variant)] bg-[var(--color-surface-container)]/70 px-2.5 py-1 text-xs font-medium text-[var(--color-on-surface)] transition hover:bg-[var(--color-hover-surface)]"
+          onClick={() => {
+            window.dispatchEvent(new CustomEvent(OPEN_CHAT_A2UI_RESULT_EVENT, { detail: a2uiResultSessionCode }));
+          }}
+        >
+          <LayoutPanelLeft className="size-3.5 shrink-0 text-[var(--color-on-surface-variant)]" aria-hidden="true" />
+          <span className="truncate">{canvasTitle}</span>
+          <span className="shrink-0 text-[var(--color-on-surface-variant)]">· {t("chat.a2uiResult.openAction")}</span>
+        </button>
+      ) : null}
+      {matched.length ? (
+        <SlotOutlet
+          name="chat.message.action"
+          message={context.message}
+          placement="addon"
+          route={capabilityRoute}
+          slotKey={context.message.messageId ? `message-addon:${context.message.messageId}` : undefined}
+        />
+      ) : null}
     </>;
-  }, [capabilityRoute, capabilitySlotEntries, hasMessageAddonEntries, props.renderMessageAddon]);
+  }, [
+    a2uiResultExternal,
+    a2uiResultSessionCode,
+    a2uiResultView?.surface,
+    a2uiResultView?.title,
+    capabilityRoute,
+    capabilitySlotEntries,
+    hasMessageAddonEntries,
+    props.renderMessageAddon,
+    t,
+  ]);
   const renderToolResult = useCallback<NonNullable<ChatRuntimeWindowProps["renderToolResult"]>>((context, defaultView) => {
     if (props.renderToolResult) return props.renderToolResult(context, defaultView);
     const toolId = typeof context.toolId === "string" && context.toolId ? context.toolId : undefined;
@@ -759,13 +814,34 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
       </div>
     )
     : null;
+  const a2uiCanvasShortcut = a2uiResultExternal
+    && a2uiResultSessionCode
+    && a2uiResultView?.surface ? (
+      <div className="mx-1 mb-1.5 flex items-center">
+        <button
+          type="button"
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] px-2.5 py-1 text-xs text-[var(--color-on-surface)] transition hover:bg-[var(--color-hover-surface)]"
+          onClick={() => {
+            window.dispatchEvent(new CustomEvent(OPEN_CHAT_A2UI_RESULT_EVENT, { detail: a2uiResultSessionCode }));
+          }}
+        >
+          <LayoutPanelLeft className="size-3.5 shrink-0 text-[var(--color-on-surface-variant)]" aria-hidden="true" />
+          <span className="truncate font-medium">{a2uiResultView.title || t("chat.a2uiResult.tab")}</span>
+          <span className="shrink-0 text-[var(--color-on-surface-variant)]">· {t("chat.a2uiResult.openAction")}</span>
+        </button>
+      </div>
+    ) : null;
   const chatContent = <>
     <ChatRuntimeWindow {...props}
+    a2uiResultPlacement={a2uiResultExternal ? "external" : "inline"}
+    onA2uiResultChange={a2uiResultExternal ? handleA2uiResultChange : undefined}
+    onA2uiResultReady={a2uiResultExternal ? handleA2uiResultReady : undefined}
     renderMessageActions={onBranchMessage || hasMessageActionEntries ? renderMessageActions : undefined}
-    renderMessageAddon={props.renderMessageAddon || hasMessageAddonEntries ? renderMessageAddon : undefined}
+    renderMessageAddon={a2uiResultExternal || props.renderMessageAddon || hasMessageAddonEntries ? renderMessageAddon : undefined}
     renderToolResult={renderToolResult} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
-    composerTop={(props.composerTop || composerSelectors || metrics || externalStatusNotice || mcpInteractionTop) ? <>
+    composerTop={(props.composerTop || composerSelectors || metrics || externalStatusNotice || mcpInteractionTop || a2uiCanvasShortcut) ? <>
       {mcpInteractionTop}
+      {a2uiCanvasShortcut}
       {props.composerTop}
       {(composerSelectors || metrics) && (
         <div className="mx-1 flex min-w-0 items-center gap-1 pb-2">

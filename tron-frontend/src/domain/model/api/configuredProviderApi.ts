@@ -124,6 +124,36 @@ export function testConfiguredProviderModel(body: ConfiguredModelTestRequest, si
   });
 }
 
+export interface DiscoverConfiguredModelsRequest {
+  providerId?: string | null;
+  providerType?: string | null;
+  protocol: ConfiguredProviderProtocol;
+  baseUrl: string;
+  apiKey: string | null;
+  requestHeaders: Record<string, string>;
+}
+
+export interface DiscoveredProviderModel {
+  modelId: string;
+  name: string;
+  modelType: ConfiguredProviderModelType;
+  ownedBy?: string | null;
+  contextWindowTokens: number | null;
+  maxOutputTokens: number | null;
+  reasoning: boolean;
+  inputCapabilities: ProviderInputCapability[];
+}
+
+export interface DiscoverConfiguredModelsResponse {
+  models: DiscoveredProviderModel[];
+}
+
+export function discoverConfiguredProviderModels(body: DiscoverConfiguredModelsRequest, signal?: AbortSignal) {
+  return requestApi<DiscoverConfiguredModelsResponse>("POST /api/v1/model-providers/configured/discover-models", {
+    body, signal,
+  });
+}
+
 export function fetchProviderPresets(signal?: AbortSignal) {
   return requestApi<ProviderPreset[]>("GET /api/v1/model-providers/presets", { signal });
 }

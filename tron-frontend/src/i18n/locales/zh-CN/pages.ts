@@ -2509,6 +2509,14 @@ export const pages = {
       clickToViewTerminal: "点击在底部终端查看输出",
       view: "查看",
       effectiveSkills: "生效技能",
+      canvas: "动态展示",
+    },
+    a2uiResult: {
+      tab: "画布",
+      openAction: "在画布中打开",
+      empty: "当前会话暂无画布内容",
+      modeDisplay: "展示",
+      modeInteractive: "可交互",
     },
     shortTermMemory: {
       executionStates: {

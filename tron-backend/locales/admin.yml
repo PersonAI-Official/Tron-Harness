@@ -67,6 +67,22 @@ model_provider.test_unsupported_type:
   en: "Direct availability testing is not supported for this model type."
   zh-CN: "暂不支持直接测试此模型类型。"
 
+model_provider.discover_timeout:
+  en: "Fetching models timed out after %{seconds}s."
+  zh-CN: "获取模型列表超时（%{seconds} 秒）。"
+
+model_provider.discover_failed:
+  en: "Failed to fetch models from provider: %{detail}"
+  zh-CN: "从供应商获取模型列表失败：%{detail}"
+
+model_provider.discover_invalid_response:
+  en: "Provider returned an unrecognized model list response."
+  zh-CN: "供应商返回的模型列表格式无法识别。"
+
+model_provider.discover_response_too_large:
+  en: "Provider model list response exceeded the maximum size limit."
+  zh-CN: "供应商返回的模型列表响应体积超过上限。"
+
 # --- Provider presets ---
 tron.model_provider.preset_not_found:
   en: "Provider preset was not found"

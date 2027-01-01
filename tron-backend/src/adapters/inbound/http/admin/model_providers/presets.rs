@@ -36,13 +36,13 @@ struct Preset {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PresetModel {
-    model_id: String,
-    name: String,
-    context_window_tokens: Option<u32>,
-    reasoning: bool,
-    input_capabilities: Vec<String>,
-    tool_use: bool,
+pub(super) struct PresetModel {
+    pub(super) model_id: String,
+    pub(super) name: String,
+    pub(super) context_window_tokens: Option<u32>,
+    pub(super) reasoning: bool,
+    pub(super) input_capabilities: Vec<String>,
+    pub(super) tool_use: bool,
 }
 
 #[derive(Serialize)]
@@ -80,6 +80,36 @@ fn catalogue() -> &'static Catalogue {
         )))
         .expect("bundled provider catalogue must be valid")
     })
+}
+
+pub(super) fn lookup_model(provider_type: Option<&str>, model_id: &str) -> Option<&'static PresetModel> {
+    let target = model_id.trim();
+    if target.is_empty() {
+        return None;
+    }
+    let providers = &catalogue().providers;
+    let matches_exact = |candidate: &str| candidate.eq_ignore_ascii_case(target);
+    if let Some(pid) = provider_type.map(str::trim).filter(|s| !s.is_empty())
+        && let Some(preset) = providers.iter().find(|p| p.id == pid)
+        && let Some(found) = preset.models.iter().find(|m| matches_exact(&m.model_id))
+    {
+        return Some(found);
+    }
+    if let Some(found) = providers
+        .iter()
+        .flat_map(|p| p.models.iter())
+        .find(|m| matches_exact(&m.model_id))
+    {
+        return Some(found);
+    }
+    let bare_target = target.rsplit('/').next().unwrap_or(target);
+    providers
+        .iter()
+        .flat_map(|p| p.models.iter())
+        .find(|m| {
+            let candidate = m.model_id.rsplit('/').next().unwrap_or(&m.model_id);
+            candidate.eq_ignore_ascii_case(bare_target)
+        })
 }
 
 pub(super) async fn list() -> Json<ApiResponse<Vec<ListPresetResponse<'static>>>> {

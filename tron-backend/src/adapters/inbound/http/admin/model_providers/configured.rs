@@ -635,6 +635,623 @@ pub(super) async fn test_model(
     Json(ApiResponse::protocol_success(body)).into_response()
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct DiscoverConfiguredModelsRequest {
+    provider_id: Option<String>,
+    provider_type: Option<String>,
+    protocol: ConfiguredProviderProtocol,
+    base_url: String,
+    api_key: Option<String>,
+    #[serde(default)]
+    request_headers: BTreeMap<String, String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiscoveredProviderModel {
+    model_id: String,
+    name: String,
+    model_type: ConfiguredProviderModelType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owned_by: Option<String>,
+    context_window_tokens: Option<u32>,
+    max_output_tokens: Option<u32>,
+    reasoning: bool,
+    input_capabilities: Vec<ModelInputCapability>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiscoverConfiguredModelsResponse {
+    models: Vec<DiscoveredProviderModel>,
+}
+
+const DISCOVER_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const DISCOVER_TOTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const DISCOVER_MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+const DISCOVER_GEMINI_MAX_PAGES: usize = 5;
+
+fn sanitize_discover_error(raw: String, api_key: &str) -> String {
+    let message = if !api_key.is_empty() {
+        raw.replace(api_key, "***")
+    } else {
+        raw
+    };
+    let trimmed = message.trim();
+    if trimmed.chars().count() > 500 {
+        format!("{}…", trimmed.chars().take(500).collect::<String>())
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn positive_u32(value: Option<&serde_json::Value>) -> Option<u32> {
+    value
+        .and_then(serde_json::Value::as_u64)
+        .filter(|&v| v > 0 && v <= u32::MAX as u64)
+        .map(|v| v as u32)
+}
+
+fn build_discover_headers(
+    headers: &BTreeMap<String, String>,
+) -> Result<reqwest::header::HeaderMap, ConfiguredProviderError> {
+    let mut map = reqwest::header::HeaderMap::new();
+    for (name, value) in headers {
+        let header_name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| ConfiguredProviderError::InvalidHeaders)?;
+        let header_value = reqwest::header::HeaderValue::from_str(value)
+            .map_err(|_| ConfiguredProviderError::InvalidHeaders)?;
+        map.insert(header_name, header_value);
+    }
+    Ok(map)
+}
+
+async fn read_bounded_json(
+    response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<serde_json::Value, &'static str> {
+    let mut response = response;
+    let mut buf = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "read_failed")? {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err("too_large");
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&buf).map_err(|_| "invalid_json")
+}
+
+fn infer_openai_model_type(model_id: &str) -> ConfiguredProviderModelType {
+    let lower = model_id.trim().to_ascii_lowercase();
+    let bare = lower.rsplit('/').next().unwrap_or(&lower);
+    if bare.contains("rerank") || bare.contains("bge-reranker") {
+        if bare.contains("vl") || bare.contains("vision") || bare.contains("multimodal") {
+            ConfiguredProviderModelType::MultimodalRerank
+        } else {
+            ConfiguredProviderModelType::TextRerank
+        }
+    } else if bare.contains("embed")
+        || bare.contains("bge-")
+        || bare.starts_with("text-embedding")
+    {
+        if bare.contains("vl") || bare.contains("vision") || bare.contains("multimodal") {
+            ConfiguredProviderModelType::MultimodalEmbedding
+        } else {
+            ConfiguredProviderModelType::TextEmbedding
+        }
+    } else if bare.contains("realtime") {
+        ConfiguredProviderModelType::RealtimeSpeech
+    } else if bare.contains("whisper")
+        || bare.contains("transcribe")
+        || bare.contains("asr")
+        || bare.contains("stt")
+    {
+        ConfiguredProviderModelType::SpeechRecognition
+    } else if bare.contains("tts")
+        || bare.starts_with("gpt-4o-mini-tts")
+        || bare.contains("speech-synthesis")
+    {
+        ConfiguredProviderModelType::SpeechSynthesis
+    } else if bare.contains("dall-e")
+        || bare.contains("gpt-image")
+        || bare.contains("imagen")
+        || bare.contains("flux")
+        || bare.contains("stable-diffusion")
+        || bare.contains("sdxl")
+    {
+        ConfiguredProviderModelType::Image
+    } else if bare.contains("sora") || bare.contains("veo") || bare.contains("video-gen") {
+        ConfiguredProviderModelType::Video
+    } else {
+        ConfiguredProviderModelType::Text
+    }
+}
+
+fn normalize_capabilities(
+    model_type: ConfiguredProviderModelType,
+    raw: Vec<ModelInputCapability>,
+) -> Vec<ModelInputCapability> {
+    let mut caps = Vec::new();
+    let push_unique = |list: &mut Vec<ModelInputCapability>, cap: ModelInputCapability| {
+        if !list.contains(&cap) {
+            list.push(cap);
+        }
+    };
+    match model_type {
+        ConfiguredProviderModelType::Text => {
+            push_unique(&mut caps, ModelInputCapability::Text);
+            for cap in raw {
+                if cap == ModelInputCapability::Image {
+                    push_unique(&mut caps, cap);
+                }
+            }
+        }
+        ConfiguredProviderModelType::TextEmbedding | ConfiguredProviderModelType::TextRerank => {
+            caps.push(ModelInputCapability::Text);
+        }
+        ConfiguredProviderModelType::MultimodalEmbedding
+        | ConfiguredProviderModelType::MultimodalRerank => {
+            for cap in raw {
+                push_unique(&mut caps, cap);
+            }
+            if !caps.iter().any(|c| *c != ModelInputCapability::Text) {
+                push_unique(&mut caps, ModelInputCapability::Image);
+            }
+        }
+        ConfiguredProviderModelType::SpeechRecognition => {
+            for cap in raw {
+                push_unique(&mut caps, cap);
+            }
+            if caps.is_empty() {
+                caps.push(ModelInputCapability::Audio);
+            }
+        }
+        ConfiguredProviderModelType::RealtimeSpeech => {
+            for cap in raw {
+                push_unique(&mut caps, cap);
+            }
+            if caps.is_empty() {
+                caps.push(ModelInputCapability::Text);
+                caps.push(ModelInputCapability::Audio);
+            }
+        }
+        _ => {
+            for cap in raw {
+                push_unique(&mut caps, cap);
+            }
+            if caps.is_empty() {
+                caps.push(ModelInputCapability::Text);
+            }
+        }
+    }
+    caps
+}
+
+fn parse_preset_capabilities(preset: &super::presets::PresetModel) -> Vec<ModelInputCapability> {
+    let mut caps = Vec::new();
+    for item in &preset.input_capabilities {
+        match item.as_str() {
+            "text" => caps.push(ModelInputCapability::Text),
+            "image" => caps.push(ModelInputCapability::Image),
+            "audio" => caps.push(ModelInputCapability::Audio),
+            "video" => caps.push(ModelInputCapability::Video),
+            _ => {}
+        }
+    }
+    caps
+}
+
+fn enrich_discovered_model(
+    provider_type: Option<&str>,
+    mut model: DiscoveredProviderModel,
+) -> DiscoveredProviderModel {
+    if let Some(preset) = super::presets::lookup_model(provider_type, &model.model_id) {
+        if model.name.trim().is_empty() || model.name == model.model_id {
+            model.name = preset.name.clone();
+        }
+        if model.context_window_tokens.is_none() {
+            model.context_window_tokens = preset.context_window_tokens;
+        }
+        if !model.reasoning && model.model_type == ConfiguredProviderModelType::Text {
+            model.reasoning = preset.reasoning;
+        }
+        if model.input_capabilities.len() <= 1 {
+            let preset_caps = parse_preset_capabilities(preset);
+            if !preset_caps.is_empty() {
+                model.input_capabilities.extend(preset_caps);
+            }
+        }
+    }
+    if model.model_type != ConfiguredProviderModelType::Text {
+        model.reasoning = false;
+    }
+    if model.name.trim().is_empty() {
+        model.name = model.model_id.clone();
+    }
+    model.input_capabilities = normalize_capabilities(model.model_type, model.input_capabilities);
+    model
+}
+
+fn parse_openai_discovered_models(
+    value: &serde_json::Value,
+    protocol: ConfiguredProviderProtocol,
+    provider_type: Option<&str>,
+) -> Result<Vec<DiscoveredProviderModel>, &'static str> {
+    let items = if let Some(arr) = value.get("data").and_then(serde_json::Value::as_array) {
+        arr
+    } else if let Some(arr) = value.get("models").and_then(serde_json::Value::as_array) {
+        arr
+    } else if let Some(arr) = value.as_array() {
+        arr
+    } else {
+        return Err("invalid_json");
+    };
+    let mut models = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(model_id) = item
+            .get("id")
+            .or_else(|| item.get("model"))
+            .or_else(|| item.get("name"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 256)
+        else {
+            continue;
+        };
+        let model_type = infer_openai_model_type(model_id);
+        if model_type.protocol(protocol).is_none() {
+            continue;
+        }
+        let name = item
+            .get("display_name")
+            .or_else(|| item.get("displayName"))
+            .or_else(|| item.get("name"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 200)
+            .unwrap_or(model_id)
+            .to_owned();
+        let owned_by = item
+            .get("owned_by")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let context_window_tokens = positive_u32(item.get("context_length"))
+            .or_else(|| positive_u32(item.get("max_context_length")))
+            .or_else(|| positive_u32(item.get("context_window")))
+            .or_else(|| positive_u32(item.get("contextWindowTokens")))
+            .or_else(|| positive_u32(item.get("input_token_limit")))
+            .or_else(|| positive_u32(item.get("inputTokenLimit")));
+        let max_output_tokens = positive_u32(item.get("max_output_tokens"))
+            .or_else(|| positive_u32(item.get("max_completion_tokens")))
+            .or_else(|| positive_u32(item.get("maxOutputTokens")))
+            .or_else(|| positive_u32(item.get("outputTokenLimit")))
+            .or_else(|| {
+                item.get("top_provider")
+                    .and_then(|tp| positive_u32(tp.get("max_completion_tokens")))
+            });
+        let reasoning = item
+            .get("reasoning")
+            .and_then(serde_json::Value::as_bool)
+            .or_else(|| item.get("thinking").and_then(serde_json::Value::as_bool))
+            .unwrap_or(false);
+        let mut input_capabilities = Vec::new();
+        if let Some(modalities) = item
+            .get("architecture")
+            .and_then(|a| a.get("input_modalities"))
+            .and_then(serde_json::Value::as_array)
+        {
+            for modality in modalities {
+                match modality
+                    .as_str()
+                    .map(|s| s.to_ascii_lowercase())
+                    .as_deref()
+                {
+                    Some("text") => input_capabilities.push(ModelInputCapability::Text),
+                    Some("image") => input_capabilities.push(ModelInputCapability::Image),
+                    Some("audio") => input_capabilities.push(ModelInputCapability::Audio),
+                    Some("video") => input_capabilities.push(ModelInputCapability::Video),
+                    _ => {}
+                }
+            }
+        }
+        let discovered = enrich_discovered_model(
+            provider_type,
+            DiscoveredProviderModel {
+                model_id: model_id.to_owned(),
+                name,
+                model_type,
+                owned_by,
+                context_window_tokens,
+                max_output_tokens,
+                reasoning,
+                input_capabilities,
+            },
+        );
+        models.push(discovered);
+    }
+    Ok(models)
+}
+
+fn parse_gemini_discovered_models(
+    value: &serde_json::Value,
+    protocol: ConfiguredProviderProtocol,
+    provider_type: Option<&str>,
+) -> Result<(Vec<DiscoveredProviderModel>, Option<String>), &'static str> {
+    let items = value
+        .get("models")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("invalid_json")?;
+    let next_page_token = value
+        .get("nextPageToken")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let mut models = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(raw_name) = item
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+        else {
+            continue;
+        };
+        let model_id = raw_name.strip_prefix("models/").unwrap_or(raw_name).trim();
+        if model_id.is_empty() || model_id.len() > 256 {
+            continue;
+        }
+        let methods: Vec<&str> = item
+            .get("supportedGenerationMethods")
+            .and_then(serde_json::Value::as_array)
+            .map(|arr| arr.iter().filter_map(serde_json::Value::as_str).collect())
+            .unwrap_or_default();
+        let can_generate = methods.is_empty()
+            || methods
+                .iter()
+                .any(|m| matches!(*m, "generateContent" | "streamGenerateContent"));
+        let model_type = if can_generate {
+            ConfiguredProviderModelType::Text
+        } else {
+            // Skip embedding-only or unsupported models under GoogleGemini protocol.
+            continue;
+        };
+        if model_type.protocol(protocol).is_none() {
+            continue;
+        }
+        let name = item
+            .get("displayName")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 200)
+            .unwrap_or(model_id)
+            .to_owned();
+        let context_window_tokens = positive_u32(item.get("inputTokenLimit"));
+        let max_output_tokens = positive_u32(item.get("outputTokenLimit"));
+        let reasoning = item
+            .get("thinking")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let discovered = enrich_discovered_model(
+            provider_type,
+            DiscoveredProviderModel {
+                model_id: model_id.to_owned(),
+                name,
+                model_type,
+                owned_by: Some("google".to_owned()),
+                context_window_tokens,
+                max_output_tokens,
+                reasoning,
+                input_capabilities: Vec::new(),
+            },
+        );
+        models.push(discovered);
+    }
+    Ok((models, next_page_token))
+}
+
+pub(super) async fn discover_models(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Result<Json<DiscoverConfiguredModelsRequest>, JsonRejection>,
+) -> Response {
+    let Ok(Json(request)) = request else {
+        return error_response(ConfiguredProviderError::InvalidModels, &headers);
+    };
+    let locale = SupportedLocale::from_request(
+        headers
+            .get("accept-language")
+            .and_then(|header| header.to_str().ok()),
+    );
+    if let Err(error) = crate::application::model_provider::validate_provider_connection(
+        &request.base_url,
+        &request.request_headers,
+        request.api_key.as_deref(),
+    ) {
+        return error_response(error, &headers);
+    }
+    let custom_headers = match build_discover_headers(&request.request_headers) {
+        Ok(map) => map,
+        Err(error) => return error_response(error, &headers),
+    };
+    let explicit_key = request
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let api_key = match explicit_key {
+        Some(key) => key,
+        None => match request
+            .provider_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            Some(provider_id) => {
+                let saved = match state.model_providers.get_configured_provider(provider_id) {
+                    Ok(provider) => provider,
+                    Err(error) => return error_response(error, &headers),
+                };
+                match state
+                    .model_providers
+                    .reveal_configured_api_key(&saved.encrypted_api_key)
+                {
+                    Ok(key) => key,
+                    Err(_) => return error_response(ConfiguredProviderError::Storage, &headers),
+                }
+            }
+            None => String::new(),
+        },
+    };
+    let base_url = request.base_url.trim().trim_end_matches('/').to_owned();
+    let client = state.runtime_http_client.clone();
+    let protocol = request.protocol;
+    let provider_type = request.provider_type.clone();
+    let key_for_task = api_key.clone();
+
+    let fetch_future = async move {
+        let mut collected = Vec::new();
+        match protocol {
+            ConfiguredProviderProtocol::OpenAiChatCompletions
+            | ConfiguredProviderProtocol::OpenAiResponses => {
+                let url = format!("{base_url}/models");
+                let mut builder = client
+                    .get(&url)
+                    .timeout(DISCOVER_REQUEST_TIMEOUT)
+                    .headers(custom_headers);
+                if !key_for_task.is_empty() {
+                    builder = builder.bearer_auth(&key_for_task);
+                }
+                let response = builder
+                    .send()
+                    .await
+                    .map_err(|error| ("failed", error.to_string()))?;
+                if !response.status().is_success() {
+                    let status = response.status();
+                    let body = response.text().await.unwrap_or_default();
+                    let detail = if body.trim().is_empty() {
+                        format!("HTTP {status}")
+                    } else {
+                        format!("HTTP {status}: {body}")
+                    };
+                    return Err(("failed", detail));
+                }
+                let json = read_bounded_json(response, DISCOVER_MAX_RESPONSE_BYTES)
+                    .await
+                    .map_err(|code| (code, String::new()))?;
+                let parsed = parse_openai_discovered_models(&json, protocol, provider_type.as_deref())
+                    .map_err(|code| (code, String::new()))?;
+                collected.extend(parsed);
+            }
+            ConfiguredProviderProtocol::GoogleGemini => {
+                let gemini_base = if base_url.ends_with("/v1") || base_url.ends_with("/v1beta") {
+                    base_url
+                } else {
+                    format!("{base_url}/v1beta")
+                };
+                let mut page_token: Option<String> = None;
+                for _ in 0..DISCOVER_GEMINI_MAX_PAGES {
+                    let mut url = reqwest::Url::parse(&format!("{gemini_base}/models"))
+                        .map_err(|error| ("failed", error.to_string()))?;
+                    {
+                        let mut query = url.query_pairs_mut();
+                        query.append_pair("pageSize", "200");
+                        if let Some(token) = page_token.as_deref() {
+                            query.append_pair("pageToken", token);
+                        }
+                    }
+                    let mut builder = client
+                        .get(url)
+                        .timeout(DISCOVER_REQUEST_TIMEOUT)
+                        .headers(custom_headers.clone());
+                    if !key_for_task.is_empty() {
+                        builder = builder.header("x-goog-api-key", &key_for_task);
+                    }
+                    let response = builder
+                        .send()
+                        .await
+                        .map_err(|error| ("failed", error.to_string()))?;
+                    if !response.status().is_success() {
+                        let status = response.status();
+                        let body = response.text().await.unwrap_or_default();
+                        let detail = if body.trim().is_empty() {
+                            format!("HTTP {status}")
+                        } else {
+                            format!("HTTP {status}: {body}")
+                        };
+                        return Err(("failed", detail));
+                    }
+                    let json = read_bounded_json(response, DISCOVER_MAX_RESPONSE_BYTES)
+                        .await
+                        .map_err(|code| (code, String::new()))?;
+                    let (parsed, next_token) =
+                        parse_gemini_discovered_models(&json, protocol, provider_type.as_deref())
+                            .map_err(|code| (code, String::new()))?;
+                    collected.extend(parsed);
+                    match next_token {
+                        Some(token) => page_token = Some(token),
+                        None => break,
+                    }
+                }
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        collected.retain(|m| seen.insert(m.model_id.clone()));
+        collected.sort_by_key(|a| a.model_id.to_lowercase());
+        Ok::<Vec<DiscoveredProviderModel>, (&'static str, String)>(collected)
+    };
+
+    match tokio::time::timeout(DISCOVER_TOTAL_TIMEOUT, fetch_future).await {
+        Ok(Ok(models)) => {
+            Json(ApiResponse::protocol_success(DiscoverConfiguredModelsResponse { models }))
+                .into_response()
+        }
+        Ok(Err(("too_large", _))) => (
+            StatusCode::BAD_GATEWAY,
+            Json(ApiResponse::<EmptyData>::protocol_error(
+                "101032012",
+                tron_i18n::t!("model_provider.discover_response_too_large", locale = locale),
+            )),
+        )
+            .into_response(),
+        Ok(Err(("invalid_json", _))) => (
+            StatusCode::BAD_GATEWAY,
+            Json(ApiResponse::<EmptyData>::protocol_error(
+                "101032013",
+                tron_i18n::t!("model_provider.discover_invalid_response", locale = locale),
+            )),
+        )
+            .into_response(),
+        Ok(Err((_, detail))) => (
+            StatusCode::BAD_GATEWAY,
+            Json(ApiResponse::<EmptyData>::protocol_error(
+                "101032014",
+                tron_i18n::t!(
+                    "model_provider.discover_failed",
+                    locale = locale,
+                    detail = sanitize_discover_error(detail, &api_key)
+                ),
+            )),
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::GATEWAY_TIMEOUT,
+            Json(ApiResponse::<EmptyData>::protocol_error(
+                "101032015",
+                tron_i18n::t!(
+                    "model_provider.discover_timeout",
+                    locale = locale,
+                    seconds = DISCOVER_TOTAL_TIMEOUT.as_secs()
+                ),
+            )),
+        )
+            .into_response(),
+    }
+}
+
 pub(super) fn error_response(error: ConfiguredProviderError, headers: &HeaderMap) -> Response {
     let descriptor = error.descriptor();
     let locale = SupportedLocale::from_request(

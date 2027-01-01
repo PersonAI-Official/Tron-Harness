@@ -312,6 +312,38 @@ impl TronRemotePack {
         unwrap_envelope(envelope)
     }
 
+    async fn patch_with_scope(
+        &self,
+        path: &str,
+        body: Value,
+        workspace: Option<&str>,
+        assistant_code: Option<&str>,
+    ) -> Result<Value, RpcError> {
+        let mut request = self
+            .client
+            .patch(format!("{}{}", self.http_base, path))
+            .header("Accept-Language", "zh-CN")
+            .json(&body);
+        if let Some(code) = workspace.map(str::trim).filter(|value| !value.is_empty()) {
+            request = request.header("X-Workspace-Code", code);
+        }
+        if let Some(code) = assistant_code
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            request = request.header("X-Assistant-Code", code);
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|e| RpcError::internal(format!("tron request failed: {e}")))?;
+        let envelope: Value = response
+            .json()
+            .await
+            .map_err(|e| RpcError::internal(format!("tron response invalid: {e}")))?;
+        unwrap_envelope(envelope)
+    }
+
     async fn post_multipart_with_scope(
         &self,
         path: &str,
@@ -566,6 +598,8 @@ impl TronRemotePack {
                 "projectCode": item.get("projectCode").cloned().unwrap_or(Value::Null),
                 "directoryCode": item.get("directoryCode").cloned().unwrap_or(Value::Null),
                 "workingDirectoryCode": item.get("workingDirectoryCode").cloned().unwrap_or(Value::Null),
+                "executionMode": item.get("executionMode").cloned().unwrap_or(Value::Null),
+                "planMode": item.get("planMode").cloned().unwrap_or(Value::Null),
             })),
         })
     }
@@ -736,7 +770,12 @@ impl SessionRpc for TronRemotePack {
         // A session started from a project/directory group must keep that
         // context, otherwise it lands in "随聊" with no workspace of its own.
         if let Some(metadata) = params.metadata.as_ref() {
-            for key in ["projectCode", "directoryCode", "workingDirectoryCode"] {
+            for key in [
+                "projectCode",
+                "directoryCode",
+                "workingDirectoryCode",
+                "executionMode",
+            ] {
                 if let Some(value) = metadata
                     .get(key)
                     .and_then(Value::as_str)
@@ -745,6 +784,9 @@ impl SessionRpc for TronRemotePack {
                 {
                     body[key] = json!(value);
                 }
+            }
+            if let Some(plan_mode) = metadata.get("planMode").and_then(Value::as_bool) {
+                body["planMode"] = json!(plan_mode);
             }
         }
         let data = self
@@ -1109,6 +1151,40 @@ impl RpcMethod for TronMethod {
                     .put_with_scope(
                         &format!("/api/v1/chats/sessions/{session_code}/working-directory"),
                         json!({ "directoryCode": directory_code }),
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.updateSession" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty() {
+                    return Err(RpcError::invalid_params("sessionCode is required"));
+                }
+                let mut body = serde_json::Map::new();
+                if let Some(title) = params.get("title").and_then(Value::as_str) {
+                    body.insert("title".into(), json!(title));
+                }
+                if let Some(mode) = params.get("executionMode").and_then(Value::as_str) {
+                    body.insert("executionMode".into(), json!(mode));
+                }
+                if let Some(plan) = params.get("planMode").and_then(Value::as_bool) {
+                    body.insert("planMode".into(), json!(plan));
+                }
+                if body.is_empty() {
+                    return Err(RpcError::invalid_params(
+                        "at least one of title, executionMode or planMode is required",
+                    ));
+                }
+                self.pack
+                    .patch_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}"),
+                        Value::Object(body),
                         Some(workspace.as_str()),
                         Some(assistant_code.as_str()),
                     )
@@ -1849,6 +1925,7 @@ impl RemotePack for TronRemotePack {
             "tron.chat.historyQuery",
             "tron.chat.protocolEvents",
             "tron.chat.setWorkingDirectory",
+            "tron.chat.updateSession",
             "tron.chat.steer",
             "tron.chat.answerUserInput",
             "tron.chat.uploadAttachment",

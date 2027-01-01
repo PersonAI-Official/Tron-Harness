@@ -17,10 +17,9 @@ import { ConfiguredProviderFields } from "@/domain/model/components/ConfiguredPr
 import { ConfiguredProviderModels, type ModelTestState } from "@/domain/model/components/ConfiguredProviderModels";
 import { ProviderPresetPicker } from "@/domain/model/components/ProviderPresetPicker";
 import {
-  configuredProviderToDraft, emptyProviderDraft, presetToDraft,
-  providerDraftToPayload, supportsModelType, validateProviderDraft, type ConfiguredProviderDraft, type ProviderModelDraft,
+  configuredProviderToDraft, emptyProviderDraft, hasValidationErrors, presetToDraft,
+  providerDraftToPayload, supportsModelType, validateProviderDraftFields, type ConfiguredProviderDraft, type ProviderModelDraft,
 } from "@/domain/model/components/configuredProviderForm";
-import type { ReasoningEffort } from "@/domain/model/model";
 
 export function CreateConfiguredProviderPage() {
   return <ConfiguredProviderPage />;
@@ -41,6 +40,8 @@ export function ConfiguredProviderPage({ providerId }: { providerId?: string }) 
   const [loading, setLoading] = useState(Boolean(providerId));
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const [focusState, setFocusState] = useState<{ rowId: string; nonce: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -65,7 +66,10 @@ export function ConfiguredProviderPage({ providerId }: { providerId?: string }) 
     setLoading(true);
     setLoadError("");
     fetchConfiguredProvider(providerId, controller.signal).then((record) => {
-      if (!controller.signal.aborted) setDraft(configuredProviderToDraft(record));
+      if (!controller.signal.aborted) {
+        setDraft(configuredProviderToDraft(record));
+        setSubmitted(false);
+      }
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : "configuredProviders.errors.load");
     }).finally(() => {
@@ -186,31 +190,23 @@ export function ConfiguredProviderPage({ providerId }: { providerId?: string }) 
     }
   }
 
-  function changeDefaultReasoningEfforts(defaultReasoningEfforts: ReasoningEffort[]) {
-    setDraft((current) => ({
-      ...current,
-      defaultReasoningEfforts,
-      models: current.models.map((model) => (
-        model.reasoning
-          && model.modelType === "Text"
-          && !model.supportedReasoningEfforts.length
-          && model.defaultReasoningEffort
-          && !defaultReasoningEfforts.includes(model.defaultReasoningEffort)
-          ? { ...model, defaultReasoningEffort: null }
-          : model
-      )),
-    }));
-  }
-
   async function save() {
-    const validation = validateProviderDraft(draft);
-    if (validation) { setError(text(`validation.${validation}`)); return; }
+    setSubmitted(true);
+    const validation = validateProviderDraftFields(draft);
+    if (hasValidationErrors(validation)) {
+      if (validation.firstInvalidRowId) {
+        setFocusState((current) => ({ rowId: validation.firstInvalidRowId!, nonce: (current?.nonce ?? 0) + 1 }));
+      }
+      setError(validation.firstError ? text(`validation.${validation.firstError}`) : "");
+      return;
+    }
     setError("");
     setBusy(true);
     try {
       const payload = providerDraftToPayload(draft);
       const record = providerId ? await updateConfiguredProvider(providerId, payload) : await createConfiguredProvider(payload);
       setDraft(configuredProviderToDraft(record));
+      setSubmitted(false);
       notifyModelProvidersUpdated();
       void queryClient.invalidateQueries({ queryKey: modelReadinessQueryKey });
       const setupState = location.state as { from?: string; fromSetupGuide?: boolean } | null;
@@ -242,6 +238,12 @@ export function ConfiguredProviderPage({ providerId }: { providerId?: string }) 
     } finally { setBusy(false); setDeleteOpen(false); }
   }
 
+  const validationErrors = submitted ? validateProviderDraftFields(draft) : null;
+  const resolvedPresetId = presetId ?? (
+    draft.providerType && draft.providerType !== "custom" && presets.some((preset) => preset.id === draft.providerType)
+      ? draft.providerType
+      : null
+  );
   const typeName = draft.providerType === "custom" ? text("custom") : presets.find((preset) => preset.id === draft.providerType)?.name ?? (draft.providerType || text("providerTypeUnknown"));
   const title = providerId ? text("editTitle") : text("createTitle");
   return <>
@@ -252,20 +254,39 @@ export function ConfiguredProviderPage({ providerId }: { providerId?: string }) 
       {loading ? <p className="inline-flex items-center gap-2" role="status"><Spinner size={16} />{text("loading")}</p>
         : loadError ? <div role="alert" className="space-y-3"><p>{loadError === "configuredProviders.errors.load" ? t(loadError) : loadError}</p><Button variant="secondary" onClick={() => setRevision((value) => value + 1)}>{text("actions.retry")}</Button></div>
           : <SurfaceCard>
-            <form className="space-y-6" onSubmit={(event) => { event.preventDefault(); if (!busy) void save(); }}>
+            <form noValidate className="space-y-6" onSubmit={(event) => { event.preventDefault(); if (!busy) void save(); }}>
               {!providerId && <ProviderPresetPicker disabled={busy}
-                onSelectionPending={() => { clearModelTests(); setProviderSelected(false); setPresetId(null); setError(""); }}
-                onSelect={(preset) => { const next = preset ? presetToDraft(preset) : emptyProviderDraft(); if (next) { clearModelTests(); setDraft(next); setModelSectionRevision(value => value + 1); setPresetId(preset?.id ?? null); setProviderSelected(true); setError(""); } }}
-                onCreateFromExisting={(next) => { clearModelTests(); setDraft(next); setModelSectionRevision(value => value + 1); setPresetId(null); setProviderSelected(true); setError(""); }} />}
+                onSelectionPending={() => { clearModelTests(); setProviderSelected(false); setPresetId(null); setSubmitted(false); setError(""); }}
+                onSelect={(preset) => { const next = preset ? presetToDraft(preset) : emptyProviderDraft(); if (next) { clearModelTests(); setDraft(next); setModelSectionRevision(value => value + 1); setPresetId(preset?.id ?? null); setProviderSelected(true); setSubmitted(false); setError(""); } }}
+                onCreateFromExisting={(next) => { clearModelTests(); setDraft(next); setModelSectionRevision(value => value + 1); setPresetId(null); setProviderSelected(true); setSubmitted(false); setError(""); }} />}
               {(providerId || providerSelected) && <>
               {providerId && <div className="space-y-1 text-sm"><p className="font-medium">{text("providerType")}</p><p>{typeName}</p>{!draft.providerType && <select aria-label={text("providerType")} value="" onChange={(event) => setDraft((current) => ({ ...current, providerType: event.target.value || null }))} className="w-full rounded border bg-transparent p-2"><option value="">{text("providerTypeUnknown")}</option><option value="custom">{text("custom")}</option>{presets.filter((preset) => preset.supported).map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}</select>}</div>}
-              <ConfiguredProviderFields draft={draft} disabled={busy} onChange={updateDraft} />
-              <ConfiguredProviderModels key={modelSectionRevision} presetId={presetId} models={draft.models} protocol={draft.protocol} disabled={busy}
-                defaultReasoningEfforts={draft.defaultReasoningEfforts}
-                onDefaultReasoningEffortsChange={changeDefaultReasoningEfforts}
+              <ConfiguredProviderFields
+                draft={draft}
+                disabled={busy}
+                validationErrors={validationErrors}
+                onChange={updateDraft}
+              />
+              <ConfiguredProviderModels
+                key={modelSectionRevision}
+                providerId={providerId ?? null}
+                providerType={draft.providerType}
+                presetId={resolvedPresetId}
+                models={draft.models}
+                protocol={draft.protocol}
+                baseUrl={draft.baseUrl}
+                apiKey={draft.apiKey}
+                headers={draft.headers}
+                disabled={busy}
+                modelsRequiredError={validationErrors?.modelsRequired ? text(`validation.${validationErrors.modelsRequired}`) : undefined}
+                modelErrors={validationErrors?.models}
+                focusRowId={focusState?.rowId}
+                focusNonce={focusState?.nonce}
                 testStates={testStates}
                 onTestModel={(model) => void testModel(model)}
-                onChange={updateModels} />
+                onModelsImported={(count) => toast.success(t("configuredProviders.discover.importedToast", { count }))}
+                onChange={updateModels}
+              />
               </>}
               {error && <p role="alert" className="text-sm text-[var(--color-error)]">{error}</p>}
               <div className="flex justify-end"><Button type="submit" disabled={busy || (!providerId && !providerSelected)}>{text(busy ? "actions.saving" : "actions.save")}</Button></div>

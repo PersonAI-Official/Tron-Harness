@@ -88,6 +88,10 @@ pub fn profile_routes() -> Router<AppState> {
             post(super::configured::test_model),
         )
         .route(
+            "/api/v1/model-providers/configured/discover-models",
+            post(super::configured::discover_models),
+        )
+        .route(
             "/api/v1/model-providers/configured/{provider_id}",
             get(super::configured::get)
                 .put(super::configured::update)

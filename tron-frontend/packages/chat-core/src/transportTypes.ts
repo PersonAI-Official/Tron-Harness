@@ -16,7 +16,8 @@ export interface A2uiState {
   sessionId: string; revision: number;
   surfaces: Array<{
     surfaceId: string; surfaceInstanceId: string; revision: number; mode: "Display" | "SubmitOnce" | "Reusable";
-    ownerAgentId: string; runId: string; messageId: string; createdAtMs: number;
+    placement: "process" | "result";
+    ownerAgentId: string; runId: string; updatedRunId?: string; messageId: string; createdAtMs: number;
     snapshot: {
       surfaceId: string; catalogId: string; sendDataModel: boolean;
       components: Record<string, { id: string; component: string; [key: string]: unknown }>;

@@ -1,5 +1,5 @@
 import { Archive, CircleAlert, Copy, Download, FolderInput, LoaderCircle, MessageCircleQuestion, Pencil, Pin, PinOff, Puzzle, ShieldAlert, Trash2 } from "lucide-react";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useState } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { archiveChatSession, deleteChatSession, restoreChatSession, updateChatSession } from "@/domain/chat/hooks";
@@ -81,6 +81,28 @@ const MessageItem = ({
     || visualStatus === "waiting-answer"
   );
   const showRightStatusBadge = isCyberArc && (visualStatus === "waiting-approval" || visualStatus === "waiting-answer");
+
+  // Anchor orbiting status border animations to document timeline 0 so rows that
+  // enter "running" or "background-tasks" at different times rotate in lockstep.
+  useLayoutEffect(() => {
+    if (!isCyberArc || (visualStatus !== "running" && visualStatus !== "background-tasks")) return;
+    const row = rowRef.current;
+    if (!row || typeof row.getAnimations !== "function") return;
+    const sync = () => {
+      for (const animation of row.getAnimations({ subtree: true })) {
+        if (
+          "animationName" in animation
+          && animation.animationName === "tron-session-border-spin"
+          && animation.startTime !== 0
+        ) {
+          animation.startTime = 0;
+        }
+      }
+    };
+    sync();
+    const frameId = requestAnimationFrame(sync);
+    return () => cancelAnimationFrame(frameId);
+  }, [isCyberArc, rowRef, visualStatus]);
   const [locationPending, setLocationPending] = useState(false);
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationError, setLocationError] = useState("");

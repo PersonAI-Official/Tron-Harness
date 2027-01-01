@@ -11,6 +11,7 @@ import {
   FileText,
   Folder,
   GitBranch,
+  LayoutPanelLeft,
   LoaderCircle,
   Pause,
   Pencil,
@@ -54,6 +55,8 @@ import type {
   SetChatSessionGoalInput,
   UpdateChatSessionGoalInput,
 } from "@/domain/chat/model";
+import { useA2uiResultBridge } from "@/domain/chat/a2ui/resultBridge";
+import { OPEN_CHAT_A2UI_RESULT_EVENT } from "@/shared/lib/shellEvents";
 import { useSessionActivityStore, type SessionActivatedSkill } from "@/domain/chat/overview/sessionActivityStore";
 import type { SessionRuntimeProcessesState } from "@/domain/chat/overview/useSessionRuntimeProcesses";
 import { canClearGoalStatus, canStartNewGoalFromStatus, isEditableGoalStatus } from "@/domain/chat/model/goalStatusState";
@@ -310,6 +313,7 @@ export function ChatSessionOverviewPanel({
   const activatedSkills = useSessionActivityStore(
     (state) => (sessionCode ? state.activatedSkills[sessionCode] : undefined) ?? EMPTY_ACTIVATED_SKILLS,
   );
+  const canvasResultView = useA2uiResultBridge((state) => (sessionCode ? state.views[sessionCode] : undefined));
 
   const availableSkills = effectiveSkillsQuery.data?.skills ?? [];
   const skillNames = useMemo(() => {
@@ -398,6 +402,8 @@ export function ChatSessionOverviewPanel({
   const hasDirectoryContext = directories.length > 0 || Boolean(standaloneDirPath);
   const showPlanSection = Boolean(plan || planError);
   const showArtifactsSection = Boolean(artifacts.length > 0 || artifactsError);
+  const canvasSurface = canvasResultView?.surface;
+  const showCanvasSection = Boolean(canvasSurface);
   const planStatusLabel = plan ? t(`chat.management.planArtifacts.status.${plan.status}`) : "";
 
   return (
@@ -941,6 +947,29 @@ export function ChatSessionOverviewPanel({
                 </ul>
               ) : null}
             </div>
+          </OverviewSection>
+        ) : null}
+        {/* 7. 动态展示（仅在会话存在 A2UI result 卡片时显示） */}
+        {showCanvasSection && canvasSurface ? (
+          <OverviewSection
+            title={t("chat.overview.canvas")}
+            icon={<LayoutPanelLeft className="size-3.5" />}
+            defaultOpen
+          >
+            <button
+              type="button"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent(OPEN_CHAT_A2UI_RESULT_EVENT, { detail: sessionCode }));
+              }}
+              className="flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-[var(--color-outline-variant)]/70 bg-[var(--color-surface)] px-3 py-2 text-left transition hover:bg-[var(--color-hover-surface)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)]"
+            >
+              <span className="min-w-0 flex-1 truncate text-[11px] font-medium leading-4 text-[var(--color-on-surface)]">
+                {canvasResultView?.title || t("chat.a2uiResult.tab")}
+              </span>
+              <Badge variant="secondary" className="h-4 shrink-0 rounded px-1.5 text-[10px]">
+                {t(canvasSurface.mode === "Reusable" ? "chat.a2uiResult.modeInteractive" : "chat.a2uiResult.modeDisplay")}
+              </Badge>
+            </button>
           </OverviewSection>
         ) : null}
       </div>

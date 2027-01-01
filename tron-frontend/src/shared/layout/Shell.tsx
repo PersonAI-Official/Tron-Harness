@@ -74,7 +74,7 @@ import {
   type WorkspaceTreeNode,
 } from "@/shared/lib/workspaceTree";
 import { useCreateChatTab } from "./chat/hooks/useCreateChatTab";
-import { OPEN_CHAT_CONTEXT_EVENT, OPEN_CHATS_PAGE_VIEW_EVENT } from "@/shared/lib/shellEvents";
+import { OPEN_CHAT_A2UI_RESULT_EVENT, OPEN_CHAT_CONTEXT_EVENT, OPEN_CHATS_PAGE_VIEW_EVENT } from "@/shared/lib/shellEvents";
 import { cn } from "@/shared/lib/utils";
 import { mapNavigationTree } from "@/shared/lib/navigationMenuMapper";
 import { useDismissibleLayer } from "@/shared/hooks/useDismissibleLayer";
@@ -102,6 +102,7 @@ import { ShortcutHint } from "@/shared/shortcuts/ShortcutHints";
 import type { ShellShortcutAction } from "@/shared/lib/keyboardShortcuts";
 
 const ChatContextInspector = lazy(() => import("@/domain/chat/components/ChatContextInspector").then((module) => ({ default: module.ChatContextInspector })));
+const ChatA2uiResultTab = lazy(() => import("@/domain/chat/components/ChatA2uiResultTab").then((module) => ({ default: module.ChatA2uiResultTab })));
 const MainAgentChatWindow = lazy(() => import("@/domain/agent/components/MainAgentChatWindow").then((module) => ({ default: module.MainAgentChatWindow })));
 
 function ToolbarControl({ label, children, shortcutAction }: { label: string; children: ReactElement<{ children?: ReactNode }>; shortcutAction?: ShellShortcutAction }) {
@@ -310,6 +311,38 @@ export function TronShell({
     };
     window.addEventListener(OPEN_CHAT_CONTEXT_EVENT, handleOpenContext);
     return () => window.removeEventListener(OPEN_CHAT_CONTEXT_EVENT, handleOpenContext);
+  }, [activeTabId, activePanelId, tabPanelRegistry, t, updateRightPanelState]);
+
+  useEffect(() => {
+    const handleOpenA2uiResult = (event: Event) => {
+      const sessionCode = (event as CustomEvent<string | null | undefined>).detail;
+      if (typeof sessionCode !== "string" || !sessionCode.trim()) return;
+      const normalized = sessionCode.trim();
+      const ownerKey = tabPanelRegistry.getRightPanelOwnerKey(activePanelId);
+      const prefix = ownerKey ? `${encodeURIComponent(ownerKey)}:` : "";
+      const key = `${prefix}chat-a2ui-result:${normalized}`;
+      const tab = {
+        key,
+        stableId: key,
+        ownerKey,
+        closable: true,
+        label: t("pages:chat.a2uiResult.tab"),
+        children: (
+          <Suspense fallback={null}>
+            <ChatA2uiResultTab sessionCode={normalized} />
+          </Suspense>
+        ),
+      };
+      if (tabPanelRegistry.getRightPanelTabs(activePanelId).some((item) => item.key === key)) {
+        tabPanelRegistry.updateRightPanelTab(activePanelId, key, tab);
+      } else {
+        tabPanelRegistry.openRightPanelTab(activePanelId, tab);
+      }
+      tabPanelRegistry.setRightPanelActiveKey(activePanelId, key);
+      updateRightPanelState(activeTabId, { open: true });
+    };
+    window.addEventListener(OPEN_CHAT_A2UI_RESULT_EVENT, handleOpenA2uiResult);
+    return () => window.removeEventListener(OPEN_CHAT_A2UI_RESULT_EVENT, handleOpenA2uiResult);
   }, [activeTabId, activePanelId, tabPanelRegistry, t, updateRightPanelState]);
 
   const [workspaceSwitcherLoading, setWorkspaceSwitcherLoading] = useState(false);

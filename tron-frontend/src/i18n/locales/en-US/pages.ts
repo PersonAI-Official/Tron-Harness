@@ -2576,6 +2576,14 @@ export const pages = {
       clickToViewTerminal: "Click to view output in bottom terminal",
       view: "View",
       effectiveSkills: "Effective Skills",
+      canvas: "Dynamic Views",
+    },
+    a2uiResult: {
+      tab: "Canvas",
+      openAction: "Open in Canvas",
+      empty: "No canvas content in this session",
+      modeDisplay: "View",
+      modeInteractive: "Interactive",
     },
     shortTermMemory: {
       executionStates: {

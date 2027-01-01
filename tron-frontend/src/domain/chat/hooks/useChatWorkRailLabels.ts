@@ -1,5 +1,5 @@
 import { contextBlockName } from "@/shared/context/contextBlockPresentation";
-import { isRawToolNameOverride, isValidToolIdentifier, parseToolPayload, toolCommandLinePreview, toolDisplayName, unwrapGatewayToolCall, type ToolActionSummary } from "@personai/agent-ui-chat-core";
+import { isRawToolNameOverride, isValidToolIdentifier, parseToolPayload, presentToolCall, unwrapGatewayToolCall, type ToolActionSummary } from "@personai/agent-ui-chat-core";
 import type { ChatWorkRailLabels } from "@tron/chat-core";
 import { fetchToolDomains, listTools } from "@/domain/agent/api";
 import { listToolDomainsMock, listToolsMock } from "@/domain/agent/mock";
@@ -58,25 +58,22 @@ export function useChatWorkRailLabels() {
       const toolArgs = gatewayTarget && unwrapped.toolName === "tool_execute" ? undefined : unwrapped.args;
       if (toolName === "tool_execute") return t("chat.management.tool.unknownTarget");
       if (!isValidToolIdentifier(toolName)) return t("chat.management.tool.invalidCall");
-      // The catalog is only a best-effort display-name snapshot fetched when the
-      // chat view mounts. Runtime tools (MCP capability packs, skills, etc.) are
-      // materialized and persisted during a run, so a legitimate gateway call can
-      // target a tool that is missing from this stale snapshot. Never treat
-      // catalog absence as an invalid call; the backend already rejected or
-      // executed the target, and a failed call is surfaced through its status.
-      const commandLine = toolCommandLinePreview(toolName, toolArgs);
-      if (commandLine) {
-        return t("chat.management.tool.commandSummary", { command: commandLine });
-      }
-      const catalogName = catalog.tools.get(toolName)?.trim();
-      const directoryName = catalogName && !isRawToolNameOverride(toolName, catalogName, toolArgs) ? catalogName : undefined;
-      const name = directoryName || toolDisplayName(toolName, toolArgs, undefined, i18n.language);
+      // Prefer chat-core's structured two-part presentation (action + monospace target + meta)
+      // for recognized built-in tools and when a Chinese UI only has an ASCII English catalog name.
+      const presentation = presentToolCall(toolName, toolArgs, { locale: i18n.language });
       if (toolName === "rag_search") {
         const search = parseToolPayload(toolArgs);
         const query = typeof search?.query === "string" ? search.query.trim().replace(/\s+/g, " ") : "";
-        if (query) return t("chat.management.tool.searchSummary", { name, query });
+        if (query) return t("chat.management.tool.searchSummary", { name: presentation.action || t("chat.management.tool.actionRun"), query });
       }
-      return name;
+      const catalogName = catalog.tools.get(toolName)?.trim();
+      const hasDistinctCatalogName = catalogName && !isRawToolNameOverride(toolName, catalogName, toolArgs);
+      const isZh = i18n.language.toLowerCase().startsWith("zh");
+      const catalogIsAsciiOnly = hasDistinctCatalogName && /^[\x00-\x7f]+$/.test(catalogName);
+      if (!hasDistinctCatalogName || (isZh && catalogIsAsciiOnly) || (presentation.verbKey && presentation.nounKey)) {
+        return "";
+      }
+      return catalogName;
     };
     // Domain labels never render the raw domain code when the catalogue has a
     // distinct localized name for it.
