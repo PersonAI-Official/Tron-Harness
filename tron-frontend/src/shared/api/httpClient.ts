@@ -223,6 +223,7 @@ async function executeBlobRequest(endpoint: string, options: ApiRequestOptions, 
   const headers = resolveHeaders(options.body, options.headers);
   const response = await tracedFetch(url, {
     body: resolveRequestBody(options.body),
+    cache: options.cache,
     credentials: options.credentials ?? "include",
     headers,
     method,

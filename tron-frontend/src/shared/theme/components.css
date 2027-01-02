@@ -121,6 +121,7 @@
     color: var(--tron-table-row-selected-fg, var(--color-on-accent-container));
   }
   [data-slot="table-body"] > .tron-table-row:focus-visible { outline: 2px solid var(--tron-table-row-focus-ring, var(--ring)); outline-offset: -2px; }
+  [data-slot="table-header"] { background-color: var(--tron-table-header-bg, var(--color-elevated-surface)); }
   [data-slot="table-header"] > .tron-table-row { height: var(--tron-table-header-height, 2.5rem); --_tron-row-bg: var(--tron-table-header-bg, var(--color-elevated-surface)); }
   [data-slot="table-head"] { font-weight: var(--tron-table-header-font-weight, 500); }
 

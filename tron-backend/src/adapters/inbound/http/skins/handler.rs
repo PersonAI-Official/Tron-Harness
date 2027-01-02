@@ -13,12 +13,13 @@ use axum::{
         Path, State,
         rejection::{BytesRejection, JsonRejection},
     },
-    http::header,
+    http::{HeaderMap, StatusCode, header},
     response::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
 };
+use sha2::{Digest, Sha256};
 use std::{convert::Infallible, time::Duration};
 
 async fn blocking<T: Send + 'static>(
@@ -80,23 +81,37 @@ pub async fn uninstall(
     blocking(auth.locale, move || state.skins.uninstall(&id)).await?;
     Ok(Json(ApiResponse::protocol_success(EmptyData {})))
 }
+fn etag_matches(if_none_match: &str, etag: &str) -> bool {
+    if_none_match.split(',').any(|candidate| {
+        let candidate = candidate.trim();
+        candidate == "*" || candidate == etag || candidate.strip_prefix("W/") == Some(etag)
+    })
+}
+
 pub async fn resource(
     State(state): State<AppState>,
     auth: RequestAuthContext,
+    headers: HeaderMap,
     Path((id, path)): Path<(String, String)>,
 ) -> Result<Response, SkinApiError> {
     let mime = crate::domain::skin::resource_mime(&path)
         .ok_or_else(|| SkinApiError(SkinError::Invalid, auth.locale.clone()))?;
     let bytes = blocking(auth.locale, move || state.skins.resource(&id, &path)).await?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, mime),
-            (header::CACHE_CONTROL, "private, max-age=3600"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        bytes,
-    )
-        .into_response())
+    let etag = format!("\"{:x}\"", Sha256::digest(&bytes));
+    let response_headers = [
+        (header::CONTENT_TYPE, mime.to_owned()),
+        (header::CACHE_CONTROL, "private, no-cache".to_owned()),
+        (header::ETAG, etag.clone()),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+    ];
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| etag_matches(value, &etag))
+    {
+        return Ok((StatusCode::NOT_MODIFIED, response_headers).into_response());
+    }
+    Ok((response_headers, bytes).into_response())
 }
 pub async fn events(State(state): State<AppState>) -> Response {
     let mut receiver = state.skins.subscribe();
@@ -112,4 +127,19 @@ pub async fn events(State(state): State<AppState>) -> Response {
     Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(20)))
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::etag_matches;
+
+    #[test]
+    fn matches_exact_weak_and_wildcard_etags() {
+        let etag = "\"abc123\"";
+        assert!(etag_matches("\"abc123\"", etag));
+        assert!(etag_matches("W/\"abc123\"", etag));
+        assert!(etag_matches("\"other\", \"abc123\"", etag));
+        assert!(etag_matches("*", etag));
+        assert!(!etag_matches("\"other\"", etag));
+    }
 }

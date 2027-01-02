@@ -10,6 +10,7 @@ export interface Skin {
   source?: SkinSource;
   providerId?: string;
   providerName?: string;
+  revision?: string;
   variants: Record<ResolvedColorMode, Record<string, string>>;
   layout: Record<string, string>;
   resources: { background: string | null; font: string | null; css?: string | null };

@@ -13,6 +13,8 @@ pub struct SkinVo {
     provider_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     provider_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<String>,
     variants: SkinVariantsVo,
     layout: BTreeMap<String, String>,
     resources: ResourceVo,
@@ -41,6 +43,7 @@ impl From<SkinDescriptor> for SkinVo {
             source: descriptor.source,
             provider_id: descriptor.provider_id,
             provider_name: descriptor.provider_name,
+            revision: descriptor.revision,
             variants: SkinVariantsVo {
                 light: skin.variants.light,
                 dark: skin.variants.dark,

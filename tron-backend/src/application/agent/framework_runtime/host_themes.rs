@@ -19,6 +19,7 @@ use std::sync::{Arc, RwLock, Weak};
 
 use eliteforge_agent_capability_runtime::CapabilityPackManifest;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::host_surfaces::{inside, installed_checksums, relative_path, verify_installed_checksum};
 use super::*;
@@ -236,6 +237,33 @@ pub(crate) fn format_pack_skin_id(pack_id: &str, skin_id: &str) -> String {
 
 fn parse_pack_skin_id(id: &str) -> Option<(&str, &str)> {
     id.strip_prefix(PACK_SKIN_PREFIX)?.split_once(':')
+}
+
+fn theme_revision(
+    pack_version: &str,
+    skin_dir_rel: &str,
+    checksums: &BTreeMap<String, String>,
+) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(pack_version.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(skin_dir_rel.as_bytes());
+    hasher.update(b"\0");
+    let prefix = if skin_dir_rel.is_empty() {
+        String::new()
+    } else {
+        format!("{skin_dir_rel}/")
+    };
+    for (rel, digest) in checksums {
+        if prefix.is_empty() || rel.starts_with(&prefix) {
+            hasher.update(rel.as_bytes());
+            hasher.update(b"=");
+            hasher.update(digest.as_bytes());
+            hasher.update(b"\n");
+        }
+    }
+    let hex = format!("{:x}", hasher.finalize());
+    hex[..16].to_owned()
 }
 
 fn valid_pack_id_for_theme(pack_id: &str) -> Result<(), String> {
@@ -631,6 +659,11 @@ pub(super) fn reconcile(
             }
             let skin_id = skin.id.clone();
             skin.id = format_pack_skin_id(&pack_id, &skin_id);
+            let revision = theme_revision(
+                &pack.manifest.version.to_string(),
+                &skin_dir_rel,
+                &checksums,
+            );
             entries.push(RegisteredPackTheme {
                 pack_id: pack_id.clone(),
                 skin_id,
@@ -641,6 +674,7 @@ pub(super) fn reconcile(
                     source: SkinSource::Pack,
                     provider_id: Some(pack_id.clone()),
                     provider_name: Some(pack.manifest.name.clone()),
+                    revision: Some(revision),
                 },
             });
         }
@@ -666,7 +700,6 @@ impl FrameworkHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
 
     fn write_file(root: &Path, rel: &str, bytes: &[u8]) -> String {
         let path = root.join(rel);

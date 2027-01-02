@@ -235,6 +235,7 @@ mod tests {
                 source: super::super::SkinSource::Pack,
                 provider_id: Some("demo.theme".into()),
                 provider_name: Some("Demo Theme".into()),
+                revision: Some("0123456789abcdef".into()),
             }]),
         });
         service.bind_pack_provider(provider.clone());

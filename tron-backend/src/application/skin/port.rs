@@ -26,6 +26,7 @@ pub struct SkinDescriptor {
     pub source: SkinSource,
     pub provider_id: Option<String>,
     pub provider_name: Option<String>,
+    pub revision: Option<String>,
 }
 
 impl SkinDescriptor {
@@ -40,6 +41,7 @@ impl SkinDescriptor {
             source,
             provider_id: None,
             provider_name: None,
+            revision: None,
         }
     }
 }

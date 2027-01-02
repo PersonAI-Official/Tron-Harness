@@ -41,7 +41,8 @@ export function mountEffectLayers(names: ReadonlySet<EffectLayerName>): () => vo
     viewport.inert = true;
     // This clipping/positioning boundary belongs to Tron, not theme CSS. It prevents
     // oversized or animated artwork from creating scrollbars or escaping a dialog.
-    const style = { all: "initial", display: "block", position: host === document.body ? "fixed" : "absolute", inset: "0", overflow: "clip", contain: "strict", "pointer-events": "none", "border-radius": "inherit", "z-index": host === document.body ? "50" : "10" };
+    // Keep the global viewport layer above shell chrome (<= 40) but below z-50 dialogs/sheets/popovers.
+    const style = { all: "initial", display: "block", position: host === document.body ? "fixed" : "absolute", inset: "0", overflow: "clip", contain: "strict", "pointer-events": "none", "border-radius": "inherit", "z-index": host === document.body ? "45" : "10" };
     for (const [key, value] of Object.entries(style)) viewport.style.setProperty(key, value, "important");
     const layer = document.createElement("span");
     layer.dataset.themeEffectLayer = name;

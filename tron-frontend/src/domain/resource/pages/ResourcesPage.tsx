@@ -171,8 +171,8 @@ export function ResourcesPage() {
         header: pageT("columns.resource"),
         id: "resource",
         meta: {
-          cellClassName: "px-4 py-2.5 max-sm:w-[54%] max-sm:px-3",
-          headerClassName: "px-4 max-sm:w-[54%] max-sm:px-3",
+          cellClassName: "px-4 py-2.5",
+          headerClassName: "whitespace-nowrap px-4",
         },
       },
       {
@@ -189,9 +189,8 @@ export function ResourcesPage() {
         header: pageT("columns.category"),
         id: "category",
         meta: {
-          cellClassName: "hidden px-4 py-2.5 md:table-cell",
-          colClassName: "hidden md:table-column",
-          headerClassName: "hidden whitespace-nowrap px-4 md:table-cell",
+          cellClassName: "px-4 py-2.5",
+          headerClassName: "whitespace-nowrap px-4",
           width: "116px",
         },
       },
@@ -239,9 +238,8 @@ export function ResourcesPage() {
         header: pageT("columns.producedBy"),
         id: "producedBy",
         meta: {
-          cellClassName: "hidden px-4 py-2.5 md:table-cell",
-          colClassName: "hidden md:table-column",
-          headerClassName: "hidden whitespace-nowrap px-4 md:table-cell",
+          cellClassName: "px-4 py-2.5",
+          headerClassName: "whitespace-nowrap px-4",
           width: "172px",
         },
       },
@@ -254,9 +252,8 @@ export function ResourcesPage() {
         header: pageT("columns.kind"),
         id: "kind",
         meta: {
-          cellClassName: "hidden px-4 py-2.5 lg:table-cell",
-          colClassName: "hidden lg:table-column",
-          headerClassName: "hidden whitespace-nowrap px-4 lg:table-cell",
+          cellClassName: "px-4 py-2.5",
+          headerClassName: "whitespace-nowrap px-4",
           width: "120px",
         },
       },
@@ -271,9 +268,8 @@ export function ResourcesPage() {
         header: pageT("columns.fileSize"),
         id: "fileSize",
         meta: {
-          cellClassName: "hidden whitespace-nowrap px-4 py-2.5 sm:table-cell",
-          colClassName: "hidden sm:table-column",
-          headerClassName: "hidden whitespace-nowrap px-4 sm:table-cell",
+          cellClassName: "whitespace-nowrap px-4 py-2.5",
+          headerClassName: "whitespace-nowrap px-4",
           width: "96px",
         },
       },
@@ -298,9 +294,8 @@ export function ResourcesPage() {
               header: pageT("columns.source"),
               id: "source",
               meta: {
-                cellClassName: "hidden px-4 py-2.5 lg:table-cell",
-                colClassName: "hidden lg:table-column",
-                headerClassName: "hidden whitespace-nowrap px-4 lg:table-cell",
+                cellClassName: "px-4 py-2.5",
+                headerClassName: "whitespace-nowrap px-4",
                 width: "104px",
               },
             } satisfies TableColumnDef<ResourceRecord>,
@@ -322,9 +317,8 @@ export function ResourcesPage() {
         id: "updatedAt",
         meta: {
           align: "right" as const,
-          cellClassName: "hidden whitespace-nowrap px-4 py-2.5 xl:table-cell",
-          colClassName: "hidden xl:table-column",
-          headerClassName: "hidden whitespace-nowrap px-4 xl:table-cell",
+          cellClassName: "whitespace-nowrap px-4 py-2.5",
+          headerClassName: "whitespace-nowrap px-4",
           width: "160px",
         },
       },
@@ -624,7 +618,7 @@ export function ResourcesPage() {
           emptyState={
             activeWorkspace ? pageT("empty") : pageT("emptyWorkspace")
           }
-          tableClassName="min-w-full table-fixed max-sm:w-[calc(100%-1px)] max-sm:min-w-0 max-sm:[&>colgroup]:hidden"
+          tableClassName="min-w-[760px] table-fixed"
         />
       </div>
       {previewTarget?.file ? (

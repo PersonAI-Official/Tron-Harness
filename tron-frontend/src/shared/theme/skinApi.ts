@@ -9,8 +9,12 @@ export const skinApi = {
   activate: (id: string) => requestApi<{ skin: Skin }>(`PUT ${base}/active`, { body: { id } }),
   install: (file: File) => requestApi<{ skin: Skin }>(`POST ${base}`, { body: file }),
   uninstall: (id: string) => requestApi<void>(`DELETE ${base}/${encodeURIComponent(id)}`),
-  resource: async (id: string, path: string) => {
-    const result = await requestApiBlob(`${base}/${encodeURIComponent(id)}/resources/${path.split("/").map(encodeURIComponent).join("/")}`, { signal: AbortSignal.timeout(10000) });
+  resource: async (id: string, path: string, revision?: string) => {
+    const query = revision ? `?v=${encodeURIComponent(revision)}` : "";
+    const result = await requestApiBlob(
+      `${base}/${encodeURIComponent(id)}/resources/${path.split("/").map(encodeURIComponent).join("/")}${query}`,
+      { cache: "no-cache", signal: AbortSignal.timeout(10000) },
+    );
     return result.blob;
   },
   watch: (onChange: () => void) => {

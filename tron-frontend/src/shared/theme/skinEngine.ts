@@ -133,7 +133,7 @@ export async function prepareSkin(skin: ResolvedSkin): Promise<PreparedSkin> {
     if (!path.split("/").every((part) => /^[a-zA-Z0-9_.-]+$/.test(part) && part !== "." && part !== "..")) {
       throw new Error("Invalid skin resource path");
     }
-    const url = URL.createObjectURL(await skinApi.resource(skin.id, path));
+    const url = URL.createObjectURL(await skinApi.resource(skin.id, path, skin.revision));
     urls.push(url);
     return url;
   };
@@ -162,12 +162,12 @@ export async function prepareSkin(skin: ResolvedSkin): Promise<PreparedSkin> {
     }
     if (skin.resources?.css) {
       if (skin.version < 2) throw new Error(`主题格式版本 ${skin.version} 不支持 CSS`);
-      const css = await (await skinApi.resource(skin.id, skin.resources.css)).text();
+      const css = await (await skinApi.resource(skin.id, skin.resources.css, skin.revision)).text();
       if (new TextEncoder().encode(css).length > 1024 * 1024) throw new Error(`主题 CSS ${skin.resources.css} 超过 1 MiB`);
       if (css.includes("\\")) throw new Error(`主题 CSS ${skin.resources.css}: CSS 转义不受支持`);
       const customCss = await compileSkinCss(css, skin, async (path) => {
         if (!path.split("/").every((part) => /^[a-zA-Z0-9_.-]+$/.test(part) && part !== "." && part !== "..")) throw new Error(`主题 CSS ${skin.resources.css}: 非法资源路径 ${path}`);
-        const url = URL.createObjectURL(await skinApi.resource(skin.id, path));
+        const url = URL.createObjectURL(await skinApi.resource(skin.id, path, skin.revision));
         urls.push(url);
         return url;
       });

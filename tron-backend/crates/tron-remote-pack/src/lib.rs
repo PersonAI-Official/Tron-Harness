@@ -1353,6 +1353,64 @@ impl RpcMethod for TronMethod {
                     )
                     .await
             }
+            "tron.chat.subagents" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty()
+                    || session_code.contains('/')
+                    || session_code.contains('\\')
+                    || session_code == ".."
+                {
+                    return Err(RpcError::invalid_params("sessionCode is required"));
+                }
+                self.pack
+                    .get_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}/subagents"),
+                        &[],
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
+            "tron.chat.subagentDetail" => {
+                let session_code = params
+                    .get("sessionCode")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let run_id = params
+                    .get("runId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if session_code.is_empty()
+                    || run_id.is_empty()
+                    || session_code.contains('/')
+                    || session_code.contains('\\')
+                    || session_code == ".."
+                    || run_id.contains('/')
+                    || run_id.contains('\\')
+                    || run_id == ".."
+                {
+                    return Err(RpcError::invalid_params(
+                        "sessionCode and runId are required",
+                    ));
+                }
+                self.pack
+                    .get_with_scope(
+                        &format!("/api/v1/chats/sessions/{session_code}/subagents/{run_id}"),
+                        &[],
+                        Some(workspace.as_str()),
+                        Some(assistant_code.as_str()),
+                    )
+                    .await
+            }
             "tron.chat.a2uiState" => {
                 let session_code = params
                     .get("sessionCode")
@@ -1930,6 +1988,8 @@ impl RemotePack for TronRemotePack {
             "tron.chat.answerUserInput",
             "tron.chat.uploadAttachment",
             "tron.chat.userInputRequests",
+            "tron.chat.subagents",
+            "tron.chat.subagentDetail",
             "tron.chat.a2uiState",
             "tron.chat.a2uiAction",
             "tron.chat.elicitations",
