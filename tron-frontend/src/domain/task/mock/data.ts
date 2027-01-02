@@ -60,7 +60,6 @@ let nextTaskId = 1;
 let tasks: TaskDetailData[] = [
   {
     agentCode: "main-agent",
-    agentCodes: [],
     archivedAt: null,
     assigneeUserCodes: ["USR-AUTH-0001"],
     createdAt: NOW,
@@ -87,7 +86,6 @@ let tasks: TaskDetailData[] = [
   },
   {
     agentCode: "main-agent",
-    agentCodes: ["agent-reviewer"],
     archivedAt: null,
     assigneeUserCodes: ["USR-AUTH-0001"],
     createdAt: NOW,
@@ -114,7 +112,6 @@ let tasks: TaskDetailData[] = [
   },
   {
     agentCode: "main-agent",
-    agentCodes: [],
     archivedAt: null,
     assigneeUserCodes: ["USR-AUTH-0001"],
     createdAt: NOW,
@@ -141,7 +138,6 @@ let tasks: TaskDetailData[] = [
   },
   {
     agentCode: "main-agent",
-    agentCodes: [],
     archivedAt: NOW,
     assigneeUserCodes: [],
     createdAt: NOW,
@@ -265,7 +261,6 @@ export function createMockTask(payload: CreateTaskPayload) {
   const flow = flowForWorkspace(payload.workspaceCode);
   const task: TaskDetailData = {
     agentCode: payload.agentCode?.trim() || "main-agent",
-    agentCodes: uniqueCodes(payload.agentCodes),
     archivedAt: null,
     assigneeUserCodes: uniqueCodes(payload.assigneeUserCodes),
     createdAt: NOW,
@@ -300,7 +295,6 @@ export function updateMockTask(taskCode: string, payload: UpdateTaskPayload) {
     ...task,
     ...payload,
     agentCode: payload.agentCode === undefined ? task.agentCode : (payload.agentCode.trim() || "main-agent"),
-    agentCodes: payload.agentCodes ? uniqueCodes(payload.agentCodes) : task.agentCodes,
     assigneeUserCodes: payload.assigneeUserCodes ? uniqueCodes(payload.assigneeUserCodes) : task.assigneeUserCodes,
     description: payload.description === undefined ? task.description : payload.description,
     modelCode: payload.modelCode === undefined ? task.modelCode : (payload.modelCode?.trim() || null),
@@ -457,7 +451,6 @@ function effectiveProgress(task: TaskDetailData): number {
 function toListItem(task: TaskDetailData): TaskListItem {
   return {
     agentCode: task.agentCode,
-    agentCodes: task.agentCodes,
     archivedAt: task.archivedAt,
     assigneeUserCodes: task.assigneeUserCodes,
     flowCode: task.flowCode,

@@ -671,15 +671,6 @@ CREATE INDEX IF NOT EXISTS idx_tasks_owner_list
     ON tasks(owner_assistant_code, task_code, archived_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_workspace_status ON tasks(workspace_code, status);
 
-CREATE TABLE IF NOT EXISTS task_agent_links (
-    id        INTEGER PRIMARY KEY,
-    task_code TEXT NOT NULL,
-    agent_code TEXT NOT NULL,
-    linked_at INTEGER NOT NULL,
-    UNIQUE (task_code, agent_code)
-);
-CREATE INDEX IF NOT EXISTS idx_task_agent_links_task_code ON task_agent_links(task_code);
-
 -- Durable execution history for task runs.
 CREATE TABLE IF NOT EXISTS task_execution_records (
     execution_code TEXT PRIMARY KEY,

@@ -102,7 +102,6 @@ impl TaskService {
             workspace_code.as_deref().unwrap_or_default(),
             command.assignee_user_codes,
         )?;
-        let agent_links = normalized_code_links(command.agent_codes);
         let now_ms = chrono::Utc::now().timestamp_millis();
         let planned_start_at = owner_assistant_code
             .as_ref()
@@ -146,7 +145,7 @@ impl TaskService {
             updated_at: current_timestamp(),
             archived_at: None,
         };
-        repository.create_task_with_links(&task, &assignees, &agent_links)?;
+        repository.create_task_with_links(&task, &assignees)?;
         drop(repository);
         let detail = self.get_task(&task_code)?;
         self.publish_task_detail_event("task.created", "Created task", &detail);
@@ -253,17 +252,12 @@ impl TaskService {
                 self.validated_assignees(task.workspace_code.as_deref().unwrap_or_default(), codes)
             })
             .transpose()?;
-        let agent_links = command.agent_codes.map(normalized_code_links);
         {
             let mut repository = self
                 .repository
                 .lock()
                 .expect("task repository mutex poisoned");
-            repository.update_task_with_links(
-                &task,
-                assignees.as_deref(),
-                agent_links.as_deref(),
-            )?;
+            repository.update_task_with_links(&task, assignees.as_deref())?;
         }
         let detail = self.get_task(task_code)?;
         self.publish_task_detail_event("task.updated", "Updated task", &detail);

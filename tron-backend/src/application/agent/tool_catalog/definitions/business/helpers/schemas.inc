@@ -81,7 +81,7 @@ pub(super) fn task_mutation_schema(create: bool) -> Value {
         "sourceType": { "type": "string", "enum": ["internal", "github", "gitlab"], "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.sourceType" },
         "sourceUrl": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.sourceUrl" },
         "assigneeUserCodes": { "type": "array", "items": { "type": "string" }, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.assigneeUserCodes" },
-        "agentCodes": { "type": "array", "items": { "type": "string" }, "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.agentCodes" }
+        "agentCode": { "type": "string", "x-i18n-description-key": "agent.toolCatalog.tools.task.common.params.agentCode" }
     });
     if !create {
         let map = properties.as_object_mut().expect("object");

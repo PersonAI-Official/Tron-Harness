@@ -1007,8 +1007,8 @@ agent.toolCatalog.tools.skill.view.params.skillName:
 agent.toolCatalog.tools.skill.view.sampleResultSummary:
   en: "Returns one assigned skill detail with skillMarkdown and files."
 
-agent.toolCatalog.tools.task.common.params.agentCodes:
-  en: "Optional linked agent codes."
+agent.toolCatalog.tools.task.common.params.agentCode:
+  en: "Optional execution agent code."
 
 agent.toolCatalog.tools.task.common.params.assigneeUserCodes:
   en: "Optional assignee user codes."
@@ -1017,7 +1017,7 @@ agent.toolCatalog.tools.task.common.params.parentTaskCode:
   en: "Optional parent task code."
 
 agent.toolCatalog.tools.task.common.params.priority:
-  en: "Task priority. Allowed values: low, medium, high, extra_high."
+  en: "Task priority. Allowed values: low, medium, high, extra_high (urgent)."
 
 agent.toolCatalog.tools.task.common.params.progress:
   en: "Optional progress from 0 to 100."

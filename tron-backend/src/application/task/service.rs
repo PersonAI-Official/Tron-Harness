@@ -7,7 +7,7 @@ use crate::{
     application::workspace::WorkspaceService,
     domain::{
         task::{
-            PagedTaskRecords, Task, TaskCodeLink, TaskDetail, TaskError, TaskExecutionRecord,
+            PagedTaskRecords, Task, TaskDetail, TaskError, TaskExecutionRecord,
             TaskExecutionStatus, TaskFlow, TaskFlowDraft, TaskKanbanColumn, TaskLifecycleResult,
             TaskListItem, TaskListQuery, TaskOptions, TaskPriority, TaskSourceType, TaskSummary,
             TaskType, TaskUserAssignment, WorkspaceTaskFlow,
@@ -50,7 +50,6 @@ pub struct CreateTaskCommand {
     pub agent_code: Option<String>,
     pub model_code: Option<String>,
     pub assignee_user_codes: Vec<String>,
-    pub agent_codes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -66,7 +65,6 @@ pub struct UpdateTaskCommand {
     pub agent_code: Option<String>,
     pub model_code: Option<Option<String>>,
     pub assignee_user_codes: Option<Vec<String>>,
-    pub agent_codes: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -78,7 +76,6 @@ pub struct UpdateTaskStatusCommand {
 #[derive(Default)]
 pub struct TaskRelations {
     pub assignees: Vec<TaskUserAssignment>,
-    pub agents: Vec<TaskCodeLink>,
 }
 
 /// A bounded list page and only the descendants needed to compute its progress.
@@ -174,7 +171,6 @@ pub trait TaskRepository: Send {
         &mut self,
         task: &Task,
         user_assignments: &[TaskUserAssignment],
-        agent_links: &[TaskCodeLink],
     ) -> Result<(), TaskError>;
     /// Update the task row and replace only the provided link sets, all in one
     /// storage transaction.
@@ -182,7 +178,6 @@ pub trait TaskRepository: Send {
         &mut self,
         task: &Task,
         user_assignments: Option<&[TaskUserAssignment]>,
-        agent_links: Option<&[TaskCodeLink]>,
     ) -> Result<(), TaskError>;
     fn list_user_assignments(
         &mut self,
@@ -193,12 +188,6 @@ pub trait TaskRepository: Send {
         task_code: &str,
         entries: &[TaskUserAssignment],
     ) -> Result<Vec<TaskUserAssignment>, TaskError>;
-    fn list_agent_links(&mut self, task_code: &str) -> Result<Vec<TaskCodeLink>, TaskError>;
-    fn replace_agent_links(
-        &mut self,
-        task_code: &str,
-        entries: &[TaskCodeLink],
-    ) -> Result<Vec<TaskCodeLink>, TaskError>;
 }
 
 #[derive(Clone)]

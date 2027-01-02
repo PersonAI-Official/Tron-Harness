@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { Field, SelectInput, TextArea, TextInput, TimeZoneSelect } from "@/components/forms";
@@ -49,8 +49,16 @@ function toggleCode(codes: string[], code: string) {
   return codes.includes(code) ? codes.filter((item) => item !== code) : [...codes, code];
 }
 
+function resolveInitialPriority(value: string | null): TaskPriority {
+  if (value === "Low" || value === "Medium" || value === "High" || value === "Extra High") {
+    return value;
+  }
+  return "Medium";
+}
+
 export function CreateTaskPage() {
   const { t } = useTranslation(["pages"]);
+  const [searchParams] = useSearchParams();
   const pageT = (key: string, defaultValue: string, options?: Record<string, unknown>) => (
     t(`tasks.${key}`, { defaultValue, ...options })
   );
@@ -61,7 +69,7 @@ export function CreateTaskPage() {
   const [taskType, setTaskType] = useState<TaskType>("Feature");
   const [sourceType, setSourceType] = useState<TaskSourceType>("Internal");
   const [sourceUrl, setSourceUrl] = useState("");
-  const [priority, setPriority] = useState<TaskPriority>("Medium");
+  const [priority, setPriority] = useState<TaskPriority>(() => resolveInitialPriority(searchParams.get("priority")));
   const [timezone, setTimezone] = useState(userTimeZone);
   const [timezoneTouched, setTimezoneTouched] = useState(false);
   const [agentOptions, setAgentOptions] = useState<AutomationAgentOption[]>(() => [mainAutomationAgentOption]);
@@ -192,7 +200,6 @@ export function CreateTaskPage() {
     setSubmitting(true);
     const payload = {
       agentCode: selectedAgentCode,
-      agentCodes: [],
       assigneeUserCodes: [],
       description,
       modelCode: selectedModelCode,

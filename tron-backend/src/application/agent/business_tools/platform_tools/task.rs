@@ -86,6 +86,11 @@ impl Tool for TaskScopeTool {
                     "PersonAI task tools do not accept workspaceCode".into(),
                 ));
             }
+            if request.input.get("agentCode").is_some() {
+                return Err(ToolError::ExecutionFailed(
+                    "PersonAI task tools do not accept agentCode".into(),
+                ));
+            }
         } else {
             if context.is_owning_assistant() {
                 return Err(ToolError::ExecutionFailed(
@@ -188,8 +193,7 @@ struct TaskCreateInput {
     source_url: Option<String>,
     #[serde(default)]
     assignee_user_codes: Vec<String>,
-    #[serde(default)]
-    agent_codes: Vec<String>,
+    agent_code: Option<String>,
 }
 
 impl Tool for TaskCreateTool {
@@ -208,6 +212,7 @@ impl Tool for TaskCreateTool {
             .timezone
             .and_then(|value| optional_trimmed(Some(value)))
             .or_else(|| Some(context.time_zone.clone()));
+        let agent_code = parse_task_agent_code(input.agent_code.as_deref())?;
         let output = self
             .tasks
             .create_task(CreateTaskCommand {
@@ -232,10 +237,9 @@ impl Tool for TaskCreateTool {
                 source_type: parse_task_source_type(input.source_type.as_deref())?
                     .unwrap_or(TaskSourceType::Internal),
                 source_url: input.source_url,
-                agent_code: None,
+                agent_code,
                 model_code: None,
                 assignee_user_codes: input.assignee_user_codes,
-                agent_codes: input.agent_codes,
             })
             .map_err(service_tool_error)?;
         json_observation(self.name(), &output)
@@ -262,7 +266,7 @@ struct TaskUpdateInput {
     source_type: Option<String>,
     source_url: Option<String>,
     assignee_user_codes: Option<Vec<String>>,
-    agent_codes: Option<Vec<String>>,
+    agent_code: Option<String>,
     status: Option<String>,
     progress: Option<u8>,
 }
@@ -322,6 +326,7 @@ impl Tool for TaskUpdateTool {
             ));
         }
 
+        let agent_code = parse_task_agent_code(input.agent_code.as_deref())?;
         let output = self
             .tasks
             .update_task_with_status(
@@ -335,10 +340,9 @@ impl Tool for TaskUpdateTool {
                     task_type,
                     source_type,
                     source_url: input.source_url.map(|value| optional_trimmed(Some(value))),
-                    agent_code: None,
+                    agent_code,
                     model_code: None,
                     assignee_user_codes: input.assignee_user_codes,
-                    agent_codes: input.agent_codes,
                 },
                 status.map(|status| UpdateTaskStatusCommand {
                     status,
@@ -465,13 +469,26 @@ fn parse_task_status(value: Option<&str>) -> Result<Option<String>, ToolError> {
     )
 }
 
+fn parse_task_agent_code(value: Option<&str>) -> Result<Option<String>, ToolError> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(ToolError::ExecutionFailed(
+            "agentCode must not be empty".into(),
+        ));
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
 fn parse_task_priority(value: Option<&str>) -> Result<Option<TaskPriority>, ToolError> {
     match normalize_optional_token(value).as_deref() {
         None => Ok(None),
         Some("low") => Ok(Some(TaskPriority::Low)),
         Some("medium") => Ok(Some(TaskPriority::Medium)),
         Some("high") => Ok(Some(TaskPriority::High)),
-        Some("extra_high" | "extra high") => Ok(Some(TaskPriority::ExtraHigh)),
+        Some("extra_high" | "extra high" | "urgent") => Ok(Some(TaskPriority::ExtraHigh)),
         Some(other) => Err(enum_tool_error("priority", other)),
     }
 }

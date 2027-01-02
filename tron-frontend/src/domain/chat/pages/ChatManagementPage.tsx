@@ -5,13 +5,10 @@ import { useContextBlockCatalog, type ContextBlockCatalog } from "@/shared/conte
 import {
   FileArchive,
   FileText,
-  Bot,
   Copy,
   CheckCircle2,
   CircleAlert,
   LoaderCircle,
-  Check,
-  ChevronDown,
 } from "lucide-react";
 import { ShinyText } from "@/shared/motion";
 import { createTronMockChatAdapter } from "@/domain/chat/mock/adapter";
@@ -107,6 +104,7 @@ import { ChatExecutionModeSelector } from "../components/ChatExecutionModeSelect
 import { ChatArtifactPreviewDialog } from "../components/ChatArtifactPreviewDialog";
 import { ChatPlanReviewCard } from "../components/ChatPlanReviewCard";
 import { ChatSessionPlanPanel } from "../components/ChatSessionPlanPanel";
+import { ChatAgentSelector } from "../components/ChatAgentSelector";
 import { ChatModelEffortSelector } from "../components/ChatModelEffortSelector";
 import { useChatExecutionMode } from "../hooks/useChatExecutionMode";
 import { useSessionPlan } from "../hooks/useSessionPlan";
@@ -163,14 +161,6 @@ import {
 } from "../api/chatAttachmentApi";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 
 
 function useStableCallback<TArgs extends unknown[], TResult>(
@@ -2010,62 +2000,6 @@ function CopyValueButton({
     >
       {copied ? <CheckCircle2 size={14} /> : <Copy size={14} />}
     </button>
-  );
-}
-
-function ChatAgentSelector({
-  locked,
-  loading,
-  agents,
-  onSelect,
-  selectedAgentCode,
-}: {
-  locked?: boolean;
-  loading: boolean;
-  agents: ChatAgentOption[];
-  onSelect: (agentCode: string) => void;
-  selectedAgentCode: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const { t } = useTranslation("pages");
-  const selectedAgent = agents.find((agent) => agent.agentCode === selectedAgentCode) ?? null;
-  const disabled = loading || agents.length === 0 || Boolean(locked);
-
-  return (
-    <div className="relative min-w-0">
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger
-          aria-label={t("chat.management.agentSelector.selectAria")}
-          className="inline-flex h-8 w-full min-w-0 items-center gap-[12px] rounded-md border-0 bg-transparent px-2 text-xs text-[var(--color-on-surface-variant)] shadow-none transition hover:bg-[var(--color-hover-surface)] hover:text-[var(--color-on-surface)] disabled:pointer-events-none disabled:opacity-50"
-          disabled={disabled}
-          title={locked ? t("chat.management.agentSelector.locked") : undefined}
-        >
-          <Bot aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">{loading ? t("chat.management.agentSelector.loading") : selectedAgent?.name ?? t("chat.management.agentSelector.mainAgent")}</span>
-          <ChevronDown aria-hidden="true" size={14} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-h-72 min-w-[180px] max-w-[260px] overflow-y-auto p-1.5" side="top" sideOffset={8}>
-          {agents.map((agent) => (
-            <DropdownMenuItem
-              className={cn(
-                "w-full flex-col items-start px-3 py-2 pr-8",
-                agent.agentCode === selectedAgentCode && "bg-[var(--color-secondary-container)] text-[var(--color-on-secondary-container)]",
-              )}
-              key={agent.agentCode}
-              onClick={() => {
-                onSelect(agent.agentCode);
-              }}
-            >
-              {agent.agentCode === selectedAgentCode ? <Check aria-hidden="true" className="absolute right-2 top-2 size-4" /> : null}
-              <span className="block min-w-0 truncate font-medium">{agent.name}</span>
-              <span className="mt-0.5 block min-w-0 truncate text-[11px] text-[var(--color-on-surface-variant)]">
-                {agent.agentCode}
-              </span>
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
   );
 }
 

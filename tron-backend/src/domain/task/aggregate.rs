@@ -39,9 +39,3 @@ pub struct TaskUserAssignment {
     pub user_code: String,
     pub assigned_at: String,
 }
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskCodeLink {
-    pub code: String,
-    pub linked_at: String,
-}

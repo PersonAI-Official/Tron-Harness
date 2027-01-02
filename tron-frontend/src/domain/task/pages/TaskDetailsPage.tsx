@@ -558,7 +558,6 @@ export function TaskDetailsPage() {
     }
     try {
       const payload = {
-        agentCodes: [],
         agentCode: task.agentCode,
         assigneeUserCodes: [],
         description: `Subtask for ${task.taskCode}`,

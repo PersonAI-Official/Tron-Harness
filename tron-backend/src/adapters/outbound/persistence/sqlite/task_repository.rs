@@ -3,10 +3,9 @@ mod paging;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::{
-    adapters::outbound::persistence::sqlite::in_lists::InList,
     application::task::{TaskReadRepository, TaskRelations, TaskRepository},
     domain::task::{
-        PagedTaskRecords, Task, TaskCodeLink, TaskError, TaskExecutionRecord, TaskExecutionStatus,
+        PagedTaskRecords, Task, TaskError, TaskExecutionRecord, TaskExecutionStatus,
         TaskFlow, TaskFlowStatus, TaskUserAssignment, task_priority_from_storage,
         task_priority_to_storage, task_source_type_from_storage, task_source_type_to_storage,
         task_type_from_storage, task_type_to_storage,
@@ -84,59 +83,6 @@ impl<'a> SqliteTaskRepositorySql<'a> {
         crate::adapters::outbound::persistence::sqlite::schema::initialize_business(connection)
             .map_err(storage_error)?;
         Ok(Self { connection })
-    }
-
-    fn list_code_links(
-        &mut self,
-        table: &str,
-        code_column: &str,
-        task_code: &str,
-    ) -> Result<Vec<TaskCodeLink>, TaskError> {
-        let sql = format!(
-            "SELECT {code_column}, linked_at FROM {table} WHERE task_code = ?1 ORDER BY {code_column} ASC"
-        );
-        let mut statement = self.connection.prepare(&sql).map_err(storage_error)?;
-        statement
-            .query_map([task_code], |row| {
-                Ok(TaskCodeLink {
-                    code: row.get(0)?,
-                    linked_at: timestamp_from_millis(row.get(1)?),
-                })
-            })
-            .map_err(storage_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(storage_error)
-    }
-
-    fn replace_code_links(
-        &mut self,
-        table: &str,
-        code_column: &str,
-        task_code: &str,
-        entries: &[TaskCodeLink],
-    ) -> Result<(), TaskError> {
-        let first_id = self.next_id()?;
-        let delete_sql = format!("DELETE FROM {table} WHERE task_code = ?1");
-        let insert_sql = format!(
-            "INSERT INTO {table} (id, task_code, {code_column}, linked_at) VALUES (?1, ?2, ?3, ?4)"
-        );
-        let tx = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
-        tx.execute(&delete_sql, [task_code])
-            .map_err(storage_error)?;
-        for (offset, entry) in entries.iter().enumerate() {
-            let next_id = first_id + offset as i64;
-            tx.execute(
-                &insert_sql,
-                params![
-                    next_id,
-                    task_code,
-                    entry.code,
-                    timestamp_to_millis(&entry.linked_at)
-                ],
-            )
-            .map_err(storage_error)?;
-        }
-        tx.commit().map_err(storage_error)
     }
     fn read_task_flow(&self, flow_code: &str) -> Result<Option<TaskFlow>, TaskError> {
         let Some((flow_code, name)) = self
@@ -468,12 +414,6 @@ impl SqliteTaskRepositorySql<'_> {
         if has_subtasks {
             return Err(TaskError::SubtaskExists);
         }
-        transaction
-            .execute(
-                "DELETE FROM task_agent_links WHERE task_code = ?1",
-                [task_code],
-            )
-            .map_err(storage_error)?;
         // 旧外键 `task_execution_records.task_code → tasks(task_code) ON DELETE CASCADE` 的显式实现。
         transaction
             .execute(
@@ -502,68 +442,31 @@ impl SqliteTaskRepositorySql<'_> {
         Ok(Vec::new())
     }
 
-    fn list_agent_links(&mut self, task_code: &str) -> Result<Vec<TaskCodeLink>, TaskError> {
-        self.list_code_links("task_agent_links", "agent_code", task_code)
-    }
-    fn replace_agent_links(
-        &mut self,
-        task_code: &str,
-        entries: &[TaskCodeLink],
-    ) -> Result<Vec<TaskCodeLink>, TaskError> {
-        self.replace_code_links("task_agent_links", "agent_code", task_code, entries)?;
-        self.list_agent_links(task_code)
-    }
-    /// One transaction covers the task row and every link table, so a task and
-    /// its links commit together instead of one fsync per method.
     fn create_task_with_links(
         &mut self,
         task: &Task,
         _user_assignments: &[TaskUserAssignment],
-        agent_links: &[TaskCodeLink],
     ) -> Result<(), TaskError> {
         let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         insert_task_row(&transaction, task)?;
-        let mut next_id = next_task_id(&transaction)?;
-        replace_code_links_row(
-            &transaction,
-            "task_agent_links",
-            "agent_code",
-            &task.task_code,
-            agent_links,
-            &mut next_id,
-        )?;
         transaction.commit().map_err(storage_error)
     }
     fn update_task_with_links(
         &mut self,
         task: &Task,
         _user_assignments: Option<&[TaskUserAssignment]>,
-        agent_links: Option<&[TaskCodeLink]>,
     ) -> Result<(), TaskError> {
         let transaction = crate::adapters::outbound::persistence::sqlite::framework_storage::business_transaction(self.connection, rusqlite::TransactionBehavior::Immediate).map_err(storage_error)?;
         update_task_row(&transaction, task)?;
-        if let Some(entries) = agent_links {
-            let mut next_id = next_task_id(&transaction)?;
-            replace_code_links_row(
-                &transaction,
-                "task_agent_links",
-                "agent_code",
-                &task.task_code,
-                entries,
-                &mut next_id,
-            )?;
-        }
         transaction.commit().map_err(storage_error)
     }
 }
 
 fn next_task_id(connection: &Connection) -> Result<i64, TaskError> {
     let max_id = connection
-        .query_row(
-            "SELECT max(id) FROM (SELECT id FROM tasks UNION ALL SELECT id FROM task_agent_links)",
-            [],
-            |row| row.get::<_, Option<i64>>(0),
-        )
+        .query_row("SELECT max(id) FROM tasks", [], |row| {
+            row.get::<_, Option<i64>>(0)
+        })
         .map_err(storage_error)?
         .unwrap_or(734_500_000_000_000_000);
     Ok(max_id + 1)
@@ -588,40 +491,6 @@ fn update_task_row(connection: &Connection, task: &Task) -> Result<(), TaskError
         .map_err(storage_error)?;
     if changed == 0 {
         return Err(TaskError::InvalidRequest);
-    }
-    Ok(())
-}
-
-/// Delete and re-insert link rows inside an already open transaction.
-/// `next_id` carries the id allocation across multiple link tables.
-fn replace_code_links_row(
-    connection: &Connection,
-    table: &str,
-    code_column: &str,
-    task_code: &str,
-    entries: &[TaskCodeLink],
-    next_id: &mut i64,
-) -> Result<(), TaskError> {
-    let delete_sql = format!("DELETE FROM {table} WHERE task_code = ?1");
-    let insert_sql = format!(
-        "INSERT INTO {table} (id, task_code, {code_column}, linked_at) VALUES (?1, ?2, ?3, ?4)"
-    );
-    connection
-        .execute(&delete_sql, [task_code])
-        .map_err(storage_error)?;
-    for entry in entries {
-        connection
-            .execute(
-                &insert_sql,
-                params![
-                    *next_id,
-                    task_code,
-                    entry.code,
-                    timestamp_to_millis(&entry.linked_at)
-                ],
-            )
-            .map_err(storage_error)?;
-        *next_id += 1;
     }
     Ok(())
 }
@@ -784,8 +653,6 @@ impl TaskRepository for SqliteTaskRepository {
                         break;
                     }
                     for code in codes {
-                        tx.execute("DELETE FROM task_agent_links WHERE task_code = ?1", [&code])
-                            .map_err(storage_error)?;
                         // 旧外键 `task_execution_records.task_code → tasks(task_code) ON DELETE CASCADE` 的显式实现。
                         tx.execute("DELETE FROM task_execution_records WHERE task_code = ?1", [&code])
                             .map_err(storage_error)?;
@@ -998,18 +865,13 @@ impl TaskRepository for SqliteTaskRepository {
         &mut self,
         task: &Task,
         user_assignments: &[TaskUserAssignment],
-        agent_links: &[TaskCodeLink],
     ) -> Result<(), TaskError> {
         let task = task.to_owned();
         let user_assignments = user_assignments.to_owned();
-        let agent_links = agent_links.to_owned();
         self.connection.call(
             move |connection| {
-                SqliteTaskRepositorySql { connection }.create_task_with_links(
-                    &task,
-                    &user_assignments,
-                    &agent_links,
-                )
+                SqliteTaskRepositorySql { connection }
+                    .create_task_with_links(&task, &user_assignments)
             },
             || storage_error(rusqlite::Error::InvalidQuery),
         )
@@ -1018,18 +880,13 @@ impl TaskRepository for SqliteTaskRepository {
         &mut self,
         task: &Task,
         user_assignments: Option<&[TaskUserAssignment]>,
-        agent_links: Option<&[TaskCodeLink]>,
     ) -> Result<(), TaskError> {
         let task = task.to_owned();
         let user_assignments = user_assignments.map(<[TaskUserAssignment]>::to_owned);
-        let agent_links = agent_links.map(<[TaskCodeLink]>::to_owned);
         self.connection.call(
             move |connection| {
-                SqliteTaskRepositorySql { connection }.update_task_with_links(
-                    &task,
-                    user_assignments.as_deref(),
-                    agent_links.as_deref(),
-                )
+                SqliteTaskRepositorySql { connection }
+                    .update_task_with_links(&task, user_assignments.as_deref())
             },
             || storage_error(rusqlite::Error::InvalidQuery),
         )
@@ -1061,58 +918,11 @@ impl TaskRepository for SqliteTaskRepository {
             || storage_error(rusqlite::Error::InvalidQuery),
         )
     }
-    fn list_agent_links(&mut self, task_code: &str) -> Result<Vec<TaskCodeLink>, TaskError> {
-        let task_code = task_code.to_owned();
-        self.connection.call(
-            move |connection| SqliteTaskRepositorySql { connection }.list_agent_links(&task_code),
-            || storage_error(rusqlite::Error::InvalidQuery),
-        )
-    }
-    fn replace_agent_links(
-        &mut self,
-        task_code: &str,
-        entries: &[TaskCodeLink],
-    ) -> Result<Vec<TaskCodeLink>, TaskError> {
-        let task_code = task_code.to_owned();
-        let entries = entries.to_owned();
-        self.connection.call(
-            move |connection| {
-                SqliteTaskRepositorySql { connection }.replace_agent_links(&task_code, &entries)
-            },
-            || storage_error(rusqlite::Error::InvalidQuery),
-        )
-    }
 }
 
 fn read_task_relations(
-    connection: &Connection,
-    codes: &[String],
+    _connection: &Connection,
+    _codes: &[String],
 ) -> Result<std::collections::BTreeMap<String, TaskRelations>, TaskError> {
-    let mut result = std::collections::BTreeMap::<String, TaskRelations>::new();
-    if codes.is_empty() {
-        return Ok(result);
-    }
-    let selected = InList::new(1, codes.iter().map(String::as_str));
-    let mut q = connection
-        .prepare(&format!(
-            "SELECT task_code,agent_code,linked_at FROM task_agent_links WHERE task_code IN ({}) ORDER BY task_code,agent_code",
-            selected.placeholders()
-        ))
-        .map_err(storage_error)?;
-    let rows = q
-        .query_map(selected.params(), |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                TaskCodeLink {
-                    code: r.get(1)?,
-                    linked_at: timestamp_from_millis(r.get(2)?),
-                },
-            ))
-        })
-        .map_err(storage_error)?;
-    for row in rows {
-        let (task, link) = row.map_err(storage_error)?;
-        result.entry(task).or_default().agents.push(link);
-    }
-    Ok(result)
+    Ok(std::collections::BTreeMap::new())
 }

@@ -12,7 +12,6 @@ import { getServiceDataSource } from "@/shared/api/serviceConfig";
 function emptyTaskDetail(taskCode: string): TaskDetailData {
   return {
     agentCode: "main-agent",
-    agentCodes: [],
     archivedAt: null,
     assigneeUserCodes: [],
     createdAt: "",

@@ -12,18 +12,6 @@ pub(super) fn optional_trimmed(value: Option<String>) -> Option<String> {
 pub(super) fn optional_source_url(value: Option<String>) -> Option<String> {
     value.map(|value| value.trim().to_string())
 }
-pub(super) fn normalized_code_links(codes: Vec<String>) -> Vec<TaskCodeLink> {
-    let mut unique = HashSet::new();
-    codes
-        .into_iter()
-        .filter_map(normalized_required)
-        .filter(|code| unique.insert(code.clone()))
-        .map(|code| TaskCodeLink {
-            code,
-            linked_at: current_timestamp(),
-        })
-        .collect()
-}
 
 /// One adjacency index and one bottom-up progress calculation per projection.
 /// A large task tree must not rescan every task for every parent and child.

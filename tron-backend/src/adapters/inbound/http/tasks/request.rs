@@ -26,8 +26,6 @@ pub struct CreateTaskRequest {
     pub priority: TaskPriority,
     #[serde(default)]
     pub assignee_user_codes: Vec<String>,
-    #[serde(default)]
-    pub agent_codes: Vec<String>,
 }
 
 impl From<CreateTaskRequest> for CreateTaskCommand {
@@ -47,7 +45,6 @@ impl From<CreateTaskRequest> for CreateTaskCommand {
             agent_code: request.agent_code,
             model_code: request.model_code,
             assignee_user_codes: request.assignee_user_codes,
-            agent_codes: request.agent_codes,
         }
     }
 }
@@ -67,7 +64,6 @@ pub struct UpdateTaskRequest {
     pub agent_code: Option<String>,
     pub model_code: Option<Option<String>>,
     pub assignee_user_codes: Option<Vec<String>>,
-    pub agent_codes: Option<Vec<String>>,
 }
 
 fn deserialize_optional_deadline<'de, D: serde::Deserializer<'de>>(
@@ -90,7 +86,6 @@ impl From<UpdateTaskRequest> for UpdateTaskCommand {
             agent_code: request.agent_code,
             model_code: request.model_code,
             assignee_user_codes: request.assignee_user_codes,
-            agent_codes: request.agent_codes,
         }
     }
 }

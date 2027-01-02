@@ -244,14 +244,6 @@ fn delete_workspace_subtree(
         scope.params(),
     )
     .map_err(storage_error)?;
-    tx.execute(
-        &format!(
-            "DELETE FROM task_agent_links
-             WHERE task_code IN (SELECT task_code FROM tasks WHERE workspace_code IN ({codes}))",
-        ),
-        scope.params(),
-    )
-    .map_err(storage_error)?;
     // 旧外键 `task_execution_records.task_code → tasks(task_code) ON DELETE CASCADE` 的显式实现：
     // 执行记录先于任务删除。
     tx.execute(
