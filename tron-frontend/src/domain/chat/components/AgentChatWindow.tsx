@@ -814,23 +814,6 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
       </div>
     )
     : null;
-  const a2uiCanvasShortcut = a2uiResultExternal
-    && a2uiResultSessionCode
-    && a2uiResultView?.surface ? (
-      <div className="mx-1 mb-1.5 flex items-center">
-        <button
-          type="button"
-          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-low)] px-2.5 py-1 text-xs text-[var(--color-on-surface)] transition hover:bg-[var(--color-hover-surface)]"
-          onClick={() => {
-            window.dispatchEvent(new CustomEvent(OPEN_CHAT_A2UI_RESULT_EVENT, { detail: a2uiResultSessionCode }));
-          }}
-        >
-          <LayoutPanelLeft className="size-3.5 shrink-0 text-[var(--color-on-surface-variant)]" aria-hidden="true" />
-          <span className="truncate font-medium">{a2uiResultView.title || t("chat.a2uiResult.tab")}</span>
-          <span className="shrink-0 text-[var(--color-on-surface-variant)]">· {t("chat.a2uiResult.openAction")}</span>
-        </button>
-      </div>
-    ) : null;
   const chatContent = <>
     <ChatRuntimeWindow {...props}
     a2uiResultPlacement={a2uiResultExternal ? "external" : "inline"}
@@ -839,9 +822,8 @@ export function AgentChatWindow({ className, adapter, attachmentDownloader, subm
     renderMessageActions={onBranchMessage || hasMessageActionEntries ? renderMessageActions : undefined}
     renderMessageAddon={a2uiResultExternal || props.renderMessageAddon || hasMessageAddonEntries ? renderMessageAddon : undefined}
     renderToolResult={renderToolResult} adapter={uiAdapter} attachmentDownloader={downloadAttachment} submitterRef={runtimeSubmitterRef}
-    composerTop={(props.composerTop || composerSelectors || metrics || externalStatusNotice || mcpInteractionTop || a2uiCanvasShortcut) ? <>
+    composerTop={(props.composerTop || composerSelectors || metrics || externalStatusNotice || mcpInteractionTop) ? <>
       {mcpInteractionTop}
-      {a2uiCanvasShortcut}
       {props.composerTop}
       {(composerSelectors || metrics) && (
         <div className="mx-1 flex min-w-0 items-center gap-1 pb-2">
